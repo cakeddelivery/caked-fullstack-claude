@@ -20,7 +20,7 @@ export type Row = {
   created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
 };
 type Detail = Row & {
-  customer_whatsapp: string; pickup: { address: string; region_name: string | null; additional?: ExtraPlace[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
+  customer_whatsapp: string; pickup: { goods?: { count: number; unit: string }; address: string; region_name: string | null; additional?: ExtraPlace[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
   commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
@@ -224,7 +224,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
         card('Ringkasan', keyValues([
           ['Driver', (data.driver_name ?? '—') + (data.driver_code ? ' (' + data.driver_code + ')' : '')], ['Pelanggan', data.customer_name + ' · ' + data.customer_whatsapp],
           ['Jemput', data.pickup.address], ...extraPlaceRows(data.pickup), ['Tujuan', data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')], ...extraDestinationRows(data.destination),
-          ['Barang', data.item_description ?? '—'], ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
+          ['Barang', data.item_description ?? '—'], ...(data.pickup.goods ? [['Jumlah Barang', data.pickup.goods.count + ' ' + data.pickup.goods.unit] as const] : []), ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
         ...itemCheckCards(data.item_checks, data.item_check),
         merchantChatCard(data.id),
