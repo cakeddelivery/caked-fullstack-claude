@@ -31,6 +31,14 @@ export async function getCached<T>(path: string, timeoutMs = WEAK_SIGNAL_MS): Pr
   }
 }
 
+/** The stored copy of `path` right now (no network), or null. Lets a screen draw instantly and refresh behind it. */
+export async function peekCached<T>(path: string): Promise<T | null> {
+  const owner = currentOwner();
+  if (!owner) return null;
+  const hit = await getRow<CacheRow>('cache', keyOf(owner, path)).catch(() => undefined);
+  return hit && Date.now() - hit.savedAt < MAX_AGE_MS ? (hit.data as T) : null;
+}
+
 /** Every stored copy whose path starts with `prefix` (used to search outlets/customers already seen on this phone while offline). */
 export async function cachedUnder<T>(prefix: string): Promise<T[]> {
   const owner = currentOwner();

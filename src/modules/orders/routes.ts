@@ -64,7 +64,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const orderId = id(request.params);
     return envelope(request, await service.changeDeliveryFeePayer(principal, orderId, feePayerChangeSchema.parse(request.body), request.id));
   });
-  app.post('/api/v1/driver/orders/:order_id/pickup-details', async (request) => {
+  app.post('/api/v1/driver/orders/:order_id/pickup-details', { bodyLimit: 3_000_000 }, async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.updatePickupDetails(principal, id(request.params), pickupDetailsSchema.parse(request.body), request.id));
   });
@@ -85,7 +85,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   app.post('/api/v1/driver/orders/:order_id/route-plan', async (request) => envelope(request, await service.driverRoutePlan(await authenticate(request), id(request.params), routePlanSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/orders/:order_id/places/change', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.changePlace(await authenticate(request), id(request.params), placeChangeSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/places/change', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.adminChangePlace(await authenticate(request), id(request.params), placeChangeSchema.parse(request.body), request.id)));
-  app.post('/api/v1/driver/orders/:order_id/pickups', async (request) => {
+  app.post('/api/v1/driver/orders/:order_id/pickups', { bodyLimit: 1_200_000 }, async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.addPickupPlace(principal, id(request.params), pickupPlaceSchema.parse(request.body), request.id));
   });
@@ -155,7 +155,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   app.post('/api/v1/admin/orders/:order_id/cancel', async (request) => envelope(request, await service.adminCancel(await authenticate(request), id(request.params), cancelSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/correct-completed', async (request) => envelope(request, await service.correctCompleted(await authenticate(request), id(request.params), completedCorrectionSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/orders/:order_id/rain-check', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (request) => envelope(request, await service.checkRain(await authenticate(request), id(request.params), rainCheckSchema.parse(request.body), request.id)));
-  app.post('/api/v1/driver/orders/:order_id/rain-request', async (request) => envelope(request, await service.requestRain(await authenticate(request), id(request.params), rainRequestSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/orders/:order_id/rain-request', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.requestRain(await authenticate(request), id(request.params), rainRequestSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/rain-set', async (request) => envelope(request, await service.adminSetRain(await authenticate(request), id(request.params), rainSetSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/rain-review', async (request) => envelope(request, await service.reviewRain(await authenticate(request), id(request.params), rainReviewSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/orders/:order_id/correction-confirm', async (request) => {
