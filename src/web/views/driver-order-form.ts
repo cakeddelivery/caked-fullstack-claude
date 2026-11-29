@@ -874,7 +874,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         formNode.insertBefore(recipientCard, serviceCard);
       } else {
         customerCardBody.replaceChildren(customerPhone.root, f.customer_name.root, customerRole.root, recipientName.root, recipientPhone.root, otherName.root, otherPhone.root, ...(ride ? [] : [destinationFields]));
-        pickupCardBody.replaceChildren(stopsHost, addStopButton);
+        pickupCardBody.replaceChildren(outletMode.root, anyHint, stopsHost, addStopButton);
         if (ride) { destinationCardBody.append(destinationFields); formNode.insertBefore(pickupCard, serviceCard); formNode.insertBefore(destinationCard, serviceCard); }
         else { formNode.insertBefore(pickupCard, purchaseCard); formNode.insertBefore(destinationCard, pickupCard); }
       }
