@@ -34,7 +34,7 @@ function periodOf(days: number, range?: { date_from?: string | undefined; date_t
   return { sinceDate, today };
 }
 const daysIn = (from: string, to: string): number => Math.round((new Date(to + 'T00:00:00Z').getTime() - new Date(from + 'T00:00:00Z').getTime()) / 86_400_000) + 1;
-const monthRange = (year: number, month: number) => ({ since: year + '-' + String(month).padStart(2, '0') + '-01', until: new Date(year, month, 0).toISOString().slice(0, 10) });
+const monthRange = (year: number, month: number) => ({ since: year + '-' + String(month).padStart(2, '0') + '-01', until: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) });
 
 /** Same "how far back" window every report shares: [since, end) in Jakarta business days, `days` inclusive of today. */
 function windowOf(days: number) {
