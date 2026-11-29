@@ -672,6 +672,48 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return { order_id: order.id, total_amount: after?.totalAmount ?? order.totalAmount, delivery_fee: after?.deliveryFeeAmount ?? order.deliveryFeeAmount, route: priced.view };
   }
 
+  const CORRECTION_FEE_FREE_AMOUNT = 10_000;
+  const CORRECTION_FEE_FREE_PERCENT = 20;
+  type CompletedCorrectionInput = { delivery_fee?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; reason: string };
+
+  async function applyCompletedCorrection(tx: Transaction, actorUserId: string, order: typeof orders.$inferSelect, input: CompletedCorrectionInput, requestId: string, now: Date) {
+        const actor = { user: { id: actorUserId } };
+        const pickup = order.pickupSnapshot as { parking_amount?: number; additional?: { parking_amount?: number }[] };
+        // Parkir is entered as the order's total; the first place takes what the other places do not.
+        const others = (pickup.additional ?? []).reduce((sum, place) => sum + (place.parking_amount ?? 0), 0);
+        const parkingByPlace = input.parking_amount === undefined ? undefined : [Math.max(0, input.parking_amount - others), ...(pickup.additional ?? []).map((place) => place.parking_amount ?? 0)];
+        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, keep_window: true, rain: input.rain, round_trip: input.round_trip, parking_by_place: parkingByPlace }, null);
+        let [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
+        if (input.delivery_fee !== undefined && after) {
+          const parking = (after.pricingSnapshot as { inputs?: { parking_amount?: number } } | null)?.inputs?.parking_amount ?? 0;
+          const total = input.delivery_fee + after.additionalChargeAmount + after.subtotalAmount - after.promoDiscountAmount - after.rewardDiscountAmount;
+          const commission = Math.round((input.delivery_fee + after.additionalChargeAmount - parking) * Number(after.commissionPercent) / 100);
+          if (total < 0) throw new AppError(422, 'VALIDATION_ERROR', 'Total order tidak boleh negatif.', [{ field: 'delivery_fee', code: 'too_small' }]);
+          [after] = await tx.update(orders).set({ deliveryFeeAmount: input.delivery_fee, totalAmount: total, commissionAmount: commission, updatedAt: now }).where(eq(orders.id, order.id)).returning();
+          const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
+          if (invoice) {
+            await tx.update(invoiceItems).set({ amount: input.delivery_fee }).where(and(eq(invoiceItems.invoiceId, invoice.id), eq(invoiceItems.kind, 'DELIVERY_FEE')));
+            await tx.update(invoices).set({ totalAmount: total, updatedAt: now }).where(eq(invoices.id, invoice.id));
+          }
+          await tx.update(payments).set({ amount: total, updatedAt: now }).where(and(eq(payments.orderId, order.id), sql`${payments.status} <> 'VERIFIED'`));
+        }
+        if (!after) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        const commissionDifference = await postCommissionDifference(tx, order, after, { userId: actor.user.id }, now, 'COMPLETED_CORRECTION', 'koreksi order selesai');
+        const totalDifference = after.totalAmount - order.totalAmount;
+        const figures = (row: typeof order) => ({ delivery_fee: row.deliveryFeeAmount, additional_charge: row.additionalChargeAmount, total_amount: row.totalAmount, commission_amount: row.commissionAmount });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.corrected_completed', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { reason: input.reason, before: figures(order), after: figures(after), total_difference: totalDifference, commission_difference: commissionDifference } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.corrected_completed', entityType: 'order', entityId: order.id, before: figures(order), after: { ...figures(after), reason: input.reason } });
+        if (order.assignedDriverId && totalDifference !== 0) {
+          const [target] = await tx.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
+          if (target) await notify(tx, { type: 'USER', id: target.id, phone: target.phone }, {
+            kind: 'ORDER_CORRECTED', dedupeKey: 'order-corrected:' + order.id + ':' + now.getTime(), whatsappBody: 'Order ' + order.orderCode + ' dikoreksi admin. Total pelanggan berubah dari Rp' + order.totalAmount.toLocaleString('id-ID') + ' menjadi Rp' + after.totalAmount.toLocaleString('id-ID') + '. Selisihnya diselesaikan langsung dengan pelanggan. Buka aplikasi ' + await businessName(tx) + ' untuk konfirmasi.',
+            pushTitle: 'Order Dikoreksi Admin', pushBody: 'Order ' + order.orderCode + ' dikoreksi. Konfirmasi selisih dengan pelanggan di aplikasi.', pushUrl: '/#/order/' + order.id, pushTag: 'order-corrected:' + order.id, entityType: 'order', entityId: order.id, ttlHours: 72,
+          });
+        }
+        emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
+        return summary(after, null);
+  }
+
   const ownOrder = async (store: Store, orderId: string, driverId: string, lock = false) => {
     const query = store.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.assignedDriverId, driverId), isNull(orders.deletedAt)));
     const [row] = await (lock ? query.for('update') : query);
@@ -1868,48 +1910,49 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
      * Ops Admin and HRD correct a completed order's ongkir, charges and parkir within 7 days (Cak Ed, 16 Nov 2026, poin 9). The driver's saldo follows the new
      * commission; the difference with the customer is settled by the driver directly, who confirms it in the app. The company bears nothing.
      */
-    async correctCompleted(principal: Principal, orderId: string, input: { delivery_fee?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; reason: string }, requestId: string) {
+    async correctCompleted(principal: Principal, orderId: string, input: CompletedCorrectionInput, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const approver = (await accessContext(tx, actor.user.id, principal.sessionId)).permissionKeys.includes('settlements.adjust');
         const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
         if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
         if (order.status !== 'COMPLETED') throw new AppError(422, 'ORDER_INVALID_STATE', 'Koreksi ini hanya untuk order yang sudah selesai.', { current_status: order.status });
         const now = new Date();
         assertCorrectionWindow(order, now);
-        const pickup = order.pickupSnapshot as { parking_amount?: number; additional?: { parking_amount?: number }[] };
-        // Parkir is entered as the order's total; the first place takes what the other places do not.
-        const others = (pickup.additional ?? []).reduce((sum, place) => sum + (place.parking_amount ?? 0), 0);
-        const parkingByPlace = input.parking_amount === undefined ? undefined : [Math.max(0, input.parking_amount - others), ...(pickup.additional ?? []).map((place) => place.parking_amount ?? 0)];
-        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, keep_window: true, rain: input.rain, round_trip: input.round_trip, parking_by_place: parkingByPlace }, null);
-        let [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
-        if (input.delivery_fee !== undefined && after) {
-          const parking = (after.pricingSnapshot as { inputs?: { parking_amount?: number } } | null)?.inputs?.parking_amount ?? 0;
-          const total = input.delivery_fee + after.additionalChargeAmount + after.subtotalAmount - after.promoDiscountAmount - after.rewardDiscountAmount;
-          const commission = Math.round((input.delivery_fee + after.additionalChargeAmount - parking) * Number(after.commissionPercent) / 100);
-          if (total < 0) throw new AppError(422, 'VALIDATION_ERROR', 'Total order tidak boleh negatif.', [{ field: 'delivery_fee', code: 'too_small' }]);
-          [after] = await tx.update(orders).set({ deliveryFeeAmount: input.delivery_fee, totalAmount: total, commissionAmount: commission, updatedAt: now }).where(eq(orders.id, order.id)).returning();
-          const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
-          if (invoice) {
-            await tx.update(invoiceItems).set({ amount: input.delivery_fee }).where(and(eq(invoiceItems.invoiceId, invoice.id), eq(invoiceItems.kind, 'DELIVERY_FEE')));
-            await tx.update(invoices).set({ totalAmount: total, updatedAt: now }).where(eq(invoices.id, invoice.id));
-          }
-          await tx.update(payments).set({ amount: total, updatedAt: now }).where(and(eq(payments.orderId, order.id), sql`${payments.status} <> 'VERIFIED'`));
+        // N12 (audit 21 Nov, Cak Ed option A, 29 Nov 2026): a change of the ongkir above both Rp10.000 and 20% of the current figure by Ops Admin or HRD
+        // waits for a second approval (Admin Finance or Owner); smaller changes, and any change by Finance or Owner, apply at once.
+        const feeDiff = input.delivery_fee === undefined ? 0 : Math.abs(input.delivery_fee - order.deliveryFeeAmount);
+        if (input.delivery_fee !== undefined && !approver && (feeDiff > CORRECTION_FEE_FREE_AMOUNT && feeDiff > order.deliveryFeeAmount * CORRECTION_FEE_FREE_PERCENT / 100)) {
+          await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.correction_requested', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { delivery_fee: input.delivery_fee, current_fee: order.deliveryFeeAmount, reason: input.reason } });
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.correction_requested', entityType: 'order', entityId: order.id, before: { delivery_fee: order.deliveryFeeAmount }, after: { delivery_fee: input.delivery_fee, reason: input.reason } });
+          const rest: CompletedCorrectionInput = { ...input, delivery_fee: undefined };
+          if (rest.rain !== undefined || rest.round_trip !== undefined || rest.parking_amount !== undefined) await applyCompletedCorrection(tx, actor.user.id, order, rest, requestId, now);
+          emit('orders', [keys.order(order.id), keys.staff]);
+          return { ...summary((await tx.select().from(orders).where(eq(orders.id, order.id)))[0]!, null), pending_approval: true };
         }
-        if (!after) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
-        const commissionDifference = await postCommissionDifference(tx, order, after, { userId: actor.user.id }, now, 'COMPLETED_CORRECTION', 'koreksi order selesai');
-        const totalDifference = after.totalAmount - order.totalAmount;
-        const figures = (row: typeof order) => ({ delivery_fee: row.deliveryFeeAmount, additional_charge: row.additionalChargeAmount, total_amount: row.totalAmount, commission_amount: row.commissionAmount });
-        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.corrected_completed', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { reason: input.reason, before: figures(order), after: figures(after), total_difference: totalDifference, commission_difference: commissionDifference } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.corrected_completed', entityType: 'order', entityId: order.id, before: figures(order), after: { ...figures(after), reason: input.reason } });
-        if (order.assignedDriverId && totalDifference !== 0) {
-          const [target] = await tx.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
-          if (target) await notify(tx, { type: 'USER', id: target.id, phone: target.phone }, {
-            kind: 'ORDER_CORRECTED', dedupeKey: 'order-corrected:' + order.id + ':' + now.getTime(), whatsappBody: 'Order ' + order.orderCode + ' dikoreksi admin. Total pelanggan berubah dari Rp' + order.totalAmount.toLocaleString('id-ID') + ' menjadi Rp' + after.totalAmount.toLocaleString('id-ID') + '. Selisihnya diselesaikan langsung dengan pelanggan. Buka aplikasi ' + await businessName(tx) + ' untuk konfirmasi.',
-            pushTitle: 'Order Dikoreksi Admin', pushBody: 'Order ' + order.orderCode + ' dikoreksi. Konfirmasi selisih dengan pelanggan di aplikasi.', pushUrl: '/#/order/' + order.id, pushTag: 'order-corrected:' + order.id, entityType: 'order', entityId: order.id, ttlHours: 72,
-          });
+        return applyCompletedCorrection(tx, actor.user.id, order, input, requestId, now);
+      });
+    },
+
+    /** Second approval of a held ongkir correction: Admin Finance or Owner (N12). */
+    async reviewCorrection(principal: Principal, orderId: string, input: { decision: 'APPROVE' | 'REJECT'; note?: string | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        const trail = await tx.select({ type: orderEvents.eventType, at: orderEvents.occurredAt, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), inArray(orderEvents.eventType, ['order.correction_requested', 'order.correction_approved', 'order.correction_rejected']))).orderBy(desc(orderEvents.occurredAt), desc(orderEvents.id)).limit(1);
+        const last = trail[0];
+        if (!last || last.type !== 'order.correction_requested') throw new AppError(422, 'NO_PENDING_CORRECTION', 'Tidak ada koreksi ongkir yang menunggu persetujuan.');
+        const asked = last.metadata as { delivery_fee: number; reason: string };
+        const now = new Date();
+        if (input.decision === 'APPROVE') {
+          if (order.status !== 'COMPLETED') throw new AppError(422, 'ORDER_INVALID_STATE', 'Koreksi ini hanya untuk order yang sudah selesai.', { current_status: order.status });
+          assertCorrectionWindow(order, now);
         }
-        emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
-        return summary(after, null);
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: input.decision === 'APPROVE' ? 'order.correction_approved' : 'order.correction_rejected', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { delivery_fee: asked.delivery_fee, note: input.note ?? null } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.decision === 'APPROVE' ? 'order.correction_approved' : 'order.correction_rejected', entityType: 'order', entityId: order.id, after: { delivery_fee: asked.delivery_fee, note: input.note ?? null } });
+        if (input.decision === 'REJECT') { emit('orders', [keys.order(order.id), keys.staff]); return summary(order, null); }
+        return applyCompletedCorrection(tx, actor.user.id, order, { delivery_fee: asked.delivery_fee, reason: asked.reason + ' (disetujui)' }, requestId, now);
       });
     },
 
@@ -2034,11 +2077,13 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Food, Shop and Send orders; Bike and Car have no added places.
     const planCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code;
     const routePlan = planCode === 'ED_BIKE' || planCode === 'ED_CAR' ? null : await routePlanOf(store, order).then(({ view }) => view, () => null);
+    const feeTrail = [...events].reverse().find((entry) => ['order.correction_requested', 'order.correction_approved', 'order.correction_rejected'].includes(entry.event_type));
+    const pendingFee = feeTrail?.event_type === 'order.correction_requested' ? { ...(feeTrail.metadata as { delivery_fee: number; current_fee: number; reason: string }), at: feeTrail.occurred_at } : null;
     const rainRequest = await latestRainRequest(store, order.id);
     const rainIdentified = await latestRainIdentified(store, order.id);
     const rainChangeRows = await store.select({ at: orderEvents.occurredAt, type: orderEvents.eventType, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), inArray(orderEvents.eventType, ['order.rain_manual', 'order.rain_admin']))).orderBy(desc(orderEvents.occurredAt)).limit(10);
     const rainChanges = rainChangeRows.map((row) => { const meta = (row.metadata ?? {}) as { asset_id?: string | null; rain?: boolean; reason?: string | null }; return { by: row.type === 'order.rain_admin' ? 'ADMIN' as const : 'DRIVER' as const, rain: Boolean(meta.rain), photo_file_id: meta.asset_id ?? null, reason: meta.reason ?? null, at: row.at }; });
-    return { ...shaped, rain_identified: rainIdentified, rain_changes: rainChanges, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    return { ...shaped, rain_identified: rainIdentified, rain_changes: rainChanges, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, pending_fee_correction: pendingFee, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }
 

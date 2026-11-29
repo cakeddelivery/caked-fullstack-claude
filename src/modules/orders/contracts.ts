@@ -178,6 +178,7 @@ export const progressSchema = z
   });
 
 export const cancelSchema = z.object({ reason_code: z.string().regex(/^[A-Z_]{3,40}$/), note: text(500).optional(), place_count: z.number().int().min(1).max(10).optional(), position_region: z.string().trim().min(2).max(120).optional(), position_lat: z.number().min(-90).max(90).optional(), position_lng: z.number().min(-180).max(180).optional(), accept_fee: z.boolean().optional() }).strict();
+export const correctionReviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().max(300).optional() }).strict();
 export const completedCorrectionSchema = z.object({
   delivery_fee: z.number().int().min(0).max(10_000_000).refine((value) => value % 1000 === 0, { message: 'Ongkir kelipatan Rp1.000.' }).optional(),
   rain: z.boolean().optional(), round_trip: z.boolean().optional(),
