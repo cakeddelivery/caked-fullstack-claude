@@ -8,6 +8,8 @@ export type CameraField = {
   value: () => string;
   /** Turns the camera off. Call when the form or dialog that holds the field closes. */
   stop: () => void;
+  /** Opens the camera again after `stop()` when no photo was taken yet (a field that was hidden and shown again). */
+  restart: () => void;
   /** With `shutterOutside`: the "Ambil foto" button, for the caller to place (e.g. pinned in a dialog footer). It shows itself only while the camera is live. */
   shutter?: HTMLButtonElement;
 };
@@ -90,5 +92,5 @@ export function cameraField(options: { label: string; hint: string; allowGallery
     const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); autoStart(); } });
     queueMicrotask(() => observer.observe(root));
   }
-  return { root, value: () => photo, stop, ...(options.shutterOutside ? { shutter: take } : {}) };
+  return { root, value: () => photo, stop, restart: () => { if (autoStarted && !stream && !photo) void startCamera(); }, ...(options.shutterOutside ? { shutter: take } : {}) };
 }

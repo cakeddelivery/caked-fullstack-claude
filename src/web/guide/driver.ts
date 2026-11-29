@@ -162,7 +162,7 @@ export const driverGuide: Guide = {
         { kind: 'steps', title: 'Pelanggan bilang outlet terserah (Ed Food dan Ed Shop)', items: [
           'Di Order Baru pilih Outlet: Terserah. Isi hanya Region Pencarian, yaitu region tempat Anda mulai mencari. Ongkir sementara dihitung dari region itu.',
           'Ketuk PROSES ORDER seperti biasa. Di detail order tekan Mulai Mencari Outlet. Waktu pencarian 60 menit mulai dihitung dan lokasi Anda tersimpan.',
-          'Setelah ketemu dan berada di depan outlet, ketuk Tetapkan Outlet. Pilih dari Outlet Terdata, atau Outlet Baru bila belum ada di daftar. Ambil foto tampak depan dari kamera.',
+          'Setelah ketemu dan berada di depan outlet, ketuk Tetapkan Outlet. Pilih dari Outlet Terdata, atau Outlet Baru bila belum ada di daftar. Foto tampak depan dari kamera hanya diminta untuk Outlet Baru; Outlet Terdata dicek lewat posisi Anda.',
           'Tombol simpan hanya berhasil bila posisi Anda dalam sekitar 100 meter dari titik outlet. Outlet baru memakai titik GPS Anda dan diperiksa Admin OPS.',
           'Ongkir dihitung ulang dari region outlet, boleh region mana pun. Naik sampai Rp20.000 langsung berlaku dan pelanggan diberi tahu lewat WhatsApp. Naik lebih dari itu menunggu persetujuan Admin OPS dulu. Turun langsung berlaku.',
           'Outlet tidak ketemu? Batalkan order dengan alasan Outlet Tidak Ditemukan, tanpa biaya untuk pelanggan. Lewat 60 menit Admin OPS, HRD, dan Owner mendapat pemberitahuan.',

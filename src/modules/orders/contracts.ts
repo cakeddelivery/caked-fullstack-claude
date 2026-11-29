@@ -169,7 +169,8 @@ export type PlaceChangeInput = z.infer<typeof placeChangeSchema>;
 export const outletSetSchema = z.object({
   outlet_id: z.string().uuid(),
   region_name: text(120, 2).optional(),
-  photo,
+  /** Front photo of the outlet: only a new outlet (one without a point yet) needs it; a listed outlet is checked by the phone's position. */
+  photo: photo.optional(),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   accuracy_m: z.number().int().min(0).max(100_000).optional(),
