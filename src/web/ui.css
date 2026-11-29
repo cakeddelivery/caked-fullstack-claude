@@ -2425,3 +2425,17 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 @media (min-width: 720px) { .ce-ship-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); } .ce-ship-grid > .ce-stack, .ce-ship-grid > .ce-two { grid-column: 1 / -1; } }
 .ce-sidebar-nav.is-filtering .ce-sidebar-subhead { display: none; }
 .ce-sidebar.is-collapsed .ce-sidebar-subhead { display: none; }
+
+/* Order Manual in the driver form's order (Cak Ed, 29 Nov 2026): sections left, Ringkasan right on desktop; on phones the Ringkasan is a bar at the bottom. */
+.ce-dialog-drawer:has(.ce-om-form) { width: min(100vw, 1040px); }
+.ce-om-grid { display: grid; gap: var(--space-4); align-items: start; }
+.ce-om-side { position: sticky; z-index: 2; bottom: 0; margin: 0 calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-default); background: var(--surface-card); box-shadow: var(--shadow-overlay); }
+.ce-om-summary { display: grid; gap: var(--space-3); padding: 0; border: 0; box-shadow: none; background: transparent; }
+.ce-om-summary-title { margin: 0; font-size: var(--text-body); font-weight: 800; }
+.ce-om-summary .ce-inline-notice { margin: 0; }
+.ce-om-summary .ce-btn { width: 100%; }
+@media (min-width: 900px) {
+  .ce-om-grid { grid-template-columns: minmax(0, 1fr) 320px; }
+  .ce-om-side { top: 0; bottom: auto; margin: 0; padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); box-shadow: none; }
+}
+@media (max-width: 899px) { .ce-om-summary-title { display: none; } .ce-om-summary { gap: var(--space-2); } .ce-om-summary .ce-kv { font-size: var(--text-small); } }

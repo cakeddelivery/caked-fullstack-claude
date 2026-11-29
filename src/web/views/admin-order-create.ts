@@ -1,5 +1,5 @@
 import { get, post } from '../ui/api.js';
-import { badge, button, field, keyValues, openDialog, showIssues, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, card, field, keyValues, openDialog, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { rupiah } from '../ui/format.js';
@@ -85,7 +85,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const rain = rainDetector({ pickupRegion: () => pickupRegion.value(), destinationRegion: () => region.value(), point: () => point?.value() ?? null, onChange: () => { void refreshQuote(); } });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi Region Tujuan Untuk Melihat Estimasi Tagihan.');
-  const submit = button('Buat Order', { variant: 'primary', icon: 'check', type: 'submit' });
+  const submit = button('PROSES ORDER', { variant: 'primary', large: true, icon: 'check', type: 'submit' });
 
   const numberOrUndefined = (value: string): number | undefined => (value === '' || !Number.isFinite(Number(value)) ? undefined : Number(value));
   const purchaseValue = (): number | undefined => (['ED_FOOD', 'ED_SHOP'].includes(service.value()) ? numberOrUndefined(purchase.value()) : undefined);
@@ -116,8 +116,15 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   rain.root.addEventListener('change', () => { void refreshQuote(); });
   payment.input.addEventListener('change', () => undefined);
 
-  const form = h('form', { class: 'ce-form', novalidate: true }, draftCard, summary, service.root, whatsapp.root, name.root, pickup.root, pickupRegion.root, destination.root, ...(point ? [point.root] : []), region.root, rain.root, purchase.root,
-    recipientName.root, recipientWhatsapp.root, item.root, passengers.root, schedule.root, payment.root, proof.root, notes.root, quoteBox, h('div', { class: 'ce-dialog-foot' }, submit));
+  // Same order of sections as the driver's Order Baru form (Cak Ed, 29 Nov 2026): chat, Layanan, Pelanggan, Rute, then the admin-only part;
+  // the estimate and PROSES ORDER sit in a Ringkasan panel (a column on desktop, a bar at the bottom on phones).
+  const serviceCard = card('1. Layanan', h('div', { class: 'ce-stack' }, service.root));
+  const customerCard = card('2. Pelanggan', h('div', { class: 'ce-stack' }, whatsapp.root, name.root, recipientName.root, recipientWhatsapp.root));
+  const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, destination.root, ...(point ? [point.root] : []), region.root, item.root, passengers.root, schedule.root, purchase.root));
+  const adminCard = card('4. Khusus Admin', h('div', { class: 'ce-stack' }, rain.root, payment.root, proof.root, notes.root));
+  const side = h('aside', { class: 'ce-om-side' }, h('div', { class: 'ce-card ce-om-summary' }, h('h3', { class: 'ce-om-summary-title' }, 'Ringkasan'), quoteBox, submit));
+  const form = h('form', { class: 'ce-form ce-om-form', novalidate: true }, summary, h('div', { class: 'ce-om-grid' },
+    h('div', { class: 'ce-stack ce-om-main' }, draftCard, serviceCard, customerCard, routeCard, adminCard), side));
   syncService();
   const dialog = openDialog({ title: 'Order Manual', variant: 'drawer', body: form, draftKey: 'admin-order-create' });
 
