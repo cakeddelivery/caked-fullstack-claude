@@ -1354,9 +1354,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code } });
         if (input.rain) await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.rain_admin', fromStatus: 'WAITING_ADMIN', toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: new Date(), metadata: { rain: true, reason: input.rain_reason ?? null, identified: rainReadingFound ? { available: rainReadingFound.available, raining: rainReadingFound.raining, mm_per_hour: rainReadingFound.mm_per_hour, basis: rainReadingFound.basis } : null } });
         const link = await issuePortalLink(tx, order!.id);
-        await startDispatch(tx, order!);
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code, rain: Boolean(input.rain) } });
-        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
+        // A driver chosen in the form is assigned in the same step (same checks as Tugaskan Driver); otherwise the order waits or is offered by dispatch.
+        let placed = order!;
+        if (input.driver_id) placed = await assignInTx(tx, order!, input.driver_id, { type: 'ADMIN', userId: actor.user.id }, requestId);
+        else await startDispatch(tx, order!);
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code, rain: Boolean(input.rain), ...(input.driver_id ? { driver_id: input.driver_id } : {}) } });
+        return { ...summary(placed, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, placed, link.token), portal_expires_at: link.expiresAt };
       });
     },
 

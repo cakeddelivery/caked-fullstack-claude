@@ -306,6 +306,8 @@ export const adminOrderSchema = z.object({
   purchase_amount: purchaseAmount.optional(),
   // Charge hujan (Cak Ed, 29 Nov 2026): the form fills it from the weather reading; switching it on against the reading needs a reason.
   rain: z.boolean().optional(), rain_reason: text(300).optional(),
+  // Cak Ed, 30 Nov 2026: a driver picked in Order Manual is assigned right away (one step); empty keeps the usual waiting-for-admin flow.
+  driver_id: z.string().uuid().optional(),
   payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
 }).strict().superRefine((value, context) => {
   if (value.service_code === 'ED_SEND' && !value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang wajib untuk Ed Send.' });
