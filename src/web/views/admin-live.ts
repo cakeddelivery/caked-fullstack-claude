@@ -94,7 +94,7 @@ export function plot(data: Live): SVGSVGElement {
 export function renderAdminLive(host: HTMLElement, app: AppContext): void {
   const root = h('div', { class: 'ce-stack' });
   mount(host, root);
-  let areaId = ''; let query = '';
+  let areaId = ''; let query = ''; let restTab = 0;
   const area = field({ name: 'area', label: 'Area', options: [{ value: '', label: 'Semua Area' }] });
   const search = field({ name: 'q', label: 'Cari Driver', type: 'search', placeholder: 'Nama Atau Kode Driver', maxlength: 80 });
   const stamp = h('span', { class: 'ce-muted', role: 'status' }, 'Memuat…');
@@ -229,6 +229,13 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
             mapAction(driver),
           ]))
         : emptyState('users', 'Belum Ada Driver ON', 'Driver Yang ON BID Atau BREAK Tampil Di Sini. Posisi Muncul Bila Aplikasi Driver Terbuka Dan Izin Lokasi Diberikan.')));
+    // Cak Ed, 29 Nov 2026: three lists as one switch (one shown at a time) instead of three long cards under the map.
+    const restCards = Array.from(restHost.children) as HTMLElement[];
+    const restLabels = ['Sedang Mengantar (' + working.length + ')', 'BREAK (' + resting.length + ')', 'Semua Driver ON (' + data.drivers.length + ')'];
+    const paintRest = (): void => { restCards.forEach((node, index) => { node.hidden = index !== restTab; }); Array.from(restSwitch.children).forEach((node, index) => node.setAttribute('aria-pressed', String(index === restTab))); };
+    const restSwitch = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Daftar Driver' }, restLabels.map((label, index) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': 'false', onClick: () => { restTab = index; paintRest(); } }, label)));
+    restHost.prepend(restSwitch);
+    paintRest();
   }
 
   mount(root,

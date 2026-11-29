@@ -2406,7 +2406,15 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-choice-row { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
 
 /* Rombak menu (Cak Ed, 29 Nov 2026): small headings inside a group (Pengaturan, Driver, Mitra) and on the phone Menu lists. */
-.ce-sidebar-subhead, .ce-adm-menu-subhead { margin: var(--space-3) 0 var(--space-1); padding: 0 var(--space-3); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
-.ce-adm-menu-subhead { padding: 0 4px; }
+.ce-sidebar-subhead, .ce-adm-menu-subhead { display: inline-block; margin: var(--space-3) 0 var(--space-1); padding: 3px 10px; border-radius: 7px; background: var(--surface-lavender); color: var(--brand-primary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+/* Cak Ed, 29 Nov 2026: group titles bold, subheadings highlighted. */
+.ce-shell-admin .ce-sidebar-label.ce-sidebar-group-toggle, .ce-shell-admin .ce-sidebar-group-toggle { color: var(--text-primary); font-weight: 800; letter-spacing: 0; text-transform: none; }
+.ce-adm-menu-row strong, .ce-adm-menu-text strong { font-weight: 800; }
+/* Cek Ongkir (Cak Ed, 29 Nov 2026): narrower page, two-column detail fields, buttons as wide as their text. */
+.ce-shipcheck { max-width: 1080px; }
+.ce-shipcheck .ce-tabs { display: inline-flex; width: fit-content; max-width: 100%; }
+.ce-shipcheck .ce-tab { flex: 0 0 auto; }
+.ce-shipcheck .ce-btn { width: auto; }
+@media (min-width: 720px) { .ce-ship-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); } .ce-ship-grid > .ce-stack, .ce-ship-grid > .ce-two { grid-column: 1 / -1; } }
 .ce-sidebar-nav.is-filtering .ce-sidebar-subhead { display: none; }
 .ce-sidebar.is-collapsed .ce-sidebar-subhead { display: none; }
