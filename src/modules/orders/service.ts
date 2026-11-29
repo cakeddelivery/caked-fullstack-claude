@@ -5,6 +5,7 @@ import { listRegionOptions } from '../pricing/regions.js';
 import { createCache } from '../../shared/cache.js';
 import { regionKey } from '../master/region.js';
 import { locate } from '../regionmap/service.js';
+import { pointInside } from '../regionmap/geo.js';
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -12,7 +13,7 @@ import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
   areas, cancelReasons, customers, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
-  orderItems, outlets, products, ratings, serviceUnits, users,
+  orderItems, outlets, products, ratings, regionBoundaries, serviceUnits, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -43,7 +44,7 @@ import { placesPricing } from './places-pricing.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
 import { OUTLET_CHANGE_REASONS, type OutletSetInput, type PlaceChangeInput, type RoutePlanInput } from './contracts.js';
 import { orderFilterSql, type OrderFilter } from './list-filter.js';
-import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
+import type { AdminOrderRequest, AdminQuoteRequest, AdminRainLookupRequest, ShippingCheckRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 import type { DeliveryFeePayer } from './parties.js';
 import { resolveDriverOrderParties } from './parties.js';
 import { isOperationalDriver } from '../drivers/status.js';
@@ -292,9 +293,33 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
   /** Same destination-only pricing as marketplaceComputeQuote — a Customer-facing service order has no driver yet to
    * judge SEARAH/SEJALAN/BEDA_ARAH, so the fare comes from the destination region's LAMKOT rate alone. */
-  async function serviceComputeQuote(store: Store, areaId: string, serviceCode: string, destinationRegion: string) {
+  async function serviceComputeQuote(store: Store, areaId: string, serviceCode: string, destinationRegion: string, rain = false) {
     const context = await loadPricingContext(store, areaId, serviceCode);
-    return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+    return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+  }
+
+
+  /**
+   * Charge hujan for Admin and Owner (Cak Ed, 29 Nov 2026): the weather is read at the pickup point; with no point it falls back to the
+   * centre of the pickup region, then to the destination point or region. Regions come from Peta Region; a region without a boundary has no weather.
+   */
+  async function rainReading(store: Store, input: { pickup_region?: string | undefined; destination_region?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }) {
+    type Basis = 'POINT' | 'PICKUP_REGION' | 'DESTINATION_REGION';
+    const candidates: { basis: Basis; name: string | null; at: [number, number] | null }[] = [];
+    if (input.latitude !== undefined && input.longitude !== undefined) candidates.push({ basis: 'POINT', name: null, at: [input.latitude, input.longitude] });
+    for (const [basis, name] of [['PICKUP_REGION', input.pickup_region], ['DESTINATION_REGION', input.destination_region]] as const) {
+      if (!name || name.trim().length < 2) continue;
+      const [row] = await store.select({ geometry: regionBoundaries.geometry, regionName: regionBoundaries.regionName }).from(regionBoundaries)
+        .where(and(eq(regionBoundaries.regionKey, regionKey(name)), isNull(regionBoundaries.deletedAt), inArray(regionBoundaries.status, ['ACTIVE', 'PENDING'])))
+        .orderBy(asc(regionBoundaries.status)).limit(1);
+      if (row) { const [lng, lat] = pointInside(row.geometry); candidates.push({ basis, name: row.regionName, at: [lat, lng] }); }
+    }
+    for (const candidate of candidates) {
+      if (!candidate.at) continue;
+      const reading = await readRain(candidate.at[0], candidate.at[1]);
+      if (reading.available) return { available: true as const, raining: reading.raining, mm: reading.mm, mm_per_hour: reading.mm_per_hour, basis: candidate.basis, region_name: candidate.name };
+    }
+    return { available: false as const, raining: false, mm: null, mm_per_hour: null, basis: candidates[0]?.basis ?? null, region_name: candidates[0]?.name ?? null };
   }
 
   /** Ed Send "Validasi Barang": the server recomputes the size/weight charge, the client never supplies an amount. */
@@ -1259,10 +1284,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       };
     },
 
+    /** Weather check for Cek Ongkir and Order Manual: a recommendation the admin can overrule. */
+    async adminRainLookup(principal: Principal, input: AdminRainLookupRequest) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      return rainReading(db, input);
+    },
+
     async adminQuote(principal: Principal, input: AdminQuoteRequest) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.correct');
       const area = await loadServiceArea(db);
-      const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region);
+      const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region, input.rain ?? false);
       const purchase = input.purchase_amount ?? 0;
       return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: purchase, total_amount: quote.deliveryFee + quote.additionalCharge + purchase, lines: quote.lines };
     },
@@ -1272,10 +1303,17 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async createAdminOrder(principal: Principal, input: AdminOrderRequest, requestId: string) {
       const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
       const point = await destinationPoint(db, input.destination);
+      // Charge hujan (Cak Ed, 29 Nov 2026): the server reads the weather itself; switching the charge on against the reading needs a reason.
+      let rainReadingFound: Awaited<ReturnType<typeof rainReading>> | null = null;
+      if (input.rain) {
+        await authorize(db, principal.userId, principal.sessionId, 'orders.correct');
+        rainReadingFound = await rainReading(db, { pickup_region: input.pickup.region_name, destination_region: input.destination.region_name, ...(input.destination.latitude !== undefined && input.destination.longitude !== undefined ? { latitude: input.destination.latitude, longitude: input.destination.longitude } : {}) });
+        if (!(rainReadingFound.available && rainReadingFound.raining) && !input.rain_reason) throw new AppError(422, 'RAIN_REASON_REQUIRED', 'Data cuaca ' + (rainReadingFound.available ? 'tidak mencatat hujan' : 'tidak tersedia') + '. Isi alasan untuk menyalakan charge hujan.', { available: rainReadingFound.available });
+      }
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
         const area = await loadServiceArea(tx);
-        const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name);
+        const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name, Boolean(input.rain));
         const purchase = input.purchase_amount ?? 0;
         const totalAmount = quote.deliveryFee + quote.additionalCharge + purchase;
 
@@ -1314,9 +1352,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (purchase > 0) await tx.insert(orderItems).values({ orderId: order!.id, productId: null, nameSnapshot: 'Total pembelian', productType: 'PURCHASE', quantity: 1, unitPrice: purchase, subtotal: purchase });
 
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code } });
+        if (input.rain) await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.rain_admin', fromStatus: 'WAITING_ADMIN', toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: new Date(), metadata: { rain: true, reason: input.rain_reason ?? null, identified: rainReadingFound ? { available: rainReadingFound.available, raining: rainReadingFound.raining, mm_per_hour: rainReadingFound.mm_per_hour, basis: rainReadingFound.basis } : null } });
         const link = await issuePortalLink(tx, order!.id);
         await startDispatch(tx, order!);
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code, rain: Boolean(input.rain) } });
         return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
       });
     },

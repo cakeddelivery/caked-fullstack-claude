@@ -4,6 +4,7 @@ import { get, post } from '../ui/api.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
 import { button, card, dataTable, field, pageHead } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { rainDetector } from '../ui/rain-detector.js';
 import { lineLabel, rupiah } from '../ui/format.js';
 import { type AppContext } from '../session.js';
 
@@ -38,7 +39,8 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   const width = field({ name: 'width_cm', label: 'Lebar (Cm)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
   const height = field({ name: 'height_cm', label: 'Tinggi (Cm)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
   const weight = field({ name: 'weight_kg', label: 'Berat (Kg)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
-  const rain = field({ name: 'rain', label: 'Charge Hujan', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
+  // Charge hujan follows the weather at the destination region (Cak Ed, 29 Nov 2026); the admin can overrule it.
+  const rain = rainDetector({ pickupRegion: () => origin.value(), destinationRegion: () => destination.value(), onChange: () => scheduleCheck() });
   const roundTrip = field({ name: 'round_trip', label: 'Pulang-pergi (PP)', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
 
   attachRegionCombobox(destination, () => regions);
@@ -89,7 +91,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
       const { data } = await post<CheckResult>('admin/shipping-check', {
         service_code: service.value(), tariff_type: tariff.value(), destination_region: dest,
         ...(noLamkot ? { route: route.value() } : {}), ...(origin.value().trim() ? { origin_region: origin.value().trim() } : {}),
-        order_count: Number(count.value()) || 0, item_count: service.value() === 'ED_SHOP' ? Number(itemCount.value()) || 0 : 0, order_unit: unit.value(), rain: rain.value() === 'yes', round_trip: roundTrip.value() === 'yes',
+        order_count: Number(count.value()) || 0, item_count: service.value() === 'ED_SHOP' ? Number(itemCount.value()) || 0 : 0, order_unit: unit.value(), rain: rain.on(), round_trip: roundTrip.value() === 'yes',
         ...(dims ? { item_check: dims } : {}),
       });
       if (mine !== token) return;
@@ -116,8 +118,10 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   };
   destination.input.addEventListener('input', suggest);
   origin.input.addEventListener('input', suggest);
+  rain.root.addEventListener('change', scheduleCheck);
+  for (const item of [destination, origin]) { item.input.addEventListener('input', () => rain.refresh()); item.input.addEventListener('change', () => rain.refresh()); }
 
-  for (const item of [destination, origin, route, count, itemCount, unit, length, width, height, weight, rain, roundTrip]) {
+  for (const item of [destination, origin, route, count, itemCount, unit, length, width, height, weight, roundTrip]) {
     item.input.addEventListener('input', scheduleCheck);
     item.input.addEventListener('change', scheduleCheck);
   }

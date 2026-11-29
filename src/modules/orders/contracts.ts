@@ -269,7 +269,14 @@ export type ServiceOrderRequest = z.infer<typeof serviceOrderSchema>;
 // "Order manual" from the Admin (Owner request, 28 Sep 2026): a Customer/WhatsApp order typed in by an admin. It is
 // priced from the destination region like every Customer-facing order and starts at WAITING_ADMIN (AGENTS.md 5.2).
 export const ADMIN_SERVICE_CODES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'] as const;
-export const adminQuoteSchema = z.object({ service_code: z.enum(ADMIN_SERVICE_CODES), destination_region: text(120, 2), purchase_amount: purchaseAmount.optional() }).strict();
+export const adminQuoteSchema = z.object({ service_code: z.enum(ADMIN_SERVICE_CODES), destination_region: text(120, 2), purchase_amount: purchaseAmount.optional(), rain: z.boolean().optional() }).strict();
+/** Charge hujan for Admin and Owner (Cak Ed, 29 Nov 2026): weather is read at the pickup point, else the pickup region, else the destination point or region. */
+export const adminRainLookupSchema = z.object({
+  pickup_region: text(120, 2).optional(), destination_region: text(120, 2).optional(),
+  latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(),
+}).strict().refine((value) => (value.latitude === undefined) === (value.longitude === undefined), { path: ['latitude'], message: 'Lintang dan bujur dikirim bersamaan.' })
+  .refine((value) => value.latitude !== undefined || value.pickup_region !== undefined || value.destination_region !== undefined, { path: ['destination_region'], message: 'Isi region atau titik lokasi.' });
+export type AdminRainLookupRequest = z.infer<typeof adminRainLookupSchema>;
 export type AdminQuoteRequest = z.infer<typeof adminQuoteSchema>;
 /** Cek Ongkir (Owner, 5 Okt 2026): a read-only price check for Ops Admin. Nothing is saved. */
 export const shippingCheckSchema = z.object({
@@ -296,6 +303,8 @@ export const adminOrderSchema = z.object({
   recipient: z.object({ name: text(120, 2), whatsapp: phone }).strict().optional(),
   item_description: text(1000, 3).optional(), passenger_count: z.number().int().min(1).max(6).optional(), scheduled_pickup_at: z.string().datetime({ offset: true }).optional(),
   purchase_amount: purchaseAmount.optional(),
+  // Charge hujan (Cak Ed, 29 Nov 2026): the form fills it from the weather reading; switching it on against the reading needs a reason.
+  rain: z.boolean().optional(), rain_reason: text(300).optional(),
   payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
 }).strict().superRefine((value, context) => {
   if (value.service_code === 'ED_SEND' && !value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang wajib untuk Ed Send.' });
