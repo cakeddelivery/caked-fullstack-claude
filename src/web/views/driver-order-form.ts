@@ -458,11 +458,22 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     }
     const addStopButton = button('Tambah Tempat', { icon: 'plus', full: true, onClick: () => { if (stops.length >= MAX_STOPS) { toast('Maksimal ' + MAX_STOPS + ' Tempat Per Order.', 'info'); return; } addStop(); paintStops(); scheduleQuote(); saveNow(); } });
     const pickupCardTitle = h('h3', null, PICKUP_LABEL.RIDE);
-    const pickupCard = h('section', { class: 'ce-card' }, h('header', { class: 'ce-card-head' }, pickupCardTitle), h('div', { class: 'ce-card-body' }, stopsHost, addStopButton));
+    // Outlet Menyusul (Cak Ed, 29 Nov 2026): the customer leaves the outlet to the driver. Only the search region is filled now; the outlet is set with Tetapkan Outlet once found.
+    const outletMode = field({ name: 'outlet_mode', label: 'Outlet / Toko', buttons: true, options: [{ value: 'SET', label: 'Sudah Ditentukan' }, { value: 'ANY', label: 'Terserah' }], value: 'SET' });
+    outletMode.root.hidden = true;
+    const outletAny = (): boolean => !outletMode.root.hidden && outletMode.value() === 'ANY';
+    const anyHint = h('small', { class: 'ce-hint', hidden: true }, 'Pelanggan Menyerahkan Pilihan Outlet Ke Anda. Isi Region Tempat Anda Mulai Mencari. Setelah Order Diproses, Tekan Mulai Mencari Outlet, Lalu Tetapkan Outlet Saat Sudah Ketemu. Ongkir Sementara Dihitung Dari Region Ini.');
+    const pickupCard = h('section', { class: 'ce-card' }, h('header', { class: 'ce-card-head' }, pickupCardTitle), h('div', { class: 'ce-card-body' }, outletMode.root, anyHint, stopsHost, addStopButton));
     const purchaseCard = card('Pembelian', h('div', { class: 'ce-stack' }, purchaseList, purchaseTotalRow, h('small', { class: 'ce-hint' }, 'Total Pembelian Semua Outlet Ditagihkan Ke Pelanggan. Setoran Tetap Dari Ongkos Kirim.')));
 
     function paintStops(): void {
       const family = familyNow();
+      const marketplaceOrder = ['ED_FOOD', 'ED_SHOP'].includes(f.service_code.value());
+      outletMode.root.hidden = !marketplaceOrder;
+      if (!marketplaceOrder && outletMode.value() !== 'SET') outletMode.input.value = 'SET';
+      const any = outletAny();
+      anyHint.hidden = !any;
+      addStopButton.hidden = any;
       pickupCardTitle.textContent = pickupTitleFor(f.service_code.value(), family);
       addStopButton.lastChild!.textContent = f.service_code.value() === 'ED_SEND' ? 'Tambah Alamat Asal' : ADD_STOP_LABEL[family];
       stops.forEach((stop, index) => {
@@ -477,7 +488,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         stop.service.root.hidden = index === 0 || !stopServices.length;
         stop.service.root.querySelectorAll<HTMLElement>('[data-value]').forEach((choice) => { choice.hidden = !stopServices.includes(choice.dataset['value'] ?? ''); });
         if (stopServices.length && !stopServices.includes(stop.service.value())) { stop.service.input.value = orderCode; stop.service.input.dispatchEvent(new Event('change')); }
-        stop.outlet.root.hidden = family !== 'MARKETPLACE';
+        stop.outlet.root.hidden = family !== 'MARKETPLACE' || (index === 0 && any);
+        stop.address.root.hidden = index === 0 && any;
+        const regionLabel = stop.region.root.querySelector('label');
+        if (regionLabel) regionLabel.firstChild!.textContent = index === 0 && any ? 'Region Pencarian' : 'Region Asal';
         stop.quantity.root.hidden = true;
         const countText = stop.quantity.root.querySelector('label');
         if (countText) countText.firstChild!.textContent = COUNT_LABEL[index === 0 ? orderCode : stop.service.value() || orderCode] ?? 'Jumlah Order';
@@ -887,6 +901,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       scheduleQuote();
     }
     f.service_code.input.addEventListener('change', syncFamily);
+    outletMode.input.addEventListener('change', () => {
+      if (outletAny() && stops.length > 1) { stops.splice(1); toast('Tempat Tambahan Dihapus. Tambahkan Setelah Outlet Ditetapkan.', 'info'); }
+      paintStops(); scheduleQuote(); saveNow();
+    });
     customerRole.input.addEventListener('change', syncFamily);
     deliveryFeePayer.input.addEventListener('change', syncFamily);
 
@@ -989,6 +1007,12 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         revealProblem(first, missing.find((item) => item.root === first));
         return;
       }
+      if (outletAny() && !stops[0]!.region.value()) {
+        stops[0]!.region.setError('Region Pencarian Wajib Diisi.');
+        summary.hidden = false; summary.textContent = 'Isi Region Tempat Anda Mulai Mencari Outlet.';
+        revealProblem(stops[0]!.region.root, stops[0]!.region);
+        return;
+      }
       // The server needs an address of at least 5 characters and a region of at least 2: say so on the field instead of a bare server error.
       const tooShort: Array<{ item: Field; message: string }> = [];
       const checkLength = (item: Field, minimum: number, message: string): void => { const value = item.value(); if (value && value.length < minimum && !item.root.hidden) tooShort.push({ item, message }); };
@@ -1030,7 +1054,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         }
       }
       const family = familyNow();
-      const namedStops = family === 'MARKETPLACE' ? stops.filter((stop) => stop.outlet.value() && !stop.resolvedOutletId) : [];
+      const namedStops = family === 'MARKETPLACE' && !outletAny() ? stops.filter((stop) => stop.outlet.value() && !stop.resolvedOutletId) : [];
       void withBusy(submit, async () => {
         // A brand-new outlet gets its id from the server (driver/outlets/resolve). Without signal that step is kept in the
         // queue and done just before the order is sent, so a new outlet no longer blocks saving the order.
@@ -1072,7 +1096,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const [first, ...rest] = stops;
         const payload = {
           ...pricing(), ...partyPayload,
-          pickup: stopPayload(first!), extra_pickups: rest.map(stopPayload), items: [],
+          pickup: outletAny() ? { outlet_pending: true as const, region_name: first!.region.value() } : stopPayload(first!), extra_pickups: outletAny() ? [] : rest.map(stopPayload), items: [],
           destination: { address: f.destination_address.value(), region_name: f.destination_region.value() },
           order_unit: f.order_unit.value() || 'Pcs', ...(f.item_description.value() && !f.item_description.root.hidden ? { item_description: f.item_description.value() } : {}), ...(f.notes.value() ? { notes: f.notes.value() } : {}),
           // The payment method is chosen on the order page now (poin 1): a new order starts as Tunai.

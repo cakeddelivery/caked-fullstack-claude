@@ -60,7 +60,7 @@ export const orderSchema = z
     customer_name: text(120),
     customer_whatsapp: phone,
     parties: driverPartiesSchema,
-    pickup: z.object({ service_code: stopService.optional(), outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional(), purchase_amount: purchaseAmount.optional(), quantity: placeQuantity.optional() }).strict(),
+    pickup: z.object({ service_code: stopService.optional(), outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), /** Outlet Menyusul (Cak Ed, 29 Nov 2026): the customer left the outlet to the driver, who sets it with Tetapkan Outlet once found. */ outlet_pending: z.boolean().optional(), notes: text(300).optional(), purchase_amount: purchaseAmount.optional(), quantity: placeQuantity.optional() }).strict(),
     extra_pickups: z.array(pickupStop).max(9).default([]),
     item_check: itemCheckSchema.optional(),
     items: itemsField,
@@ -77,7 +77,12 @@ export const orderSchema = z
     if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
     if (value.item_check && value.service_code !== 'ED_SEND') context.addIssue({ code: 'custom', path: ['item_check'], message: 'Validasi barang hanya untuk Ed Send.' });
     if (value.extra_destinations.length && value.service_code !== 'ED_SEND') context.addIssue({ code: 'custom', path: ['extra_destinations'], message: 'Penerima tambahan hanya untuk Ed Send.' });
-    if (!value.pickup.address && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'address'], message: 'Alamat jemput atau outlet wajib diisi.' });
+    if (value.pickup.outlet_pending) {
+      if (value.service_code !== 'ED_FOOD' && value.service_code !== 'ED_SHOP') context.addIssue({ code: 'custom', path: ['pickup', 'outlet_pending'], message: 'Outlet terserah hanya untuk Ed Food dan Ed Shop.' });
+      if (!value.pickup.region_name) context.addIssue({ code: 'custom', path: ['pickup', 'region_name'], message: 'Region pencarian wajib diisi.' });
+      if (value.pickup.outlet_id || value.pickup.outlet_name || value.pickup.purchase_amount) context.addIssue({ code: 'custom', path: ['pickup', 'outlet_pending'], message: 'Outlet terserah tidak memakai outlet atau pembelian yang sudah diisi.' });
+      if (value.extra_pickups.length) context.addIssue({ code: 'custom', path: ['extra_pickups'], message: 'Outlet terserah tidak bisa digabung dengan tempat tambahan. Tambahkan tempat setelah outlet ditetapkan.' });
+    } else if (!value.pickup.address && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'address'], message: 'Alamat jemput atau outlet wajib diisi.' });
     if (value.tariff_type === 'NO_LAMKOT' && !value.pickup.region_name && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'region_name'], message: 'Region asal wajib untuk tarif NO LAMKOT.' });
     try {
       const { customer } = resolveDriverOrderParties({ service_code: value.service_code, ...value.parties });
@@ -155,6 +160,23 @@ export const placeChangeSchema = z.object({
   if (!value.remove && !value.address) context.addIssue({ code: 'custom', path: ['address'], message: 'Alamat baru wajib diisi.' });
 });
 export type PlaceChangeInput = z.infer<typeof placeChangeSchema>;
+
+/**
+ * Tetapkan Outlet (Cak Ed, 29 Nov 2026, Outlet Menyusul): the driver names the outlet found for an order whose outlet was left to them.
+ * An outlet from the master is sent as `outlet_id` (its name, address and region come from the master); a new one is sent by name and
+ * address (the app first saves it with /driver/outlets/resolve). The phone's position and a camera photo are required.
+ */
+export const outletSetSchema = z.object({
+  outlet_id: z.string().uuid(),
+  region_name: text(120, 2).optional(),
+  photo,
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  accuracy_m: z.number().int().min(0).max(100_000).optional(),
+}).strict();
+export type OutletSetInput = z.infer<typeof outletSetSchema>;
+/** Admin OPS answers an outlet whose ongkir rose above the limit: approve keeps it, reject sends the driver back to searching. */
+export const outletApprovalSchema = z.object({ approve: z.boolean(), note: text(300).optional() }).strict();
 
 /** Boncengan (Owner, 21 Okt 2026): the main driver marks the second driver; null removes the boncengan. */
 export const boncenganSchema = z.object({ driver_id: z.string().uuid().nullable() }).strict();

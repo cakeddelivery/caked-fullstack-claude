@@ -30,7 +30,7 @@ import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
 import { pushOrderProgress } from '../notifications/customer-push.js';
-import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned } from '../notifications/triggers.js';
+import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned, queueOutletPriceRise } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { isSelfOrder } from '../rewards/service.js';
@@ -41,7 +41,7 @@ import { computeQuote, extraPlaceAmount, rateInfo, type PricingRules, type Quote
 import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
-import { OUTLET_CHANGE_REASONS, type PlaceChangeInput, type RoutePlanInput } from './contracts.js';
+import { OUTLET_CHANGE_REASONS, type OutletSetInput, type PlaceChangeInput, type RoutePlanInput } from './contracts.js';
 import { orderFilterSql, type OrderFilter } from './list-filter.js';
 import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 import type { DeliveryFeePayer } from './parties.js';
@@ -52,7 +52,7 @@ type Store = Database | Transaction;
 const PORTAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export * from './pickup-progress.js';
 export * from './cancel.js';
-import { TERMINAL, pickupNames, pickupLabels, pickupStops, pickedStops, nextProgressFor, chargesOpen, placeServiceAllowed, type PickupSnapshot, type PickupPlace, type PickupDetails } from './pickup-progress.js';
+import { TERMINAL, OUTLET_PENDING_ADDRESS, OUTLET_PRICE_LIMIT, OUTLET_SET_RADIUS_METERS, outletPending, outletAwaitingApproval, pickupNames, pickupLabels, pickupStops, pickedStops, nextProgressFor, chargesOpen, placeServiceAllowed, type PickupSnapshot, type PickupPlace, type PickupDetails } from './pickup-progress.js';
 import { cancelInTx } from './cancel.js';
 import { cancelPreview, cancelStage, isNoLamkotOrder, positionRegions } from './cancel-billing.js';
 import { closeDispatch, hasLiveOffer, startDispatch } from './dispatch.js';
@@ -598,9 +598,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return { view: next.view, saved: true };
   }
 
+  /** Ganti Outlet input, or Tetapkan Outlet (Outlet Menyusul) which only the server builds. */
+  type PlaceChangeCall = Omit<PlaceChangeInput, 'reason'> & { reason: PlaceChangeInput['reason'] | 'OUTLET_DITETAPKAN' };
+  /** The outlet a driver sets on an Outlet Menyusul order, read from the master by setOutlet. */
+  type OutletSetting = { outlet_id: string; outlet_name: string; address: string; region_name: string; latitude: number | null; longitude: number | null };
+
   /** Reason labels of Ganti Outlet / Ganti Alamat, as the order history shows them. */
-  const PLACE_CHANGE_LABEL: Record<PlaceChangeInput['reason'], string> = {
-    TUTUP: 'Outlet Tutup', MENU_HABIS: 'Menu Habis', TIDAK_DITEMUKAN: 'Outlet Tidak Ditemukan',
+  const PLACE_CHANGE_LABEL: Record<PlaceChangeCall['reason'], string> = {
+    OUTLET_DITETAPKAN: 'Outlet Ditetapkan', TUTUP: 'Outlet Tutup', MENU_HABIS: 'Menu Habis', TIDAK_DITEMUKAN: 'Outlet Tidak Ditemukan',
     PINDAH_PELANGGAN: 'Pelanggan Minta Pindah', ALAMAT_TIDAK_DITEMUKAN: 'Alamat Tidak Ditemukan', TIDAK_ADA_ORANG: 'Tidak Ada Orang',
   };
 
@@ -610,11 +615,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    * ongkir. An added place may also be removed. The driver may do this before the place is picked up; after the order is completed only
    * Ops Admin and HRD (orders.correct) may, within the correction window.
    */
-  async function changePlace(tx: Transaction, order: typeof orders.$inferSelect, input: PlaceChangeInput, uploaded: Awaited<ReturnType<typeof uploadOrderImage>>, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date) {
+  async function changePlace(tx: Transaction, order: typeof orders.$inferSelect, input: PlaceChangeCall, uploaded: Awaited<ReturnType<typeof uploadOrderImage>>, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date, setting?: OutletSetting) {
     if (order.status === 'CANCELLED' || order.status === 'FAILED') throw new AppError(422, 'ORDER_INVALID_STATE', 'Order yang dibatalkan tidak dapat diubah tempatnya.', { current_status: order.status });
     if (by.type === 'DRIVER' && (TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai. Perubahan outlet atau alamat hanya oleh Admin OPS atau HRD.', { current_status: order.status });
     const serviceCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
-    type Place = { outlet_id?: string | null; outlet_name?: string | null; address?: string | null; region_name?: string | null; service_code?: string | null; history?: unknown[] } & Record<string, unknown>;
+    type Place = { outlet_id?: string | null; outlet_name?: string | null; address?: string | null; region_name?: string | null; service_code?: string | null; outlet_pending?: boolean; history?: unknown[] } & Record<string, unknown>;
     const pickup = { ...(order.pickupSnapshot as Place & { additional?: Place[]; picked_stops?: number; route_plan?: RoutePlan }) };
     const destination = { ...(order.destinationSnapshot as Place & { additional?: Place[] }) };
     const holder = input.target === 'PICKUP' ? pickup : destination;
@@ -624,7 +629,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       throw new AppError(422, 'PLACE_ALREADY_PICKED', 'Pesanan di tempat ini sudah diambil, jadi tempat tidak bisa diganti.');
     }
     const outletPlace = input.target === 'PICKUP' && ['ED_FOOD', 'ED_SHOP'].includes(place.service_code ?? serviceCode);
-    if (outletPlace !== (OUTLET_CHANGE_REASONS as readonly string[]).includes(input.reason)) throw new AppError(422, 'VALIDATION_ERROR', outletPlace ? 'Pilih alasan outlet: Tutup, Menu Habis, atau Tidak Ditemukan.' : 'Pilih alasan alamat: Pelanggan Minta Pindah, Alamat Tidak Ditemukan, atau Tidak Ada Orang.');
+    const isSetting = input.reason === 'OUTLET_DITETAPKAN';
+    if (isSetting) {
+      if (!setting || !outletPlace || input.place_index !== 0 || !place.outlet_pending) throw new AppError(422, 'OUTLET_NOT_PENDING', 'Order ini tidak sedang menunggu outlet.');
+    } else if (by.type === 'DRIVER' && place.outlet_pending) throw new AppError(422, 'OUTLET_PENDING', 'Outlet belum ditetapkan. Pakai Tetapkan Outlet.');
+    else if (outletPlace !== (OUTLET_CHANGE_REASONS as readonly string[]).includes(input.reason as PlaceChangeInput['reason'])) throw new AppError(422, 'VALIDATION_ERROR', outletPlace ? 'Pilih alasan outlet: Tutup, Menu Habis, atau Tidak Ditemukan.' : 'Pilih alasan alamat: Pelanggan Minta Pindah, Alamat Tidak Ditemukan, atau Tidak Ada Orang.');
     const before = { outlet_name: place.outlet_name ?? null, address: place.address ?? null, region_name: place.region_name ?? null };
     const evidence = await insertOrderImage(tx, uploaded, order.id, by.userId, requestId);
     const record = { ...before, reason: input.reason, asset_id: evidence, at: now.toISOString(), by: by.type };
@@ -648,10 +657,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       plan = { order: plan.order.map(shift).filter((key): key is string => key !== null), links };
       holder.removed_places = [...((holder.removed_places as unknown[] | undefined) ?? []), record];
     } else {
-      const next: Place = { ...place, outlet_id: null, ...(input.outlet_name !== undefined || outletPlace ? { outlet_name: input.outlet_name ?? null } : {}), address: input.address!, ...(input.region_name ? { region_name: input.region_name } : {}), history: [...(place.history ?? []), record] };
-      if (input.place_index === 0) Object.assign(holder, next);
+      const next: Place = isSetting && setting
+        ? { ...place, outlet_id: setting.outlet_id, outlet_name: setting.outlet_name, address: setting.address, region_name: setting.region_name, latitude: setting.latitude, longitude: setting.longitude, outlet_set_at: now.toISOString(), history: [...(place.history ?? []), record] }
+        : { ...place, outlet_id: null, ...(input.outlet_name !== undefined || outletPlace ? { outlet_name: input.outlet_name ?? null } : {}), address: input.address!, ...(input.region_name ? { region_name: input.region_name } : {}), history: [...(place.history ?? []), record] };
+      delete next.outlet_pending;
+      if (input.place_index === 0) { Object.assign(holder, next); delete (holder as Place).outlet_pending; }
       else holder.additional = holder.additional!.map((item, at) => (at === input.place_index - 1 ? next : item));
-      if (input.region_name) regions[letter + input.place_index] = input.region_name;
+      if (isSetting && setting) regions[letter + input.place_index] = setting.region_name;
+      else if (input.region_name) regions[letter + input.place_index] = input.region_name;
     }
     // The purchase entered for the old outlet goes with it; the new outlet's purchase is entered at Pesanan Diambil.
     if (input.target === 'PICKUP' && before.outlet_name) {
@@ -665,10 +678,27 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const priced = await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, ...(Object.keys(regions).length ? { regions } : {}) }, by, requestId, now);
     const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
     const eventType = input.remove ? 'order.place_removed' : 'order.place_changed';
+    const shown = isSetting && setting ? { outlet_name: setting.outlet_name, address: setting.address, region_name: setting.region_name } : { outlet_name: input.outlet_name ?? null, address: input.address ?? null, region_name: input.region_name ?? before.region_name };
+    // Outlet Menyusul: an ongkir that rises above the limit waits for Admin OPS before the driver may go on; a rise tells the customer on WhatsApp.
+    let outletDelta: number | null = null;
+    if (isSetting && setting) {
+      outletDelta = (after?.deliveryFeeAmount ?? order.deliveryFeeAmount) - order.deliveryFeeAmount;
+      const waits = outletDelta > OUTLET_PRICE_LIMIT;
+      const [fresh] = await tx.select({ pickupSnapshot: orders.pickupSnapshot }).from(orders).where(eq(orders.id, order.id));
+      await tx.update(orders).set({ pickupSnapshot: { ...(fresh?.pickupSnapshot as Record<string, unknown>), outlet_approval: { status: waits ? 'PENDING' : 'APPROVED', delta: outletDelta, at: now.toISOString() } } }).where(eq(orders.id, order.id));
+      if (waits) {
+        await queueAdminNotice(tx, {
+          permission: 'orders.correct', template: 'ADMIN_OUTLET_APPROVAL', pushTitle: 'Outlet Menunggu Persetujuan', pushBody: 'Order ' + order.orderCode + ': ongkir naik ' + outletDelta + ' setelah outlet ditetapkan.',
+          path: '/order?q=' + encodeURIComponent(order.orderCode), dedupeKey: 'outlet-approval:' + order.id + ':' + now.getTime(), entityType: 'order', entityId: order.id,
+          values: { kode_order: order.orderCode, outlet: setting.outlet_name, region: setting.region_name, selisih: 'Rp' + outletDelta.toLocaleString('id-ID') },
+        });
+      }
+      if (outletDelta > 0) await queueOutletPriceRise(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order.id, orderCode: order.orderCode, customerName: order.customerNameSnapshot, customerWhatsapp: order.customerWhatsappSnapshot }, { outlet: setting.outlet_name, from: order.deliveryFeeAmount, to: after?.deliveryFeeAmount ?? order.deliveryFeeAmount, waiting: waits });
+    }
     // N19 (audit 28 Nov): a driver's own region choice re-prices the order, so a changed region is marked "Perlu Dicek" with the price difference.
-    if (by.type === 'DRIVER' && !input.remove && input.region_name && input.region_name !== before.region_name) await raiseFraudFlag(tx, { kind: 'PICKUP_REGION_CHANGED', requestId, actorId: by.userId, entityType: 'order', entityId: order.id, driverId: order.assignedDriverId, details: { order_code: order.orderCode, target: input.target, place_index: input.place_index, before: before.region_name, after: input.region_name, total_before: order.totalAmount, total_after: after?.totalAmount ?? null } });
-    await tx.insert(orderEvents).values({ orderId: order.id, eventType, fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { note: (input.remove ? 'Hapus Tempat' : 'Ganti Tempat') + ' (' + PLACE_CHANGE_LABEL[input.reason] + '): ' + (before.outlet_name ?? before.address ?? '-') + (input.remove ? '' : ' → ' + (input.outlet_name ?? input.address ?? '-')), target: input.target, place_index: input.place_index, reason: input.reason, reason_label: PLACE_CHANGE_LABEL[input.reason], asset_id: evidence, before, after: input.remove ? null : { outlet_name: input.outlet_name ?? null, address: input.address ?? null, region_name: input.region_name ?? before.region_name }, total_before: order.totalAmount, total_after: after?.totalAmount ?? null } });
-    await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: eventType, entityType: 'order', entityId: order.id, before: { ...before, total_amount: order.totalAmount }, after: { reason: input.reason, remove: Boolean(input.remove), outlet_name: input.outlet_name ?? null, address: input.address ?? null, region_name: input.region_name ?? null, total_amount: after?.totalAmount ?? null } });
+    if (by.type === 'DRIVER' && !isSetting && !input.remove && input.region_name && input.region_name !== before.region_name) await raiseFraudFlag(tx, { kind: 'PICKUP_REGION_CHANGED', requestId, actorId: by.userId, entityType: 'order', entityId: order.id, driverId: order.assignedDriverId, details: { order_code: order.orderCode, target: input.target, place_index: input.place_index, before: before.region_name, after: input.region_name, total_before: order.totalAmount, total_after: after?.totalAmount ?? null } });
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType, fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { note: (input.remove ? 'Hapus Tempat' : isSetting ? 'Tetapkan Outlet' : 'Ganti Tempat') + ' (' + PLACE_CHANGE_LABEL[input.reason] + '): ' + (before.outlet_name ?? before.address ?? '-') + (input.remove ? '' : ' → ' + (shown.outlet_name ?? shown.address ?? '-')), target: input.target, place_index: input.place_index, reason: input.reason, reason_label: PLACE_CHANGE_LABEL[input.reason], asset_id: evidence, before, after: input.remove ? null : shown, total_before: order.totalAmount, total_after: after?.totalAmount ?? null, ...(outletDelta !== null ? { outlet_set: true, delivery_fee_delta: outletDelta, outlet_id: setting?.outlet_id ?? null } : {}) } });
+    await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: eventType, entityType: 'order', entityId: order.id, before: { ...before, total_amount: order.totalAmount }, after: { reason: input.reason, remove: Boolean(input.remove), outlet_name: shown.outlet_name, address: shown.address, region_name: input.region_name ?? (isSetting ? shown.region_name : null), total_amount: after?.totalAmount ?? null } });
     return { order_id: order.id, total_amount: after?.totalAmount ?? order.totalAmount, delivery_fee: after?.deliveryFeeAmount ?? order.deliveryFeeAmount, route: priced.view };
   }
 
@@ -944,7 +974,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           [outlet] = await tx.select().from(outlets).where(and(eq(outlets.id, input.pickup.outlet_id), eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
           if (!outlet) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'pickup.outlet_id', code: 'invalid_enum_value' }]);
         }
-        const pickupAddress = input.pickup.address ?? outlet?.address ?? '';
+        const pickupAddress = input.pickup.outlet_pending ? OUTLET_PENDING_ADDRESS : input.pickup.address ?? outlet?.address ?? '';
         const pickupRegion = input.pickup.region_name ?? outlet?.regionName ?? undefined;
         if (input.tariff_type === 'NO_LAMKOT' && !pickupRegion) throw new AppError(400, 'VALIDATION_ERROR', 'Region asal wajib untuk tarif NO LAMKOT.', [{ field: 'pickup.region_name', code: 'too_small' }]);
         const productLines = await priceItems(tx, input.items);
@@ -1005,7 +1035,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: driver.areaId, source: 'DRIVER_SELF_INPUT', status: 'ASSIGNED', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
           assignedDriverId: driver.id, customerNameSnapshot: selectedCustomer.name, customerWhatsappSnapshot: selectedCustomer.whatsapp, partiesSnapshot,
-          pickupSnapshot: { ...(input.pickup.service_code ? { service_code: input.pickup.service_code } : {}), address: pickupAddress, region_name: pickupRegion ?? null, notes: input.pickup.notes ?? null, ...(input.pickup.outlet_name || outlet ? { outlet_name: input.pickup.outlet_name ?? outlet?.name } : {}), ...(input.pickup.purchase_amount ? { purchase_amount: input.pickup.purchase_amount } : {}), ...(input.pickup.quantity ? { quantity: input.pickup.quantity } : {}),
+          pickupSnapshot: { ...(input.pickup.service_code ? { service_code: input.pickup.service_code } : {}), address: pickupAddress, region_name: pickupRegion ?? null, ...(input.pickup.outlet_pending ? { outlet_pending: true, search_region: pickupRegion ?? null } : {}), notes: input.pickup.notes ?? null, ...(input.pickup.outlet_name || outlet ? { outlet_name: input.pickup.outlet_name ?? outlet?.name } : {}), ...(input.pickup.purchase_amount ? { purchase_amount: input.pickup.purchase_amount } : {}), ...(input.pickup.quantity ? { quantity: input.pickup.quantity } : {}),
             ...(input.extra_pickups.length ? { additional: input.extra_pickups.map((stop, index) => ({ service_code: stop.service_code ?? null, outlet_id: stop.outlet_id ?? null, outlet_name: stop.outlet_name ?? null, address: stop.address, region_name: stop.region_name ?? null, purchase_amount: stop.purchase_amount ?? 0, quantity: stop.quantity ?? 0, stop_amount: pickupStopAmounts[index] ?? 0 })) } : {}), ...(outlet ? { outlet_id: outlet.id, outlet_name: outlet.name, latitude: outlet.latitude === null ? null : Number(outlet.latitude), longitude: outlet.longitude === null ? null : Number(outlet.longitude) } : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.destination.quantity ? { quantity: input.destination.quantity } : {}),
             ...(input.extra_destinations.length ? { additional: input.extra_destinations.map((place, index) => ({ address: place.address, region_name: place.region_name, recipient_name: place.recipient_name ?? null, recipient_whatsapp: place.recipient_whatsapp ?? null, quantity: place.quantity ?? 0, stop_amount: destinationStopAmounts[index] ?? 0 })) } : {}) },
@@ -1659,6 +1689,72 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return result;
     },
 
+    /**
+     * Tetapkan Outlet (Cak Ed, 29 Nov 2026, Outlet Menyusul): the driver found the outlet the customer left to them. The outlet comes from the master
+     * (a new one is saved first with /driver/outlets/resolve), the phone must stand at it, and a camera photo is the proof. The order is then priced from
+     * the outlet's region like any outlet; a rise above Rp20.000 waits for Admin OPS, anything else lets the driver go on.
+     */
+    async setOutlet(principal: Principal, orderId: string, input: OutletSetInput, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const uploaded = await uploadOrderImage(input.photo, 'photo');
+      const result = await db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if (!outletPending(order.pickupSnapshot)) throw new AppError(422, 'OUTLET_NOT_PENDING', 'Order ini tidak sedang menunggu outlet.');
+        if (order.status !== 'GOING_TO_PICKUP') throw new AppError(422, 'ORDER_INVALID_STATE', 'Tekan Mulai Mencari Outlet dulu sebelum menetapkan outlet.', { current_status: order.status });
+        const [outlet] = await tx.select().from(outlets).where(and(eq(outlets.id, input.outlet_id), eq(outlets.areaId, order.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
+        if (!outlet) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'outlet_id', code: 'invalid_enum_value' }]);
+        const region = outlet.regionName ?? input.region_name;
+        if (!region) throw new AppError(400, 'VALIDATION_ERROR', 'Region outlet wajib diisi.', [{ field: 'region_name', code: 'too_small' }]);
+        const tolerance = Math.min(input.accuracy_m ?? 0, OUTLET_SET_RADIUS_METERS);
+        let distance: number | null = null;
+        if (outlet.latitude !== null && outlet.longitude !== null) {
+          distance = Math.round(distanceMeters({ lat: input.latitude, lng: input.longitude }, { lat: Number(outlet.latitude), lng: Number(outlet.longitude) }));
+          if (distance > OUTLET_SET_RADIUS_METERS + tolerance) throw new AppError(422, 'OUTLET_TOO_FAR', 'Posisi Anda ' + distance + ' m dari titik outlet. Tetapkan outlet saat sudah berada di depan outlet.', { distance_m: distance, radius_m: OUTLET_SET_RADIUS_METERS });
+        } else {
+          // An outlet without a point takes the driver's position as its point (Cak Ed: outlet baru memakai titik GPS driver); Admin OPS sees who set it.
+          if ((input.accuracy_m ?? 0) > 100) throw new AppError(422, 'GPS_NOT_ACCURATE', 'Akurasi GPS terlalu rendah (di atas 100 m). Pindah ke tempat terbuka lalu coba lagi.', { accuracy_m: input.accuracy_m });
+          await tx.update(outlets).set({ latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), ...(!outlet.regionName ? { regionName: region } : {}), updatedAt: new Date() }).where(eq(outlets.id, outlet.id));
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.point_set_by_driver', entityType: 'outlet', entityId: outlet.id, after: { latitude: input.latitude, longitude: input.longitude, accuracy_m: input.accuracy_m ?? null, order_id: order.id, driver_id: driver.id } });
+        }
+        const setting: OutletSetting = { outlet_id: outlet.id, outlet_name: outlet.name, address: outlet.address && outlet.address !== '-' ? outlet.address : outlet.name + ', ' + region, region_name: region, latitude: Number(outlet.latitude ?? input.latitude), longitude: Number(outlet.longitude ?? input.longitude) };
+        const changed = await changePlace(tx, order, { target: 'PICKUP', place_index: 0, reason: 'OUTLET_DITETAPKAN', photo: input.photo }, uploaded, { userId: actor.user.id, type: 'DRIVER' }, requestId, new Date(), setting);
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.outlet_located', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: new Date(), metadata: { outlet_id: outlet.id, latitude: input.latitude, longitude: input.longitude, accuracy_m: input.accuracy_m ?? null, distance_m: distance } });
+        return changed;
+      });
+      emit('orders', [keys.order(orderId), keys.driver(driver.id), keys.staff]);
+      return result;
+    },
+
+    /** Admin OPS, HRD or Owner answers an outlet whose ongkir rose above the limit: approving lets the driver go on, rejecting sends the order back to searching at the search region's price. */
+    async answerOutlet(principal: Principal, orderId: string, input: { approve: boolean; note?: string | undefined }, requestId: string) {
+      const result = await db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        if (!outletAwaitingApproval(order.pickupSnapshot)) throw new AppError(422, 'OUTLET_NOT_AWAITING', 'Order ini tidak menunggu persetujuan outlet.');
+        const now = new Date();
+        const pickup = { ...(order.pickupSnapshot as Record<string, unknown> & { outlet_approval?: { delta: number }; route_plan?: RoutePlan; search_region?: string | null; history?: unknown[] }) };
+        const delta = pickup.outlet_approval?.delta ?? 0;
+        if (input.approve) {
+          await tx.update(orders).set({ pickupSnapshot: { ...pickup, outlet_approval: { status: 'APPROVED', delta, at: now.toISOString(), by: actor.user.id, note: input.note ?? null } }, updatedAt: now }).where(eq(orders.id, order.id));
+        } else {
+          const searchRegion = pickup.search_region ?? (pickup as { region_name?: string | null }).region_name ?? null;
+          const record = { outlet_name: (pickup as { outlet_name?: string | null }).outlet_name ?? null, address: (pickup as { address?: string }).address ?? null, region_name: (pickup as { region_name?: string | null }).region_name ?? null, reason: 'OUTLET_DITOLAK', at: now.toISOString(), by: 'ADMIN' };
+          const back = { ...pickup, outlet_id: null, outlet_name: null, address: OUTLET_PENDING_ADDRESS, region_name: searchRegion, latitude: null, longitude: null, outlet_pending: true, search_started_at: now.toISOString(), outlet_approval: { status: 'REJECTED', delta, at: now.toISOString(), by: actor.user.id, note: input.note ?? null }, history: [...(pickup.history ?? []), record] };
+          const destination = order.destinationSnapshot as PlanDestination;
+          const plan = normalizePlan(pickup.route_plan, stopKeys(back as unknown as PlanPickup, destination));
+          const changed = { ...order, pickupSnapshot: { ...back, route_plan: plan } };
+          await tx.update(orders).set({ pickupSnapshot: changed.pickupSnapshot, updatedAt: now }).where(eq(orders.id, order.id));
+          await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, ...(searchRegion ? { regions: { P0: searchRegion } } : {}) }, { userId: actor.user.id, type: 'ADMIN' }, requestId, now);
+        }
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: input.approve ? 'order.outlet_approved' : 'order.outlet_rejected', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { note: (input.approve ? 'Outlet disetujui' : 'Outlet ditolak, driver kembali mencari') + (input.note ? ': ' + input.note : ''), delivery_fee_delta: delta } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.approve ? 'order.outlet_approved' : 'order.outlet_rejected', entityType: 'order', entityId: order.id, after: { delta, note: input.note ?? null } });
+        return { order_id: order.id, approved: input.approve };
+      });
+      emit('orders', [keys.order(orderId), keys.staff]);
+      return result;
+    },
+
     async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploaded = input.evidence_photo ? await uploadOrderImage(input.evidence_photo, 'evidence_photo') : null;
@@ -1671,6 +1767,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (!expected || input.progress_type !== expected) {
           throw new AppError(422, 'ORDER_INVALID_STATE', expected ? 'Tahap berikutnya harus ' + expected + '.' : 'Order sudah berada pada status akhir.', { current_status: order.status, allowed_actions: expected ? [expected] : [] });
         }
+        // Outlet Menyusul (Cak Ed, 29 Nov 2026): while the outlet is not set, or waits for Admin OPS, the driver can only search.
+        if (input.progress_type !== 'GOING_TO_PICKUP' && outletPending(order.pickupSnapshot)) throw new AppError(422, 'OUTLET_PENDING', 'Tetapkan outlet dulu sebelum melanjutkan progress.', { current_status: order.status });
+        if (outletAwaitingApproval(order.pickupSnapshot)) throw new AppError(422, 'OUTLET_APPROVAL_PENDING', 'Outlet menunggu persetujuan Admin OPS karena ongkir naik. Tunggu atau hubungi Admin.', { current_status: order.status });
         // Jeda antar progress (Cak Ed, 22 Nov 2026): the length is never shown to the driver, only the appeal. A step saved on the phone
         // without signal is exempt: its real time is only known on the phone and the queue sends the steps back to back.
         if (!input.queued) {
@@ -1684,7 +1783,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const doneBeforeStop = (order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0;
         const multiStop = pickupStops(order.pickupSnapshot as PickupSnapshot) > 1 && ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP'].includes(input.progress_type);
         // Every PICKED_UP counts one outlet as picked up; the next step is the next outlet until all are done (Owner, 6 Okt 2026).
-        const pickupNext = input.progress_type === 'PICKED_UP' ? { ...(order.pickupSnapshot as Record<string, unknown>), picked_stops: ((order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0) + 1 } : null;
+        const pickupNext = input.progress_type === 'PICKED_UP' ? { ...(order.pickupSnapshot as Record<string, unknown>), picked_stops: ((order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0) + 1 }
+          : input.progress_type === 'GOING_TO_PICKUP' && outletPending(order.pickupSnapshot) ? { ...(order.pickupSnapshot as Record<string, unknown>), search_started_at: now.toISOString() } : null;
         const [updated] = await tx.update(orders).set({ status: input.progress_type, stateVersion: order.stateVersion + 1, updatedAt: now, ...(completed ? { completedAt: now } : {}), ...(pickupNext ? { pickupSnapshot: pickupNext } : {}) }).where(eq(orders.id, order.id)).returning();
         emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
         if (completed) emit('cue_order_completed', [keys.driver(order.assignedDriverId ?? ''), keys.staff]);

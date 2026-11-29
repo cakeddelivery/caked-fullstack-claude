@@ -81,6 +81,20 @@ export async function queueDriverAssigned(store: Store, context: { tokenSecret: 
   });
 }
 
+/** Outlet Menyusul (Cak Ed, 29 Nov 2026): the outlet the driver found raised the ongkir, so the customer is told and can read the new invoice. */
+export async function queueOutletPriceRise(store: Store, context: { tokenSecret: string; baseUrl: string }, order: { id: string; orderCode: string; customerName: string; customerWhatsapp: string }, change: { outlet: string; from: number; to: number; waiting: boolean }): Promise<void> {
+  if (!(await customerNotificationsOn(store))) return;
+  const url = await portalUrlFor(store, context, order.id);
+  if (!url) return;
+  const money = (value: number) => 'Rp' + value.toLocaleString('id-ID');
+  const body = await renderMessage(store, 'ORDER_OUTLET_PRICE_RISE', { nama: order.customerName, kode_order: order.orderCode, outlet: change.outlet, dari: money(change.from), menjadi: money(change.to), keterangan: change.waiting ? 'Perubahan ini sedang diperiksa admin kami.' : '', link: url, usaha: await businessName(store) });
+  await notify(store, { type: 'ORDER', id: order.id, phone: order.customerWhatsapp }, {
+    kind: 'ORDER_OUTLET_PRICE_RISE', dedupeKey: 'outlet-price:' + order.id + ':' + change.to, whatsappBody: body,
+    pushTitle: 'Ongkir Pesanan Berubah', pushBody: 'Pesanan ' + order.orderCode + ': outlet ' + change.outlet + ' ditetapkan, ongkir menjadi ' + money(change.to) + '.', pushUrl: url,
+    entityType: 'order', entityId: order.id, ttlHours: 24,
+  });
+}
+
 /** Admin-portal address for deep links in admin messages (same host the admin signs in on; falls back to the main origin). */
 /** The address sent to admins for a top-up or claim: a page whose link preview shows the proof of transfer, then forwards to that submission (see app.ts, /keuangan/top-up/:id). */
 export function proofLink(kind: 'top-up' | 'klaim', id: string): string { return adminBase() + '/keuangan/' + kind + '/' + id; }
