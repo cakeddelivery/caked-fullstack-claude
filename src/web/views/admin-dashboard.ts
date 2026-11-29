@@ -321,11 +321,15 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       // ---- Collapsed-by-default sections (Owner, 12 Okt 2026: Dashboard mobile was one long scroll of up to
       // 13 stacked cards; grouped into the same hub pattern already used for Keuangan/Laporan/Master Data). ----
       const sections: HubSection[] = [
-        { id: 'live', label: 'Operasional Langsung', group: 'Ringkasan', icon: 'radar', badge: () => alerts.length, render: (panel) => { renderLiveSection(panel); } },
-        // Owner, 20 Okt 2026: the former Dashboard Operasional and Live Tracking pages now live in this group.
+        // Cak Ed, 29 Nov 2026: Operasional Langsung and Dashboard Operasional were nearly the same; one tab "Ringkasan" holds both (old ?tab=ops links still open it).
+        { id: 'live', label: 'Ringkasan', group: 'Ringkasan', icon: 'radar', aliases: ['ops'], badge: () => alerts.length, render: (panel) => {
+          const liveHost = h('div', { class: 'ce-stack' });
+          mount(panel, liveHost);
+          renderLiveSection(liveHost);
+          if (can('operations.read')) { const opsHost = h('div', { class: 'ce-stack' }); panel.append(opsHost); renderAdminOperations(opsHost, app, navigate); }
+        } },
         ...(can('operations.read') ? [
-          { id: 'ops', label: 'Dashboard Operasional', group: 'Ringkasan', icon: 'gauge' as const, render: (panel: HTMLElement) => { renderAdminOperations(panel, app, navigate); } },
-          { id: 'tracking', label: 'Live Tracking', group: 'Ringkasan', icon: 'radar' as const, render: (panel: HTMLElement) => { renderAdminLive(panel, app); } },
+          { id: 'tracking', label: 'Peta Live', group: 'Ringkasan', icon: 'radar' as const, render: (panel: HTMLElement) => { renderAdminLive(panel, app); } },
         ] : []),
         { id: 'orders', label: 'Order & Antrean', group: 'Order', icon: 'package', render: (panel) => { renderOrdersSection(panel); } },
         { id: 'charts', label: 'Grafik & Analitik', group: 'Analitik', icon: 'chart', render: (panel) => { renderChartsSection(panel); } },

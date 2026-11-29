@@ -125,13 +125,13 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   const form = h('form', { class: 'ce-form', novalidate: true },
     card('Layanan', [service.root]),
     card('Alamat Tujuan', [destination.root, tariff.root, originBlock, routeBlock]),
-    card('Detail Barang & Charge Khusus', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-two' }, count.root, unit.root), itemCount.root, dimensions, rain.root, roundTrip.root)),
+    card('Detail Barang & Charge Khusus', h('div', { class: 'ce-stack ce-ship-grid' }, h('div', { class: 'ce-two' }, count.root, unit.root), itemCount.root, dimensions, rain.root, roundTrip.root)),
   );
   routeBlock.hidden = true;
   dimensions.hidden = true;
   itemCount.root.hidden = true;
 
-  mount(host, h('div', { class: 'ce-stack' },
+  mount(host, h('div', { class: 'ce-stack ce-shipcheck' },
     pageHead('Cek Ongkir', 'Hitung Ongkir Dan Charge Tanpa Membuat Order.', button('Hapus Isian', { variant: 'ghost', icon: 'refresh', onClick: () => { destination.input.value = ''; origin.input.value = ''; count.input.value = ''; scheduleCheck(); } })),
     h('div', { class: 'ce-shipping-split' },
       h('div', { class: 'ce-shipping-form-col' }, form),
