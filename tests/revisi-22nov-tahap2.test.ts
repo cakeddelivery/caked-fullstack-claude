@@ -26,8 +26,8 @@ describe('Revisi 22 Nov tahap 2: rain from 15-minute data', () => {
     const reading = rainFromMinutely15(body([['2026-11-22T16:45', 0], ['2026-11-22T17:00', 0.2], ['2026-11-22T17:15', 3]]), now);
     expect(reading).toEqual({ available: true, mm: 0.2, mm_per_hour: 0.8, raining: true });
   });
-  it('calls a drizzle under 0,5 mm per hour not raining, and old or broken data unavailable', () => {
-    expect(rainFromMinutely15(body([['2026-11-22T17:00', 0.1]]), now)).toMatchObject({ available: true, mm_per_hour: 0.4, raining: false });
+  it('calls a drizzle under 0,1 mm per hour not raining, and old or broken data unavailable', () => {
+    expect(rainFromMinutely15(body([['2026-11-22T17:00', 0.02]]), now)).toMatchObject({ available: true, mm_per_hour: 0.08, raining: false });
     expect(rainFromMinutely15(body([['2026-11-22T15:45', 2]]), now)).toEqual({ available: false });
     expect(rainFromMinutely15({ current: { precipitation: 2 } }, now)).toEqual({ available: false });
   });

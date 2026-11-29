@@ -1,9 +1,9 @@
 /**
  * Charge hujan from weather data (Cak Ed, 16 Nov 2026, poin 16; revised 22 Nov 2026): rain counts when the free Open-Meteo service
- * reports rain at the driver's position at a rate of at least 0,5 mm per hour, read from its newest finished 15-minute slot (the
+ * reports rain at the driver's position at a rate of at least 0,1 mm per hour (Cak Ed, 29 Nov 2026: lowered from 0,5), read from its newest finished 15-minute slot (the
  * finest step the service has). The reading is a recommendation; the driver may also switch the charge on by hand with a camera photo.
  */
-export const RAIN_THRESHOLD_MM = 0.5;
+export const RAIN_THRESHOLD_MM = 0.1;
 /** Minutes in one Open-Meteo `minutely_15` slot. */
 export const RAIN_SLOT_MINUTES = 15;
 
