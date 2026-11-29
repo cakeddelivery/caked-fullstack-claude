@@ -105,10 +105,10 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       : h('p', { class: 'ce-muted' }, 'Belum Ada Informasi Dari Admin.') });
   }
 
-  async function setStatus(target: 'ON_BID' | 'BREAK' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {
+  async function setStatus(target: 'ON_BID' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {
     await withBusy(trigger, async () => {
       await post('driver/status', { bid_status: target });
-      toast(target === 'ON_BID' ? ON_BID_MESSAGE : target === 'BREAK' ? 'Status BREAK. Selamat Beristirahat.' : 'Status OFF BID.', 'success');
+      toast(target === 'ON_BID' ? ON_BID_MESSAGE : 'Status OFF BID.', 'success');
       await load();
     }, (error) => {
       toast(error.message, 'error');
@@ -116,13 +116,12 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     });
   }
 
-  function openOffBreakSheet(): void {
+  function openOffSheet(): void {
     const sheet = openDialog({
-      title: 'Mau OFF BID Atau Break Dulu?', variant: 'sheet',
+      title: 'Mau OFF BID?', variant: 'sheet',
       body: [
-        h('p', { class: 'ce-muted' }, 'Kalau Hanya Istirahat Sejenak, Pilih Break. Status Anda Tetap Tercatat Dan Tidak Dihitung Sebagai ON BID.'),
-        button([h('strong', null, 'OFF BID'), h('small', null, 'Akhiri Sesi Kerja Hari Ini')], { variant: 'primary', icon: 'power', full: true, onClick: (_event, target) => { void setStatus('OFF_BID', target).then(() => sheet.close()); } }),
-        button([h('strong', null, 'Break (Istirahat Sejenak)'), h('small', null, 'Status Menjadi BREAK')], { icon: 'coffee', full: true, onClick: (_event, target) => { void setStatus('BREAK', target).then(() => sheet.close()); } }),
+        h('p', { class: 'ce-muted' }, 'Status OFF BID Tidak Menerima Order. Hari Ini Anda Masih Bisa ON BID Lagi Kapan Saja.'),
+        button([h('strong', null, 'OFF BID'), h('small', null, 'Berhenti Menerima Order')], { variant: 'primary', icon: 'power', full: true, onClick: (_event, target) => { void setStatus('OFF_BID', target).then(() => sheet.close()); } }),
         button('Batal / Tetap ON BID', { variant: 'ghost', full: true, onClick: () => sheet.close() }),
       ],
     });
@@ -151,7 +150,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
           void setStatus('ON_BID', control);
         });
       } else if (driver.bid_status === 'BREAK') void ensureDevicePermissions().then((ready) => { if (ready) void setStatus('ON_BID', control); });
-      else openOffBreakSheet();
+      else openOffSheet();
     }
 
     // Owner, 27 Okt 2026: saldo and rating are compact icon + number buttons beside the bell; the bell opens the information list.

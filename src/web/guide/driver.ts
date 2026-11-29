@@ -51,7 +51,7 @@ export const driverGuide: Guide = {
           'Lonceng: Informasi dari Admin. Titik merah berarti ada yang belum dibaca. Ketuk satu informasi untuk membukanya dan menandainya sudah dibaca.',
         ] },
         { kind: 'list', title: 'Kartu-kartu', items: [
-          'Status: tulisan ON BID, BREAK, atau OFF BID dengan saklar. Penjelasan lengkap ada di bab Status Dan Absen.',
+          'Status: tulisan ON BID atau OFF BID dengan saklar. Penjelasan lengkap ada di bab Status Dan Absen.',
           'Peringatan saldo: muncul bila saldo di bawah batas. Bila saldo kurang dari saldo minimal ON BID, ON BID tidak bisa dinyalakan sampai top-up diverifikasi.',
           'Order Aktif: order yang sedang Anda kerjakan beserta pelanggan, alamat antar, dan total. Ketuk Lanjutkan Order untuk membuka. Bila ada beberapa order aktif, ketuk Lihat Semua Order Aktif.',
           'Menunggu Sinkron: order yang tersimpan di HP karena tidak ada sinyal dan belum terkirim.',
@@ -72,21 +72,20 @@ export const driverGuide: Guide = {
       ],
     },
     {
-      id: 'status-absen', title: 'Status Dan Absen', summary: 'ON BID, BREAK, OFF BID, absen masuk berjaket, dan lokasi.', routes: [], checked: '2026-11-15',
-      features: ['Saklar ON BID', 'Saldo minimal ON BID', 'Absen masuk wajib sebelum ON BID', 'Foto selfie berjaket dan deteksi jaket', 'Cek lokasi terhadap area kerja', 'Catatan lokasi', 'Lembar Mau OFF BID Atau Break Dulu', 'BREAK dan OFF BID', 'Lokasi dibagikan ke admin', 'Foto dari kamera perangkat bila kamera tidak terbuka'],
+      id: 'status-absen', title: 'Status Dan Absen', summary: 'ON BID, OFF BID, absen masuk berjaket, dan lokasi.', routes: [], checked: '2026-11-15',
+      features: ['Saklar ON BID', 'Saldo minimal ON BID', 'Absen masuk wajib sebelum ON BID', 'Foto selfie berjaket dan deteksi jaket', 'Cek lokasi terhadap area kerja', 'Catatan lokasi', 'Lembar Mau OFF BID', 'ON BID lagi di hari yang sama', 'Lokasi dibagikan ke admin', 'Foto dari kamera perangkat bila kamera tidak terbuka'],
       blocks: [
-        { kind: 'p', text: 'Order hanya datang saat status Anda ON BID. Ada tiga status: ON BID (siap menerima order), BREAK (istirahat sejenak), dan OFF BID (tidak bekerja).' },
+        { kind: 'p', text: 'Order hanya datang saat status Anda ON BID. Ada dua status: ON BID (siap menerima order) dan OFF BID (tidak menerima order). Setelah OFF BID, Anda boleh ON BID lagi di hari yang sama.' },
         { kind: 'demo', id: 'on-bid' },
         { kind: 'steps', title: 'Menyalakan ON BID', items: [
           'Buka Beranda, ketuk saklar di kartu Status.',
           'Bila Anda belum absen masuk hari ini, lembar Absen Masuk terbuka lebih dulu. Ketuk Ambil Foto, arahkan wajah ke kamera depan, lalu Kirim Absen Masuk.',
           'Setelah absen tercatat, ON BID menyala otomatis dan muncul pesan sukses.',
-          'Dari BREAK, cukup ketuk saklar lagi untuk kembali ON BID tanpa absen ulang.',
+          'Setelah OFF BID di hari yang sama, ketuk saklar lagi untuk ON BID kembali tanpa absen masuk ulang. Bila status mati karena saldo di bawah minimal, top-up dulu.',
         ] },
-        { kind: 'steps', title: 'Istirahat atau berhenti bekerja', items: [
-          'Saat ON BID, ketuk saklar. Lembar "Mau OFF BID Atau Break Dulu?" muncul.',
-          'Pilih Break (Istirahat Sejenak) bila hanya rehat. Status menjadi BREAK dan tidak dihitung sebagai ON BID.',
-          'Pilih OFF BID bila mengakhiri sesi kerja hari ini.',
+        { kind: 'steps', title: 'Berhenti menerima order', items: [
+          'Saat ON BID, ketuk saklar. Lembar "Mau OFF BID?" muncul.',
+          'Pilih OFF BID bila ingin berhenti menerima order. Anda masih bisa ON BID lagi hari ini.',
           'Pilih Batal / Tetap ON BID bila tidak jadi.',
         ] },
         { kind: 'list', title: 'Tentang foto absen', items: [
@@ -96,15 +95,15 @@ export const driverGuide: Guide = {
           'Lokasi dicek terhadap area kerja. Tertulis "Dalam Jangkauan" atau "Di Luar Jangkauan" beserta jarak dan akurasi. Bila area kerja Anda memakai batas lokasi, tombol kirim baru aktif setelah lokasi terbaca.',
           'Catatan Lokasi bersifat opsional.',
         ] },
-        { kind: 'note', tone: 'info', title: 'Lokasi dibagikan ke admin', text: 'Saat ON BID atau BREAK dan aplikasi terbuka di depan, posisi Anda dikirim berkala ke admin operasional. Saat OFF BID tidak ada pengiriman. Layar mati atau aplikasi ditutup berarti posisi tidak terkirim.' },
+        { kind: 'note', tone: 'info', title: 'Lokasi dibagikan ke admin', text: 'Saat ON BID dan aplikasi terbuka di depan, posisi Anda dikirim berkala ke admin operasional. Saat OFF BID tidak ada pengiriman. Layar mati atau aplikasi ditutup berarti posisi tidak terkirim.' },
         { kind: 'note', tone: 'warn', title: 'ON BID tidak bisa menyala', text: 'Bila saldo di bawah saldo minimal ON BID, muncul pesan yang menyebut saldo Anda dan batas minimalnya. Lakukan top-up dan tunggu terverifikasi. Bila pesannya soal absensi, lakukan absen masuk dulu.' },
       ],
       faq: [
-        { q: 'Apa beda BREAK dan OFF BID?', a: 'BREAK untuk istirahat sejenak: tercatat dan tidak dihitung sebagai ON BID, tapi bukan hari OFF. OFF BID mengakhiri sesi kerja. Hari yang seharian OFF BID punya aturan potongan sendiri di bab Saldo.' },
+        { q: 'Apakah ada Break (istirahat)?', a: 'Tidak ada lagi. Bila ingin berhenti sebentar, matikan ON BID. Anda boleh ON BID lagi di hari yang sama. Hari yang seharian OFF BID punya aturan potongan sendiri di bab Saldo.' },
         { q: 'Kenapa ON BID tidak bisa saya nyalakan?', a: 'Penyebab paling umum: saldo di bawah saldo minimal ON BID, atau belum absen masuk hari ini. Pesan yang muncul menyebut penyebabnya. Solusinya top-up dulu sampai diverifikasi Admin Keuangan, atau lakukan absen masuk.' },
         { q: 'Kenapa harus berjaket saat absen?', a: 'Foto absen dipakai untuk menilai Profesionalitas di Rating Anda. Pakai jaket atau seragam Cak Ed dan pastikan terlihat jelas di foto.' },
-        { q: 'Lokasi saya dilihat siapa saja?', a: 'Admin operasional, hanya selama Anda ON BID atau BREAK dan aplikasi terbuka. Yang disimpan hanya posisi terakhir, tidak ada riwayat perjalanan. Saat OFF BID posisi dihapus.' },
-        { q: 'ON BID mati sendiri, kenapa?', a: 'Bila saldo turun di bawah saldo minimal, ON BID berhenti otomatis dan status menjadi BREAK. Top-up lalu nyalakan lagi setelah terverifikasi.' },
+        { q: 'Lokasi saya dilihat siapa saja?', a: 'Admin operasional, hanya selama Anda ON BID dan aplikasi terbuka. Yang disimpan hanya posisi terakhir, tidak ada riwayat perjalanan. Saat OFF BID posisi dihapus.' },
+        { q: 'ON BID mati sendiri, kenapa?', a: 'Bila saldo turun di bawah saldo minimal, ON BID berhenti otomatis (status BREAK, ditahan sistem). Top-up lalu nyalakan lagi setelah terverifikasi.' },
         { q: 'Apakah ada absen pulang?', a: 'Di aplikasi Driver saat ini hanya ada absen masuk. Tidak ada tombol absen pulang.' },
       ],
     },
