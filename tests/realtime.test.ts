@@ -115,7 +115,7 @@ describe.skipIf(!databaseUrl)('Realtime stream (SSE)', () => {
     customerStream.close(); driverStream.close(); otherStream.close();
   });
 
-  it('signals the Stay queue to the drivers of the area and the driver when the driver goes BREAK', async () => {
+  it('signals the Stay queue to the drivers of the area and the driver when the driver goes OFF BID', async () => {
     const mine = await openStream('/api/v1/realtime/stream', authHeader(driver.token));
     const neighbour = await openStream('/api/v1/realtime/stream', authHeader(otherDriver.token));
     const staff = await openStream('/api/v1/realtime/stream', authHeader(admin.token));
@@ -123,7 +123,7 @@ describe.skipIf(!databaseUrl)('Realtime stream (SSE)', () => {
     await neighbour.waitFor((event) => event.includes('event: ready'));
     await staff.waitFor((event) => event.includes('event: ready'));
 
-    const changed = await call('POST', '/driver/status', driver.token, { bid_status: 'BREAK' });
+    const changed = await call('POST', '/driver/status', otherDriver.token, { bid_status: 'OFF_BID' });
     expect(changed.statusCode).toBe(200);
     await mine.waitFor((event) => event.includes('"topic":"queue"'));
     await neighbour.waitFor((event) => event.includes('"topic":"queue"'));
