@@ -79,6 +79,36 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
     expect(before.total_amount).toBeGreaterThanOrEqual(20000);
   });
 
+  it('Ed Send: Total Pembayaran to the sender goes into the total and the invoice, and is removed when cleared (Cak Ed, 29 Nov 2026)', async () => {
+    const order = await created('ED_SEND');
+    await toArrived(order.id);
+    const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(34), pickup_details: { order_count: 1, order_unit: 'Pcs', purchases: [{ name: 'Ambil 1 — Toko Berkah, Jl. Lamongrejo 12', amount: 35000, quantity: 1, service_code: 'ED_SEND' }] } });
+    expect(picked.statusCode).toBe(200);
+    const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { total_amount: number; delivery_fee: number; lines: { label: string; amount: number }[] };
+    expect(detail.lines.find((line) => line.label.startsWith('Pembayaran Ke Pengirim: '))?.amount).toBe(35000);
+    expect(detail.total_amount).toBeGreaterThanOrEqual(detail.delivery_fee + 35000);
+    const cleared = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { purchases_replace: true, purchases: [] });
+    expect(cleared.statusCode).toBe(200);
+    const after = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { total_amount: number; lines: { label: string }[] };
+    expect(after.lines.some((line) => line.label.startsWith('Pembayaran Ke Pengirim: '))).toBe(false);
+    expect(after.total_amount).toBe(detail.total_amount - 35000);
+  });
+
+  it('Ed Shop: Jumlah Barang decides charge jumlah order, Jumlah Item decides charge item (Cak Ed, 29 Nov 2026)', async () => {
+    const order = await created('ED_SHOP');
+    await toArrived(order.id);
+    const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(35), pickup_details: { item_count: 2, purchases: [{ name: 'Toko 1 — Toko Berkah', amount: 50000, quantity: 2, unit: 'Pcs' }] } });
+    expect(picked.statusCode).toBe(200);
+    const before = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { lines: { label: string }[] };
+    const saved = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { item_count: 2, goods: { count: 9, unit: 'Pcs' } });
+    expect(saved.statusCode).toBe(200);
+    const after = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { pickup: { goods?: { count: number; unit: string } }; lines: { label: string }[] };
+    expect(after.pickup.goods).toEqual({ count: 9, unit: 'Pcs' });
+    // The order charge counts the 9 barang of Rincian Order, not the 2 items bought.
+    expect(before.lines.some((line) => /\(2 order\)/.test(line.label))).toBe(true);
+    expect(after.lines.some((line) => /\(9 order\)/.test(line.label))).toBe(true);
+  });
+
   it('adds an outlet on an open Food order and bills the extra stop', async () => {
     const order = await created('ED_FOOD');
     const added = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Warung Dua', address: 'Jl. Raya Lamongan 5' });
