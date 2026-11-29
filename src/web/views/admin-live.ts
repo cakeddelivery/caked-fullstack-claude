@@ -101,9 +101,9 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
   const statsHost = h('div', null, skeleton(2));
   const queueHost = h('div', null);
   const restHost = h('div', { class: 'ce-stack' });
-  const canvas = h('div', { class: 'ce-livemap-canvas is-loading', role: 'region', 'aria-label': 'Peta Posisi Driver ON BID Dan BREAK' });
+  const canvas = h('div', { class: 'ce-livemap-canvas is-loading', role: 'region', 'aria-label': 'Peta Posisi Driver ON BID' });
   const fallback = h('div', { class: 'ce-stack' });
-  const legend = h('div', { class: 'ce-badges' }, badge('Angka = Jumlah Order Yang Sedang Dikerjakan', 'info', 'progress'), badge('Hijau = STAY (0 = Belum Ada Order)', 'success', 'stay'), badge('B = BREAK', 'warning', 'coffee'));
+  const legend = h('div', { class: 'ce-badges' }, badge('Angka = Jumlah Order Yang Sedang Dikerjakan', 'info', 'progress'), badge('Hijau = STAY (0 = Belum Ada Order)', 'success', 'stay'), badge('B = BREAK (Saldo Minim)', 'warning', 'coffee'));
   const note = h('p', { class: 'ce-muted' });
   const recenter = button('Pusatkan Peta', { icon: 'pin', onClick: () => controller?.recenter() });
   // Full screen (desktop only): the map stage fills the screen and keeps the STAY queue one tap away in a side panel (Cak Ed, 23 Nov 2026).
@@ -179,7 +179,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
       ? h('a', { class: 'ce-btn ce-btn-sm', href: mapsLink(driver.location), target: '_blank', rel: 'noopener noreferrer' }, icon('pin', { size: 16 }), 'Peta')
       : h('span', { class: 'ce-muted' }, 'Belum Ada Posisi');
 
-    mount(statsHost, h('div', { class: 'ce-stat-grid' }, stat('Total Driver ON', String(data.counts.on_bid), 'STAY + ON PROGRESS'), stat('STAY', String(data.counts.stay), 'Antrean'), stat('ON PROGRESS', String(data.counts.on_progress), 'Mengantar'), stat('BREAK', String(data.counts.on_break), 'Istirahat'), stat('Posisi Terbaru', String(data.counts.with_location), 'dari ' + data.drivers.length + ' driver')));
+    mount(statsHost, h('div', { class: 'ce-stat-grid' }, stat('Total Driver ON', String(data.counts.on_bid), 'STAY + ON PROGRESS'), stat('STAY', String(data.counts.stay), 'Antrean'), stat('ON PROGRESS', String(data.counts.on_progress), 'Mengantar'), ...(data.counts.on_break > 0 ? [stat('BREAK', String(data.counts.on_break), 'Saldo Minim')] : []), stat('Posisi Terbaru', String(data.counts.with_location), 'dari ' + data.drivers.length + ' driver')));
 
     const pins = livePins(data);
     if (controller) controller.update(pins, data.center);
@@ -210,7 +210,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
               mapAction(driver),
             ]))
           : h('p', { class: 'ce-muted' }, 'Tidak Ada Driver Yang Sedang Mengantar.'))),
-      card('Driver BREAK', resting.length
+      card('Driver BREAK (Saldo Minim)', resting.length
         ? dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Lama BREAK', num: true }, { label: 'Aksi', action: true }],
           resting.map((driver) => [
             h('strong', null, driver.full_name),
@@ -218,7 +218,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
             minutes(driver.break_minutes),
             h('a', { class: 'ce-btn ce-btn-sm', href: 'https://wa.me/' + driver.whatsapp_number.replace(/^\+/, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           ]))
-        : h('p', { class: 'ce-muted' }, 'Tidak Ada Driver Yang Sedang BREAK.')),
+        : h('p', { class: 'ce-muted' }, 'Tidak Ada Driver BREAK Karena Saldo Minim.')),
       card('Semua Driver ON', data.drivers.length
         ? dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Status' }, { label: 'Posisi Terakhir' }, { label: 'Aksi', action: true }],
           data.drivers.map((driver) => [
@@ -228,10 +228,15 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
             ageText(driver.location),
             mapAction(driver),
           ]))
-        : emptyState('users', 'Belum Ada Driver ON', 'Driver Yang ON BID Atau BREAK Tampil Di Sini. Posisi Muncul Bila Aplikasi Driver Terbuka Dan Izin Lokasi Diberikan.')));
+        : emptyState('users', 'Belum Ada Driver ON', 'Driver Yang ON BID Tampil Di Sini. Posisi Muncul Bila Aplikasi Driver Terbuka Dan Izin Lokasi Diberikan.')));
     // Cak Ed, 29 Nov 2026: three lists as one switch (one shown at a time) instead of three long cards under the map.
-    const restCards = Array.from(restHost.children) as HTMLElement[];
-    const restLabels = ['Sedang Mengantar (' + working.length + ')', 'BREAK (' + resting.length + ')', 'Semua Driver ON (' + data.drivers.length + ')'];
+    // Break by hand is gone (Cak Ed, 29 Nov 2026); only the automatic BREAK of a minimum saldo remains, so its list shows only when a driver is in it.
+    const allCards = Array.from(restHost.children) as HTMLElement[];
+    const shown = resting.length ? [0, 1, 2] : [0, 2];
+    const restCards = shown.map((index) => allCards[index]!);
+    allCards.forEach((node) => { if (!restCards.includes(node)) node.hidden = true; });
+    if (restTab >= restCards.length) restTab = 0;
+    const restLabels = shown.map((index) => ['Sedang Mengantar (' + working.length + ')', 'BREAK Saldo Minim (' + resting.length + ')', 'Semua Driver ON (' + data.drivers.length + ')'][index]!);
     const paintRest = (): void => { restCards.forEach((node, index) => { node.hidden = index !== restTab; }); Array.from(restSwitch.children).forEach((node, index) => node.setAttribute('aria-pressed', String(index === restTab))); };
     const restSwitch = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Daftar Driver' }, restLabels.map((label, index) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': 'false', onClick: () => { restTab = index; paintRest(); } }, label)));
     restHost.prepend(restSwitch);
@@ -240,7 +245,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
 
   mount(root,
     h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, 'Live Tracking Driver'), h('div', { class: 'ce-import-actions' }, stamp, button('Muat Ulang', { icon: 'refresh', onClick: () => { void load(); } }))),
-    h('p', { class: 'ce-inline-notice' }, 'Posisi Hanya Tampil Untuk Driver Yang ON BID Atau BREAK, Saat Aplikasi Driver Terbuka Dan Izin Lokasi Diberikan. Tidak Ada Riwayat Perjalanan Yang Disimpan; Posisi Dihapus Saat Driver OFF BID.'),
+    h('p', { class: 'ce-inline-notice' }, 'Posisi Hanya Tampil Untuk Driver Yang ON BID, Saat Aplikasi Driver Terbuka Dan Izin Lokasi Diberikan. Tidak Ada Riwayat Perjalanan Yang Disimpan; Posisi Dihapus Saat Driver OFF BID.'),
     h('div', { class: 'ce-filters' }, area.root, search.root), statsHost, h('div', { class: 'ce-split' }, mapCard, queueHost), restHost);
   area.input.addEventListener('change', () => { areaId = area.value(); void load(); });
   let typing = 0;
