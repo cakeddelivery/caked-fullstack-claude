@@ -10,6 +10,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
+import { ensureDevicePermissions } from '../ui/device-permissions.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { openAttendanceDialog, type Geofence } from './attendance-dialog.js';
 import { ON_BID_MESSAGE } from './driver-bid.js';
@@ -143,9 +144,13 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       }
       if (driver.bid_status === 'OFF_BID') {
         // Legacy rule: no check-in, no ON BID. The attendance sheet opens first and ON BID follows it.
-        if (!attendance.checked_in) { openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void setStatus('ON_BID', null); } }); return; }
-        void setStatus('ON_BID', control);
-      } else if (driver.bid_status === 'BREAK') void setStatus('ON_BID', control);
+        // Cak Ed, 29 Nov 2026: ON BID needs the camera and location permissions on; the sheet lets the driver switch them on right there.
+        void ensureDevicePermissions().then((ready) => {
+          if (!ready) return;
+          if (!attendance.checked_in) { openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void setStatus('ON_BID', null); } }); return; }
+          void setStatus('ON_BID', control);
+        });
+      } else if (driver.bid_status === 'BREAK') void ensureDevicePermissions().then((ready) => { if (ready) void setStatus('ON_BID', control); });
       else openOffBreakSheet();
     }
 

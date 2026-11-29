@@ -94,7 +94,13 @@ export function frameToDataUrl(video: HTMLVideoElement, maxSide = 960, quality =
   canvas.width = Math.max(1, Math.round(cropW * scale));
   canvas.height = Math.max(1, Math.round(cropH * scale));
   canvas.getContext('2d')?.drawImage(video, sx, sy, cropW, cropH, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', quality);
+  // Cak Ed, 29 Nov 2026: a live camera photo is always compressed further until it is at most ~250 KB, so the upload stays small on mobile data.
+  let dataUrl = canvas.toDataURL('image/jpeg', quality);
+  for (const lower of [0.65, 0.55, 0.45, 0.35]) {
+    if (Math.floor((dataUrl.length - 23) * 0.75) <= 250_000) break;
+    dataUrl = canvas.toDataURL('image/jpeg', Math.min(quality, lower));
+  }
+  return dataUrl;
 }
 
 /**
