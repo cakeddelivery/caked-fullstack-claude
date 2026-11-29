@@ -2406,7 +2406,10 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-choice-row { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
 
 /* Rombak menu (Cak Ed, 29 Nov 2026): small headings inside a group (Pengaturan, Driver, Mitra) and on the phone Menu lists. */
-.ce-sidebar-subhead, .ce-adm-menu-subhead { display: inline-block; margin: var(--space-3) 0 var(--space-1); padding: 3px 10px; border-radius: 7px; background: var(--surface-lavender); color: var(--brand-primary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.ce-sidebar-subhead, .ce-adm-menu-subhead { display: inline-block; margin: var(--space-3) 0 var(--space-1); padding: 3px 10px; border-radius: 7px; background: #e9e9ef; color: #4b4b57; font-size: var(--text-caption); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+/* Cak Ed, 29 Nov 2026: the active menu item is purple and the subheading is gray, so the two never look alike. */
+.ce-shell-admin .ce-sidebar-item.is-active { background: var(--brand-primary); color: #ffffff; box-shadow: none; }
+.ce-shell-admin .ce-sidebar-item.is-active * { color: inherit; }
 /* Cak Ed, 29 Nov 2026: group titles bold, subheadings highlighted. */
 .ce-shell-admin .ce-sidebar-label.ce-sidebar-group-toggle, .ce-shell-admin .ce-sidebar-group-toggle { color: var(--text-primary); font-weight: 800; letter-spacing: 0; text-transform: none; }
 .ce-adm-menu-row strong, .ce-adm-menu-text strong { font-weight: 800; }
@@ -2415,6 +2418,10 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-shipcheck .ce-tabs { display: inline-flex; width: fit-content; max-width: 100%; }
 .ce-shipcheck .ce-tab { flex: 0 0 auto; }
 .ce-shipcheck .ce-btn { width: auto; }
+/* Total Tagihan table must never scroll sideways or clip the Nominal column (Cak Ed, 29 Nov 2026). */
+.ce-ship-result .ce-data { min-width: 0; table-layout: auto; }
+.ce-ship-result .ce-data-wrap { overflow-x: visible; }
+@media (min-width: 1024px) { .ce-shipcheck .ce-shipping-split { grid-template-columns: minmax(0, 1fr) minmax(380px, 440px); } }
 @media (min-width: 720px) { .ce-ship-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); } .ce-ship-grid > .ce-stack, .ce-ship-grid > .ce-two { grid-column: 1 / -1; } }
 .ce-sidebar-nav.is-filtering .ce-sidebar-subhead { display: none; }
 .ce-sidebar.is-collapsed .ce-sidebar-subhead { display: none; }

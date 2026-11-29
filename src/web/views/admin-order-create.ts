@@ -6,6 +6,7 @@ import { rupiah } from '../ui/format.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { destinationPoint } from '../ui/destination-point.js';
+import { rainDetector } from '../ui/rain-detector.js';
 import { shareLinkRow } from './order-share.js';
 import { photoField } from './register.js';
 
@@ -80,6 +81,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     } }), draftReport);
   void get<{ enabled: boolean }>('admin/order-parser').then(({ data }) => { draftCard.hidden = !data.enabled; }, () => undefined);
 
+  // Charge hujan: weather at the pickup region, else the destination point or region; the admin can overrule it (Cak Ed, 29 Nov 2026).
+  const rain = rainDetector({ pickupRegion: () => pickupRegion.value(), destinationRegion: () => region.value(), point: () => point?.value() ?? null, onChange: () => { void refreshQuote(); } });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi Region Tujuan Untuk Melihat Estimasi Tagihan.');
   const submit = button('Buat Order', { variant: 'primary', icon: 'check', type: 'submit' });
@@ -91,7 +94,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     if (region.value().length < 2) return;
     const token = ++quoteToken;
     try {
-      const { data } = await post<Quote>('admin/orders/quote', { service_code: service.value(), destination_region: region.value(), ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}) });
+      const { data } = await post<Quote>('admin/orders/quote', { service_code: service.value(), destination_region: region.value(), ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}), ...(rain.on() ? { rain: true } : {}) });
       if (token !== quoteToken) return;
       mount(quoteBox, keyValues([['Ongkos Kirim', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [['Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ...(data.product_subtotal > 0 ? [['Pembelian', rupiah(data.product_subtotal)] as const] : []), ['Total Tagihan', rupiah(data.total_amount)]]));
     } catch (error) { if (token === quoteToken) mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Tidak Dapat Dimuat.'); }
@@ -109,9 +112,11 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   service.input.addEventListener('change', syncService);
   region.input.addEventListener('change', () => { void refreshQuote(); });
   purchase.input.addEventListener('change', () => { void refreshQuote(); });
+  for (const part of [region, pickupRegion]) { part.input.addEventListener('input', () => rain.refresh()); part.input.addEventListener('change', () => rain.refresh()); }
+  rain.root.addEventListener('change', () => { void refreshQuote(); });
   payment.input.addEventListener('change', () => undefined);
 
-  const form = h('form', { class: 'ce-form', novalidate: true }, draftCard, summary, service.root, whatsapp.root, name.root, pickup.root, pickupRegion.root, destination.root, ...(point ? [point.root] : []), region.root, purchase.root,
+  const form = h('form', { class: 'ce-form', novalidate: true }, draftCard, summary, service.root, whatsapp.root, name.root, pickup.root, pickupRegion.root, destination.root, ...(point ? [point.root] : []), region.root, rain.root, purchase.root,
     recipientName.root, recipientWhatsapp.root, item.root, passengers.root, schedule.root, payment.root, proof.root, notes.root, quoteBox, h('div', { class: 'ce-dialog-foot' }, submit));
   syncService();
   const dialog = openDialog({ title: 'Order Manual', variant: 'drawer', body: form, draftKey: 'admin-order-create' });
@@ -130,6 +135,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       pickup: { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
       destination: { address: destination.value(), region_name: region.value(), ...(point?.value() ? { latitude: Number(point.value()!.latitude.toFixed(6)), longitude: Number(point.value()!.longitude.toFixed(6)) } : {}) },
       ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}),
+      ...(rain.on() ? { rain: true, ...(rain.reason() ? { rain_reason: rain.reason() } : {}) } : {}),
       ...(code === 'ED_SEND' ? { item_description: item.value() } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
       ...(code === 'ED_CAR' ? { passenger_count: Number(passengers.value()), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
       payment_method: payment.value(), ...(proof.value() ? { payment_proof: proof.value() } : {}), ...(notes.value() ? { notes: notes.value() } : {}),
@@ -148,6 +154,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
         button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => { done.close(); openAdminOrderDialog(navigate, onCreated, options); } })) });
     }, (error) => {
       if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; return; }
+      if ((error as { code?: string }).code === 'RAIN_REASON_REQUIRED') rain.setError('Wajib Diisi.');
       summary.hidden = false; summary.textContent = error.message;
     });
   });
