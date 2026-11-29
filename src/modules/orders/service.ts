@@ -640,7 +640,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    * ongkir. An added place may also be removed. The driver may do this before the place is picked up; after the order is completed only
    * Ops Admin and HRD (orders.correct) may, within the correction window.
    */
-  async function changePlace(tx: Transaction, order: typeof orders.$inferSelect, input: PlaceChangeCall, uploaded: Awaited<ReturnType<typeof uploadOrderImage>>, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date, setting?: OutletSetting) {
+  async function changePlace(tx: Transaction, order: typeof orders.$inferSelect, input: PlaceChangeCall, uploaded: Awaited<ReturnType<typeof uploadOrderImage>> | null, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date, setting?: OutletSetting) {
     if (order.status === 'CANCELLED' || order.status === 'FAILED') throw new AppError(422, 'ORDER_INVALID_STATE', 'Order yang dibatalkan tidak dapat diubah tempatnya.', { current_status: order.status });
     if (by.type === 'DRIVER' && (TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai. Perubahan outlet atau alamat hanya oleh Admin OPS atau HRD.', { current_status: order.status });
     const serviceCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
@@ -660,7 +660,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     } else if (by.type === 'DRIVER' && place.outlet_pending) throw new AppError(422, 'OUTLET_PENDING', 'Outlet belum ditetapkan. Pakai Tetapkan Outlet.');
     else if (outletPlace !== (OUTLET_CHANGE_REASONS as readonly string[]).includes(input.reason as PlaceChangeInput['reason'])) throw new AppError(422, 'VALIDATION_ERROR', outletPlace ? 'Pilih alasan outlet: Tutup, Menu Habis, atau Tidak Ditemukan.' : 'Pilih alasan alamat: Pelanggan Minta Pindah, Alamat Tidak Ditemukan, atau Tidak Ada Orang.');
     const before = { outlet_name: place.outlet_name ?? null, address: place.address ?? null, region_name: place.region_name ?? null };
-    const evidence = await insertOrderImage(tx, uploaded, order.id, by.userId, requestId);
+    const evidence = uploaded ? await insertOrderImage(tx, uploaded, order.id, by.userId, requestId) : null;
     const record = { ...before, reason: input.reason, asset_id: evidence, at: now.toISOString(), by: by.type };
     const letter = input.target === 'PICKUP' ? 'P' : 'D';
     let plan = normalizePlan(pickup.route_plan, stopKeys(pickup as PlanPickup, destination as PlanDestination));
@@ -1735,13 +1735,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
      */
     async setOutlet(principal: Principal, orderId: string, input: OutletSetInput, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
-      const uploaded = await uploadOrderImage(input.photo, 'photo');
+      const uploaded = input.photo ? await uploadOrderImage(input.photo, 'photo') : null;
       const result = await db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (!outletPending(order.pickupSnapshot)) throw new AppError(422, 'OUTLET_NOT_PENDING', 'Order ini tidak sedang menunggu outlet.');
         if (order.status !== 'GOING_TO_PICKUP') throw new AppError(422, 'ORDER_INVALID_STATE', 'Tekan Mulai Mencari Outlet dulu sebelum menetapkan outlet.', { current_status: order.status });
         const [outlet] = await tx.select().from(outlets).where(and(eq(outlets.id, input.outlet_id), eq(outlets.areaId, order.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
         if (!outlet) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'outlet_id', code: 'invalid_enum_value' }]);
+        if (!uploaded && (outlet.latitude === null || outlet.longitude === null)) throw new AppError(400, 'VALIDATION_ERROR', 'Outlet baru wajib difoto tampak depan.', [{ field: 'photo', code: 'invalid_type' }]);
         const region = outlet.regionName ?? input.region_name;
         if (!region) throw new AppError(400, 'VALIDATION_ERROR', 'Region outlet wajib diisi.', [{ field: 'region_name', code: 'too_small' }]);
         const tolerance = Math.min(input.accuracy_m ?? 0, OUTLET_SET_RADIUS_METERS);
@@ -1756,7 +1757,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.point_set_by_driver', entityType: 'outlet', entityId: outlet.id, after: { latitude: input.latitude, longitude: input.longitude, accuracy_m: input.accuracy_m ?? null, order_id: order.id, driver_id: driver.id } });
         }
         const setting: OutletSetting = { outlet_id: outlet.id, outlet_name: outlet.name, address: outlet.address && outlet.address !== '-' ? outlet.address : outlet.name + ', ' + region, region_name: region, latitude: Number(outlet.latitude ?? input.latitude), longitude: Number(outlet.longitude ?? input.longitude) };
-        const changed = await changePlace(tx, order, { target: 'PICKUP', place_index: 0, reason: 'OUTLET_DITETAPKAN', photo: input.photo }, uploaded, { userId: actor.user.id, type: 'DRIVER' }, requestId, new Date(), setting);
+        const changed = await changePlace(tx, order, { target: 'PICKUP', place_index: 0, reason: 'OUTLET_DITETAPKAN', photo: input.photo ?? '' }, uploaded, { userId: actor.user.id, type: 'DRIVER' }, requestId, new Date(), setting);
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.outlet_located', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: new Date(), metadata: { outlet_id: outlet.id, latitude: input.latitude, longitude: input.longitude, accuracy_m: input.accuracy_m ?? null, distance_m: distance } });
         return changed;
       });

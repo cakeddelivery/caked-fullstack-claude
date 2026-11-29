@@ -58,7 +58,8 @@ export async function openSetOutletDialog(order: { id: string; searchRegion: str
   };
   void readGps();
   const photo = cameraField({ label: 'Foto Tampak Depan Outlet', hint: 'Ambil Foto Langsung Dari Kamera Di Depan Outlet. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
-  mode.input.addEventListener('change', () => { const isNew = mode.value() === 'NEW'; newBox.hidden = !isNew; listed.root.hidden = isNew; regionFor.hidden = !isNew && Boolean(picked?.region_name); });
+  photo.root.hidden = true;
+  mode.input.addEventListener('change', () => { const isNew = mode.value() === 'NEW'; photo.root.hidden = !isNew; if (isNew) photo.restart(); else { photo.stop(); if (photo.shutter) photo.shutter.hidden = true; } newBox.hidden = !isNew; listed.root.hidden = isNew; regionFor.hidden = !isNew && Boolean(picked?.region_name); });
   const save = button('Simpan Outlet', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
     title: 'Tetapkan Outlet', variant: 'sheet', onClose: () => photo.stop(),
@@ -91,15 +92,15 @@ export async function openSetOutletDialog(order: { id: string; searchRegion: str
     if (isNew && address.value().trim().length < 5) { address.setError('Isi Alamat Outlet, Minimal 5 Karakter.'); return; }
     if (!isNew && !picked) { listed.setError('Pilih Outlet Dari Daftar.'); return; }
     if (!region.root.closest('[hidden]') && region.value().trim().length < 2 && (isNew || !picked?.region_name)) { region.setError('Isi Region Outlet.'); return; }
-    const image = photo.value();
-    if (!image) { toast('Ambil Foto Tampak Depan Outlet Dari Kamera.', 'error'); return; }
+    const image = isNew ? photo.value() : null;
+    if (isNew && !image) { toast('Ambil Foto Tampak Depan Outlet Dari Kamera.', 'error'); return; }
     void withBusy(save, async () => {
       if (!position) await readGps();
       if (!position) { toast('Lokasi Belum Terbaca. Aktifkan GPS Lalu Coba Lagi.', 'error'); return; }
       const outlet = isNew ? await resolveNew() : picked;
       if (!outlet) return;
       await post('driver/orders/' + order.id + '/outlet', {
-        outlet_id: outlet.id, ...(region.value().trim() && !outlet.region_name ? { region_name: region.value().trim() } : {}), photo: image,
+        outlet_id: outlet.id, ...(region.value().trim() && !outlet.region_name ? { region_name: region.value().trim() } : {}), ...(image ? { photo: image } : {}),
         latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m,
       }, { timeoutMs: 30_000 });
       toast('Outlet Ditetapkan. Ongkir Dihitung Ulang.', 'success');

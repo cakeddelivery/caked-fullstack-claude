@@ -36,8 +36,8 @@ describe.skipIf(!databaseUrl)('Outlet Menyusul', () => {
     const [row] = await resources.db.insert(outlets).values({ areaId, name, nameNormalized: name.toLowerCase(), address: 'Jl. ' + name, regionName: region, status: 'ACTIVE', ...(point ? { latitude: point.lat.toFixed(6), longitude: point.lng.toFixed(6) } : {}) }).returning();
     return row!.id;
   };
-  const setOutlet = (orderId: string, outletId: string, at: { lat: number; lng: number }) =>
-    call('POST', '/driver/orders/' + orderId + '/outlet', driver.token, { outlet_id: outletId, photo: tinyJpeg(photoSeed += 1), latitude: at.lat, longitude: at.lng, accuracy_m: 10 });
+  const setOutlet = (orderId: string, outletId: string, at: { lat: number; lng: number }, withPhoto = true) =>
+    call('POST', '/driver/orders/' + orderId + '/outlet', driver.token, { outlet_id: outletId, ...(withPhoto ? { photo: tinyJpeg(photoSeed += 1) } : {}), latitude: at.lat, longitude: at.lng, accuracy_m: 10 });
   const search = async (orderId: string) => {
     const started = await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: 'GOING_TO_PICKUP' });
     expect(started.statusCode, started.body).toBe(200);
@@ -91,9 +91,8 @@ describe.skipIf(!databaseUrl)('Outlet Menyusul', () => {
     const far = await setOutlet(order.id, outletId, { lat: -7.1300, lng: 112.4160 });
     expect(far.statusCode).toBe(422);
     expect(far.json().error.code).toBe('OUTLET_TOO_FAR');
-    const photoless = await call('POST', '/driver/orders/' + order.id + '/outlet', driver.token, { outlet_id: outletId, latitude: -7.1160, longitude: 112.4160 });
-    expect(photoless.statusCode).toBe(400);
-    const done = await setOutlet(order.id, outletId, { lat: -7.1161, lng: 112.4161 });
+    // A listed outlet with a point needs no photo: the phone's position is the proof.
+    const done = await setOutlet(order.id, outletId, { lat: -7.1161, lng: 112.4161 }, false);
     expect(done.statusCode, done.body).toBe(200);
     const after = await detail(order.id);
     expect(after.pickup).toMatchObject({ outlet_name: 'Warung Deltasari', region_name: 'Lamongan Kota', outlet_approval: { status: 'APPROVED', delta: 0 } });
@@ -106,6 +105,9 @@ describe.skipIf(!databaseUrl)('Outlet Menyusul', () => {
     const order = (await create()).json().data as { id: string };
     const outletId = await makeOutlet('Bakso Baru Tanpa Titik', 'Lamongan Kota', null);
     await search(order.id);
+    // A new outlet (no point yet) needs the front photo.
+    const photoless = await setOutlet(order.id, outletId, { lat: -7.2, lng: 112.5 }, false);
+    expect(photoless.statusCode).toBe(400);
     const done = await setOutlet(order.id, outletId, { lat: -7.2, lng: 112.5 });
     expect(done.statusCode, done.body).toBe(200);
     const [saved] = await resources.db.select().from(outlets).where(eq(outlets.id, outletId));
