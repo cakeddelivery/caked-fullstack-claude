@@ -127,16 +127,15 @@ try {
   await desktop.page.goto(base + '/#/dashboard');
   await settle(desktop.page);
   const toggles = await desktop.page.$$eval('.ce-sidebar-group-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Akuntansi', 'Tarif Dan Layanan', 'Aturan Dan Program', 'Sistem Dan Tampilan', 'Akun Dan Keamanan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
-  // Section headings (Harian, Mitra, ...) are an accordion: opening one closes the others.
-  const sectionNames = await desktop.page.$$eval('.ce-sidebar-section-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Harian', 'Mitra', 'Finance', 'Karyawan', 'Pengaturan']) if (!sectionNames.includes(name)) fail('Grup sidebar', 'judul bagian "' + name + '" tidak ada (' + sectionNames.join(', ') + ')');
-  const mitraToggle = desktop.page.locator('.ce-sidebar-section-toggle', { hasText: 'Mitra' }).first();
-  const harianToggle = desktop.page.locator('.ce-sidebar-section-toggle', { hasText: 'Harian' }).first();
+  for (const name of ['Order', 'Driver', 'Mitra', 'Keuangan', 'Laporan', 'Tim', 'Pengaturan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
+  // Cak Ed, 29 Nov 2026: one level of eight menus; opening a group closes the previous one (accordion).
+  const mitraToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Mitra' }).first();
+  const orderToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Order' }).first();
+  await orderToggle.click();
   await mitraToggle.click();
   await desktop.page.waitForTimeout(350);
-  if ((await mitraToggle.getAttribute('aria-expanded')) !== 'true') fail('Grup sidebar', 'bagian Mitra tidak terbuka saat ditekan');
-  if ((await harianToggle.getAttribute('aria-expanded')) !== 'false') fail('Grup sidebar', 'bagian Harian tidak menutup saat Mitra dibuka (accordion)');
+  if ((await mitraToggle.getAttribute('aria-expanded')) !== 'true') fail('Grup sidebar', 'grup Mitra tidak terbuka saat ditekan');
+  if ((await orderToggle.getAttribute('aria-expanded')) !== 'false') fail('Grup sidebar', 'grup Order tidak menutup saat Mitra dibuka (accordion)');
   const driverToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Driver' }).first();
   const wasOpen = (await driverToggle.getAttribute('aria-expanded')) === 'true';
   await driverToggle.click();
@@ -188,10 +187,10 @@ try {
     await settle(desktop.page);
     if (await desktop.page.locator('.ce-empty-error').count()) fail('Transaksi', 'sisi ' + side + ' menampilkan error');
   }
-  // Karyawan: its own group with Karyawan, Absensi, Laporan Shift, Rekap Gaji, and Slip Gaji.
-  desktop.at('Grup Karyawan');
+  // Tim: Data Karyawan, Absensi Saya, Laporan Shift, Rekap Gaji, and Slip Gaji.
+  desktop.at('Grup Tim');
   const staffItems = await desktop.page.locator('.ce-sidebar-item').allTextContents();
-  for (const name of ['Data Karyawan', 'Absensi', 'Laporan Shift', 'Rekap Gaji', 'Slip Gaji']) if (!staffItems.map((item) => item.trim()).includes(name)) fail('Grup Karyawan', 'menu "' + name + '" tidak ada (' + staffItems.join(', ') + ')');
+  for (const name of ['Data Karyawan', 'Absensi Saya', 'Laporan Shift', 'Rekap Gaji', 'Slip Gaji']) if (!staffItems.map((item) => item.trim()).includes(name)) fail('Grup Tim', 'menu "' + name + '" tidak ada (' + staffItems.join(', ') + ')');
   desktop.at('Submenu Master Data');
   await desktop.page.goto(base + '/#/master');
   await settle(desktop.page);
@@ -240,7 +239,7 @@ try {
   phone.at('HP menu');
   await gotoMenu().catch(() => fail('HP menu', 'halaman Menu tidak muncul'));
   const groupNames = await phone.page.$$eval('.ce-adm-menu-row strong', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Akuntansi', 'Karyawan', 'Tarif Dan Layanan', 'Aturan Dan Program', 'Sistem Dan Tampilan', 'Akun Dan Keamanan']) if (!groupNames.includes(name)) fail('HP menu', 'grup "' + name + '" tidak ada di halaman Menu HP (' + groupNames.join(', ') + ')');
+  for (const name of ['Order', 'Driver', 'Mitra', 'Keuangan', 'Laporan', 'Tim', 'Pengaturan']) if (!groupNames.includes(name)) fail('HP menu', 'grup "' + name + '" tidak ada di halaman Menu HP (' + groupNames.join(', ') + ')');
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-menu.png'), fullPage: true });
   const menuLabels = labels.filter((label) => label !== 'Dashboard'); // Dashboard has its own tab in the bottom bar.
   for (const label of menuLabels) {
@@ -252,10 +251,10 @@ try {
   }
   // Phone Master Data: the group lists every section, and a section opens as a full page with a way back and no dropdown.
   phone.at('HP Master Data bagian');
-  await phone.page.goto(base + '/#/menu/sistem-dan-tampilan');
+  await phone.page.goto(base + '/#/menu/pengaturan');
   await settle(phone.page);
   const parts = await phone.page.locator('.ce-adm-menu-row').count();
-  if (parts < 8) fail('HP Master Data bagian', 'daftar submenu Sistem Dan Tampilan hanya ' + parts + ' baris');
+  if (parts < 8) fail('HP Master Data bagian', 'daftar submenu Pengaturan hanya ' + parts + ' baris');
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-master-data-bagian.png') });
   await phone.page.locator('.ce-adm-menu-row').nth(1).click();
   await checkPage(phone.page, 'HP Master Data bagian', true);
@@ -281,8 +280,8 @@ try {
   if (bar.tabs < 5 || bar.icons !== bar.tabs) fail('HP Menu', 'ikon bottom navigation tidak tampil (' + bar.icons + '/' + bar.tabs + ')');
   await phone.page.locator('.ce-bottom-nav-admin .ce-nav-item').last().click();
   await checkPage(phone.page, 'HP Menu', true);
-  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Operasi' }).first().click().catch(() => fail('HP Menu', 'grup Operasi tidak ada'));
-  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di grup Operasi'));
+  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Order' }).first().click().catch(() => fail('HP Menu', 'grup Order tidak ada'));
+  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di grup Order'));
   phone.at('HP Live Tracking');
   await checkPage(phone.page, 'HP Live Tracking', true);
   if (!(await phone.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('HP Live Tracking', 'peta tidak tampil');
