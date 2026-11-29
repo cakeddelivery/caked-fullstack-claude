@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeQuote, type ChargeRule, type PricingRules, type QuoteInput, type Rate } from '../src/modules/pricing/quote.js';
 import { priceRoutePlan } from '../src/modules/orders/route-plan.js';
-import { rainFromMinutely15 } from '../src/modules/orders/rain.js';
+import { rainFromForecast, rainFromMinutely15 } from '../src/modules/orders/rain.js';
 import { regionKey } from '../src/modules/master/region.js';
 
 /** Revisi Cak Ed 22 Nov 2026, tahap 2: charge hujan per 15 menit, Ed Bike NO LAMKOT, rute NO LAMKOT. */
@@ -30,6 +30,21 @@ describe('Revisi 22 Nov tahap 2: rain from 15-minute data', () => {
     expect(rainFromMinutely15(body([['2026-11-22T17:00', 0.1]]), now)).toMatchObject({ available: true, mm_per_hour: 0.4, raining: false });
     expect(rainFromMinutely15(body([['2026-11-22T15:45', 2]]), now)).toEqual({ available: false });
     expect(rainFromMinutely15({ current: { precipitation: 2 } }, now)).toEqual({ available: false });
+  });
+});
+
+describe('Revisi 29 Nov: rain also from the second slot, the running hour and the weather code', () => {
+  const now = new Date('2026-11-29T00:07:00Z');
+  const base = (over: Record<string, unknown>) => ({ utc_offset_seconds: 25200, ...over });
+  const slots = (list: [string, number][]) => ({ time: list.map(([time]) => time), precipitation: list.map(([, mm]) => mm) });
+  it('rain in the second newest slot or in the running hour counts even when the newest slot is dry', () => {
+    expect(rainFromForecast(base({ minutely_15: slots([['2026-11-29T07:00', 0.3], ['2026-11-29T07:15', 0]]) }), now)).toMatchObject({ available: true, raining: true, mm_per_hour: 1.2 });
+    expect(rainFromForecast(base({ minutely_15: slots([['2026-11-29T07:00', 0]]), hourly: { time: ['2026-11-29T07:00', '2026-11-29T08:00'], precipitation: [0, 0.8] } }), now)).toMatchObject({ raining: true, mm_per_hour: 0.8 });
+  });
+  it('a rain weather code counts as rain without any measured mm; a dry answer is not rain', () => {
+    expect(rainFromForecast(base({ minutely_15: slots([['2026-11-29T07:00', 0]]), current: { weather_code: 80 } }), now)).toMatchObject({ available: true, raining: true });
+    expect(rainFromForecast(base({ minutely_15: slots([['2026-11-29T07:00', 0]]), current: { weather_code: 3 } }), now)).toMatchObject({ available: true, raining: false, mm_per_hour: 0 });
+    expect(rainFromForecast({}, now)).toEqual({ available: false });
   });
 });
 

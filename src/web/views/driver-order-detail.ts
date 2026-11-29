@@ -239,7 +239,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         ? 'Lokasi GPS Anda Belum Terkirim Ke Server Dalam 10 Menit Terakhir, Jadi Cuaca Belum Bisa Dicek. Pastikan GPS Menyala Lalu Cek Lagi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.'
         : 'Data Cuaca Sedang Tidak Bisa Dihubungi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
     }
-    if (check.raining) return 'Hujan Terdeteksi Di Lokasi Anda: ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam). Disarankan Mengaktifkan Charge Hujan.';
+    if (check.raining) return 'Hujan Terdeteksi Di Lokasi Anda: ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam, Dari Data Setengah Jam Terakhir Dan Kode Cuaca). Disarankan Mengaktifkan Charge Hujan.';
     if (!check.mm) return 'Data Cuaca: Tidak Ada Hujan Di Lokasi Anda Dalam 15 Menit Terakhir (0 mm). Charge Hujan Berlaku Mulai 0,5 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
     return 'Data Cuaca: Gerimis Ringan ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam), Belum Mencapai 0,5 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
   }
