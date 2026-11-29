@@ -21,7 +21,7 @@ type PickerMap = {
  * current location, with a button to jump back to it. Without a map (no WebGL, or the library fails) it falls back to
  * two number boxes, so registration never stops on the map.
  */
-export function locationPicker(options: { label: string; hint: string; styleUrl: string | null; attribution: string | null }): LocationPickerField {
+export function locationPicker(options: { label: string; hint: string; styleUrl: string | null; attribution: string | null; onChange?: (point: LatLng | null) => void }): LocationPickerField {
   let current: LatLng | null = null;
   let map: PickerMap | null = null;
   const status = h('small', { class: 'ce-hint', role: 'status' }, 'Titik Lokasi Belum Dipilih.');
@@ -32,6 +32,8 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
     current = point;
     hidden.value = point ? point.latitude.toFixed(6) + ',' + point.longitude.toFixed(6) : '';
     status.textContent = point ? 'Titik: ' + point.latitude.toFixed(6) + ', ' + point.longitude.toFixed(6) : 'Titik Lokasi Belum Dipilih.';
+
+    options.onChange?.(point);
   };
 
   const mapHost = h('div', { class: 'ce-location-map' });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { areas, orders, setupCharges } from '../src/db/schema.js';
+import { areas, orders, regionBoundaries, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
 
@@ -58,6 +58,22 @@ describe.skipIf(!databaseUrl)('Admin: manual order, notification feed and global
     const send = await call('POST', '/admin/orders', ops.token, manual({ service_code: 'ED_SEND', item_description: 'Paket dokumen', recipient: { name: 'Pak Budi', whatsapp: '081234500011' } }), idem());
     expect(send.statusCode).toBe(201);
     expect(send.json().data.notes).toContain('Pak Budi');
+  });
+
+  it('Peta Region tahap B: the destination point is kept with the order and tells which region the map puts it in', async () => {
+    const [area] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(asc(areas.code)).limit(1);
+    const square = { type: 'Polygon' as const, coordinates: [[[100.10, -1.10], [100.11, -1.10], [100.11, -1.09], [100.10, -1.09], [100.10, -1.10]] as [number, number][]] };
+    const [boundary] = await resources.db.insert(regionBoundaries).values({ areaId: area!.id, regionKey: regionKey(regionName), regionName, geometry: square, minLng: 100.10, minLat: -1.10, maxLng: 100.11, maxLat: -1.09, status: 'ACTIVE', source: 'MANUAL', matchType: 'MANUAL', confidence: 100 }).returning();
+    try {
+      const inside = await call('POST', '/admin/orders', ops.token, manual({ destination: { address: 'Jl. Titik Peta No. 1', region_name: regionName, latitude: -1.095, longitude: 100.105 } }), idem());
+      expect(inside.statusCode, inside.body).toBe(201);
+      const [stored] = await resources.db.select().from(orders).where(eq(orders.id, inside.json().data.id));
+      expect(stored!.destinationSnapshot).toMatchObject({ latitude: -1.095, longitude: 100.105, map_region: regionName, region_source: 'MAP' });
+      const outside = await call('POST', '/admin/orders', ops.token, manual({ destination: { address: 'Jl. Titik Peta No. 2', region_name: regionName, latitude: -1.5, longitude: 100.5 } }), idem());
+      const [kept] = await resources.db.select().from(orders).where(eq(orders.id, outside.json().data.id));
+      expect(kept!.destinationSnapshot).toMatchObject({ map_region: null, region_source: 'MANUAL' });
+      expect((await call('POST', '/admin/orders', ops.token, manual({ destination: { address: 'Jl. Titik Peta No. 3', region_name: regionName, latitude: -1.5 } }), idem())).statusCode).toBe(400);
+    } finally { await resources.db.delete(regionBoundaries).where(eq(regionBoundaries.id, boundary!.id)); }
   });
 
   it('validates the manual order and keeps it behind the Admin permission', async () => {
