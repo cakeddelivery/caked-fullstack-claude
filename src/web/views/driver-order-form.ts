@@ -13,7 +13,7 @@ import { h, mount } from '../ui/dom.js';
 import { cameraField } from '../ui/camera-field.js';
 import { lineLabel, localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
-import { getCached } from '../ui/offline-cache.js';
+import { getCached, peekCached } from '../ui/offline-cache.js';
 import { enqueue, StorageUnavailableError, type ResolveOutlet } from '../ui/offline-queue.js';
 import { LOCAL_ORDER_PREFIX } from './queued-order.js';
 import { attachRegionCombobox, type RegionLoad } from '../ui/region-combobox.js';
@@ -181,7 +181,24 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
   // the list is filled in place once it arrives.
   const extras: Extras = { outlets: [] };
   void getCached<Outlet[]>('driver/outlets').then((result) => { extras.outlets.push(...result.data); }, () => undefined);
-  void getCached<FormData>('driver/order-form').then(({ data, fromCache }) => { draw(data, extras); if (fromCache) toast('Tidak Ada Sinyal. Memakai Data Tarif Dan Daerah Terakhir Yang Tersimpan; Harga Final Dihitung Server Saat Terkirim.', 'info'); }, (error: unknown) => mount(host, errorState(error instanceof Error ? error.message : 'Form Tidak Dapat Dimuat.', () => renderDriverOrderForm(host, app, navigate))));
+  // Stale-while-revalidate (perf, 29 Nov 2026): the last form data stored on this phone draws the form at once while the
+  // server's current copy is fetched behind it, so the skeleton no longer waits for a (sometimes slow) mobile round trip.
+  // Only a copy that says the driver could create orders is trusted; anything else waits for the server.
+  let drawn: FormData | null = null;
+  const fresh = getCached<FormData>('driver/order-form');
+  void peekCached<FormData>('driver/order-form').then((stored) => {
+    if (stored && stored.can_create && !drawn) { drawn = stored; draw(stored, extras); }
+  }, () => undefined);
+  void fresh.then(({ data, fromCache }) => {
+    if (drawn) {
+      // Already on screen from the stored copy: a changed ON BID state re-renders; other changes are applied in place.
+      if (!data.can_create) { renderDriverOrderForm(host, app, navigate); return; }
+      Object.assign(drawn, data);
+      return;
+    }
+    drawn = data; draw(data, extras);
+    if (fromCache) toast('Tidak Ada Sinyal. Memakai Data Tarif Dan Daerah Terakhir Yang Tersimpan; Harga Final Dihitung Server Saat Terkirim.', 'info');
+  }, (error: unknown) => { if (!drawn) mount(host, errorState(error instanceof Error ? error.message : 'Form Tidak Dapat Dimuat.', () => renderDriverOrderForm(host, app, navigate))); });
 
   function draw(form: FormData, extras: Extras): void {
     const regionNames = new Set(form.regions.map((region) => region.name.trim().toLowerCase()));

@@ -112,6 +112,8 @@ async function enter(remembered?: Identity): Promise<void> {
     : kind === 'merchant' ? (await import('./shell/merchant.js')).mountMerchantShell(root!, app)
     : (await import('./shell/admin.js')).mountAdminShell(root!, app, await get<{ id: string; code: string; name: string }[]>('admin/partners/menu').then((result) => result.data, () => []));
   // Push notifications for the driver and the staff apps (the merchant portal has none yet); never while the app runs offline.
+  // Warm the stored copy of the order form so the first "Order Baru" of the session also opens instantly.
+  if (kind === 'driver' && !offlineStart) void import('./ui/offline-cache.js').then((module) => module.getCached('driver/order-form')).catch(() => undefined);
   if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/push-setup.js').then((module) => { module.setupPush(); });
   if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/sounds.js').then((module) => { stopSounds?.(); stopSounds = module.startSoundCues(identity.roles.map((grant) => grant.role)); });
 }
