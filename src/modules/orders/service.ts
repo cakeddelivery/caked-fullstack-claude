@@ -1917,7 +1917,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (input.delivery_fee !== undefined && !approver && (feeDiff > CORRECTION_FEE_FREE_AMOUNT && feeDiff > order.deliveryFeeAmount * CORRECTION_FEE_FREE_PERCENT / 100)) {
           await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.correction_requested', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { delivery_fee: input.delivery_fee, current_fee: order.deliveryFeeAmount, reason: input.reason } });
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.correction_requested', entityType: 'order', entityId: order.id, before: { delivery_fee: order.deliveryFeeAmount }, after: { delivery_fee: input.delivery_fee, reason: input.reason } });
-          const { delivery_fee: _held, ...rest } = input;
+          const rest: CompletedCorrectionInput = { ...input, delivery_fee: undefined };
           if (rest.rain !== undefined || rest.round_trip !== undefined || rest.parking_amount !== undefined) await applyCompletedCorrection(tx, actor.user.id, order, rest, requestId, now);
           emit('orders', [keys.order(order.id), keys.staff]);
           return { ...summary((await tx.select().from(orders).where(eq(orders.id, order.id)))[0]!, null), pending_approval: true };
