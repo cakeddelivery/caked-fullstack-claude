@@ -1837,7 +1837,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return result;
     },
 
-    async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined; region_choice?: string | undefined }, requestId: string) {
+    async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined; region_choice?: string | undefined; region_point?: { latitude: number; longitude: number } | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploaded = input.evidence_photo ? await uploadOrderImage(input.evidence_photo, 'evidence_photo') : null;
       const uploadedPickupItemCheck = input.pickup_details?.item_check ? await uploadOrderImage(input.pickup_details.item_check.photo, 'item_check') : null;
@@ -1865,10 +1865,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const regionCheck = regionTarget ? await checkRegion(tx, order, regionTarget, input.latitude !== undefined && input.longitude !== undefined ? { latitude: input.latitude, longitude: input.longitude } : null, 'PROGRESS', input.progress_type) : null;
         // A different region asks the driver to confirm (Cak Ed, 30 Nov 2026, 20.06 WIB: a confirmation, not a block); the confirmed step
         // carries on and stays marked Berbeda for Admin.
+        // The choice is the order's region, a region read from the position, or the region at the pin the driver placed (Pilih Di Peta).
+        const atPin = regionCheck?.result === 'BERBEDA' && input.region_choice && input.region_point
+          ? (await locate(tx, input.region_point.latitude, input.region_point.longitude)).regions.map((item) => item.region_name) : [];
         const choice = regionCheck?.result === 'BERBEDA' && input.region_choice
-          ? [...regionCheck.order_regions, ...regionCheck.found].find((name) => regionKey(name) === regionKey(input.region_choice!)) : undefined;
+          ? [...regionCheck.order_regions, ...regionCheck.found, ...atPin].find((name) => regionKey(name) === regionKey(input.region_choice!)) : undefined;
         if (regionCheck && choice) {
           regionCheck.chosen = choice;
+          if (atPin.includes(choice) && input.region_point) regionCheck.chosen_point = input.region_point;
           // The driver says the place lies in the region read from the position: the place takes it and the ongkir is priced again at once.
           // Admin only watches this (Cak Ed, 30 Nov 2026, 20.14 WIB); the change is in the order history and the audit.
           if (!regionCheck.order_regions.some((name) => regionKey(name) === regionKey(choice))) {

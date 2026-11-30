@@ -3,6 +3,7 @@ import { disabledSender, MessageError, type MessageSender } from '../../adapters
 import { PushGone, type PushPayload, type PushSender } from '../../adapters/push.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { notificationOutbox, pushSubscriptions, users } from '../../db/schema.js';
+import { whatsappKindBlocked } from './whatsapp-switches.js';
 
 type Store = Database | Transaction;
 
@@ -21,6 +22,8 @@ export type EnqueueInput = {
 
 /** Queue a message. Call it inside the transaction that produced the event, so the message exists if and only if the event does. */
 export async function enqueueMessage(store: Store, input: EnqueueInput): Promise<boolean> {
+  // The Owner may switch a kind of WhatsApp notification off to save Fonnte quota: such a message is not queued at all.
+  if ((input.channel ?? 'WHATSAPP') === 'WHATSAPP' && (await whatsappKindBlocked(store, input.kind))) return false;
   const rows = await store.insert(notificationOutbox).values({
     kind: input.kind, recipient: input.recipient, channel: input.channel ?? 'WHATSAPP', body: input.body, dedupeKey: input.dedupeKey, entityType: input.entityType ?? null, entityId: input.entityId ?? null,
     expiresAt: new Date(Date.now() + (input.ttlHours ?? 48) * 60 * 60 * 1000),
