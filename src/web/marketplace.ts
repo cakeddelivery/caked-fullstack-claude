@@ -1123,6 +1123,14 @@ async function showProfil(): Promise<void> {
 
 // ---- Bootstrap -------------------------------------------------------------------------------
 
-void showBeranda();
+// A store QR code opens /toko/<slug>: show that store straight away (back goes to the browse list).
+const storePath = /^\/toko\/([^/]+)\/?$/.exec(window.location.pathname);
+if (storePath) {
+  const slug = decodeURIComponent(storePath[1]!);
+  mountPage(h('div', { class: 'ce-marketplace ce-mp' }, padded(skeleton(4))));
+  void get<Merchant>('marketplace/merchants/by-slug/' + encodeURIComponent(slug), { anonymous: true })
+    .then(({ data }) => showMerchant(data))
+    .catch(() => { void showBeranda().then(() => toast('Toko Tidak Ditemukan Atau Belum Aktif.', 'error')); });
+} else void showBeranda();
 watchForNewVersion();
 if ('serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });

@@ -53,6 +53,7 @@ import { registerAnnouncementRoutes } from './modules/announcements/routes.js';
 import { registerMerchantRoutes } from './modules/merchant/routes.js';
 import { registerMerchantApplicationRoutes } from './modules/merchant/applications.js';
 import { registerMarketplaceRoutes } from './modules/marketplace/routes.js';
+import { createMarketplaceService } from './modules/marketplace/service.js';
 import { registerSettingsRoutes } from './modules/settings/service.js';
 import { registerAppIconRoutes } from './modules/settings/app-icons.js';
 import { registerCompanySiteRoutes } from './modules/settings/company-site.js';
@@ -495,6 +496,18 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     return sendPage(request, reply, 'interview.html', { title: 'Konfirmasi Interview · Cak Ed', description: 'Konfirmasi kehadiran Anda pada interview driver Cak Ed.', image: '/brand/logo.png' });
   });
   app.get('/riwayat', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/riwayat') : sendPage(request, reply, 'riwayat.html', { title: 'Riwayat Order · Cak Ed', description: 'Lihat riwayat order Anda di Cak Ed.', image: '/brand/logo.png' })));
+  // Store QR codes (and the catalog PDF) point here: one address per store, /toko/<slug>. The page is the Marketplace, which
+  // opens that store straight away; the link preview carries the store's name.
+  app.get('/toko/:slug', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const { slug } = z.object({ slug: z.string().trim().min(1).max(160) }).parse(request.params);
+    if (isPortalHost(request)) return reply.redirect(appOrigin + request.url);
+    let face = MARKETPLACE_FACE;
+    try {
+      const store = await createMarketplaceService(resources.db).getMerchantBySlug(slug);
+      face = { ...MARKETPLACE_FACE, title: store.name + ' · Cak Ed', description: 'Lihat menu dan pesan dari ' + store.name + ' lewat Marketplace Cak Ed.' };
+    } catch { /* an unknown store still opens the Marketplace, which says the store was not found */ }
+    return sendPage(request, reply, 'marketplace.html', face);
+  });
   app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : sendPage(request, reply, 'marketplace.html', MARKETPLACE_FACE)));
   const daftarKind = z.object({ kind: z.enum(['driver', 'merchant']) });
   app.get('/daftar/:kind', async (request, reply) => {

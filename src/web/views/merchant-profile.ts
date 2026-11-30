@@ -6,6 +6,7 @@ import { dateTime, rupiah } from '../ui/format.js';
 import { compressImage } from '../ui/files.js';
 import { icon } from '../ui/icons.js';
 import { installApp, isInstalledApp } from '../ui/install-app.js';
+import { openStoreCatalogDialog } from '../ui/store-catalog.js';
 
 type Area = { id: string; name: string; status: string };
 type Profile = {
@@ -129,6 +130,7 @@ function drawMe(host: HTMLElement, app: AppContext, profile: Profile, reload: ()
       menuRow('Foto Usaha', () => openPhotoDialog(profile, reload)),
       menuRow('Cabang Dan Jadwal', () => { window.location.hash = '/cabang'; }),
       menuRow('Banner Iklan', () => { window.location.hash = '/banner'; }),
+      menuRow('Katalog Dan QR Toko', () => openStoreCatalogDialog(profile)),
       menuRow('Panduan Dan FAQ', () => { window.location.hash = '/panduan'; }),
       ...(isInstalledApp() ? [] : [menuRow('Pasang Aplikasi Cak Ed Merchant', () => { void installApp(); })]),
     ]),
