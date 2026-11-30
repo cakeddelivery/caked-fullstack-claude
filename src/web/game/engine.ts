@@ -616,7 +616,7 @@ export function runGame(api) {
         ctx.beginPath();ctx.moveTo(x0,y0);ctx.lineTo(x0+sd*r0*16,y0+r2*30);ctx.stroke()}}
     var vg=ctx.createRadialGradient(W/2,H*.55,H*.35,W/2,H*.55,H*.8);vg.addColorStop(0,'rgba(10,8,20,0)');vg.addColorStop(1,'rgba(10,8,20,.45)');
     ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
-    drawHud2();ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(40,10,126,24);ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='left';ctx.fillText('LEVEL '+s.lv+' · '+kmh(s.lv)+' km/j',48,26);
+    drawHud2();
   }
   function drawOld(){
     ctx.fillStyle='#2A2540';ctx.fillRect(0,0,W,H);
