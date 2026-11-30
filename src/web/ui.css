@@ -2439,3 +2439,22 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
   .ce-om-side { top: 0; bottom: auto; margin: 0; padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); box-shadow: none; }
 }
 @media (max-width: 899px) { .ce-om-summary-title { display: none; } .ce-om-summary { gap: var(--space-2); } .ce-om-summary .ce-kv { font-size: var(--text-small); } }
+
+/* Redesain form Order Baru driver dan popup (30 Nov 2026): empat langkah bernomor, popup dengan satu tindakan utama. */
+.ce-order-form { counter-reset: ce-step; }
+.ce-order-form > .ce-ostep:not([hidden]) { counter-increment: ce-step; }
+.ce-order-form > .ce-ostep:not([hidden]) > .ce-card-head h3 { display: flex; align-items: center; gap: 10px; }
+.ce-order-form > .ce-ostep:not([hidden]) > .ce-card-head h3::before { content: counter(ce-step); flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #6834a6; color: #fff; font-size: 13px; font-weight: 700; letter-spacing: 0; }
+.ce-order-form > .ce-ostep:not([hidden]) > .ce-card-head { padding-bottom: var(--space-1); }
+.ce-order-form > .ce-card:not(.ce-ostep) > .ce-card-head h3 { font-size: 15px; color: #70697f; }
+.ce-bid-popup { gap: var(--space-2); }
+.ce-bid-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: #efe9f8; color: #6834a6; }
+.ce-bid-lead { margin: 0; font-size: 17px; font-weight: 700; }
+.ce-dialog-sheet .ce-dialog-foot:has(> .ce-btn-full) { display: grid; grid-template-columns: 1fr; justify-content: stretch; }
+.ce-card-section { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid #e7e3ed; border-radius: 14px; background: #fbfafd; }
+.ce-card-section > h3 { margin: 0; font-size: 15px; }
+.ce-similar-choice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; padding: var(--space-3); border: 1px solid #e7e3ed; border-radius: 14px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ce-similar-choice:active { border-color: #6834a6; background: #f5f0fb; }
+.ce-similar-main { display: grid; gap: 2px; min-width: 0; }
+.ce-similar-main small { overflow-wrap: anywhere; }
+.ce-similar-score { flex: none; padding: 3px 10px; border-radius: 999px; background: #efe9f8; color: #6834a6; font-size: 12px; font-weight: 700; }
