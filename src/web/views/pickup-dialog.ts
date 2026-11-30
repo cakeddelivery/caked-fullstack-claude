@@ -1,4 +1,4 @@
-import { post } from '../ui/api.js';
+import { ApiError, post } from '../ui/api.js';
 import { button, field, type Field, openDialog, toast, withBusy } from '../ui/components.js';
 import { cameraField } from '../ui/camera-field.js';
 import { h } from '../ui/dom.js';
@@ -41,6 +41,20 @@ const SERVICE_NAME: Record<string, string> = { ED_FOOD: 'Ed Food', ED_SHOP: 'Ed 
 const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal Lain' }];
 const FIXED_PARKING = new Set(['0', '2000', '3000', '5000']);
 const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Order', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
+
+/** Names the columns the server refused, so a driver sees "Total Pembelian Tidak Valid" and not a bare "Input tidak valid" (30 Nov 2026). */
+const ISSUE_LABELS: [RegExp, string][] = [
+  [/purchases\.\d+\.name$/, 'Nama Tempat'], [/purchases\.\d+\.amount$/, 'Total Pembelian'], [/purchases\.\d+\.quantity$/, 'Jumlah'], [/purchases\.\d+\.unit$/, 'Satuan'],
+  [/parking/, 'Parkir'], [/order_count$/, 'Jumlah Order'], [/item_count$/, 'Jumlah Item'], [/goods/, 'Jumlah Barang'], [/item_description$/, 'Deskripsi Barang'],
+  [/order_unit$/, 'Satuan'], [/item_check/, 'Validasi Barang'], [/evidence_photo$/, 'Foto Nota'], [/latitude|longitude|accuracy/, 'Lokasi'],
+];
+export function pickupErrorText(error: unknown): string {
+  if (error instanceof ApiError && error.code === 'VALIDATION_ERROR' && error.issues.length) {
+    const named = [...new Set(error.issues.map((issue) => ISSUE_LABELS.find(([pattern]) => pattern.test(issue.field))?.[1] ?? issue.field.split('.').pop() ?? '').filter(Boolean))];
+    if (named.length) return 'Input Tidak Valid: ' + named.join(', ') + '. Periksa Isian Tersebut.';
+  }
+  return error instanceof Error ? error.message : 'Pesanan Belum Dapat Diproses.';
+}
 
 /** Parkir: four fixed choices, and "Nominal lain" turns into an amount input while it is picked (same as the order form). */
 function parkingPicker(initial = 0): { root: HTMLElement; amount: () => number } {
@@ -296,9 +310,9 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
         nota.stop();
         dialog.close();
       } catch (error) {
-        toast(error instanceof Error ? error.message : 'Pesanan Belum Dapat Diproses.', 'error');
+        toast(pickupErrorText(error), 'error');
         throw error;
       }
-    }).catch(() => undefined);
+    }, () => undefined).catch(() => undefined);
   });
 }
