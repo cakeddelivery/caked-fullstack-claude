@@ -76,6 +76,17 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect(products.json().data.products).toMatchObject([{ name: 'Nasi Goreng Spesial', price: 20000 }]);
   });
 
+  it('opens one store by its slug (the address in a store QR code) and refuses an unknown or inactive one', async () => {
+    const profile = (await call('GET', '/merchant/profile', merchant.token)).json().data as { id: string; slug: string };
+    const found = await call('GET', '/marketplace/merchants/by-slug/' + encodeURIComponent(profile.slug), null);
+    expect(found.statusCode).toBe(200);
+    expect(found.json().data).toMatchObject({ id: profile.id, name: shopName, slug: profile.slug });
+    expect((await call('GET', '/marketplace/merchants/by-slug/tidak-ada-toko-ini', null)).statusCode).toBe(404);
+    const page = await app.inject({ method: 'GET', url: '/toko/' + encodeURIComponent(profile.slug) });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain(shopName);
+  });
+
   it('filters discovery by category_id', async () => {
     const [category] = await resources.db.insert(merchantCategories).values({ merchantType: 'FOOD', name: 'Kategori Uji ' + Date.now(), sortOrder: 99 }).returning({ id: merchantCategories.id });
     await resources.db.update(merchants).set({ categoryId: category!.id }).where(eq(merchants.name, shopName));

@@ -54,6 +54,13 @@ export function createMarketplaceService(db: Database) {
       return rows.map(shapeMerchant);
     },
 
+    /** One store by its address name (the slug in a store QR code: /toko/<slug>). Only an active, undeleted merchant is shown. */
+    async getMerchantBySlug(slug: string) {
+      const [merchant] = await db.select().from(merchants).where(and(eq(merchants.slug, slug), eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt)));
+      if (!merchant) throw new AppError(404, 'NOT_FOUND', 'Toko tidak ditemukan.');
+      return shapeMerchant(merchant);
+    },
+
     async listBranches(merchantId: string) {
       const [merchant] = await db.select().from(merchants).where(and(eq(merchants.id, merchantId), eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt)));
       if (!merchant) throw new AppError(404, 'NOT_FOUND', 'Merchant tidak ditemukan.');

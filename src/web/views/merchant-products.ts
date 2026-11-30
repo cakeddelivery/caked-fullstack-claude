@@ -3,6 +3,7 @@ import { ApiError, del, get, getObjectUrl, patch, post } from '../ui/api.js';
 import { badge, button, card, emptyState, errorState, field, formDialog, openDialog, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
+import { photoPicker } from './merchant-profile.js';
 import { mountVariantsEditor, photosEditor } from './merchant-variants.js';
 
 type Branch = { id: string; name: string };
@@ -29,7 +30,8 @@ function openProduct(branches: Branch[], product: Product | null, onSaved: () =>
   const body = (): Record<string, unknown> => ({ name: name.value(), price: Number(price.value()), ...(optional(category.value()) ? { category: category.value() } : {}), ...(optional(description.value()) ? { description: description.value() } : {}) });
 
   const saveHint = (text: string) => h('p', { class: 'ce-muted' }, text);
-  const photosHost = product ? photosEditor(product, onSaved) : saveHint('Simpan Produk Dulu Untuk Menambahkan Foto (Sampai 9).');
+  const firstPhoto = product ? null : photoPicker('Foto Produk (Wajib)');
+  const photosHost = product ? photosEditor(product, onSaved) : h('div', { class: 'ce-stack' }, firstPhoto!.root, saveHint('Foto Pertama Wajib. Foto Lain (Sampai 9) Bisa Ditambah Setelah Produk Disimpan.'));
   const variantsHost = product ? h('div', { class: 'ce-stack' }, skeleton(2)) : saveHint('Simpan Produk Dulu Untuk Mengatur Variasi Dan Harga.');
   const optionsHost = product ? h('div', { class: 'ce-stack' }, skeleton(2)) : saveHint('Simpan Produk Dulu Untuk Mengatur Pilihan Tambahan.');
   if (product) { mountVariantsEditor(variantsHost, product, onSaved); mountOptions(optionsHost, product); }
@@ -50,12 +52,16 @@ function openProduct(branches: Branch[], product: Product | null, onSaved: () =>
     void withBusy(save, async () => {
       try {
         if (product) {
+          const { data: existing } = await get<unknown[]>('merchant/products/' + product.id + '/photos');
+          if (!existing.length) { toast('Foto Produk Wajib Diisi. Tambahkan Minimal 1 Foto.', 'error'); return; }
           await patch('merchant/products/' + product.id, { ...body(), ...(status ? { status: status.value() } : {}) });
           dialog.close();
           toast('Produk Disimpan.', 'success');
           onSaved();
         } else {
+          if (!firstPhoto!.value()) { toast('Foto Produk Wajib Diisi.', 'error'); return; }
           const { data } = await post<Product>('merchant/products', { ...body(), branch_id: branch ? branch.value() : branches[0]!.id });
+          try { await post('merchant/products/' + data.id + '/photos', { photo: firstPhoto!.value() }); } catch { toast('Produk Tersimpan, Tapi Foto Belum Terunggah. Tambahkan Foto Di Bawah.', 'error'); }
           dialog.close();
           toast('Produk Ditambahkan. Atur Foto Dan Variasinya Di Bawah.', 'success');
           onSaved();

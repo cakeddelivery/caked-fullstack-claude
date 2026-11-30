@@ -91,7 +91,18 @@ describe.skipIf(!databaseUrl)('Merchant variants, photos, and per-combination ch
     expect(tenth.statusCode).toBe(422);
     expect(tenth.json().error.code).toBe('PHOTO_LIMIT');
   });
-it('prices the chosen combination at checkout and refuses one that is not sold', async () => {
+  it('keeps at least one photo on every product: the last one cannot be removed, but can be replaced', async () => {
+    const created = await call('POST', '/merchant/products', merchant.token, { branch_id: branchId, name: 'Produk Satu Foto', price: 9000 });
+    const id = created.json().data.id as string;
+    const first = (await call('POST', '/merchant/products/' + id + '/photos', merchant.token, { photo: tinyJpeg(101) })).json().data.id as string;
+    const refused = await call('DELETE', '/merchant/products/' + id + '/photos/' + first, merchant.token);
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().error.code).toBe('PHOTO_REQUIRED');
+    expect((await call('POST', '/merchant/products/' + id + '/photos', merchant.token, { photo: tinyJpeg(102) })).statusCode).toBe(200);
+    expect((await call('DELETE', '/merchant/products/' + id + '/photos/' + first, merchant.token)).statusCode).toBe(200);
+  });
+
+  it('prices the chosen combination at checkout and refuses one that is not sold', async () => {
     const ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops variasi checkout');
     await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
     const guest = (await call('POST', '/auth/guest', null, { whatsapp_number: uniquePhone(), name: 'Pelanggan Variasi' })).json().data.session.access_token as string;
