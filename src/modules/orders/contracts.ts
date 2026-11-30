@@ -197,6 +197,8 @@ export const progressSchema = z
     pickup_details: pickupDetailsSchema.optional(),
     /** Set by the driver app when this step was saved on the phone without signal and is sent later; the gap rule does not apply. */
     queued: z.boolean().optional(),
+    /** Validasi Region (Cak Ed, 30 Nov 2026): the position reads as another region, and the driver picks which region the place really is. */
+    region_choice: z.string().trim().min(2).max(120).optional(),
   })
   .strict()
   .superRefine((value, context) => {

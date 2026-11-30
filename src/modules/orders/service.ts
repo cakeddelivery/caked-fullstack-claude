@@ -1805,7 +1805,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return result;
     },
 
-    async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined }, requestId: string) {
+    async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined; region_choice?: string | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploaded = input.evidence_photo ? await uploadOrderImage(input.evidence_photo, 'evidence_photo') : null;
       const uploadedPickupItemCheck = input.pickup_details?.item_check ? await uploadOrderImage(input.pickup_details.item_check.photo, 'item_check') : null;
@@ -1831,7 +1831,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // Akun Uji Coba (Cak Ed, 30 Nov 2026): Owner, Admin OPS and HRD test orders from the office, so no region is checked for them.
         const regionTarget = regionCheckExempt(actor.roleCodes, driver) ? null : regionTargetFor(input.progress_type);
         const regionCheck = regionTarget ? await checkRegion(tx, order, regionTarget, input.latitude !== undefined && input.longitude !== undefined ? { latitude: input.latitude, longitude: input.longitude } : null, 'PROGRESS', input.progress_type) : null;
-        if (regionCheck?.result === 'BERBEDA' && !input.queued) {
+        // A different region asks the driver to confirm (Cak Ed, 30 Nov 2026, 20.06 WIB: a confirmation, not a block); the confirmed step
+        // carries on and stays marked Berbeda for Admin.
+        const choice = regionCheck?.result === 'BERBEDA' && input.region_choice
+          ? [...regionCheck.order_regions, ...regionCheck.found].find((name) => regionKey(name) === regionKey(input.region_choice!)) : undefined;
+        if (regionCheck && choice) regionCheck.chosen = choice;
+        if (regionCheck?.result === 'BERBEDA' && !input.queued && !choice) {
           throw new AppError(422, 'REGION_MISMATCH', 'Posisi Anda masuk region ' + regionCheck.found.join(' / ') + ', bukan region order (' + regionCheck.order_regions.join(' / ') + '). Progress tidak bisa dilanjutkan.', { target: regionCheck.target, order_regions: regionCheck.order_regions, found: regionCheck.found });
         }
         const now = new Date();

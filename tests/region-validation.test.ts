@@ -154,4 +154,14 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
       await resources.db.update(regionBoundaries).set({ status: 'ACTIVE' }).where(eq(regionBoundaries.regionKey, regionKey(home)));
     }
   });
+
+  it('lets the driver pick the region when the position reads as another one, and keeps the choice', async () => {
+    const { id, token } = await newOrder();
+    const refused = await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: 'Region Lain Sama Sekali' });
+    expect(refused.json().error.code).toBe('REGION_MISMATCH');
+    const picked = await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: other });
+    expect(picked.statusCode).toBe(200);
+    expect((await call('GET', '/driver/orders/' + id, token)).json().data.region_checks.ASAL).toMatchObject({ result: 'BERBEDA', chosen: other, found: [other] });
+  });
 });
+
