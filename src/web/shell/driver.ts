@@ -76,10 +76,11 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
 
   const shell = h('div', { class: 'ce-shell ce-shell-driver' }, content, nav);
   content.addEventListener('ce:nav-visibility', (event) => setNavVisible((event as CustomEvent<{ visible: boolean }>).detail.visible));
+  document.documentElement.classList.add('is-driver-portal');
   mount(root, shell);
   router.start();
   watchOrderOffers(shell, router.navigate);
   // Reopening the app on any screen must resume sharing the position when the driver is still ON BID.
   void get<{ driver: { bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK' } }>('driver/home').then(({ data }) => locationReporter.sync(data.driver.bid_status), () => undefined);
-  return () => { router.stop(); locationReporter.stop() };
+  return () => { document.documentElement.classList.remove('is-driver-portal'); router.stop(); locationReporter.stop() };
 }
