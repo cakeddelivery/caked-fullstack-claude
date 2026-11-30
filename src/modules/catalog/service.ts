@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { areas, drivers, outletChanges, outlets, products, users } from '../../db/schema.js';
@@ -11,6 +11,7 @@ import { countByColumn, decodeCursor, pageOf, pageQuery, withStats, pageOffset }
 import { normalizeWhatsapp } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
+import { branchName, cleanOutletName, hasBranchMark, outletBrand } from '../../web/ui/outlet-name.js';
 import { authorize } from '../rbac/policy.js';
 
 const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
@@ -188,9 +189,23 @@ export function createCatalogService(db: Database) {
     async findOrCreateOutlet(principal: Principal, input: { name: string; address?: string | undefined; region_name?: string | undefined; confirm_new?: boolean | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         const { actor, driver } = await requireOwnDriver(tx, principal, 'orders.create.own');
-        const normalized = normalizeName(input.name);
+        // Cak Ed, 30 Nov 2026: a pasted chat line ("Geprekin Mana Aja Kirim Ke SMP ... 0897...") is cut back to the outlet's own name first.
+        const cleaned = cleanOutletName(input.name);
+        if (cleaned.name.length < 3) {
+          throw new AppError(422, 'OUTLET_NAME_INVALID', 'Nama outlet belum jelas. Tulis nama outlet yang dimaksud, format: Nama Brand - Desa/Cabang. Jangan tulis nomor HP atau perintah pelanggan.');
+        }
+        let name = cleaned.name;
+        let normalized = normalizeName(name);
         const [existing] = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.nameNormalized, normalized), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
-        if (existing) {
+        // The same name in another region is another branch (Cak Ed, 30 Nov 2026): it gets the branch mark "Brand - Desa" instead of reusing the outlet.
+        const regionDiffers = Boolean(existing && existing.regionName && input.region_name && existing.regionName.trim().toLowerCase() !== input.region_name.trim().toLowerCase());
+        if (existing && regionDiffers) {
+          name = branchName(name, input.region_name, input.address);
+          normalized = normalizeName(name);
+          const [branch] = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.nameNormalized, normalized), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
+          if (branch) return outletView(branch);
+        }
+        if (existing && !regionDiffers) {
           // A driver who knows the address or region of an outlet saved without one fills it in; the change is logged under their name.
           const fill = { ...(existing.address === '-' && input.address ? { address: input.address } : {}), ...(!existing.regionName && input.region_name ? { regionName: input.region_name } : {}) };
           if (!Object.keys(fill).length) return outletView(existing);
@@ -199,14 +214,33 @@ export function createCatalogService(db: Database) {
           return outletView(filled!);
         }
         // Cak Ed, 22 Nov 2026 (poin 24): a name 80% or more like an outlet already in the master asks the driver first, so a typo does not make a second outlet.
-        if (!input.confirm_new) {
-          const near = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt), sql`similarity(${outlets.name}, ${input.name}) > 0.2`)).orderBy(sql`similarity(${outlets.name}, ${input.name}) desc`).limit(20);
-          const candidates = near.map((row) => ({ ...outletView(row), similarity: Math.round(nameSimilarity(row.name, input.name) * 100) / 100 })).filter((row) => row.similarity >= SIMILAR_NAME_RATIO).sort((a, b) => b.similarity - a.similarity).slice(0, 5);
-          if (candidates.length) throw new AppError(409, 'OUTLET_SIMILAR', 'Ada outlet dengan nama mirip. Pilih outlet yang sama atau simpan sebagai outlet baru.', { candidates: candidates.map((row) => ({ id: row.id, name: row.name, address: row.address, region_name: row.region_name, similarity: row.similarity })) });
+        // Related outlets: a name 80% or more alike, or one whose words are all inside the other ("Geprekin" and "Ayam Geprekin Aja Basra").
+        const area = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt))).limit(5000);
+        const words = (value: string) => normalizeName(value).split(' ').filter((word) => word.length > 1);
+        const mine = words(outletBrand(name));
+        const related = area.map((row) => {
+          const theirs = words(outletBrand(row.name));
+          const [small, large] = mine.length <= theirs.length ? [mine, theirs] : [theirs, mine];
+          const contained = small.length > 0 && small.join('').length >= 5 && small.every((word) => large.includes(word));
+          const score = Math.max(nameSimilarity(row.name, name), contained ? 0.85 : 0);
+          return { row, score };
+        }).filter((item) => item.score >= SIMILAR_NAME_RATIO).sort((x, y) => y.score - x.score).slice(0, 5);
+        if (!input.confirm_new && related.length) {
+          const candidates = related.map((item) => ({ ...outletView(item.row), similarity: Math.round(item.score * 100) / 100 }));
+          throw new AppError(409, 'OUTLET_SIMILAR', 'Ada outlet dengan nama mirip. Pilih outlet yang sama atau simpan sebagai outlet baru.', { candidates: candidates.map((row) => ({ id: row.id, name: row.name, address: row.address, region_name: row.region_name, similarity: row.similarity })) });
         }
-        const [created] = await tx.insert(outlets).values({ areaId: driver.areaId, name: input.name, nameNormalized: normalized, address: input.address ?? '-', regionName: input.region_name ?? null, createdByUserId: actor.user.id, createdByDriverId: driver.id }).returning();
-        await logOutletChange(tx, { outletId: created!.id, userId: actor.user.id, driverId: driver.id, action: 'CREATED', after: { name: input.name, address: input.address ?? null, region_name: input.region_name ?? null } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.created_by_driver', entityType: 'outlet', entityId: created!.id, after: { name: input.name, area_id: driver.areaId } });
+        // A new outlet beside a related one is a branch: it must carry the branch mark, so the master never holds two outlets that read alike.
+        if (related.length && !hasBranchMark(name)) {
+          const marked = branchName(name, input.region_name, input.address);
+          if (!hasBranchMark(marked)) throw new AppError(422, 'OUTLET_BRANCH_NEEDED', 'Outlet ini cabang baru. Isi Region atau alamatnya agar nama bisa ditulis: Nama Brand - Desa/Cabang.');
+          name = marked;
+          normalized = normalizeName(name);
+          const [taken] = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.nameNormalized, normalized), isNull(outlets.deletedAt)));
+          if (taken) return outletView(taken);
+        }
+        const [created] = await tx.insert(outlets).values({ areaId: driver.areaId, name, nameNormalized: normalized, address: input.address ?? '-', regionName: input.region_name ?? null, createdByUserId: actor.user.id, createdByDriverId: driver.id }).returning();
+        await logOutletChange(tx, { outletId: created!.id, userId: actor.user.id, driverId: driver.id, action: 'CREATED', after: { name, address: input.address ?? null, region_name: input.region_name ?? null } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.created_by_driver', entityType: 'outlet', entityId: created!.id, after: { name, area_id: driver.areaId } });
         return outletView(created!);
       });
     },

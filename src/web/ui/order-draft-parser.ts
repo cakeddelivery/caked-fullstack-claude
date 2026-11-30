@@ -1,3 +1,4 @@
+import { cleanOutletName } from './outlet-name.js';
 import { draftWhatsapp, findDraftWhatsapp } from './whatsapp.js';
 import { filterServiceDraft } from './order-service-schema.js';
 /** Conservative synchronous draft: explicit template labels, never guessed places or amounts. */
@@ -31,6 +32,13 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
   const ambiguous = new Set<string>();
   const put = (key: string, value: string): void => {
     if (!value) return;
+    if (key === 'pickup_outlet_name') {
+      // Cak Ed, 30 Nov 2026: a pasted chat line is not an outlet name; the phone number and the customer's instruction go to the notes.
+      const cleaned = cleanOutletName(value);
+      if (cleaned.removed.length) result['notes'] = [result['notes'], cleaned.removed.join(' ')].filter(Boolean).join('\n');
+      value = cleaned.name;
+      if (!value) return;
+    }
     if (key === 'customer_whatsapp' || key === 'recipient_whatsapp') { const phone = draftWhatsapp(value); if (!phone) return; value = phone; }
     if ((key === 'notes' || key === 'item_description') && result[key]) { result[key] += '\n' + value; return; }
     if (key === 'service_code') {
