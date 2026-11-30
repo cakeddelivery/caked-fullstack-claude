@@ -193,3 +193,43 @@ body{padding:0;background:var(--bg)}
 .sx14{opacity:.9}
 .m-gold{background:var(--gold)}.m-silver{background:var(--silver)}.m-bronze{background:var(--bronze)}
 .sk-yellow{background:#F2B705}.sk-red{background:#E23B3B}.sk-blue{background:#2F7DE1}.sk-green{background:#2FA866}.sk-white{background:#F1F1F5}
+
+/* Layar bermain penuh: seluruh jendela adalah bingkai game, info (hasil, driver ditemukan) tampil di dalam bingkai. */
+.playframe{position:fixed;inset:0;z-index:5;background:#0F0B1A;color:#fff;display:flex;flex-direction:column;align-items:center;gap:8px;
+  padding:max(8px,env(safe-area-inset-top,0px)) max(10px,env(safe-area-inset-right,0px)) max(10px,env(safe-area-inset-bottom,0px)) max(10px,env(safe-area-inset-left,0px))}
+.playframe>*{width:100%;max-width:520px}
+.ptop{display:flex;align-items:center;gap:10px}
+.iconbtn.dark{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.18);color:#fff}
+.playframe .hud{gap:6px}
+.playframe .hud .card{background:rgba(255,255,255,.1);box-shadow:none;color:#fff;padding:6px 10px;border-radius:12px}
+.playframe .hud b{font-size:18px}.playframe .hud span{color:rgba(255,255,255,.7)}
+.playframe .cwrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:none;aspect-ratio:auto;border-radius:0;overflow:visible;width:100%;touch-action:none}
+.cbox{position:relative;width:100%;height:100%;border-radius:16px;overflow:hidden;background:#2A2540;box-shadow:0 10px 30px rgba(0,0,0,.55)}
+.cbox canvas{width:100%;height:100%;object-fit:cover;object-position:center bottom}
+.playframe .driverbanner{background:#14532D;color:#BBF7D0}
+.overlay.res{gap:6px;background:rgba(15,11,26,.93);justify-content:center}
+.overlay.res .big{font-size:56px;font-weight:800;line-height:1;color:#fff}
+.overlay.res .rlabel{font-size:12px;color:rgba(255,255,255,.75)}
+.overlay.res .stats{width:100%}
+.overlay.res .stats div{background:rgba(255,255,255,.1);color:#fff}.overlay.res .stats span{color:rgba(255,255,255,.7)}
+.rrank{width:100%;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.1);border-radius:12px;padding:8px 12px;text-align:left}
+.rrank b{display:block;font-size:18px}
+.overlay.res .btn.a{width:100%}.rbtns{width:100%}.btn.gl{background:transparent;border:1px solid rgba(255,255,255,.3);color:#fff;flex:1}
+.ctrl{display:flex;gap:16px;padding:4px 6px 2px}
+.pad{flex:1;height:78px;border:0;border-radius:24px;display:grid;place-items:center;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  background:linear-gradient(180deg,#A07BFF 0%,#7C3AED 55%,#5B21B6 100%);
+  box-shadow:0 9px 0 #34106F,0 16px 20px rgba(0,0,0,.5),inset 0 2px 0 rgba(255,255,255,.5),inset 0 -8px 12px rgba(0,0,0,.22);transform:translateY(0);transition:transform .06s,box-shadow .06s}
+.pad svg{filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))}
+.pad:active,.pad.down{transform:translateY(7px);box-shadow:0 2px 0 #34106F,0 5px 8px rgba(0,0,0,.45),inset 0 2px 0 rgba(255,255,255,.35),inset 0 -4px 8px rgba(0,0,0,.25)}
+#snd .off{display:none}#snd[aria-pressed="false"] .on{display:none}#snd[aria-pressed="false"] .off{display:block}
+/* Lobi */
+.lobtop{display:flex;flex-direction:column;gap:8px}
+.lobrow{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
+.lobrow:first-child{border-top:0}
+.lobmed{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:13px}
+.lobrow .nm{flex:1;min-width:0;font-weight:700}.lobrow .pr{color:var(--accent);font-weight:800;font-size:12px}
+.lobstats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.lobstats .card{display:flex;flex-direction:column;gap:2px}
+.lobstats b{font-size:22px}.lobstats span{font-size:12px;color:var(--fg2)}
+.tips{display:flex;flex-direction:column;gap:10px}
+.tip{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--fg2)}
+.tip i{flex:none;width:24px;height:24px;border-radius:50%;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;font-style:normal;font-weight:800;font-size:12px}
