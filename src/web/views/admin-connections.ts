@@ -1,5 +1,5 @@
 import { get, put, request } from '../ui/api.js';
-import { badge, button, card, confirmDialog, errorState, field, friendlyError, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
+import { badge, button, card, confirmDialog, dataTable, errorState, field, friendlyError, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 
@@ -149,6 +149,8 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
     } });
 
     const device = state.device;
+    const switchesHost = h('div', { class: 'ce-stack' });
+    void waSwitches(switchesHost);
     mount(host, h('div', { class: 'ce-stack' },
       card('Koneksi WhatsApp (Notifikasi)', h('div', { class: 'ce-stack' },
         keyValues([
@@ -174,6 +176,7 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
         ]),
         h('p', { class: 'ce-muted' }, 'Saat Menyala: Pelanggan Marketplace Memverifikasi Nomor Dengan Kode Saat Daftar, Dan Admin, Driver Aktif, Serta Merchant Terdaftar Bisa Masuk Dengan Kode WhatsApp. Saat Mati, Semua Kode WhatsApp Berhenti Dikirim Dan Diperiksa.'),
         h('div', { class: 'ce-import-actions' }, otpToggle))),
+      card('Jenis Notifikasi WhatsApp (Hemat Kuota Fonnte)', switchesHost),
       card('Panduan Singkat', h('div', { class: 'ce-stack' },
         h('h3', null, 'Fonnte'),
         h('p', { class: 'ce-muted' }, '1. Masuk Ke Dasbor Fonnte, Tambahkan Perangkat, Lalu Pindai Kode QR Dengan WhatsApp Nomor Cak Ed. 2. Salin Token Perangkat Dan Tempel Di Atas. 3. Kirim Pesan Tes Ke Nomor Anda Sendiri.'),
@@ -186,6 +189,73 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
   const { data } = await get<Messaging>('admin/settings/messaging');
   customerOn = (await get<{ enabled: boolean }>('admin/settings/customer-notifications')).data.enabled;
   draw(data);
+}
+
+// ---- Jenis notifikasi WhatsApp: Owner memilih mana yang boleh terkirim (hemat kuota Fonnte) ----
+
+type WaItem = { kind: string; label: string; group: string; locked: boolean; keep_on: boolean; enabled: boolean; sent_7d: number; sent_30d: number; pending: number; failed: number };
+type WaView = { items: WaItem[]; updated_at: string | null };
+const WA_GROUPS = ['Pelanggan', 'Driver', 'Pendaftar Driver', 'Admin Dan Owner', 'Sistem'] as const;
+
+async function waSwitches(host: HTMLElement): Promise<void> {
+  const draw = (view: WaView) => {
+    const reload = async (work: () => Promise<WaView>) => { try { draw(await work()); } catch (error) { toast(friendlyError(error as never), 'error'); } };
+    const change = (changes: { kind: string; enabled: boolean }[]) => async () => (await put<WaView>('admin/settings/whatsapp-notifications', { changes })).data;
+    const total7 = view.items.reduce((sum, item) => sum + item.sent_7d, 0);
+    const total30 = view.items.reduce((sum, item) => sum + item.sent_30d, 0);
+    const backlog = view.items.reduce((sum, item) => sum + item.pending + item.failed, 0);
+    const heavy = [...view.items].sort((a, b) => b.sent_30d - a.sent_30d).filter((item) => item.sent_30d > 0).slice(0, 3);
+
+    const essentialOnly = button('Hemat Maksimal: Hanya Yang Penting', { icon: 'cross', onClick: (_event, self) => {
+      void (async () => {
+        if (!(await confirmDialog('Matikan Semua Kecuali Yang Penting?', 'Semua Jenis Notifikasi WhatsApp Dimatikan Kecuali Yang Bertanda "Disarankan Menyala" (Hasil Top-up/Klaim/Refund Ke Driver, Peringatan Sistem Dan Keamanan). Pesan Yang Masih Mengantre Dibatalkan. Notifikasi Push Tidak Terpengaruh.', 'Matikan', true))) return;
+        await withBusy(self, async () => { await reload(change(view.items.filter((item) => !item.locked && !item.keep_on && item.enabled).map((item) => ({ kind: item.kind, enabled: false })))); toast('Notifikasi Non-penting Dimatikan.', 'success'); });
+      })();
+    } });
+    const allOn = button('Nyalakan Semua', { icon: 'check', onClick: (_event, self) => {
+      void withBusy(self, async () => { await reload(change(view.items.filter((item) => !item.enabled).map((item) => ({ kind: item.kind, enabled: true })))); toast('Semua Jenis Dinyalakan.', 'success'); });
+    } });
+    const clear = button('Bersihkan Antrean Macet', { variant: 'danger', icon: 'cross', onClick: (_event, self) => {
+      void (async () => {
+        if (!(await confirmDialog('Bersihkan Antrean WhatsApp?', 'Semua Pesan WhatsApp Yang Masih Mengantre Atau Sudah Gagal Dibatalkan Dan Tidak Akan Dikirim Lagi (Peringatan Keamanan Tetap Dijaga). Ini Membuat Pemeriksaan Kesehatan Sistem Kembali Hijau. Tidak Bisa Dibatalkan.', 'Bersihkan', true))) return;
+        await withBusy(self, async () => {
+          const { data } = await request<WaView & { cleared: number }>('POST', 'admin/settings/whatsapp-notifications/clear-backlog', { body: {} });
+          toast(data.cleared + ' Pesan Dibersihkan.', 'success');
+          draw(data);
+        }, (error) => toast(friendlyError(error), 'error'));
+      })();
+    } });
+
+    const sections = WA_GROUPS.map((group) => {
+      const items = view.items.filter((item) => item.group === group);
+      if (!items.length) return null;
+      return h('div', { class: 'ce-stack' }, h('h3', null, group), dataTable(
+        [{ label: 'Jenis Notifikasi' }, { label: '7 Hari', num: true }, { label: '30 Hari', num: true }, { label: 'Antre / Gagal', num: true }, { label: 'Status', action: true }],
+        items.map((item) => [
+          h('span', null, item.label, item.locked ? ' ' : '', item.locked ? badge('Keamanan, Selalu Menyala', 'info') : item.keep_on ? ' ' : '', !item.locked && item.keep_on ? badge('Disarankan Menyala', 'brand') : null),
+          String(item.sent_7d), String(item.sent_30d), item.pending + item.failed ? item.pending + ' / ' + item.failed : '-',
+          item.locked ? badge('Menyala', 'success') : button(item.enabled ? 'Menyala' : 'Mati', { variant: item.enabled ? 'secondary' : 'danger', icon: item.enabled ? 'check' : 'cross', onClick: (_event, self) => {
+            void (async () => {
+              if (item.enabled && item.keep_on && !(await confirmDialog('Matikan Notifikasi Penting?', '"' + item.label + '" Disarankan Tetap Menyala. Yakin Dimatikan?', 'Matikan', true))) return;
+              await withBusy(self, async () => { await reload(change([{ kind: item.kind, enabled: !item.enabled }])); toast(item.enabled ? 'Dimatikan: Tidak Lagi Dikirim Lewat WhatsApp.' : 'Dinyalakan.', 'success'); });
+            })();
+          } }),
+        ])));
+    });
+    mount(host, h('div', { class: 'ce-stack' },
+      keyValues([
+        ['Terkirim 7 Hari Terakhir', String(total7) + ' Pesan'],
+        ['Terkirim 30 Hari Terakhir', String(total30) + ' Pesan'],
+        ['Paling Banyak Memakai Kuota', heavy.length ? heavy.map((item) => item.label.split(' (')[0] + ' (' + item.sent_30d + ')').join(', ') : '-'],
+        ['Antre Atau Gagal Sekarang', backlog ? badge(String(backlog) + ' Pesan', 'warning') : badge('Kosong', 'success')],
+      ]),
+      h('p', { class: 'ce-muted' }, 'Jenis Yang Dimatikan Tidak Lagi Dibuat Dan Tidak Menumpuk Di Antrean. Hanya Mengatur WhatsApp: Notifikasi Push Tetap Jalan. Kode OTP WhatsApp Punya Saklar Sendiri Di Atas. Angka Menghitung Pesan Yang Benar-benar Terkirim (Pesan Ke Beberapa Penerima Dihitung Per Penerima).'),
+      h('div', { class: 'ce-import-actions' }, essentialOnly, allOn, backlog ? clear : null),
+      ...sections));
+  };
+  mount(host, skeleton(4));
+  try { draw((await get<WaView>('admin/settings/whatsapp-notifications')).data); }
+  catch { mount(host, h('p', { class: 'ce-muted' }, 'Pengaturan Jenis Notifikasi Hanya Bisa Dibuka Oleh Owner.')); }
 }
 
 // ---- System status ------------------------------------------------------------------------------
