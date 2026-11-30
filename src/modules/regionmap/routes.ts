@@ -6,7 +6,7 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { isGeometry } from './geo.js';
 import { featuresFromGeoJson } from './match.js';
-import { acceptAll, acceptBoundary, applyMatches, chooseOwner, ownerOptions, saveForRegionName, suggestBoundaries, boundariesInBox, exportBoundaries, importExported, importJob, listBoundaries, locate, rejectBoundary, removeBoundary, saveManual, startOsmImport, summary } from './service.js';
+import { acceptAll, acceptBoundary, applyMatches, chooseOwner, ownerOptions, saveForRegionName, suggestBoundaries, boundariesInBox, exportBoundaries, importExported, importJob, listBoundaries, locate, rejectBoundary, removeBoundary, resolveOverlaps, saveManual, startOsmImport, summary } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 const uuid = z.string().uuid();
@@ -27,6 +27,14 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
     const q = z.object({ min_lng: z.coerce.number().min(-180).max(180), min_lat: z.coerce.number().min(-90).max(90), max_lng: z.coerce.number().min(-180).max(180), max_lat: z.coerce.number().min(-90).max(90) }).parse(request.query);
     return envelope(request, await boundariesInBox(db, { minLng: q.min_lng, minLat: q.min_lat, maxLng: q.max_lng, maxLat: q.max_lat }));
   });
+  // Peta Region tahap B (Cak Ed, 30 Nov 2026): "Lokasi Saya" on the Marketplace and the admin order form turns a phone position into a region.
+  // Public, like the region list and quotes; only region names leave (no boundary, no confidence).
+  app.get('/api/v1/marketplace/locate', { config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: (request: FastifyRequest) => request.ip } } }, async (request) => {
+    const q = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) }).parse(request.query);
+    const found = await locate(db, q.lat, q.lng);
+    const names = [...new Set(found.regions.map((item) => item.region_name))];
+    return envelope(request, { match: names.length === 0 ? 'NONE' : names.length === 1 ? 'INSIDE' : 'OVERLAP', regions: names.map((region_name) => ({ region_name })) });
+  });
   app.get('/api/v1/admin/region-map/locate', async (request) => {
     await reader(request);
     const q = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) }).parse(request.query);
@@ -43,7 +51,8 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
     const actor = await writer(request);
     const { features, skipped } = featuresFromGeoJson(request.body, isGeometry);
     if (features.length === 0) throw new AppError(422, 'NO_BOUNDARIES', 'Berkas tidak memuat batas desa yang bisa dibaca. Gunakan GeoJSON FeatureCollection dengan nama desa di properti.');
-    return envelope(request, await applyMatches(db, actor, features, 'UPLOAD', skipped, request.id));
+    const result = await applyMatches(db, actor, features, 'UPLOAD', skipped, request.id);
+    return envelope(request, { ...result, overlaps: await resolveOverlaps(db, actor, request.id) });
   });
   // The result as one file, so the slow import is done once on staging and carried to production (Owner only).
   app.get('/api/v1/admin/region-map/export', async (request, reply) => {
@@ -53,12 +62,19 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
   });
   app.post('/api/v1/admin/region-map/import-export', { bodyLimit: 80 * 1024 * 1024, config: { rateLimit: { max: 6, timeWindow: '1 hour' } } }, async (request) => {
     const actor = await writer(request);
-    return envelope(request, await importExported(db, actor, request.body, request.id));
+    const result = await importExported(db, actor, request.body, request.id);
+    return envelope(request, { ...result, overlaps: await resolveOverlaps(db, actor, request.id) });
+  });
+  // Rapikan Tumpang Tindih: one point belongs to one region (Cak Ed, 30 Nov 2026).
+  app.post('/api/v1/admin/region-map/resolve-overlaps', { config: { rateLimit: { max: 20, timeWindow: '1 hour' } } }, async (request) => {
+    const actor = await writer(request);
+    return envelope(request, await resolveOverlaps(db, actor, request.id));
   });
   app.post('/api/v1/admin/region-map/boundaries/accept-all', async (request) => {
     const actor = await writer(request);
     const input = z.object({ min_confidence: z.number().int().min(0).max(100).default(85) }).strict().parse(request.body ?? {});
-    return envelope(request, await acceptAll(db, actor, input.min_confidence, request.id));
+    const result = await acceptAll(db, actor, input.min_confidence, request.id);
+    return envelope(request, { ...result, overlaps: await resolveOverlaps(db, actor, request.id) });
   });
   app.post('/api/v1/admin/region-map/boundaries/:id/accept', async (request) => { const actor = await writer(request); return envelope(request, await acceptBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
   app.post('/api/v1/admin/region-map/boundaries/:id/reject', async (request) => { const actor = await writer(request); return envelope(request, await rejectBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });

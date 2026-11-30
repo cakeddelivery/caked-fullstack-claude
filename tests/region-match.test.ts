@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assembleRings, containsPoint, isGeometry, pointInside, relationGeometry, simplifyGeometry, type Geometry } from '../src/modules/regionmap/geo.js';
+import { assembleRings, containsPoint, isGeometry, overlapArea, pointInside, relationGeometry, simplifyGeometry, subtractGeometry, type Geometry } from '../src/modules/regionmap/geo.js';
 import { compact, featuresFromGeoJson, fold, jaroWinkler, kabupatenGroups, kabupatenNames, matchRegions, parseRegionName, regionsForKecamatan, type SourceFeature } from '../src/modules/regionmap/match.js';
 import { featuresFromOverpass, fetchOverpass, overpassQuery, villagesOfKecamatan, villagesQuery } from '../src/modules/regionmap/overpass.js';
 
@@ -72,6 +72,21 @@ describe('pencocokan region ke batas desa', () => {
 });
 
 describe('geometri', () => {
+  it('cuts a drawn shape out of a region: a hole inside, a bite at the edge, nothing left when covered (Cak Ed, 30 Nov 2026)', () => {
+    const sq = (x: number, y: number, size: number): Geometry => ({ type: 'Polygon', coordinates: [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]] });
+    const hole = subtractGeometry(sq(0, 0, 4), [sq(1, 1, 1)])!;
+    expect(containsPoint(hole, 1.5, 1.5)).toBe(false);
+    expect(containsPoint(hole, 3, 3)).toBe(true);
+    const bite = subtractGeometry(sq(0, 0, 4), [sq(3, 3, 2)])!;
+    expect(containsPoint(bite, 3.5, 3.5)).toBe(false);
+    expect(containsPoint(bite, 1, 1)).toBe(true);
+    expect(overlapArea(bite, sq(3, 3, 2))).toBeLessThan(1e-9);
+    expect(subtractGeometry(sq(1, 1, 1), [sq(0, 0, 4)])).toBeNull();
+    expect(subtractGeometry(sq(0, 0, 1), [sq(5, 5, 1)])).toEqual(sq(0, 0, 1));
+    expect(overlapArea(sq(0, 0, 2), sq(1, 1, 2))).toBeCloseTo(1, 6);
+    expect(overlapArea(sq(0, 0, 1), sq(1, 0, 1))).toBeCloseTo(0, 9);
+  });
+
   it('titik di dalam, di luar, dan di lubang', () => {
     const holed: Geometry = { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]] };
     expect(containsPoint(holed, 2, 2)).toBe(true);

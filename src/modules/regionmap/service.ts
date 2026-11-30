@@ -3,7 +3,7 @@ import type { Database } from '../../db/client.js';
 import { appSettings, areas, regionBoundaries, setupCharges } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { bboxOf, containsPoint, isGeometry, relationGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
+import { bboxOf, boxesMeet, containsPoint, geometryArea, isGeometry, overlapArea, relationGeometry, ringArea, polygonsOf, simplifyGeometry, subtractGeometry, MIN_PIECE, type Geometry } from './geo.js';
 import { compact, fold, jaroWinkler, kabupatenGroups, matchRegions, parseRegionName, regionsForKecamatan, sameName, type MatchResult, type RegionRef, type SourceFeature } from './match.js';
 import { desaInBoxQuery, featuresFromOverpass, fetchOverpass, kabupatenBoundsQuery, kecamatanInBoxQuery, kecamatanQuery, nameSearchQuery, overpassQuery, villagesOfKecamatan, villagesQuery, type FetchOptions } from './overpass.js';
 import { regionKey } from '../master/region.js';
@@ -397,13 +397,76 @@ export async function saveManual(db: Database, actorId: string, input: { area_id
     .where(and(eq(setupCharges.areaId, input.area_id), eq(setupCharges.regionKey, input.region_key), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));
   if (!region?.name) throw new AppError(404, 'NOT_FOUND', 'Region tidak ditemukan di Master Ongkir.');
   const values = { areaId: input.area_id, regionKey: input.region_key, regionName: region.name, geometry, ...box(geometry), status: 'ACTIVE', source: 'MANUAL', matchType: 'MANUAL', confidence: 100, sourceName: null, sourceRef: null, note: 'Digambar Owner.', reviewedBy: actorId, reviewedAt: new Date(), updatedAt: new Date() };
-  await db.transaction(async (tx) => {
+  const carved = await db.transaction(async (tx) => {
     const [current] = await tx.select({ id: regionBoundaries.id }).from(regionBoundaries).where(and(eq(regionBoundaries.areaId, input.area_id), eq(regionBoundaries.regionKey, input.region_key), isNull(regionBoundaries.deletedAt))).for('update');
     if (current) await tx.update(regionBoundaries).set(values).where(eq(regionBoundaries.id, current.id));
     else await tx.insert(regionBoundaries).values(values);
-    await writeAudit(tx, { correlationId: requestId, actorId, action: 'regionmap.drawn', entityType: 'region_boundary', entityId: current?.id ?? null, after: { region: region.name, replaced: Boolean(current) } });
+    const cut = await carveOthers(tx, { areaId: input.area_id, regionKey: input.region_key, regionName: region.name, geometry });
+    await writeAudit(tx, { correlationId: requestId, actorId, action: 'regionmap.drawn', entityType: 'region_boundary', entityId: current?.id ?? null, after: { region: region.name, replaced: Boolean(current), cut: cut.cut, removed: cut.removed } });
+    return cut;
   });
-  return { region_name: region.name };
+  return { region_name: region.name, cut: carved.cut, removed: carved.removed };
+}
+
+type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
+const noteWith = (note: string | null, extra: string) => ((note ? note + ' ' : '') + extra).slice(-500);
+
+/**
+ * A drawn region takes over only the area it covers (Cak Ed, 30 Nov 2026): every other ACTIVE or PENDING boundary loses the part under
+ * the drawing and keeps the rest. A boundary left with nothing is removed.
+ */
+async function carveOthers(tx: Tx, owner: { areaId: string; regionKey: string; regionName: string; geometry: Geometry }) {
+  const b = bboxOf(owner.geometry);
+  const rows = await tx.select({ id: regionBoundaries.id, areaId: regionBoundaries.areaId, regionKey: regionBoundaries.regionKey, regionName: regionBoundaries.regionName, geometry: regionBoundaries.geometry, note: regionBoundaries.note })
+    .from(regionBoundaries).where(and(isNull(regionBoundaries.deletedAt), inArray(regionBoundaries.status, ['ACTIVE', 'PENDING']), lte(regionBoundaries.minLng, b.maxLng), gte(regionBoundaries.maxLng, b.minLng), lte(regionBoundaries.minLat, b.maxLat), gte(regionBoundaries.maxLat, b.minLat))).for('update');
+  const cut: string[] = []; const removed: string[] = [];
+  for (const row of rows) {
+    if (row.areaId === owner.areaId && row.regionKey === owner.regionKey) continue;
+    if (overlapArea(row.geometry, owner.geometry) <= MIN_PIECE) continue;
+    const rest = subtractGeometry(row.geometry, [owner.geometry]);
+    if (!rest) { await tx.update(regionBoundaries).set({ deletedAt: new Date(), note: noteWith(row.note, 'Seluruhnya diambil ' + owner.regionName + '.') }).where(eq(regionBoundaries.id, row.id)); removed.push(row.regionName); continue; }
+    await tx.update(regionBoundaries).set({ geometry: rest, ...box(rest), note: noteWith(row.note, 'Sebagian diambil ' + owner.regionName + '.'), updatedAt: new Date() }).where(eq(regionBoundaries.id, row.id));
+    cut.push(row.regionName);
+  }
+  return { cut, removed };
+}
+
+export type OverlapSummary = { checked: number; cut: number; removed: number; examples: string[] };
+
+/**
+ * Rapikan Tumpang Tindih (Cak Ed, 30 Nov 2026: never two regions at one point). Every ACTIVE boundary is ranked; a boundary loses the
+ * parts that a higher-ranked one already covers. Rank: drawn by the Owner (newest first), then reviewed, then the surer match, then the
+ * smaller shape (a perumahan inside a desa keeps its area). Runs after a file upload, Impor Hasil Staging and Terima Semua as well.
+ */
+export async function resolveOverlaps(db: Database, actorId: string | null, requestId: string): Promise<OverlapSummary> {
+  return db.transaction(async (tx) => {
+    const rows = await tx.select({ id: regionBoundaries.id, regionName: regionBoundaries.regionName, geometry: regionBoundaries.geometry, source: regionBoundaries.source, reviewedBy: regionBoundaries.reviewedBy, confidence: regionBoundaries.confidence, updatedAt: regionBoundaries.updatedAt, note: regionBoundaries.note })
+      .from(regionBoundaries).where(and(isNull(regionBoundaries.deletedAt), eq(regionBoundaries.status, 'ACTIVE'))).for('update');
+    const ranked = rows.map((row) => ({ ...row, area: geometryArea(row.geometry), bbox: bboxOf(row.geometry) })).sort((a, b) =>
+      Number(b.source === 'MANUAL') - Number(a.source === 'MANUAL')
+      || (a.source === 'MANUAL' && b.source === 'MANUAL' ? b.updatedAt.getTime() - a.updatedAt.getTime() : 0)
+      || Number(Boolean(b.reviewedBy)) - Number(Boolean(a.reviewedBy))
+      || b.confidence - a.confidence
+      || a.area - b.area);
+    const kept: { geometry: Geometry; bbox: ReturnType<typeof bboxOf>; regionName: string }[] = [];
+    const summary: OverlapSummary = { checked: rows.length, cut: 0, removed: 0, examples: [] };
+    for (const row of ranked) {
+      const winners = kept.filter((item) => boxesMeet(item.bbox, row.bbox) && overlapArea(item.geometry, row.geometry) > MIN_PIECE);
+      if (winners.length === 0) { kept.push(row); continue; }
+      const rest = subtractGeometry(row.geometry, winners.map((item) => item.geometry));
+      const by = [...new Set(winners.map((item) => item.regionName))].slice(0, 3).join(', ');
+      if (summary.examples.length < 8) summary.examples.push(row.regionName + ' (oleh ' + by + ')');
+      if (!rest) {
+        await tx.update(regionBoundaries).set({ deletedAt: new Date(), note: noteWith(row.note, 'Seluruhnya tertutup ' + by + '.') }).where(eq(regionBoundaries.id, row.id));
+        summary.removed++; continue;
+      }
+      await tx.update(regionBoundaries).set({ geometry: rest, ...box(rest), note: noteWith(row.note, 'Tumpang tindih dengan ' + by + ' dipotong.'), updatedAt: new Date() }).where(eq(regionBoundaries.id, row.id));
+      summary.cut++;
+      kept.push({ geometry: rest, bbox: bboxOf(rest), regionName: row.regionName });
+    }
+    if (summary.cut + summary.removed > 0) await writeAudit(tx, { correlationId: requestId, actorId, action: 'regionmap.overlaps_resolved', entityType: 'region_boundary', entityId: null, after: summary });
+    return summary;
+  });
 }
 
 /** Removes a boundary (back to "belum dipetakan"). */
