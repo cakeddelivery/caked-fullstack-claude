@@ -79,6 +79,15 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
     expect(before.total_amount).toBeGreaterThanOrEqual(20000);
   });
 
+  it('accepts a purchase row named after a long outlet name and address (30 Nov 2026: Input tidak valid on Pesanan Diambil)', async () => {
+    const order = await created('ED_FOOD');
+    await toArrived(order.id);
+    const name = 'Outlet 1 — Ayam Geprek Jendral - ' + 'Jl. Sunan Giri Ruko LTC Blok A No. 6-7 Tumenggungan Lamongan, '.repeat(4).trim();
+    expect(name.length).toBeGreaterThan(160);
+    const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(36), pickup_details: { parking_amount: 2000, parking_by_place: [2000], purchases: [{ name, amount: 105000, quantity: 4, unit: 'Porsi', place_index: 0 }] } });
+    expect(picked.statusCode).toBe(200);
+  });
+
   it('Ed Send: Total Pembayaran to the sender goes into the total and the invoice, and is removed when cleared (Cak Ed, 29 Nov 2026)', async () => {
     const order = await created('ED_SEND');
     await toArrived(order.id);
