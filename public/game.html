@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#6834a6" />
+    <meta name="description" content="Main Balap Motor Cak Ed, kumpulkan skor tertinggi bulan ini dan menangkan voucher potongan ongkir." />
+    <title>Balap Motor · Cak Ed</title>
+    <!--share-meta-->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/marketplace-apple-touch.png" />
+    <link rel="stylesheet" href="/assets/tokens.css" />
+    <link rel="stylesheet" href="/assets/game.css" />
+    <script type="module" src="/assets/game.js"></script>
+  </head>
+  <body>
+    <div class="app" id="gameapp">
+      <div class="gate hid" id="gate"></div>
+      <div id="gamebody" class="hid">
+        <!-- LOBI -->
+        <section class="stage" data-view="wait">
+          <div class="screen">
+            <div class="appbar"><a class="iconbtn lnk" aria-label="Kembali" href="/">&#8592;</a><h2>Balap Motor</h2><span class="pill neu" id="pts">0 poin</span></div>
+            <div class="body">
+              <div class="card hid" id="waitNote"></div>
+              <a class="btn s lnk lnk-order hid" href="/">Lihat pesananku</a>
+              <div class="gamecta">
+                <div class="row"><h3 class="sp">Balap Motor Cak Ed</h3></div>
+                <p>Kumpulkan skor tertinggi bulan ini dan menangkan voucher potongan ongkir dari Cak Ed.</p>
+                <div class="miniprize"><span>Juara 1<br><b id="pz1">Rp30.000</b></span><span>Juara 2<br><b id="pz2">Rp20.000</b></span><span>Juara 3<br><b id="pz3">Rp10.000</b></span></div>
+                <button class="btn" data-go="play">Main sekarang</button>
+                <button class="btn sx1" id="gTop" data-go="garage">Garasi: 0 poin</button>
+              </div>
+              <div class="card row"><div class="sp"><div class="muted small">Skor terbaikmu <span id="lbMonth"></span></div><b class="num sx2" id="lbBest">0</b></div><div class="sp sx3"><div class="muted small">Peringkat</div><b id="lbRank">-</b></div></div>
+              <button class="btn s" data-go="rank">Lihat ranking bulanan</button>
+              <button class="btn g" data-go="claim">Voucher juara saya</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- MAIN -->
+        <section class="stage hid" data-view="play">
+          <div class="screen">
+            <div class="appbar"><button class="iconbtn" aria-label="Keluar dari game" data-go="wait">&#8592;</button><h2>Balap Motor</h2><span class="pill info" id="st">Permainan</span></div>
+            <div class="body">
+              <div class="hud">
+                <div class="card"><b class="num" id="sc">0</b><span>Skor</span></div>
+                <div class="card"><b class="num" id="best">0</b><span>Terbaik</span></div>
+                <div class="card"><b class="num" id="coin">0</b><span>Koin</span></div>
+                <div class="card"><b class="num" id="lv">1</b><span id="kmh">40 km/j</span></div>
+              </div>
+              <div class="cwrap" id="cwrap">
+                <canvas id="cv" width="640" height="840" aria-label="Area permainan balap motor"></canvas>
+                <div class="lvup hid" id="lvup" role="status"><b id="lvTxt">LEVEL 2</b><span id="lvSub">Kecepatan 52 km/j</span></div>
+                <div class="overlay" id="ov">
+                  <h3>Balap Motor</h3>
+                  <p class="sx4">Geser ke kiri atau kanan untuk menghindari kendaraan. Ambil koin untuk menambah skor.</p>
+                  <button class="btn a" id="startBtn">Mulai</button>
+                </div>
+                <div class="popup hid" id="ovDriver" role="alert">
+                  <div class="row"><span class="pill ok">Driver ditemukan</span><span class="sp"></span><button class="iconbtn mini" id="popClose" aria-label="Tutup notifikasi">&#10005;</button></div>
+                  <b id="drvName">Driver menerima pesananmu</b>
+                  <span class="muted small">Permainan tetap berjalan.</span>
+                  <div class="row"><a class="btn s sm lnk lnk-order hid" href="/">Lihat pesanan</a><button class="btn p sm" id="popKeep">Lanjut main</button></div>
+                </div>
+              </div>
+              <div class="driverbanner hid" id="dbar"><span class="sp">Driver sudah ditemukan</span><a class="btn s sm lnk lnk-order hid" href="/">Lihat pesanan</a></div>
+              <div class="ctrl">
+                <button class="btn s" id="bl" aria-label="Geser ke kiri">&#9664;</button>
+                <button class="btn s" id="br" aria-label="Geser ke kanan">&#9654;</button>
+              </div>
+              <div class="row"><button class="btn g sm" id="snd" aria-pressed="true">Suara: Nyala</button></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- HASIL -->
+        <section class="stage hid" data-view="result">
+          <div class="screen">
+            <div class="appbar"><button class="iconbtn" aria-label="Kembali" data-go="wait">&#8592;</button><h2>Hasil permainan</h2></div>
+            <div class="body">
+              <div class="card scorebox">
+                <span class="pill ok sx5" id="recPill">Rekor baru bulan ini</span>
+                <div class="big num" id="rScore">0</div>
+                <div class="muted">poin putaran ini</div>
+                <div class="stats">
+                  <div><b class="num" id="rDist">0</b><span>Jarak (m)</span></div>
+                  <div><b class="num" id="rCoin">0</b><span>Koin</span></div>
+                  <div><b class="num" id="rLv">1</b><span>Level</span></div>
+                </div>
+              </div>
+              <div class="card row"><div class="sp"><div class="muted small">Peringkatmu sekarang</div><b id="rRank" class="sx2">-</b></div><span class="pill warn" id="rPill">Tetap</span></div>
+              <div class="muted small sx6" id="rGap"></div>
+              <button class="btn p" data-go="play">Main lagi</button>
+              <button class="btn s" data-go="rank">Lihat ranking bulanan</button>
+              <button class="btn g" data-go="wait">Kembali</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- RANKING -->
+        <section class="stage hid" data-view="rank">
+          <div class="screen">
+            <div class="appbar"><button class="iconbtn" aria-label="Kembali" data-go="wait">&#8592;</button><h2>Ranking bulanan</h2></div>
+            <div class="body">
+              <div class="seg" role="group" aria-label="Periode"><button data-rk="cur" aria-pressed="true">Bulan ini</button><button data-rk="prev" aria-pressed="false">Bulan lalu</button></div>
+              <div class="muted small sx6" id="rkPeriod"></div>
+              <div class="podium" id="pod"></div>
+              <div class="card list sx7" id="lbList"></div>
+              <div class="muted small"><span id="rkTotal"></span>. Ranking memakai skor terbaik tiap pelanggan dalam satu bulan. Nama ditampilkan singkat untuk menjaga privasi.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VOUCHER -->
+        <section class="stage hid" data-view="claim">
+          <div class="screen">
+            <div class="appbar"><button class="iconbtn" aria-label="Kembali" data-go="wait">&#8592;</button><h2>Voucher juara</h2></div>
+            <div class="body">
+              <div id="vList" class="body sx8"></div>
+              <button class="btn p hid" id="claimBtn">Klaim voucher</button>
+              <button class="btn g" data-go="rank">Lihat ranking</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- GARASI -->
+        <section class="stage hid" data-view="garage">
+          <div class="screen">
+            <div class="appbar"><button class="iconbtn" aria-label="Kembali" data-go="wait">&#8592;</button><h2>Garasi</h2><span class="pill neu" id="gPts">0 poin</span></div>
+            <div class="body">
+              <div class="card small muted" id="gDesc"></div>
+              <div class="card list sx9" id="gList"></div>
+              <div class="card"><b>Tampilan motor</b><div class="small muted">Hanya warna bodi motor. Jaket dan helm tetap, karena itu identitas Cak Ed.</div><div class="skins" id="gSkin"></div></div>
+              <div class="card sx10" id="gSum"></div>
+              <button class="btn g" data-go="play">Main sekarang</button>
+            </div>
+            <div class="sheetwrap hid" id="gSheet"></div>
+          </div>
+        </section>
+      </div>
+      <div class="toast hid" id="toast" role="status"></div>
+    </div>
+    <noscript>Aktifkan JavaScript untuk bermain Balap Motor Cak Ed.</noscript>
+  </body>
+</html>

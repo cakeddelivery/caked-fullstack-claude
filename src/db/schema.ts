@@ -828,6 +828,49 @@ export const rewardRedemptions = pgTable('reward_redemptions', {
   voidedAt: time('voided_at'),
 }, (t) => [check('reward_redemptions_status_valid', sql`${t.status} in ('APPLIED', 'VOID')`), check('reward_redemptions_amount_valid', sql`${t.discountAmount} > 0`)]);
 
+// ---- Game Balap Motor (Cak Ed, 30 Nov 2026): a racing game customers play while waiting for a driver --------------------------
+export const gamePlayers = pgTable('game_players', {
+  customerId: uuid('customer_id').primaryKey().references(() => customers.id),
+  starterGranted: boolean('starter_granted').notNull().default(true),
+  upgrades: jsonb('upgrades').$type<Record<string, number>>().notNull().default(sql`'{"shield":0,"magnet":0,"gold":0,"slow":0}'::jsonb`),
+  skin: text('skin').notNull().default('yellow'),
+  ownedSkins: jsonb('owned_skins').$type<string[]>().notNull().default(sql`'["yellow"]'::jsonb`),
+  createdAt: time('created_at').notNull().defaultNow(), updatedAt: time('updated_at').notNull().defaultNow(),
+});
+export const gameRuns = pgTable('game_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  customerId: uuid('customer_id').notNull().references(() => customers.id),
+  month: text('month').notNull(),
+  startedAt: time('started_at').notNull().defaultNow(),
+  finishedAt: time('finished_at'),
+  status: text('status').notNull().default('STARTED'),
+  score: integer('score').notNull().default(0), distance: integer('distance').notNull().default(0), coins: integer('coins').notNull().default(0), level: integer('level').notNull().default(1),
+  durationMs: integer('duration_ms'),
+  flagged: boolean('flagged').notNull().default(false), flagReason: text('flag_reason'),
+  disqualifiedBy: uuid('disqualified_by').references(() => users.id), disqualifiedAt: time('disqualified_at'), disqualifyReason: text('disqualify_reason'),
+}, (t) => [
+  index('game_runs_month_score_index').on(t.month, t.status, t.score),
+  index('game_runs_customer_month_index').on(t.customerId, t.month),
+  check('game_runs_status_valid', sql`${t.status} in ('STARTED', 'FINISHED', 'DISQUALIFIED')`),
+  check('game_runs_values_valid', sql`${t.score} >= 0 and ${t.distance} >= 0 and ${t.coins} >= 0 and ${t.level} >= 1`),
+]);
+export const gamePurchases = pgTable('game_purchases', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  customerId: uuid('customer_id').notNull().references(() => customers.id),
+  kind: text('kind').notNull(), itemKey: text('item_key').notNull(), level: integer('level'), cost: integer('cost').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [index('game_purchases_customer_index').on(t.customerId), check('game_purchases_kind_valid', sql`${t.kind} in ('UPGRADE', 'SKIN')`), check('game_purchases_cost_valid', sql`${t.cost} >= 0`)]);
+export const gamePrizes = pgTable('game_prizes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  month: text('month').notNull(), rank: integer('rank').notNull(),
+  customerId: uuid('customer_id').notNull().references(() => customers.id),
+  runId: uuid('run_id').references(() => gameRuns.id),
+  score: integer('score').notNull(), amount: integer('amount').notNull(),
+  rewardId: uuid('reward_id').references(() => rewards.id),
+  status: text('status').notNull().default('AWARDED'), cancelReason: text('cancel_reason'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [uniqueIndex('game_prizes_month_rank_unique').on(t.month, t.rank), check('game_prizes_status_valid', sql`${t.status} in ('AWARDED', 'CANCELLED')`), check('game_prizes_rank_valid', sql`${t.rank} between 1 and 3`)]);
+
 export const ratings = pgTable('ratings', {
   id: uuid('id').primaryKey().defaultRandom(),
   orderId: uuid('order_id').notNull().references(() => orders.id),
