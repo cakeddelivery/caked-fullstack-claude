@@ -2585,3 +2585,5 @@ html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(
 @keyframes ce-game-mascot-bob { from { transform: translateY(0) rotate(-2deg); } to { transform: translateY(-4px) rotate(2deg); } }
 @media (max-width: 340px) { .ce-game-banner-art { width: 110px; } .ce-game-phone { width: 80px; height: 132px; margin-top: -66px; } }
 .ce-game-cta { margin-top: 12px; }
+/* Driver Order Baru: Pilih Di Peta as one small helper under the region dropdown (Cak Ed, 30 Nov 2026) */
+.ce-region-quick { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }

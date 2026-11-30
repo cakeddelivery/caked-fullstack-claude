@@ -21,7 +21,7 @@ type PickerMap = {
  * current location, with a button to jump back to it. Without a map (no WebGL, or the library fails) it falls back to
  * two number boxes, so registration never stops on the map.
  */
-export function locationPicker(options: { label: string; hint: string; styleUrl: string | null; attribution: string | null; onChange?: (point: LatLng | null) => void }): LocationPickerField {
+export function locationPicker(options: { label: string; hint: string; styleUrl: string | null; attribution: string | null; onChange?: (point: LatLng | null) => void; simple?: boolean }): LocationPickerField {
   let current: LatLng | null = null;
   let map: PickerMap | null = null;
   const status = h('small', { class: 'ce-hint', role: 'status' }, 'Titik Lokasi Belum Dipilih.');
@@ -76,8 +76,8 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
       created.on('moveend', () => { const point = created.getCenter(); setCurrent({ latitude: point.lat, longitude: point.lng }); latBox.value = String(point.lat); lngBox.value = String(point.lng); });
       useMyLocation();
     } catch {
-      numbers.hidden = false;
-      status.textContent = 'Peta Belum Tersedia. Isi Koordinat Outlet, Atau Pakai Lokasi Saya.';
+      numbers.hidden = options.simple === true;
+      status.textContent = options.simple ? 'Peta Belum Tersedia. Pilih Region Dari Daftar.' : 'Peta Belum Tersedia. Isi Koordinat Outlet, Atau Pakai Lokasi Saya.';
     }
   };
 
@@ -85,7 +85,8 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
     h('label', null, options.label),
     h('div', { class: 'ce-location-box' }, mapHost, centerPin),
     numbers,
-    locateButton,
+    // simple (driver Order Baru, Cak Ed 30 Nov 2026): only the map, no Lintang/Bujur boxes and no Lokasi Saya.
+    options.simple ? null : locateButton,
     status, hidden, errorNode,
     h('small', { class: 'ce-hint' }, options.hint));
   void start();

@@ -18,6 +18,7 @@ import { enqueue, StorageUnavailableError, type ResolveOutlet } from '../ui/offl
 import { LOCAL_ORDER_PREFIX } from './queued-order.js';
 import { attachRegionCombobox, type RegionLoad } from '../ui/region-combobox.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
+import { regionQuick } from '../ui/region-quick.js';
 import { switchOnBid } from './driver-bid.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { addClearButton } from '../ui/clear-button.js';
@@ -426,7 +427,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const purchaseRow = h('div', { class: 'ce-purchase-row' }, h('div', { class: 'ce-field' }, h('label', null, 'Nama Outlet'), purchaseName), purchase.root);
       const heading = h('strong', { class: 'ce-stop-title' });
       const removeButton = button('Hapus', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => removeStop(stop) });
-      const root = h('div', { class: 'ce-stop' }, h('div', { class: 'ce-row-between' }, heading, removeButton), outlet.root, address.root, region.root, service.root, quantity.root);
+      const root = h('div', { class: 'ce-stop' }, h('div', { class: 'ce-row-between' }, heading, removeButton), outlet.root, address.root, regionQuick(region), service.root, quantity.root);
       // Editing an address or region by hand means it is no longer the saved outlet's own data.
       outlet.input.addEventListener('input', () => { if (!outlet.results().length && stop.resolvedOutletId && !outlet.value()) stop.resolvedOutletId = null; repaintPurchaseNames(); });
       for (const node of [region.input]) node.addEventListener('input', () => { suggestTariff(); scheduleQuote(); });
@@ -549,7 +550,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const slot = makeCheckSlot();
       const heading = h('strong', { class: 'ce-stop-title' });
       const removeButton = button('Hapus', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { recipients.splice(recipients.indexOf(item), 1); paintRecipients(); suggestTariff(); scheduleQuote(); saveNow(); } });
-      const root = h('div', { class: 'ce-stop' }, h('div', { class: 'ce-row-between' }, heading, removeButton), name.root, phone.root, address.root, region.root, slot.block);
+      const root = h('div', { class: 'ce-stop' }, h('div', { class: 'ce-row-between' }, heading, removeButton), name.root, phone.root, address.root, regionQuick(region), slot.block);
       const item: Recipient = { id, name, phone, address, region, slot, root, heading };
       region.input.addEventListener('input', () => { suggestTariff(); scheduleQuote(); });
       recipients.push(item);
@@ -926,7 +927,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     extrasFold.hidden = true;
     const draftNotice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true }, h('span', null, 'Draf Order Sebelumnya Dipulihkan.'),
       button('Mulai Dari Awal', { variant: 'ghost', size: 'sm', onClick: () => { clearDraft(DRAFT_KEY); renderDriverOrderForm(host, app, navigate); } }));
-    const destinationFields = h('div', { class: 'ce-stack' }, f.destination_address.root, f.destination_region.root);
+    const destinationFields = h('div', { class: 'ce-stack' }, f.destination_address.root, regionQuick(f.destination_region));
     const customerCard = card('Pelanggan', [customerPhone.root, f.customer_name.root, customerRole.root, f.recipient_name.root, f.recipient_whatsapp.root, otherName.root, otherPhone.root, destinationFields]);
     const customerCardBody = customerCard.querySelector('.ce-card-body')!;
     const destinationCard = card('Tujuan', destinationFields);

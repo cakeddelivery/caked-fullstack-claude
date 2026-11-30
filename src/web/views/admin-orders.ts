@@ -19,7 +19,9 @@ export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
   created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
 };
+type RegionCheckView = { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL' };
 type Detail = Row & {
+  region_checks?: Partial<Record<'ASAL' | 'TUJUAN', RegionCheckView>>;
   customer_whatsapp: string; pickup: { goods?: { count: number; unit: string }; address: string; region_name: string | null; additional?: ExtraPlace[]; outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
   commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
@@ -259,6 +261,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
           ['Jemput', data.pickup.address], ...extraPlaceRows(data.pickup), ['Tujuan', data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')], ...extraDestinationRows(data.destination),
           ['Barang', data.item_description ?? '—'], ...(data.pickup.goods ? [['Jumlah Barang', data.pickup.goods.count + ' ' + data.pickup.goods.unit] as const] : []), ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
+        regionCheckCard(data),
         ...itemCheckCards(data.item_checks, data.item_check),
         merchantChatCard(data.id),
         outletCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
@@ -358,4 +361,16 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   void load();
   // Orders created, assigned or progressed by anyone appear without a refresh (the 20 s timer is the fallback while the stream is down).
   liveRefresh(host, ['orders'], () => load(true), 20_000);
+}
+
+/** Validasi Region (Cak Ed, 30 Nov 2026): where the driver's GPS stood when the region of Asal/Tujuan was checked. */
+function regionCheckCard(data: Detail): HTMLElement | null {
+  const saved = data.region_checks ?? {};
+  const rows = (['ASAL', 'TUJUAN'] as const).flatMap((target) => {
+    const check = saved[target];
+    if (!check) return [];
+    const label = check.result === 'SESUAI' ? 'Sesuai' : check.result === 'BERBEDA' ? 'Berbeda' : check.result === 'TIDAK_DI_PETA' ? 'Tidak Di Peta' : 'Belum Divalidasi';
+    return [[target === 'ASAL' ? 'Region Asal' : 'Region Tujuan', label + (check.found.length ? ' · Posisi ' + check.found.join(' / ') : '') + ' · ' + dateTime(check.at) + (check.via === 'TOMBOL' ? ' (Tombol)' : ' (Progress)')] as const];
+  });
+  return rows.length ? card('Validasi Region', keyValues(rows)) : null;
 }

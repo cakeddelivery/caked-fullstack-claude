@@ -5,6 +5,7 @@ import { listRegionOptions } from '../pricing/regions.js';
 import { createCache } from '../../shared/cache.js';
 import { regionKey } from '../master/region.js';
 import { locate } from '../regionmap/service.js';
+import { checkRegion, regionTargetFor, regionTargetForStatus, withRegionCheck, type RegionCheck } from './region-check.js';
 import { pointInside } from '../regionmap/geo.js';
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
@@ -58,6 +59,12 @@ import { cancelInTx } from './cancel.js';
 import { cancelPreview, cancelStage, isNoLamkotOrder, positionRegions } from './cancel-billing.js';
 import { closeDispatch, hasLiveOffer, startDispatch } from './dispatch.js';
 import { eligibleDrivers, genderLabel, listRequestableDrivers, type GenderCode } from './driver-request.js';
+
+/** Keeps the latest Validasi Region result per side on the order, read fresh so a step that also rewrote the snapshot is not undone. */
+async function keepRegionCheck(store: Store, orderId: string, check: RegionCheck): Promise<void> {
+  const [row] = await store.select({ destination: orders.destinationSnapshot }).from(orders).where(eq(orders.id, orderId));
+  await store.update(orders).set({ destinationSnapshot: withRegionCheck(row?.destination, check) }).where(eq(orders.id, orderId));
+}
 
 const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' | 'destination_quantity'>, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
@@ -1819,6 +1826,13 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           const wait = await progressWaitSeconds(tx, order, input.progress_type);
           if (wait > 0) throw new AppError(422, 'PROGRESS_TOO_SOON', 'Sesuaikan progress dengan kondisi lapangan.', { retry_after_seconds: wait });
         }
+        // Validasi Region (Cak Ed, 30 Nov 2026): Tiba and Selesai pressed outside the order's region are refused. A step saved offline is
+        // only recorded (its position was read on the phone without signal), and no GPS or an unmapped place never blocks.
+        const regionTarget = regionTargetFor(input.progress_type);
+        const regionCheck = regionTarget ? await checkRegion(tx, order, regionTarget, input.latitude !== undefined && input.longitude !== undefined ? { latitude: input.latitude, longitude: input.longitude } : null, 'PROGRESS', input.progress_type) : null;
+        if (regionCheck?.result === 'BERBEDA' && !input.queued) {
+          throw new AppError(422, 'REGION_MISMATCH', 'Posisi Anda masuk region ' + regionCheck.found.join(' / ') + ', bukan region order (' + regionCheck.order_regions.join(' / ') + '). Progress tidak bisa dilanjutkan.', { target: regionCheck.target, order_regions: regionCheck.order_regions, found: regionCheck.found });
+        }
         const now = new Date();
         const evidence = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id, requestId) : null;
         const completed = input.progress_type === 'COMPLETED';
@@ -1832,7 +1846,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
         if (completed) emit('cue_order_completed', [keys.driver(order.assignedDriverId ?? ''), keys.staff]);
         if (input.progress_type in PROGRESS_PHRASES) emit('cue_driver_progress', [keys.staff], { key: input.progress_type, text: 'Driver ' + (driver.username ?? driver.driverCode) + ' ' + PROGRESS_PHRASES[input.progress_type as keyof typeof PROGRESS_PHRASES] });
-        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...(multiStop ? { stop: pickupNames(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...(regionCheck ? { region_check: regionCheck.result } : {}), ...(multiStop ? { stop: pickupNames(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
         // Cak Ed, 23 Nov 2026: every progress press keeps the driver's position for Admin to check; the driver is never told and a missing GPS never blocks the step.
         // No fix from the phone: the last location ping (5 minutes at most) stands in, else the row is kept without a point ("lokasi tidak tersedia").
         let spot: { lat: string; lng: string; accuracy: number | null; source: string } | null = input.latitude !== undefined && input.longitude !== undefined ? { lat: input.latitude.toFixed(6), lng: input.longitude.toFixed(6), accuracy: input.accuracy_m ?? null, source: 'DRIVER' } : null;
@@ -1865,6 +1879,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           await tx.update(payments).set({ status: 'VERIFIED', updatedAt: now }).where(eq(payments.orderId, order.id));
           await tx.update(orders).set({ paymentStatus: 'VERIFIED' }).where(eq(orders.id, order.id));
         }
+        if (regionCheck) await keepRegionCheck(tx, order.id, regionCheck);
         await pushOrderProgress(tx, order, input.progress_type);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.progressed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: input.progress_type } });
         if (completed) {
@@ -1884,6 +1899,18 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           await flagCompletion(tx, order, driver.id, actor.user.id, input, requestId);
         }
         return summary(updated!, null);
+      });
+    },
+
+    /** Validasi Region button: the driver checks on the spot that the place lies in the order's region (Cak Ed, 30 Nov 2026). */
+    async regionCheck(principal: Principal, orderId: string, input: { latitude: number; longitude: number }) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if (TERMINAL.includes(order.status as never)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai.', { current_status: order.status });
+        const check = await checkRegion(tx, order, regionTargetForStatus(order.status), input, 'TOMBOL');
+        await keepRegionCheck(tx, order.id, check);
+        return check;
       });
     },
 
@@ -2226,7 +2253,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const rainIdentified = await latestRainIdentified(store, order.id);
     const rainChangeRows = await store.select({ at: orderEvents.occurredAt, type: orderEvents.eventType, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), inArray(orderEvents.eventType, ['order.rain_manual', 'order.rain_admin']))).orderBy(desc(orderEvents.occurredAt)).limit(10);
     const rainChanges = rainChangeRows.map((row) => { const meta = (row.metadata ?? {}) as { asset_id?: string | null; rain?: boolean; reason?: string | null }; return { by: row.type === 'order.rain_admin' ? 'ADMIN' as const : 'DRIVER' as const, rain: Boolean(meta.rain), photo_file_id: meta.asset_id ?? null, reason: meta.reason ?? null, at: row.at }; });
-    return { ...shaped, rain_identified: rainIdentified, rain_changes: rainChanges, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, pending_fee_correction: pendingFee, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    return { ...shaped, rain_identified: rainIdentified, rain_changes: rainChanges, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, pending_fee_correction: pendingFee, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, region_checks: ((order.destinationSnapshot as { region_checks?: Record<string, RegionCheck> } | null)?.region_checks ?? {}), item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }
 

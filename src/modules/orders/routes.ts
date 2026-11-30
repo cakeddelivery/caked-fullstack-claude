@@ -100,6 +100,12 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     void queued;
     return idempotent(request, reply, principal, '/driver/orders/' + orderId + '/progress', fingerprint, 200, false, () => service.progress(principal, orderId, input, request.id));
   });
+  // Validasi Region (Cak Ed, 30 Nov 2026): the driver checks on the spot that the place lies in the order's region.
+  app.post('/api/v1/driver/orders/:order_id/region-check', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
+    const principal = await authenticate(request);
+    const input = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracy_m: z.number().min(0).max(100_000).optional() }).strict().parse(request.body);
+    return envelope(request, await service.regionCheck(principal, id(request.params), input));
+  });
   app.post('/api/v1/driver/orders/:order_id/cancel', async (request, reply) => {
     const principal = await authenticate(request);
     const orderId = id(request.params);

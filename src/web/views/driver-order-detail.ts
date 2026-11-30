@@ -35,6 +35,7 @@ type Detail = {
   customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null; goods?: { count: number; unit: string }; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
+  region_checks?: Partial<Record<'ASAL' | 'TUJUAN', { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; found: string[]; at: string }>>;
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
@@ -155,6 +156,47 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     return effectiveNext(stepsOf(order), order.next_progress, (waiting[waiting.length - 1]!.body as { progress_type: string }).progress_type);
   }
 
+  // ---- Validasi Region (Cak Ed, 30 Nov 2026): the server checks that the driver stands in the order's region --------------------------
+  // The card button checks on demand; a progress step checks again with its own GPS read. A different region refuses the step, while no
+  // GPS, a queued (offline) step or a point outside the map lets it through as Belum Divalidasi, so a driver is never stuck.
+  type Target = 'ASAL' | 'TUJUAN';
+  type ServerCheck = { target: Target; result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; order_regions: string[]; found: string[]; at: string };
+  const targetOf = (order: Detail): Target => (['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status) ? 'TUJUAN' : 'ASAL');
+  const wordOf = (target: Target): string => (target === 'ASAL' ? 'Asal' : 'Tujuan');
+  const regionOf = (order: Detail, target: Target): string => (target === 'ASAL' ? order.pickup.region_name : order.destination.region_name) ?? '';
+  const checkText = (check: ServerCheck): string => check.result === 'SESUAI' ? 'Region ' + wordOf(check.target) + ' Sesuai: ' + check.found.join(' / ')
+    : check.result === 'TIDAK_DI_PETA' ? 'Lokasi Ini Belum Ada Di Peta Region. Tetap Tercatat.' : 'Region ' + wordOf(check.target) + ' Belum Divalidasi.';
+  function regionBlocked(order: Detail, target: Target, orderRegions: string[], found: string[]): void {
+    const word = wordOf(target);
+    const dialog = openDialog({ title: 'Region ' + word + ' Tidak Sesuai', variant: 'sheet', guard: false, body: [
+      h('div', { class: 'ce-inline-notice ce-tone-danger', role: 'alert' }, 'Progress Tidak Bisa Dilanjutkan.'),
+      keyValues([['Region Order', orderRegions.join(' / ') || regionOf(order, target) || '—'], ['Posisi Anda', found.join(' / ') || '—']]),
+      h('p', { class: 'ce-muted' }, 'Pastikan Anda Sudah Di Lokasi ' + word + ' Yang Benar Lalu Tekan Validasi Ulang. Bila Alamat Order Yang Salah, Ganti Alamat Dulu; Ongkir Dihitung Ulang Dari Region Baru.'),
+    ], footer: [button('Validasi Ulang', { variant: 'primary', icon: 'pin', full: true, onClick: () => { dialog.close(); void validateNow(order, target); } })] });
+  }
+  async function validateNow(order: Detail, target: Target): Promise<void> {
+    const position = await readPosition().catch(() => null);
+    if (!position) { toast('Lokasi Belum Bisa Dibaca. Aktifkan GPS Lalu Coba Lagi.', 'error'); return; }
+    const { data: check } = await post<ServerCheck>('driver/orders/' + order.id + '/region-check', { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m });
+    await load();
+    if (check.result === 'BERBEDA') regionBlocked(order, target, check.order_regions, check.found); else toast(checkText(check), check.result === 'SESUAI' ? 'success' : 'info');
+  }
+  function validationCard(order: Detail): HTMLElement | null {
+    if (!['ACCEPTED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status)) return null;
+    const target = targetOf(order);
+    const saved = order.region_checks ?? {};
+    const row = (which: Target) => {
+      const check = saved[which];
+      const result = check?.result ?? 'BELUM';
+      const tone = result === 'SESUAI' ? 'success' : result === 'BERBEDA' ? 'danger' : 'neutral';
+      const label = result === 'SESUAI' ? 'Sesuai' : result === 'BERBEDA' ? 'Berbeda' : result === 'TIDAK_DI_PETA' ? 'Tidak Di Peta' : 'Belum Divalidasi';
+      return h('div', { class: 'ce-row-between' }, h('span', null, h('small', { class: 'ce-hint' }, wordOf(which)), h('br', null), h('strong', null, regionOf(order, which) || '—')), badge(label, tone as never));
+    };
+    const done = saved[target]?.result === 'SESUAI';
+    const go = button('Validasi Region ' + wordOf(target), { icon: 'pin', variant: done ? 'secondary' : 'primary', full: true, onClick: () => { void withBusy(go, () => validateNow(order, target)); } });
+    return card('Validasi Region', [row('ASAL'), row('TUJUAN'), h('small', { class: 'ce-hint' }, 'Tekan Saat Sudah Di Lokasi ' + wordOf(target) + '. Bila Lupa, Region Ikut Divalidasi Saat Menekan Progress. Region Berbeda = Progress Tidak Bisa Dilanjutkan.'), go]);
+  }
+
   async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails): Promise<void> {
     const position = await tryPosition();
     const body = {
@@ -166,14 +208,24 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const label = order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code);
     let result: 'sent' | 'queued' | 'failed';
     try {
-      result = await sendOrKeep(order, 'driver-progress', progressPath(order), body, label, { refreshVersion: waitingProgress(order).length > 0 });
+      try {
+        result = await sendOrKeep(order, 'driver-progress', progressPath(order), body, label, { refreshVersion: waitingProgress(order).length > 0 });
+      } catch (error) {
+        // The screen was older than the order (an invoice, payment or admin change in between, Cak Ed 22 Nov 2026): read the order again
+        // and send the same step once more with the fresh version, so the driver never has to reload by hand.
+        if (!(error instanceof ApiError) || error.code !== 'ORDER_VERSION_CONFLICT') throw error;
+        const { data: fresh } = await get<Detail>('driver/orders/' + order.id);
+        if (fresh.next_progress !== next) { toast('Order Sudah Diperbarui. Periksa Tahap Berikutnya.', 'info'); await load(); return; }
+        result = await sendOrKeep(fresh, 'driver-progress', progressPath(fresh), { ...body, expected_version: fresh.state_version }, label);
+      }
     } catch (error) {
-      // The screen was older than the order (an invoice, payment or admin change in between, Cak Ed 22 Nov 2026): read the order again
-      // and send the same step once more with the fresh version, so the driver never has to reload by hand.
-      if (!(error instanceof ApiError) || error.code !== 'ORDER_VERSION_CONFLICT') throw error;
-      const { data: fresh } = await get<Detail>('driver/orders/' + order.id);
-      if (fresh.next_progress !== next) { toast('Order Sudah Diperbarui. Periksa Tahap Berikutnya.', 'info'); await load(); return; }
-      result = await sendOrKeep(fresh, 'driver-progress', progressPath(fresh), { ...body, expected_version: fresh.state_version }, label);
+      // The GPS read with the step lies in another region than the place reached (anti Tiba before arriving, Cak Ed 30 Nov 2026).
+      if (!(error instanceof ApiError) || error.code !== 'REGION_MISMATCH') throw error;
+      const info = (error.details ?? {}) as { target?: Target; order_regions?: string[]; found?: string[] };
+      const target = info.target ?? (next === 'ARRIVED_PICKUP' || next === 'PICKED_UP' ? 'ASAL' : 'TUJUAN');
+      await load();
+      regionBlocked(order, target, info.order_regions ?? [], info.found ?? []);
+      return;
     }
     if (result !== 'sent') return;
     toast(next === 'COMPLETED' ? 'Pesanan Selesai. Invoice Difinalisasi.' : 'Progress Diperbarui.', 'success');
@@ -967,6 +1019,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi Dibagikan Pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       // Poin 4 (Cak Ed, 22 Nov 2026): one numbered row per place with its own Ganti Outlet / Ganti Alamat button.
       card('Alamat', [placesBlock(order), keyValues([[goodsWord(order), goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']]), canEditAddress(order) && !order.pickup.outlet_pending ? button('Ubah Alamat Pembelian', { icon: 'edit', size: 'sm', variant: 'ghost', onClick: () => openEditAddress(order) }) : null]),
+      validationCard(order),
       // Tambah tempat stays until Tiba di Customer (Owner, 2 Nov 2026), for Food, Shop and Send orders.
       canAddPlace(order) && !order.pickup.outlet_pending
         ? h('div', { class: 'ce-actions-row' }, button('Tambah Tempat', { icon: 'plus', onClick: () => void openAddPlace(order) }))
