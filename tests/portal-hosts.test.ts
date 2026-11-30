@@ -61,6 +61,11 @@ describe.skipIf(!databaseUrl)('Each host shows only its own portal, and sign-in 
       expect(marketplace.headers.location).toBe('https://' + APP + '/marketplace');
     }
     expect((await on(APP, { url: '/marketplace' })).statusCode).toBe(200);
+    // A store QR code opens /toko/<slug> on the customer host; an unknown store still serves the Marketplace page.
+    expect((await on(APP, { url: '/toko/belum-ada-toko-ini' })).statusCode).toBe(200);
+    const store = await on(MERCHANT, { url: '/toko/belum-ada-toko-ini' });
+    expect(store.statusCode).toBe(302);
+    expect(store.headers.location).toBe('https://' + APP + '/toko/belum-ada-toko-ini');
     const invoice = await on(DRIVER, { url: '/portal/' + 'a'.repeat(43) });
     expect(invoice.headers.location).toBe('https://' + APP + '/portal/' + 'a'.repeat(43));
   });
