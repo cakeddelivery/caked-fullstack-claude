@@ -298,7 +298,7 @@ export async function monthlySeries(db: Database, months: number): Promise<(NetI
     const year = d.getFullYear();
     const month = d.getMonth() + 1;
     const since = year + '-' + String(month).padStart(2, '0') + '-01';
-    const until = new Date(year, month, 0).toISOString().slice(0, 10);
+    const until = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
     series.push({ year, month, ...(await netIncomeOf(db, since, until)) });
   }
   return series;

@@ -10,7 +10,8 @@ import { rainDetector } from '../ui/rain-detector.js';
 import { shareLinkRow } from './order-share.js';
 import { photoField } from './register.js';
 
-type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_link: string; portal_message: string; portal_expires_at: string; invoice: { number: string } };
+type DriverOption = { id: string; driver_code: string; full_name: string; bid_status: string; operational_state?: string };
+type Created = { status?: string; id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_link: string; portal_message: string; portal_expires_at: string; invoice: { number: string } };
 type Parsed = {
   service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; pickup: { address: string | null }; destination: { address: string | null; region_name: string | null };
   item_description: string | null; payment_method: 'CASH_COD' | 'BANK_TRANSFER' | null; notes: string | null; confidence: number | null; warnings: string[]; missing_fields: string[]; assumptions: string[];
@@ -42,6 +43,11 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const schedule = field({ name: 'scheduled_pickup_at', label: 'Jadwal Jemput (Opsional)', type: 'datetime-local' });
   const payment = field({ name: 'payment_method', label: 'Metode Pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' });
   const proof = photoField('payment_proof', 'Bukti Transfer (Opsional)', { hint: 'Unggah Bila Pelanggan Sudah Mengirim Bukti; Bisa Ditambahkan Nanti.' });
+  // One step (Cak Ed, 30 Nov 2026): a driver chosen here is assigned as soon as the order is made; empty keeps the usual flow.
+  const driver = field({ name: 'driver_id', label: 'Driver (Opsional)', options: [{ value: '', label: 'Tanpa Driver (Tugaskan Nanti)' }], value: '', hint: 'Hanya Driver ON BID. Bila Dipilih, Order Langsung Ditugaskan Ke Driver Ini.' });
+  void get<DriverOption[]>('admin/drivers?status=ACTIVE&limit=100').then(({ data }) => {
+    for (const item of data.filter((row) => row.bid_status === 'ON_BID')) driver.input.append(h('option', { value: item.id }, item.driver_code + ' — ' + item.full_name + (item.operational_state && item.operational_state !== 'STAY' ? ' (Sedang Jalan)' : ' (Siap)')));
+  }, () => undefined);
   const notes = field({ name: 'notes', label: 'Catatan (Opsional)', multiline: true, maxlength: 1000, capitalize: true });
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(region, () => regionOptions);
@@ -121,7 +127,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const serviceCard = card('1. Layanan', h('div', { class: 'ce-stack' }, service.root));
   const customerCard = card('2. Pelanggan', h('div', { class: 'ce-stack' }, whatsapp.root, name.root, recipientName.root, recipientWhatsapp.root));
   const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, destination.root, ...(point ? [point.root] : []), region.root, item.root, passengers.root, schedule.root, purchase.root));
-  const adminCard = card('4. Khusus Admin', h('div', { class: 'ce-stack' }, rain.root, payment.root, proof.root, notes.root));
+  const adminCard = card('4. Khusus Admin', h('div', { class: 'ce-stack' }, driver.root, rain.root, payment.root, proof.root, notes.root));
   const side = h('aside', { class: 'ce-om-side' }, h('div', { class: 'ce-card ce-om-summary' }, h('h3', { class: 'ce-om-summary-title' }, 'Ringkasan'), quoteBox, submit));
   const form = h('form', { class: 'ce-form ce-om-form', novalidate: true }, summary, h('div', { class: 'ce-om-grid' },
     h('div', { class: 'ce-stack ce-om-main' }, draftCard, serviceCard, customerCard, routeCard, adminCard), side));
@@ -142,6 +148,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       pickup: { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
       destination: { address: destination.value(), region_name: region.value(), ...(point?.value() ? { latitude: Number(point.value()!.latitude.toFixed(6)), longitude: Number(point.value()!.longitude.toFixed(6)) } : {}) },
       ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}),
+      ...(driver.value() ? { driver_id: driver.value() } : {}),
       ...(rain.on() ? { rain: true, ...(rain.reason() ? { rain_reason: rain.reason() } : {}) } : {}),
       ...(code === 'ED_SEND' ? { item_description: item.value() } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
       ...(code === 'ED_CAR' ? { passenger_count: Number(passengers.value()), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
@@ -154,8 +161,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       const message = data.portal_message;
       dialog.close();
       const done = openDialog({ title: 'Order Dibuat', variant: 'drawer', body: h('div', { class: 'ce-stack' },
-        h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), badge('Menunggu Admin', 'info', 'stay')),
-        h('p', { class: 'ce-muted' }, 'Tugaskan Driver Dari Daftar Order. Kirim Invoice Ke Pelanggan:'),
+        h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), payload.driver_id ? badge('Ditugaskan', 'success', 'check') : badge('Menunggu Admin', 'info', 'stay')),
+        h('p', { class: 'ce-muted' }, payload.driver_id ? 'Order Sudah Ditugaskan Ke Driver. Kirim Invoice Ke Pelanggan:' : 'Tugaskan Driver Dari Daftar Order. Kirim Invoice Ke Pelanggan:'),
         shareLinkRow(link, message, data.customer_whatsapp, 'Link Berlaku Sampai ' + new Date(data.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.'),
         button('Buka Di Daftar Order', { variant: 'primary', icon: 'package', onClick: () => { done.close(); navigate('/order?q=' + data.order_code); } }),
         button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => { done.close(); openAdminOrderDialog(navigate, onCreated, options); } })) });
