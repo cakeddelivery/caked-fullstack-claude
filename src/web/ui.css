@@ -2450,7 +2450,6 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-bid-popup { gap: var(--space-2); }
 .ce-bid-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: #efe9f8; color: #6834a6; }
 .ce-bid-lead { margin: 0; font-size: 17px; font-weight: 700; }
-.ce-dialog-sheet .ce-dialog-foot:has(> .ce-btn-full) { display: grid; grid-template-columns: 1fr; justify-content: stretch; }
 .ce-card-section { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid #e7e3ed; border-radius: 14px; background: #fbfafd; }
 .ce-card-section > h3 { margin: 0; font-size: 15px; }
 .ce-similar-choice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; padding: var(--space-3); border: 1px solid #e7e3ed; border-radius: 14px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -2470,3 +2469,25 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-scroll-cue-btn .ce-icon, .ce-scroll-cue-btn svg { width: 16px; height: 16px; stroke: currentColor; }
 @media (prefers-reduced-motion: no-preference) { .ce-scroll-cue-btn svg { animation: ce-cue-bob 1.4s ease-in-out infinite; } }
 @keyframes ce-cue-bob { 0%, 100% { transform: translateY(-1px); } 50% { transform: translateY(2px); } }
+
+/* Pilihan (tab) di dalam form dan popup disamakan (Cak Ed, 30 Nov 2026): teks di tengah, tiap pilihan sama lebar, dan latar abu-abu mengikuti jumlah pilihan. 2 = 2 kolom, 3 = 3, 4 = satu baris, 5 = 3 lalu 2 melebar, 6 = 3x2, 7+ = 3 kolom. Filter halaman (Klasemen, Riwayat, dan sejenisnya) tetap geser samping. */
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; flex-wrap: initial; padding: 4px; overflow: visible; border-radius: 14px; background: #efeff4; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 1fr); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(3)):not(:has(> :nth-child(4))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(4)):not(:has(> :nth-child(5))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(5)):not(:has(> :nth-child(6))) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(5)):not(:has(> :nth-child(6))) > .ce-tab { grid-column: span 2; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(5)):not(:has(> :nth-child(6))) > .ce-tab:nth-child(n+4) { grid-column: span 3; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(6)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg) > .ce-tab { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: #625c72; font-size: 13px; font-weight: 600; line-height: 1.25; text-align: center; white-space: normal; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg) > .ce-tab[aria-pressed='true'] { background: #fff; color: #6834a6; box-shadow: 0 1px 3px rgba(40, 20, 70, .16); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg) > .ce-tab-input { background: #fff; color: #6834a6; }
+
+/* Dua tombol atau lebih di footer popup disamakan: HP bertumpuk lebar penuh, tinggi sama, jarak sama, tombol utama di paling bawah; kotak konfirmasi tengah sejajar dua kolom. */
+.ce-dialog-sheet .ce-dialog-foot, .ce-dialog-drawer .ce-dialog-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.ce-dialog-sheet .ce-dialog-foot > .ce-btn, .ce-dialog-drawer .ce-dialog-foot > .ce-btn { width: 100%; min-height: 48px; justify-content: center; }
+.ce-dialog-modal .ce-dialog-foot:has(> .ce-btn:nth-child(2)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ce-dialog-modal .ce-dialog-foot:has(> .ce-btn:nth-child(3)) { grid-template-columns: minmax(0, 1fr); }
+.ce-dialog-modal .ce-dialog-foot > .ce-btn { width: 100%; min-height: 48px; justify-content: center; }
+.ce-dialog-foot > small { text-align: center; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(7)) > .ce-tab:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
