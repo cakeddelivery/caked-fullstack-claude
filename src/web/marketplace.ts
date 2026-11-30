@@ -3,7 +3,8 @@ import './ui/no-zoom.js';
 import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession } from './ui/api.js';
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount, type Child } from './ui/dom.js';
-import { icon } from './ui/icons.js';
+import { icon, type IconName } from './ui/icons.js';
+import { type Variants, activePriceRange, comboKey, groupProducts, linePrice, optionState, optionsDifferInPrice, productQuantity, rupiahShort } from './ui/product-pricing.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
 import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
@@ -14,13 +15,11 @@ import { installTile } from './ui/install-app.js';
 import { customerPushCard } from './ui/push-card.js';
 import { gacorBadge, gacorInfoButton } from './ui/gacor-badge.js';
 import { openCustomerCatalogDialog } from './ui/store-catalog.js';
-import { categoryArt, merchantArt, serviceArt } from './marketplace-art.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
 type OptionChoice = { id: string; name: string; price_delta: number };
 type OptionGroup = { id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: OptionChoice[] };
-type Variants = { groups: { name: string; options: string[] }[]; skus: { key: string; label: string; price: number; status: 'ACTIVE' | 'INACTIVE' }[] };
 type Product = { id: string; name: string; category: string | null; price: number; description: string | null; option_groups: OptionGroup[]; photo_urls: string[]; variants: Variants | null; from_price: number | null };
 type CartLine = { product: Product; quantity: number; chosenChoices: OptionChoice[]; unitPrice: number; sku: { key: string; label: string } | null };
 type QuoteLine = { kind: string; label: string; amount: number };
@@ -136,33 +135,48 @@ function bannerStrip(): HTMLElement {
 }
 
 const BIG_SERVICES = [
-  { code: 'FOOD' as const, label: 'Ed Food', note: 'Pesan Makanan' },
-  { code: 'SHOP' as const, label: 'Ed Shop', note: 'Belanja Kebutuhan' },
+  { code: 'FOOD' as const, label: 'Ed Food', note: 'Pesan Makanan', glyph: 'l-soup' as const },
+  { code: 'SHOP' as const, label: 'Ed Shop', note: 'Belanja Kebutuhan', glyph: 'l-shopping-bag' as const },
 ];
 const SMALL_SERVICES = [
-  { code: 'BIKE' as const, label: 'Ed Bike' },
-  { code: 'SEND' as const, label: 'Ed Send' },
-  { code: 'CAR' as const, label: 'Ed Car' },
+  { code: 'BIKE' as const, label: 'Ed Bike', glyph: 'l-bike' as const },
+  { code: 'SEND' as const, label: 'Ed Send', glyph: 'l-package' as const },
+  { code: 'CAR' as const, label: 'Ed Car', glyph: 'l-car-front' as const },
 ];
 
 /** Food and Shop are the two big centred cards; Bike/Send/Car sit in one row below without a description. */
 function serviceGrid(): HTMLElement {
   return h('section', { class: 'ce-mp-services', 'aria-label': 'Layanan' },
-    h('div', { class: 'ce-mp-svc-pair' }, BIG_SERVICES.map((service) => h('button', { type: 'button', class: 'ce-mp-svc-big', onClick: () => { void showBrowse(service.code); } },
-      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceArt(service.code, 34)), h('strong', null, service.label), h('small', null, service.note)))),
+    h('div', { class: 'ce-mp-svc-pair' }, BIG_SERVICES.map((service) => h('button', { type: 'button', class: 'ce-mp-svc-big', onClick: () => { void showJelajah(service.code); } },
+      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, icon(service.glyph, { size: 30 })), h('strong', null, service.label), h('small', null, service.note)))),
     h('div', { class: 'ce-service-grid' }, SMALL_SERVICES.map((service) => h('button', { type: 'button', class: 'ce-service-tile', onClick: () => { void showServiceOrder(service.code); } },
-      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceArt(service.code, 34)), h('span', null, service.label)))));
+      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, icon(service.glyph, { size: 28 })), h('span', null, service.label)))));
 }
 
-/** A merchant card dominated by a picture: the merchant's front photo, then its logo, then a drawn placeholder
- * that Admin/Merchant replace by uploading a real photo. (The best-selling product photo comes with sales ranking.) */
+/** Line icon for a category: matched on the category name, with one default glyph per merchant type. */
+const CATEGORY_GLYPHS: [RegExp, IconName][] = [
+  [/ayam|geprek|bebek|sate/i, 'l-drumstick'], [/minum|kopi|teh|jus|es\b|boba/i, 'l-cup-soda'], [/kue|dessert|manis|donat/i, 'l-cake-slice'], [/roti|bakery/i, 'l-croissant'],
+  [/mie|bakso|soto|sup|kuah/i, 'l-soup'], [/ikan|seafood|laut/i, 'l-fish'], [/daging|steak|bbq/i, 'l-beef'], [/nasi|rice/i, 'l-utensils'], [/pizza|burger|western/i, 'l-pizza'],
+  [/snack|camilan|jajan/i, 'l-cookie'], [/sehat|salad|sayur/i, 'l-salad'], [/buah|fresh/i, 'l-apple'], [/fashion|pakaian|baju|kemeja|kaos|celana|topi/i, 'l-shirt'],
+  [/elektronik|gadget/i, 'l-plug'], [/hp|ponsel|aksesori/i, 'l-smartphone'], [/sepatu|sandal/i, 'l-footprints'], [/buku|alat tulis|atk/i, 'l-book-open'], [/rumah|dekor|perabot/i, 'l-lamp'],
+  [/olahraga|sport/i, 'l-dumbbell'], [/mainan|hobi|game/i, 'l-puzzle'], [/kecantikan|kosmetik|skincare/i, 'l-sparkles'], [/bayi|anak/i, 'l-baby'], [/jam|perhiasan/i, 'l-watch'],
+  [/bunga|tanaman/i, 'l-flower-2'], [/kesehatan|apotek/i, 'l-heart-pulse'], [/grosir|sembako|kebutuhan/i, 'l-shopping-basket'],
+];
+function categoryGlyph(name: string, type: 'FOOD' | 'SHOP'): IconName {
+  return CATEGORY_GLYPHS.find(([pattern]) => pattern.test(name))?.[1] ?? (type === 'FOOD' ? 'l-utensils' : 'l-store');
+}
+
+/** A merchant card dominated by a picture: the merchant's front photo, then its logo, then a line-icon placeholder
+ * that Admin/Merchant replace by uploading a real photo. */
 function merchantCard(merchant: Merchant): HTMLElement {
   const photo = merchant.cover_url || merchant.logo_url;
   const rated = merchant.rating_summary.count > 0;
-  return h('article', { class: 'ce-mp-pcard ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
-    h('div', { class: 'ce-mp-pcard-media', 'data-accent': accentOf(merchant.merchant_type) }, photo ? h('img', { src: photo, alt: '', loading: 'lazy' }) : merchantArt(merchant.name, merchant.merchant_type, 56)),
+  const type = merchant.merchant_type;
+  return h('article', { class: 'ce-mp-pcard ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); }, onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void showMerchant(merchant); } } },
+    h('div', { class: 'ce-mp-pcard-media', 'data-accent': accentOf(type) }, photo ? h('img', { src: photo, alt: '', loading: 'lazy' }) : icon(type === 'FOOD' ? 'l-utensils' : 'l-store', { size: 34 })),
     h('div', { class: 'ce-mp-pcard-meta' }, h('strong', null, merchant.name),
-      rated ? h('span', { class: 'ce-mp-rate' }, icon('star', { size: 13, filled: true }), merchant.rating_summary.average.toFixed(1).replace('.', ',')) : h('small', null, 'Belum Ada Ulasan')));
+      h('div', { class: 'ce-mp-pcard-sub' }, h('span', { class: 'ce-mp-type' + (type === 'SHOP' ? ' is-shop' : '') }, type === 'FOOD' ? 'Ed Food' : 'Ed Shop'),
+        rated ? h('span', { class: 'ce-mp-rate' }, icon('star', { size: 13, filled: true }), merchant.rating_summary.average.toFixed(1).replace('.', ',')) : h('small', null, 'Belum Ada Ulasan'))));
 }
 
 /** A swipeable row of merchants (sorted by rating — the best-seller ranking needs sales data first). */
@@ -182,19 +196,19 @@ async function showBeranda(): Promise<void> {
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' },
     hero('Mau Pesan Apa Hari Ini?', { brand: true }),
     padded(bannerStrip(), serviceGrid(),
-      merchantRail('Outlet Paling Laris', 'FOOD', 'sort=rating', () => { void showBrowse('FOOD'); }),
-      merchantRail('Toko Paling Laris', 'SHOP', 'sort=rating', () => { void showBrowse('SHOP'); }),
+      merchantRail('Outlet Paling Laris', 'FOOD', 'sort=rating', () => { void showJelajah('FOOD'); }),
+      merchantRail('Toko Paling Laris', 'SHOP', 'sort=rating', () => { void showJelajah('SHOP'); }),
       joinSection()),
     marketplaceBottomNav('beranda')));
   // Warm the lists the bottom tabs open next.
-  prefetch(['public/merchant-categories?merchant_type=FOOD', 'marketplace/merchants?merchant_type=FOOD', 'marketplace/merchants?merchant_type=SHOP']);
+  prefetch(['public/merchant-categories?merchant_type=FOOD', 'public/merchant-categories?merchant_type=SHOP', 'marketplace/merchants?merchant_type=FOOD', 'marketplace/merchants?merchant_type=SHOP']);
 }
 
 /** Two photo-style cards that invite visitors to become partners, then a quiet translucent "Tentang Cak Ed" footer. */
 function joinSection(): HTMLElement {
   const company = companyUrl();
   const partner = (href: string, art: 'BIKE' | 'SHOP', title: string, note: string) => h('a', { class: 'ce-mp-join-card', href },
-    h('span', { class: 'ce-mp-join-art', 'data-service': art.toLowerCase(), 'aria-hidden': 'true' }, serviceArt(art, 44)),
+    h('span', { class: 'ce-mp-join-art', 'data-service': art.toLowerCase(), 'aria-hidden': 'true' }, icon(art === 'BIKE' ? 'l-bike' : 'l-store', { size: 30 })),
     h('strong', null, title), h('small', null, note), h('span', { class: 'ce-mp-join-cta' }, 'Daftar Sekarang'));
   return h('section', { class: 'ce-stack ce-mp-join' },
     h('h2', { class: 'ce-section-title' }, 'Gabung Bersama Cak Ed'),
@@ -202,81 +216,55 @@ function joinSection(): HTMLElement {
     company ? h('a', { class: 'ce-mp-about', href: company }, 'Tentang Cak Ed') : null);
 }
 
-// ---- Outlet (Ed Food) and Toko (Ed Shop): separate lists so the two are never confused --------------------
+// ---- Jelajah: Outlet (Ed Food) and Toko (Ed Shop) behind one switch, so the two are never confused ---------------------
 
-async function showBrowse(type: 'FOOD' | 'SHOP' = 'FOOD', category: { id: string; name: string } | null = null): Promise<void> {
+type MerchantCategory = { id: string; name: string };
+type BrowseType = 'FOOD' | 'SHOP';
+
+/** One page for both lists: a Food / Shop switch and the search field share a single row, the category tiles and the
+ * merchant list below always belong to the side that is switched on. */
+async function showJelajah(type: BrowseType = 'FOOD', category: MerchantCategory | null = null, startTerm = ''): Promise<void> {
   resetCart();
+  let term = startTerm;
   let sort: 'rating' | 'newest' | undefined;
-  let term = '';
+  let token = 0;
   const noun = type === 'FOOD' ? 'Outlet' : 'Toko';
-  const shortcuts = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': 'Urutkan' });
-  const searchInput = h('input', { type: 'search', class: 'ce-mp-search-input', name: 'q', placeholder: 'Cari ' + noun, 'aria-label': 'Cari ' + noun, autocomplete: 'off' });
-  const search = h('label', { class: 'ce-mp-search' }, icon('search', { size: 18 }), searchInput);
+  const searchInput = h('input', { type: 'search', class: 'ce-mp-search-input', name: 'q', placeholder: 'Cari ' + noun, 'aria-label': 'Cari ' + noun, autocomplete: 'off', value: startTerm });
+  const switchButton = (value: BrowseType, label: string, glyph: IconName) => h('button', { type: 'button', role: 'tab', class: 'ce-mp-switch-btn', 'aria-selected': String(type === value), onClick: () => { if (type !== value) void showJelajah(value, null, searchInput.value.trim()); } }, icon(glyph, { size: 16 }), h('span', null, label));
+  const controls = h('div', { class: 'ce-mp-switchrow' },
+    h('div', { class: 'ce-mp-switch', role: 'tablist', 'aria-label': 'Jenis Merchant' }, switchButton('FOOD', 'Food', 'l-utensils'), switchButton('SHOP', 'Shop', 'l-shopping-bag')),
+    h('label', { class: 'ce-mp-search' }, icon('search', { size: 18 }), searchInput));
+  const categoryHost = h('div', { class: 'ce-mp-cat-strip', role: 'group', 'aria-label': 'Kategori ' + noun });
+  const sortHost = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': 'Urutkan' });
   const list = h('div', { class: 'ce-stack' });
-  const drawShortcuts = () => mount(shortcuts, ([['rating', 'Rating Tertinggi'], ['newest', 'Baru Buka']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-mp-pill', 'aria-pressed': String(sort === value), onClick: () => { sort = sort === value ? undefined : value; drawShortcuts(); void load(); } }, label)));
+  const drawSort = () => mount(sortHost, ([['rating', 'Rating Tertinggi'], ['newest', 'Baru Buka']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-mp-pill', 'aria-pressed': String(sort === value), onClick: () => { sort = sort === value ? undefined : value; drawSort(); void load(); } }, label)));
   let searchTimer = 0;
   searchInput.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { term = searchInput.value.trim(); void load(); }, 300); });
-  const topBlock = hero(category ? category.name : noun, { accent: 'brand', intro: type === 'FOOD' ? 'Ed Food' : 'Ed Shop', extra: search, onBack: () => { // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
-    if (window.location.hash.startsWith('#/daftar')) window.location.replace(window.location.hash.startsWith('#/daftar-merchant') ? '/daftar/merchant' : '/daftar/driver');
-    else void showJelajah(); } });
 
   async function load(): Promise<void> {
+    const mine = ++token;
     mount(list, skeleton(3));
     try {
       const query = 'marketplace/merchants?merchant_type=' + type + (sort ? '&sort=' + sort : '') + (term ? '&q=' + encodeURIComponent(term) : '') + (category ? '&category_id=' + category.id : '');
       const { data } = await cachedGet<Merchant[]>(query);
-      if (!data.length) { mount(list, emptyState('package', 'Belum Ada ' + noun, type === 'FOOD' ? 'Belum Ada Outlet Yang Siap Menerima Order Di Sini.' : 'Belum Ada Toko Yang Siap Menerima Order Di Sini.')); return; }
+      if (mine !== token) return; // a newer search or filter replaced this one
+      if (!data.length) { mount(list, emptyState(term ? 'search' : 'package', term ? 'Tidak Ditemukan' : 'Belum Ada ' + noun, term ? 'Coba Kata Kunci Atau Kategori Lain.' : 'Belum Ada ' + (type === 'FOOD' ? 'Outlet' : 'Toko') + ' Yang Siap Menerima Order Di Sini.')); return; }
       mount(list, h('div', { class: 'ce-mp-grid' }, data.map(merchantCard)));
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); }
+    } catch (error) { if (mine === token) mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
-  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' }, topBlock,
-    padded(h('div', { class: 'ce-mp-filters' }, shortcuts), list), marketplaceBottomNav('jelajah')));
-  drawShortcuts();
-  void load();
-}
-
-// ---- Jelajah: find an outlet or a shop (replaces the Food-only Kategori tab) -------------------------------------
-
-type MerchantCategory = { id: string; name: string };
-
-async function showJelajah(): Promise<void> {
-  const searchInput = h('input', { type: 'search', class: 'ce-mp-search-input', name: 'q', placeholder: 'Cari Outlet Atau Toko', 'aria-label': 'Cari Outlet Atau Toko', autocomplete: 'off' });
-  const search = h('label', { class: 'ce-mp-search' }, icon('search', { size: 18 }), searchInput);
-  const results = h('div', { class: 'ce-stack', hidden: true });
-  const grid = h('div', { class: 'ce-mp-cat-grid' }, skeleton(1));
-  const sections = h('div', { class: 'ce-stack' },
-    h('section', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, h('h2', { class: 'ce-section-title ce-mp-title-tag' }, h('span', { class: 'ce-mp-tag' }, 'Ed Food'), 'Kategori Outlet'), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showBrowse('FOOD'); } }, 'Semua Outlet')),
-      grid),
-    h('section', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, h('h2', { class: 'ce-section-title ce-mp-title-tag' }, h('span', { class: 'ce-mp-tag is-shop' }, 'Ed Shop'), 'Kategori Toko'), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showBrowse('SHOP'); } }, 'Semua Toko')),
-      h('div', { class: 'ce-mp-soon' }, icon('shop', { size: 20 }), h('span', null, 'Kategori Toko Menyusul. Sementara, Buka Semua Toko Ed Shop.'))),
-    merchantRail('Baru Buka', null, 'sort=newest', () => { void showBrowse('FOOD'); }));
-  let searchTimer = 0;
-  const runSearch = async (term: string): Promise<void> => {
-    sections.hidden = Boolean(term); results.hidden = !term;
-    if (!term) return;
-    mount(results, skeleton(2));
-    try {
-      const find = (type: 'FOOD' | 'SHOP') => get<Merchant[]>('marketplace/merchants?merchant_type=' + type + '&q=' + encodeURIComponent(term) + '&limit=20', { anonymous: true });
-      const [food, shop] = await Promise.all([find('FOOD'), find('SHOP')]);
-      if (searchInput.value.trim() !== term) return; // a newer search replaced this one
-      const block = (title: string, rows: Merchant[]) => rows.length ? h('section', { class: 'ce-stack' }, h('h2', { class: 'ce-section-title' }, title), h('div', { class: 'ce-mp-grid' }, rows.map(merchantCard))) : null;
-      if (!food.data.length && !shop.data.length) { mount(results, emptyState('search', 'Tidak Ditemukan', 'Coba Kata Kunci Lain.')); return; }
-      mount(results, block('Outlet', food.data), block('Toko', shop.data));
-    } catch (error) { mount(results, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void runSearch(term); })); }
-  };
-  searchInput.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { void runSearch(searchInput.value.trim()); }, 300); });
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' },
-    hero('Jelajah', { accent: 'brand', intro: 'Temukan Outlet Dan Toko Di Sekitar Anda.', extra: search }),
-    padded(sections, results), marketplaceBottomNav('jelajah')));
+    hero('Jelajah', { accent: 'brand', intro: type === 'FOOD' ? 'Ed Food · Pesan Makanan Dan Minuman' : 'Ed Shop · Belanja Kebutuhan', extra: controls }),
+    padded(categoryHost, h('div', { class: 'ce-mp-filters' }, sortHost), list), marketplaceBottomNav('jelajah')));
+  drawSort();
+  void load();
   try {
-    const { data } = await cachedGet<MerchantCategory[]>('public/merchant-categories?merchant_type=FOOD');
-    const tile = (label: string, index: number, art: SVGElement | null, onOpen: () => void) => h('button', { type: 'button', class: 'ce-mp-cat', 'data-tone': String(index % 5), onClick: onOpen },
-      h('span', { class: 'ce-mp-cat-mark', 'aria-hidden': 'true' }, (art ?? label.slice(0, 1).toUpperCase())), h('strong', null, label));
-    mount(grid, [tile('Semua', 0, categoryArt(null), () => { void showBrowse('FOOD'); }), ...data.map((category, index) => tile(category.name, index + 1, categoryArt(category.name), () => { void showBrowse('FOOD', category); }))]);
-  } catch (error) { mount(grid, errorState(error instanceof Error ? error.message : 'Kategori Tidak Dapat Dimuat.', () => { void showJelajah(); })); }
+    const { data } = await cachedGet<MerchantCategory[]>('public/merchant-categories?merchant_type=' + type);
+    const chip = (label: string, glyph: IconName, active: boolean, onPick: () => void) => h('button', { type: 'button', class: 'ce-mp-chip', 'aria-pressed': String(active), onClick: onPick }, icon(glyph, { size: 16 }), h('span', null, label));
+    const draw = () => mount(categoryHost, [chip('Semua', 'l-layout-grid', !category, () => { category = null; draw(); void load(); }),
+      ...data.map((item) => chip(item.name, categoryGlyph(item.name, type), category?.id === item.id, () => { category = category?.id === item.id ? null : item; draw(); void load(); }))]);
+    if (data.length) draw(); else categoryHost.hidden = true;
+  } catch { categoryHost.hidden = true; } // categories are a shortcut only; the list still works without them
 }
 
 // ---- Promo: the merchant banners Admin approved, as their own tab ------------------------------------------------
@@ -296,85 +284,82 @@ async function showPromo(): Promise<void> {
 
 // ---- Merchant: branch + products + cart ------------------------------------------------------
 
+/** Leaving a store with items in the cart would silently throw them away, so ask first. */
+async function leaveStore(go: () => void): Promise<void> {
+  if (cart.size && !(await confirmDialog('Kosongkan Keranjang?', 'Ada ' + cartCount() + ' Item Di Keranjang. Keluar Dari Toko Ini Akan Mengosongkannya.', 'Keluar', true))) return;
+  go();
+}
+
 async function showMerchant(merchant: Merchant, branch?: Branch): Promise<void> {
+  // Opening a different store (banner, promo) starts a fresh cart; coming back to the same store (checkout → Tambah Menu) keeps it.
+  if (currentMerchant && currentMerchant.id !== merchant.id) resetCart();
   const body = h('div', { class: 'ce-stack ce-mp-store-page' }, padded(skeleton(4)));
   const bar = h('div');
-  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-sticky' }, h('span', { class: 'ce-mp-back ce-mp-back-float' }, backButton(() => { void showBrowse(merchant.merchant_type); })), body, bar));
+  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-sticky' }, h('span', { class: 'ce-mp-back ce-mp-back-float' }, backButton(() => { void leaveStore(() => { void showJelajah(merchant.merchant_type); }); })), body, bar));
   try {
     if (branch) { currentMerchant = merchant; await loadProducts(branch, body, bar); return; }
     const { data } = await cachedGet<{ merchant: Merchant; branches: Branch[] }>('marketplace/merchants/' + merchant.id + '/branches');
     if (!data.branches.length) { mount(body, padded(h('h2', { class: 'ce-mp-bar-title' }, merchant.name), emptyState('pin', 'Belum Siap Menerima Order', 'Merchant Ini Belum Memiliki Cabang Yang Siap Menerima Order Marketplace.'))); return; }
     currentMerchant = merchant;
     if (data.branches.length === 1) { await loadProducts(data.branches[0]!, body, bar); return; }
-    const branchList = h('div', { class: 'ce-list' }, data.branches.map((branch) => h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void loadProducts(branch, body, bar); } },
-      h('div', null, h('strong', null, branch.name), h('small', null, branch.address), hoursBadge(branch)), icon('chevron', { size: 18 }))));
+    const branchList = h('div', { class: 'ce-list' }, data.branches.map((item) => h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void loadProducts(item, body, bar); } },
+      h('div', null, h('strong', null, item.name), h('small', null, item.address), hoursBadge(item)), icon('chevron', { size: 18 }))));
     mount(body, h('div', { class: 'ce-mp-body ce-stack ce-mp-branch-pick' }, h('h2', { class: 'ce-mp-bar-title' }, merchant.name), h('p', { class: 'ce-muted' }, 'Pilih Cabang:'), branchList));
   } catch (error) { mount(body, padded(errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.'))); }
 }
 
 async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement): Promise<void> {
+  // A cart that belongs to another branch of the same merchant cannot be ordered together with this one.
+  if (currentBranch && currentBranch.id !== branch.id) cart.clear();
   currentBranch = branch;
   mount(body, skeleton(4));
   try {
     const { data } = await cachedGet<{ merchant: Merchant; products: Product[] }>('marketplace/branches/' + branch.id + '/products', 20_000);
-    const categories = [...new Set(data.products.map((product) => product.category).filter((category): category is string => Boolean(category)))].sort();
+    const open = branch.is_open_now || !branch.opens_at || !branch.closes_at; // no hours set = always open
+    let term = '';
     let activeCategory: string | null = null;
-    const chips = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': 'Kategori Produk' });
-    const list = h('div', { class: viewMode === 'grid' ? 'ce-product-grid' : 'ce-list' });
-    const modeSwitch = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': 'Tampilan Produk' });
-    const drawMode = () => mount(modeSwitch, [['grid', 'Grid'], ['list', 'List']].map(([value, label]) => h('button', { type: 'button', class: 'ce-mp-pill', 'aria-pressed': String(viewMode === value), onClick: () => { setViewMode(value as 'grid' | 'list'); list.className = viewMode === 'grid' ? 'ce-product-grid' : 'ce-list'; drawMode(); drawList(); } }, label)));
-    const drawChips = () => mount(chips, [null, ...categories].map((category) => h('button', { type: 'button', class: 'ce-mp-pill', 'aria-pressed': String(activeCategory === category), onClick: () => { activeCategory = category; drawChips(); drawList(); } }, category ?? 'Semua')));
-    const drawList = () => {
-      const filtered = activeCategory ? data.products.filter((product) => product.category === activeCategory) : data.products;
-      mount(list);
-      if (!filtered.length) list.append(emptyState('package', 'Belum Ada Produk', 'Cabang Ini Belum Menambahkan Produk.'));
-      for (const product of filtered) list.append(productRow(product, () => mount(bar, cartBar(() => void showCheckout()))));
+    const categories = groupProducts(data.products, '').map((group) => group.category);
+    const sections = h('div', { class: 'ce-stack ce-mp2-sections' });
+    const chips = h('div', { class: 'ce-mp-cat-strip ce-mp2-tabs', role: 'group', 'aria-label': 'Kategori Produk' });
+    const refreshBar = (): void => { mount(bar, cartBar(() => void showCheckout())); };
+    const drawChips = (): void => mount(chips, [null, ...categories].map((category) => h('button', { type: 'button', class: 'ce-mp-chip', 'aria-pressed': String(activeCategory === category), onClick: () => { activeCategory = category; drawChips(); drawSections(); } }, h('span', null, category ?? 'Semua'))));
+    const drawSections = (): void => {
+      const groups = groupProducts(data.products, term).filter((group) => !activeCategory || group.category === activeCategory);
+      mount(sections);
+      if (!data.products.length) { sections.append(emptyState('package', 'Belum Ada Produk', 'Cabang Ini Belum Menambahkan Produk.')); return; }
+      if (!groups.length) { sections.append(emptyState('search', 'Produk Tidak Ditemukan', 'Coba Kata Kunci Lain.')); return; }
+      for (const group of groups) sections.append(h('section', { class: 'ce-stack' },
+        h('h3', { class: 'ce-mp2-section-title' }, group.category, h('small', null, group.items.length + ' Produk')),
+        h('div', { class: 'ce-mp2-list' }, group.items.map((product) => productCard(product, open, () => { refreshBar(); drawSections(); })))));
     };
-    const floatingBack = (): HTMLElement | null => document.querySelector<HTMLElement>('.ce-mp-back-float');
-    const drawStore = (): void => {
-      floatingBack()?.removeAttribute('hidden');
-      mount(body,
-        storeHeader(data.merchant, branch),
-        padded(
-          h('div', { class: 'ce-row-between' }, h('p', { class: 'ce-muted' }, branch.address), hoursBadge(branch)),
-          h('div', { class: 'ce-row' }, button('Katalog', { size: 'sm', icon: 'download', onClick: () => openCustomerCatalogDialog(data.merchant, branch) })),
-          categories.length > 1 ? h('div', { class: 'ce-row-between' }, chips, h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); drawCategories(); } }, 'Semua Kategori')) : null,
-          h('div', { class: 'ce-row-between' }, h('small', { class: 'ce-hint' }, 'Tampilan'), modeSwitch),
-          list));
-      drawMode();
-      if (categories.length > 1) drawChips();
-      drawList();
-    };
-    // Category grid (Kategori screen of the design): one tile per product category with its product count; a tap
-    // returns to the store filtered on that category.
-    const drawCategories = (): void => {
-      floatingBack()?.setAttribute('hidden', '');
-      const tiles = categories.map((category, index) => h('button', { type: 'button', class: 'ce-mp-cat', 'data-tone': String(index % 5), onClick: () => { activeCategory = category; drawStore(); } },
-        h('span', { class: 'ce-mp-cat-mark', 'aria-hidden': 'true' }, category.slice(0, 1).toUpperCase()),
-        h('strong', null, category), h('small', null, data.products.filter((product) => product.category === category).length + ' produk')));
-      mount(body, header(data.merchant.name, drawStore), padded(h('p', { class: 'ce-muted' }, 'Pilih Kategori Produk'), h('div', { class: 'ce-mp-cat-grid' }, tiles)));
-    };
-    drawStore();
-    mount(bar, cartBar(() => void showCheckout()));
+    const searchInput = h('input', { type: 'search', class: 'ce-mp-search-input', name: 'q', placeholder: 'Cari Menu Atau Produk', 'aria-label': 'Cari Produk', autocomplete: 'off' });
+    let searchTimer = 0;
+    searchInput.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { term = searchInput.value.trim(); drawSections(); }, 200); });
+    mount(body,
+      storeHeader(data.merchant, branch),
+      padded(
+        h('div', { class: 'ce-mp2-info' }, h('span', { class: 'ce-mp2-addr' }, icon('pin', { size: 15 }), h('span', null, branch.address)), hoursBadge(branch)),
+        open ? null : h('div', { class: 'ce-inline-notice ce-mp2-closed', role: 'status' }, 'Toko Sedang Tutup' + (branch.opens_at ? ' · Buka Pukul ' + branch.opens_at : '') + '. Produk Bisa Dilihat, Tapi Belum Bisa Dipesan.'),
+        h('div', { class: 'ce-mp2-tools' },
+          h('label', { class: 'ce-mp-search ce-mp2-search' }, icon('search', { size: 18 }), searchInput),
+          button('Katalog', { size: 'sm', icon: 'download', onClick: () => openCustomerCatalogDialog(data.merchant, branch) })),
+        categories.length > 1 ? chips : null,
+        sections));
+    if (categories.length > 1) drawChips();
+    drawSections();
+    refreshBar();
   } catch (error) { mount(body, padded(errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.'))); }
 }
 
 /** Facebook-style store top: cover photo (the merchant's front photo), round profile photo (the logo), name, and category. */
 function storeHeader(merchant: Merchant & { logo_url?: string | null; cover_url?: string | null }, branch: Branch): HTMLElement {
   const cover = merchant.cover_url ? h('img', { class: 'ce-store-cover-img', src: merchant.cover_url, alt: '' }) : h('div', { class: 'ce-store-cover-fallback', 'aria-hidden': 'true' });
-  const logo = merchant.logo_url ? h('img', { src: merchant.logo_url, alt: '' }) : h('span', null, merchant.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''));
+  const logo = merchant.logo_url ? h('img', { src: merchant.logo_url, alt: '' }) : icon(merchant.merchant_type === 'FOOD' ? 'l-utensils' : 'l-store', { size: 34 });
   return h('section', { class: 'ce-store', 'data-accent': accentOf(merchant.merchant_type) },
     h('div', { class: 'ce-store-cover' }, cover),
     h('div', { class: 'ce-store-id' },
       h('div', { class: 'ce-store-avatar' }, logo),
       h('div', { class: 'ce-store-name' }, h('h2', null, merchant.name), h('small', null, (merchant.merchant_type === 'FOOD' ? 'Ed Food' : 'Ed Shop') + ' · ' + branch.name), ratingBadge(merchant.rating_summary))));
-}
-
-const VIEW_MODE_KEY = 'cak-ed-store-view';
-let viewMode: 'grid' | 'list' = (() => { try { return sessionStorage.getItem(VIEW_MODE_KEY) === 'grid' ? 'grid' : 'list'; } catch { return 'list'; } })();
-function setViewMode(mode: 'grid' | 'list'): void {
-  viewMode = mode;
-  try { sessionStorage.setItem(VIEW_MODE_KEY, mode); } catch { /* the visitor's choice only lasts this visit when storage is blocked */ }
 }
 
 /** The quantity stepper: one box with − and + flush against the number (Owner decision, 5 Okt 2026). */
@@ -387,140 +372,119 @@ function quantityBox(current: number, onChange: (next: number) => void): HTMLEle
   return box;
 }
 
-/** A product card or row. Plain products get the quantity box straight away; products with variations open the
- * combination picker, since the price and the cart line depend on the chosen combination. */
-function productRow(product: Product, onChange: () => void): HTMLElement {
-  const hasVariants = Boolean(product.variants && product.variants.skus.length);
+/** One product row: photo (a line icon when there is none), name, description, price (a range when variants differ in
+ * price) and one action. Plain products step in place; products with variants or add-ons open the product sheet, and the
+ * badge counts what is already in the cart for that product. */
+function productCard(product: Product, storeOpen: boolean, onChange: () => void): HTMLElement {
+  const variants = product.variants && product.variants.skus.length ? product.variants : null;
+  const needsSheet = Boolean(variants) || product.option_groups.length > 0;
+  const range = variants ? activePriceRange(variants) : null;
+  const soldOut = variants ? range === null : false;
+  const priceText = variants ? (range === null ? 'Habis' : range[0] === range[1] ? rupiah(range[0]) : rupiahShort(range[0]) + ' – ' + rupiahShort(range[1])) : rupiah(product.price);
   const photo = product.photo_urls[0];
-  const image = photo ? h('img', { class: 'ce-product-photo', src: photo, alt: '', loading: 'lazy' }) : h('div', { class: 'ce-product-photo ce-product-photo-empty', 'aria-hidden': 'true' }, icon('package', { size: 24 }));
-  const shownPrice = hasVariants ? product.from_price : product.price;
-  const priceText = hasVariants ? (shownPrice === null ? 'Habis' : 'Mulai Dari ' + rupiah(shownPrice)) : rupiah(product.price);
+  const image = photo ? h('img', { class: 'ce-product-photo', src: photo, alt: '', loading: 'lazy' }) : h('div', { class: 'ce-product-photo ce-product-photo-empty', 'aria-hidden': 'true' }, icon('l-image', { size: 26 }));
+  const inCart = productQuantity(cart.values(), product.id);
   const plainKey = cartKey(product.id, []);
-  const plainStepper = () => quantityBox(cart.get(plainKey)?.quantity ?? 0, (next) => {
-    if (next <= 0) cart.delete(plainKey); else cart.set(plainKey, { product, quantity: next, chosenChoices: [], unitPrice: product.price, sku: null });
-    mount(stepperHost, plainStepper());
-    onChange();
-  });
-  const stepperHost = h('div', { class: 'ce-product-action' }, hasVariants
-    ? button('Pilih Varian', { size: 'sm', variant: 'primary', icon: 'plus', full: viewMode === 'grid', onClick: (event) => { event.stopPropagation(); openVariantPicker(product, onChange); } })
-    : product.option_groups.length
-      ? button('Pilih', { size: 'sm', variant: 'primary', icon: 'plus', full: viewMode === 'grid', onClick: (event) => { event.stopPropagation(); openCustomize(product, onChange); } })
-      : plainStepper());
-  if (hasVariants || product.option_groups.length) {
-    return h('article', { class: viewMode === 'grid' ? 'ce-product-card' : 'ce-product-row', role: 'button', tabindex: '0', onClick: () => hasVariants ? openVariantPicker(product, onChange) : openCustomize(product, onChange) },
-      image, h('div', { class: 'ce-product-text' }, h('strong', null, product.name), product.category ? h('small', null, product.category) : null, h('strong', { class: 'ce-money' }, priceText)), stepperHost);
-  }
-  return h('article', { class: viewMode === 'grid' ? 'ce-product-card' : 'ce-product-row' },
-    image, h('div', { class: 'ce-product-text' }, h('strong', null, product.name), product.category ? h('small', null, product.category) : null, h('strong', { class: 'ce-money' }, priceText)), stepperHost);
+  const action = h('div', { class: 'ce-mp2-action' });
+  const drawPlain = (): void => mount(action, (cart.get(plainKey)?.quantity ?? 0) > 0
+    ? quantityBox(cart.get(plainKey)!.quantity, (next) => { if (next <= 0) cart.delete(plainKey); else cart.set(plainKey, { product, quantity: next, chosenChoices: [], unitPrice: product.price, sku: null }); drawPlain(); onChange(); })
+    : button('Tambah', { size: 'sm', variant: 'primary', icon: 'plus', onClick: () => { cart.set(plainKey, { product, quantity: 1, chosenChoices: [], unitPrice: product.price, sku: null }); drawPlain(); onChange(); } }));
+  if (!storeOpen) mount(action, h('span', { class: 'ce-mp2-state' }, 'Tutup'));
+  else if (soldOut) mount(action, h('span', { class: 'ce-mp2-state' }, 'Habis'));
+  else if (needsSheet) mount(action, button(inCart ? 'Ubah · ' + inCart : 'Pilih', { size: 'sm', variant: inCart ? 'secondary' : 'primary', ...(inCart ? {} : { icon: 'plus' }), onClick: (event) => { event.stopPropagation(); openProductSheet(product, onChange); } }));
+  else drawPlain();
+  const clickable = storeOpen && !soldOut && needsSheet;
+  return h('article', { class: 'ce-mp2-card' + (soldOut || !storeOpen ? ' is-off' : ''), ...(clickable ? { role: 'button', tabindex: '0', onClick: () => openProductSheet(product, onChange), onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter') openProductSheet(product, onChange); } } : {}) },
+    h('div', { class: 'ce-mp2-photo' }, image, inCart > 0 && needsSheet ? h('span', { class: 'ce-mp2-badge', 'aria-label': inCart + ' Di Keranjang' }, String(inCart)) : null),
+    h('div', { class: 'ce-product-text ce-mp2-text' }, h('strong', null, product.name), product.description ? h('small', { class: 'ce-mp2-desc' }, product.description) : null, h('strong', { class: 'ce-money' }, priceText),
+      variants ? h('small', { class: 'ce-hint' }, variants.groups.map((group) => group.options.length + ' ' + group.name).join(' · ')) : null),
+    action);
 }
 
-/** Variation picker: one group of options at a time per row, the price of the chosen combination, unsold combinations
- * shown as Habis and not selectable. Adds one cart line per combination and quantity. */
-function openVariantPicker(product: Product, onAdded: () => void): void {
-  const variants = product.variants!;
-  const picks = new Map<string, string>();
+/** One sheet for every product: variants (price of each option, sold-out ones disabled), add-ons such as "tambah nasi",
+ * quantity, and a total that always equals what the cart line and checkout will charge. Variants and add-ons combine. */
+function openProductSheet(product: Product, onAdded: () => void): void {
+  const variants = product.variants && product.variants.skus.length ? product.variants : null;
+  const picks: (string | undefined)[] = variants ? variants.groups.map(() => undefined) : [];
+  // A variant group with a single option has nothing to choose, so it is pre-picked.
+  variants?.groups.forEach((group, index) => { if (group.options.length === 1) picks[index] = group.options[0]; });
   const quantity = { value: 1 };
-  const priceNode = h('strong', { class: 'ce-money' });
+  const addOns = product.option_groups.map((group) => ({ group, chosen: new Set<string>(group.selection_type === 'SINGLE' && group.required && group.choices[0] ? [group.choices[0].id] : []) }));
+  const total = h('strong', { class: 'ce-money' });
   const note = h('small', { class: 'ce-hint', role: 'status' });
   const addButton = button('Tambah Ke Keranjang', { variant: 'primary', icon: 'plus', full: true });
-  const groupHost = h('div', { class: 'ce-stack' });
+  const variantHost = h('div', { class: 'ce-stack' });
+  const addOnHost = h('div', { class: 'ce-stack' });
   const qtyHost = h('div');
+  const chosenChoices = (): OptionChoice[] => addOns.flatMap(({ group, chosen }) => group.choices.filter((choice) => chosen.has(choice.id)));
+  const currentSku = () => { const key = variants ? comboKey(variants, picks) : null; return key && variants ? variants.skus.find((row) => row.key === key) ?? null : null; };
+  const missingAddOn = () => addOns.find(({ group, chosen }) => group.required && chosen.size === 0)?.group.name ?? null;
 
-  const comboKey = (): string | null => (variants.groups.every((group) => picks.has(group.name)) ? variants.groups.map((group) => picks.get(group.name)!).join('|') : null);
-  const sku = () => { const key = comboKey(); return key ? variants.skus.find((row) => row.key === key) ?? null : null; };
   const refresh = (): void => {
-    const current = sku();
-    if (!comboKey()) { priceNode.textContent = '—'; note.textContent = 'Pilih Satu Opsi Di Setiap Grup.'; addButton.toggleAttribute('disabled', true); }
-    else if (!current || current.status !== 'ACTIVE') { priceNode.textContent = 'Habis'; note.textContent = 'Kombinasi Ini Tidak Tersedia. Pilih Kombinasi Lain.'; addButton.toggleAttribute('disabled', true); }
-    else { priceNode.textContent = rupiah(current.price); note.textContent = current.label; addButton.toggleAttribute('disabled', false); }
-    // Options are shown as they are sold: a combination that is not available shows "Habis" for the option that would make it.
-    for (const group of variants.groups) {
-      const others = variants.groups.filter((item) => item !== group).map((item) => picks.get(item.name));
-      const row = groupHost.querySelector('[data-group="' + group.name + '"]');
-      row?.querySelectorAll<HTMLButtonElement>('button[data-option]').forEach((button) => {
-        const option = button.dataset.option!;
-        const combo = variants.groups.map((item) => (item === group ? option : picks.get(item.name) ?? '')).join('|');
-        const entry = variants.skus.find((item) => item.key === combo);
-        const soldOut = !entry || entry.status !== 'ACTIVE';
-        button.setAttribute('aria-pressed', String(picks.get(group.name) === option));
-        const decided = others.every((value) => value !== undefined);
-        button.classList.toggle('is-soldout', soldOut && decided);
-        // A combination that is not sold cannot be picked once the other groups are decided.
-        (button as HTMLButtonElement).disabled = soldOut && decided;
+    const sku = currentSku();
+    const base = variants ? (sku && sku.status === 'ACTIVE' ? sku.price : null) : product.price;
+    const price = base === null ? null : linePrice(base, chosenChoices().map((choice) => choice.price_delta), quantity.value);
+    const missing = missingAddOn();
+    total.textContent = price ? rupiah(price.total) : '—';
+    if (variants && (!sku || sku.status !== 'ACTIVE') && picks.every((pick) => pick !== undefined)) note.textContent = 'Kombinasi Ini Tidak Tersedia. Pilih Kombinasi Lain.';
+    else if (variants && picks.some((pick) => pick === undefined)) note.textContent = 'Pilih ' + variants.groups.filter((_group, index) => picks[index] === undefined).map((group) => group.name).join(', ') + ' Terlebih Dahulu.';
+    else if (missing) note.textContent = 'Pilih ' + missing + ' Terlebih Dahulu.';
+    else note.textContent = variants ? sku?.label ?? '' : '';
+    addButton.toggleAttribute('disabled', price === null || missing !== null);
+    addButton.replaceChildren(icon('plus', { size: 18 }), document.createTextNode(price ? ' Tambah · ' + rupiahShort(price.total) : ' Tambah Ke Keranjang'));
+    if (variants) variants.groups.forEach((group, groupIndex) => {
+      const showPrice = optionsDifferInPrice(variants, picks, groupIndex);
+      variantHost.querySelectorAll<HTMLButtonElement>('button[data-group="' + groupIndex + '"]').forEach((node) => {
+        const option = node.dataset.option!;
+        const state = optionState(variants, picks, groupIndex, option);
+        node.setAttribute('aria-pressed', String(picks[groupIndex] === option));
+        node.disabled = state.soldOut;
+        node.classList.toggle('is-soldout', state.soldOut);
+        const priceNode = node.querySelector('small');
+        if (priceNode) priceNode.textContent = state.soldOut ? 'Habis' : showPrice && state.price !== null ? rupiahShort(state.price) : '';
       });
-    }
+    });
   };
-  mount(groupHost, variants.groups.map((group) => h('div', { class: 'ce-variant-group', 'data-group': group.name },
-    h('h3', null, group.name),
-    h('div', { class: 'ce-tabs', role: 'group', 'aria-label': group.name }, group.options.map((option) => h('button', { type: 'button', class: 'ce-tab', 'data-option': option, 'aria-pressed': 'false', onClick: () => {
-      picks.set(group.name, option);
+  if (variants) mount(variantHost, variants.groups.map((group, groupIndex) => h('div', { class: 'ce-mp2-group' },
+    h('h3', null, group.name, h('span', { class: 'ce-mp2-req' }, 'Wajib')),
+    h('div', { class: 'ce-mp2-opts', role: 'group', 'aria-label': group.name }, group.options.map((option) => h('button', { type: 'button', class: 'ce-mp2-opt', 'data-group': String(groupIndex), 'data-option': option, 'aria-pressed': 'false', onClick: () => {
+      picks[groupIndex] = picks[groupIndex] === option ? undefined : option;
       refresh();
-    } }, option)))),
-  ));
-  const renderQty = (): void => mount(qtyHost, quantityBox(quantity.value, (next) => { quantity.value = Math.max(1, next); renderQty(); }));
+    } }, h('span', null, option), h('small', null)))))));
+  mount(addOnHost, addOns.map(({ group, chosen }) => {
+    const single = group.selection_type === 'SINGLE';
+    const rowsHost = h('div', { class: 'ce-mp2-rows', role: single ? 'radiogroup' : 'group', 'aria-label': group.name });
+    const drawRows = (): void => mount(rowsHost, group.choices.map((choice) => {
+      const on = chosen.has(choice.id);
+      return h('button', { type: 'button', class: 'ce-mp2-row', role: single ? 'radio' : 'checkbox', 'aria-checked': String(on), onClick: () => {
+        if (single) { if (on && !group.required) chosen.delete(choice.id); else { chosen.clear(); chosen.add(choice.id); } } else if (on) chosen.delete(choice.id); else chosen.add(choice.id);
+        drawRows(); refresh();
+      } }, h('span', { class: 'ce-mp2-mark' + (single ? ' is-radio' : '') }, on ? icon('l-check', { size: 14 }) : null), h('span', { class: 'ce-mp2-rowname' }, choice.name), choice.price_delta !== 0 ? h('span', { class: 'ce-mp2-rowprice' }, (choice.price_delta > 0 ? '+' : '−') + rupiahShort(Math.abs(choice.price_delta))) : null);
+    }));
+    drawRows();
+    return h('div', { class: 'ce-mp2-group' }, h('h3', null, group.name, h('span', { class: 'ce-mp2-req' + (group.required ? '' : ' is-optional') }, group.required ? 'Wajib' : single ? 'Opsional' : 'Opsional · Bisa Lebih Dari Satu')), rowsHost);
+  }));
+  const renderQty = (): void => mount(qtyHost, quantityBox(quantity.value, (next) => { quantity.value = Math.max(1, Math.min(99, next)); renderQty(); refresh(); }));
   renderQty();
+  const dialog = openDialog({
+    title: product.name, variant: 'sheet', guard: false,
+    body: [product.description ? h('p', { class: 'ce-muted' }, product.description) : null, variantHost, addOnHost,
+      h('div', { class: 'ce-row-between ce-mp2-qty' }, h('span', null, 'Jumlah'), qtyHost), h('div', { class: 'ce-row-between' }, h('span', null, 'Total'), total), note],
+    footer: addButton,
+  });
   addButton.addEventListener('click', () => {
-    const current = sku();
-    if (!current || current.status !== 'ACTIVE') return;
-    const key = cartKey(product.id, [], current.key);
-    const existing = cart.get(key);
-    cart.set(key, { product, quantity: (existing?.quantity ?? 0) + quantity.value, chosenChoices: [], unitPrice: current.price, sku: { key: current.key, label: current.label } });
+    const sku = currentSku();
+    if (variants && (!sku || sku.status !== 'ACTIVE')) return;
+    if (missingAddOn()) return;
+    const chosen = chosenChoices();
+    const { unit } = linePrice(variants ? sku!.price : product.price, chosen.map((choice) => choice.price_delta), 1);
+    const key = cartKey(product.id, chosen.map((choice) => choice.id), sku?.key ?? '');
+    cart.set(key, { product, quantity: Math.min(99, (cart.get(key)?.quantity ?? 0) + quantity.value), chosenChoices: chosen, unitPrice: unit, sku: sku ? { key: sku.key, label: sku.label } : null });
+    dialog.close();
     toast('Ditambahkan Ke Keranjang.', 'success');
     onAdded();
   });
-  openDialog({
-    title: product.name, variant: 'sheet',
-    body: [groupHost, h('div', { class: 'ce-row-between' }, h('span', null, 'Harga'), priceNode), note, qtyHost],
-    footer: addButton,
-  });
   refresh();
-}
-
-/** Radio buttons for a SINGLE group (native <select> would hide the price delta per option), checkboxes for
- * MULTIPLE — plain h() elements, not the field() helper, since neither shape fits a single labeled input. */
-function openCustomize(product: Product, onAdded: () => void): void {
-  const groupInputs = product.option_groups.map((group) => {
-    const name = 'group-' + group.id;
-    const rows = group.choices.map((choice, index) => {
-      const input = h('input', { type: group.selection_type === 'SINGLE' ? 'radio' : 'checkbox', name: group.selection_type === 'SINGLE' ? name : name + '-' + choice.id, checked: group.selection_type === 'SINGLE' && group.required && index === 0 });
-      return { choice, input };
-    });
-    return { group, rows };
-  });
-  const quantity = { value: 1 };
-  const qtyLabel = h('strong', null, '1');
-  const total = h('strong', { class: 'ce-money' });
-  const updateTotal = () => {
-    const chosen = groupInputs.flatMap((g) => g.rows.filter((row) => row.input.checked).map((row) => row.choice));
-    total.textContent = rupiah((product.price + chosen.reduce((sum, choice) => sum + choice.price_delta, 0)) * quantity.value);
-  };
-  const body = h('div', { class: 'ce-stack' },
-    product.description ? h('p', { class: 'ce-muted' }, product.description) : null,
-    ...groupInputs.map(({ group, rows }) => h('div', { class: 'ce-mp-opt-group', role: group.selection_type === 'SINGLE' ? 'radiogroup' : 'group', 'aria-label': group.name },
-      h('strong', { class: 'ce-mp-opt-title' }, group.name, group.required ? h('span', { class: 'ce-required' }, ' *') : null),
-      rows.map(({ choice, input }) => {
-        input.addEventListener('change', updateTotal);
-        return h('label', { class: 'ce-mp-opt' }, input, h('span', { class: 'ce-mp-opt-name' }, choice.name), choice.price_delta > 0 ? h('span', { class: 'ce-mp-opt-price' }, '+' + rupiah(choice.price_delta)) : null);
-      }))),
-    h('div', { class: 'ce-row-between ce-mp-opt-qty' }, h('span', null, 'Jumlah'), h('div', { class: 'ce-qty-stepper' },
-      button(icon('minus', { size: 16 }), { size: 'sm', label: 'Kurangi', onClick: () => { if (quantity.value > 1) { quantity.value -= 1; qtyLabel.textContent = String(quantity.value); updateTotal(); } } }),
-      qtyLabel,
-      button(icon('plus', { size: 16 }), { size: 'sm', label: 'Tambah', onClick: () => { quantity.value += 1; qtyLabel.textContent = String(quantity.value); updateTotal(); } }))),
-    h('div', { class: 'ce-row-between' }, h('span', null, 'Total'), total));
-  const addBtn = button('Tambah Ke Keranjang', { variant: 'primary', icon: 'check', full: true });
-  addBtn.addEventListener('click', () => {
-    const chosen = groupInputs.flatMap((g) => g.rows.filter((row) => row.input.checked).map((row) => row.choice));
-    const missingRequired = groupInputs.find((g) => g.group.required && !g.rows.some((row) => row.input.checked));
-    if (missingRequired) { toast('Pilih ' + missingRequired.group.name + ' Terlebih Dahulu.', 'error'); return; }
-    const key = cartKey(product.id, chosen.map((choice) => choice.id));
-    const existing = cart.get(key);
-    const unitPrice = product.price + chosen.reduce((sum, choice) => sum + choice.price_delta, 0);
-    cart.set(key, { product, quantity: (existing?.quantity ?? 0) + quantity.value, chosenChoices: chosen, unitPrice, sku: null });
-    dialog.close();
-    onAdded();
-  });
-  const dialog = openDialog({ title: product.name, body, footer: addBtn });
-  updateTotal();
 }
 
 // ---- Saved addresses: up to three slots per customer (Rumah, Kantor, Sekolah, Lainnya) ----------------------------
@@ -764,7 +728,7 @@ async function showCheckout(): Promise<void> {
   const lines = h('div', { class: 'ce-mp-lines' });
   const drawLines = (): void => {
     mount(lines, [...cart.entries()].map(([key, line]) => {
-      const detail = line.sku?.label ?? line.chosenChoices.map((choice) => choice.name).join(', ');
+      const detail = [line.sku?.label, ...line.chosenChoices.map((choice) => choice.name)].filter(Boolean).join(' · ');
       const total = h('strong', { class: 'ce-money' }, rupiah(line.unitPrice * line.quantity));
       return h('div', { class: 'ce-mp-line' },
         h('div', { class: 'ce-mp-line-text' }, h('strong', null, line.product.name), detail ? h('small', null, detail) : null, total),
@@ -833,6 +797,7 @@ async function showCheckout(): Promise<void> {
         payment_method: 'CASH_COD',
         ...(wanted.driverId ? { requested_driver_id: wanted.driverId } : {}), ...(wanted.gender ? { requested_gender: wanted.gender } : {}),
       }, { idempotent: true });
+      resetCart();
       showSuccess(data, null, { name: wantedName, offer: data.request_offer });
     }, (error) => { toast(error.message, 'error'); });
   });
@@ -1133,6 +1098,9 @@ if (storePath) {
   void get<Merchant>('marketplace/merchants/by-slug/' + encodeURIComponent(slug), { anonymous: true })
     .then(({ data }) => showMerchant(data))
     .catch(() => { void showBeranda().then(() => toast('Toko Tidak Ditemukan Atau Belum Aktif.', 'error')); });
+} else if (window.location.hash.startsWith('#/daftar')) {
+  // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
+  window.location.replace(window.location.hash.startsWith('#/daftar-merchant') ? '/daftar/merchant' : '/daftar/driver');
 } else void showBeranda();
 watchForNewVersion();
 if ('serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });
