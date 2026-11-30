@@ -1,6 +1,15 @@
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
+import { regionBoundaries } from '../../db/schema.js';
 import { regionKey } from '../master/region.js';
+import { distanceToGeometryMeters } from '../regionmap/geo.js';
 import { locate } from '../regionmap/service.js';
+
+/**
+ * A position this close to the order's region still counts as inside it (Cak Ed, 30 Nov 2026: drivers standing at the place were refused).
+ * Village borders in town are a few hundred metres apart and GPS and map edges are not exact; pressing Tiba from far away is still caught.
+ */
+export const REGION_TOLERANCE_M = 500;
 
 /**
  * Validasi Region (Cak Ed, 30 Nov 2026): when the driver says Tiba or Selesai, the phone's position must lie in the order's region for that
@@ -9,7 +18,7 @@ import { locate } from '../regionmap/service.js';
  */
 export type RegionTarget = 'ASAL' | 'TUJUAN';
 export type RegionCheckResult = 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM';
-export type RegionCheck = { target: RegionTarget; result: RegionCheckResult; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL'; progress?: string | null };
+export type RegionCheck = { target: RegionTarget; result: RegionCheckResult; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL'; progress?: string | null; distance_m?: number };
 
 type Place = { region_name?: string | null; additional?: { region_name?: string | null }[] } | null | undefined;
 type Store = Database | Transaction;
@@ -40,7 +49,13 @@ export async function checkRegion(store: Store, order: { pickupSnapshot: unknown
   const found = [...new Set(located.regions.map((item) => item.region_name))];
   if (found.length === 0) return { ...base, result: 'TIDAK_DI_PETA', found };
   const wanted = new Set(order_regions.map(regionKey));
-  return { ...base, result: found.some((name) => wanted.has(regionKey(name))) ? 'SESUAI' : 'BERBEDA', found };
+  if (found.some((name) => wanted.has(regionKey(name)))) return { ...base, result: 'SESUAI', found };
+  // The order's own region must be on the map to say the driver is elsewhere; without it nothing can be judged.
+  const own = await store.select({ geometry: regionBoundaries.geometry }).from(regionBoundaries)
+    .where(and(inArray(regionBoundaries.regionKey, [...wanted]), eq(regionBoundaries.status, 'ACTIVE'), isNull(regionBoundaries.deletedAt)));
+  if (own.length === 0) return { ...base, result: 'TIDAK_DI_PETA', found };
+  const nearest = Math.min(...own.map((row) => distanceToGeometryMeters(row.geometry, point.longitude, point.latitude)));
+  return { ...base, result: nearest <= REGION_TOLERANCE_M ? 'SESUAI' : 'BERBEDA', found, distance_m: Math.round(nearest) };
 }
 
 /** The checks kept on the order (destination snapshot), latest per side. */

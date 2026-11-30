@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { regionBoundaries, setupCharges } from '../src/db/schema.js';
@@ -128,5 +128,30 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     expect((await call('POST', '/driver/orders/' + id + '/region-check', token, inOther)).json().error.code).toBe('REGION_CHECK_EXEMPT');
     const finance = await createActor(resources.db, 'FINANCE_ADMIN', 'rvl-finance');
     expect((await call('POST', '/admin/drivers/' + driverId + '/test-account', finance.token, { region_check_exempt: false, reason: 'Coba' })).statusCode).toBe(403);
+  });
+
+  it('accepts a position just outside the order region, and never refuses when the order region is not on the map', async () => {
+    const near = await newOrder();
+    // 0.002 degrees (about 220 m) west of the home square, inside no region.
+    expect((await call('POST', '/driver/orders/' + near.id + '/progress', near.token, { progress_type: 'ARRIVED_PICKUP', latitude: -8.91, longitude: 114.898 })).statusCode).toBe(200);
+    expect((await call('GET', '/driver/orders/' + near.id, near.token)).json().data.region_checks.ASAL.result).toBe('TIDAK_DI_PETA');
+    // Inside the other square but 300 m from home: still accepted.
+    await resources.db.update(regionBoundaries).set({ geometry: square(114.9227), minLng: 114.9227, maxLng: 114.9427 }).where(eq(regionBoundaries.regionKey, regionKey(other)));
+    try {
+      const edge = await newOrder();
+      const res = await call('POST', '/driver/orders/' + edge.id + '/region-check', edge.token, { latitude: -8.91, longitude: 114.923 });
+      expect(res.json().data).toMatchObject({ result: 'SESUAI', found: [other] });
+    } finally {
+      await resources.db.update(regionBoundaries).set({ geometry: square(114.95), minLng: 114.95, maxLng: 114.97 }).where(eq(regionBoundaries.regionKey, regionKey(other)));
+    }
+    // The order's region has no boundary: a driver inside another region is not refused.
+    await resources.db.update(regionBoundaries).set({ status: 'PENDING' }).where(eq(regionBoundaries.regionKey, regionKey(home)));
+    try {
+      const unmapped = await newOrder();
+      expect((await call('POST', '/driver/orders/' + unmapped.id + '/progress', unmapped.token, { progress_type: 'ARRIVED_PICKUP', ...inOther })).statusCode).toBe(200);
+      expect((await call('GET', '/driver/orders/' + unmapped.id, unmapped.token)).json().data.region_checks.ASAL.result).toBe('TIDAK_DI_PETA');
+    } finally {
+      await resources.db.update(regionBoundaries).set({ status: 'ACTIVE' }).where(eq(regionBoundaries.regionKey, regionKey(home)));
+    }
   });
 });
