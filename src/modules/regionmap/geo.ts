@@ -2,6 +2,8 @@
  * Pure geometry for Peta Region (Cak Ed, 22 Nov 2026, poin 26): point-in-polygon on GeoJSON, ring assembly of OpenStreetMap
  * relations, and simplification. No database and no network, so everything here is unit-tested.
  */
+import clip from './vendor/polygon-clipping.js';
+
 export type Position = [number, number]; // [longitude, latitude]
 export type Ring = Position[];
 export type Polygon = { type: 'Polygon'; coordinates: Ring[] };
@@ -117,6 +119,54 @@ export function simplifyGeometry(geometry: Geometry, tolerance = 0.00005): Geome
   }).filter((item): item is Ring[] => item !== null);
   if (polygons.length === 0) return geometry;
   return polygons.length === 1 ? { type: 'Polygon', coordinates: polygons[0]! } : { type: 'MultiPolygon', coordinates: polygons };
+}
+
+// ---- Cutting one region out of another (Cak Ed, 30 Nov 2026: one point belongs to one region) --------------------------------
+
+type ClipGeom = Position[][][];
+const toClip = (geometry: Geometry): ClipGeom => polygonsOf(geometry);
+/** Coordinates snapped to a grid, repeated points dropped: the clipper's way out of its rare "unable to complete output ring". */
+const snapped = (polygons: ClipGeom, grid: number): ClipGeom => polygons.map((polygon) => polygon.map((ring) => {
+  const out: Position[] = [];
+  for (const [lng, lat] of ring) { const point: Position = [Math.round(lng / grid) * grid, Math.round(lat / grid) * grid]; const last = out[out.length - 1]; if (!last || last[0] !== point[0] || last[1] !== point[1]) out.push(point); }
+  return out;
+}).filter((ring) => ring.length >= 4)).filter((polygon) => polygon.length > 0);
+/** Runs a clip, retrying on coarser grids (about 0.1 m, then 1 m) when floating point trips the clipper; null when every try fails. */
+function clipSafely(run: (subject: ClipGeom, others: ClipGeom[]) => ClipGeom, subject: ClipGeom, others: ClipGeom[]): ClipGeom | null {
+  for (const grid of [0, 1e-6, 1e-5]) {
+    try { return grid === 0 ? run(subject, others) : run(snapped(subject, grid), others.map((item) => snapped(item, grid))); } catch { /* next grid */ }
+  }
+  return null;
+}
+/** Square degrees of a polygon set: outer rings minus holes. */
+export function geometryArea(geometry: Geometry | ClipGeom): number {
+  const polygons = Array.isArray(geometry) ? geometry : polygonsOf(geometry);
+  return polygons.reduce((sum, [outer, ...holes]) => sum + (outer ? ringArea(outer) : 0) - holes.reduce((total, hole) => total + ringArea(hole), 0), 0);
+}
+/** Pieces thinner than about 1 m² (1e-10 square degrees) are rounding noise from the clipper and are dropped. */
+export const MIN_PIECE = 1e-10;
+function fromClip(polygons: ClipGeom): Geometry | null {
+  const kept = polygons.filter((polygon) => polygon[0] && polygon[0].length >= 4 && geometryArea([polygon]) > MIN_PIECE)
+    .map((polygon) => polygon.map((ring) => ring.map(([lng, lat]) => [round6(lng), round6(lat)] as Position)));
+  if (kept.length === 0) return null;
+  return kept.length === 1 ? { type: 'Polygon', coordinates: kept[0]! } : { type: 'MultiPolygon', coordinates: kept };
+}
+export const boxesMeet = (a: BBox, b: BBox) => a.minLng <= b.maxLng && b.minLng <= a.maxLng && a.minLat <= b.maxLat && b.minLat <= a.maxLat;
+
+/** The shared area of two shapes in square degrees (0 when they only touch). */
+export function overlapArea(a: Geometry, b: Geometry): number {
+  if (!boxesMeet(bboxOf(a), bboxOf(b))) return 0;
+  const shared = clipSafely((subject, [other]) => clip.intersection(subject, other!), toClip(a), [toClip(b)]);
+  return shared ? geometryArea(shared) : 0;
+}
+
+/** `a` with every one of `cutters` removed; null when nothing of `a` is left. */
+export function subtractGeometry(a: Geometry, cutters: Geometry[]): Geometry | null {
+  const box = bboxOf(a);
+  const near = cutters.filter((cutter) => boxesMeet(box, bboxOf(cutter)));
+  if (near.length === 0) return a;
+  const rest = clipSafely((subject, others) => clip.difference(subject, ...others), toClip(a), near.map(toClip));
+  return rest ? fromClip(rest) : a;
 }
 
 /** Haversine distance in metres. */

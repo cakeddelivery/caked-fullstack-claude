@@ -5,7 +5,7 @@ import { addressSuggestions } from '../ui/address-suggest.js';
 import { rupiah } from '../ui/format.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
-import { destinationPoint } from '../ui/destination-point.js';
+import { regionLocator } from '../ui/region-locator.js';
 import { rainDetector } from '../ui/rain-detector.js';
 import { shareLinkRow } from './order-share.js';
 import { photoField } from './register.js';
@@ -26,7 +26,7 @@ const PICKUP_LABEL: Record<string, string> = { ED_FOOD: 'Alamat Pembelian (Toko/
  * ordinary order at WAITING_ADMIN with the fare read from the destination region, exactly like a Customer-portal order;
  * the admin then assigns a driver from the order list, and the invoice link can be sent to the customer straight away.
  */
-export function openAdminOrderDialog(navigate: (path: string) => void, onCreated?: () => void, options: { mapPoint?: boolean } = {}): void {
+export function openAdminOrderDialog(navigate: (path: string) => void, onCreated?: () => void): void {
   const idempotencyKey = crypto.randomUUID();
   const service = field({ name: 'service_code', label: 'Jenis Layanan', required: true, buttons: true, options: SERVICES, value: 'ED_FOOD' });
   const whatsapp = field({ name: 'customer_whatsapp', label: 'Nomor WhatsApp Pelanggan', type: 'tel', required: true, inputmode: 'tel', placeholder: 'Contoh: 081234567890' });
@@ -56,8 +56,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   attachRegionSuggestion(destination, region, regionNames, { quietWhenNone: true });
   attachRegionSuggestion(pickup, pickupRegion, regionNames, { quietWhenNone: true });
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => undefined);
-  // Peta Region tahap B: only the Owner tries the map point for now (Cak Ed, 29 Nov 2026).
-  const point = options.mapPoint ? destinationPoint((name) => { region.input.value = name; region.setError(null); region.input.dispatchEvent(new Event('change')); }) : null;
+  // Peta Region tahap B (Cak Ed, 30 Nov 2026, admin dan Owner): Lokasi Saya first, the map as an option, the region field when nothing is found.
+  const point = regionLocator(region, { mineHint: 'Lokasi Saya Membaca Posisi Perangkat Ini. Bila Anda Tidak Di Alamat Tujuan, Pilih Di Peta.' });
 
   // WhatsApp draft (AC-OPS-009): the AI only fills the form below and lists what it could not tell; the order exists only after the admin presses 'Buat order'.
   const chat = field({ name: 'chat', label: 'Chat WhatsApp Pelanggan', multiline: true, maxlength: 4000, placeholder: 'Tempel Chat WhatsApp Pelanggan Di Sini…' });
@@ -71,7 +71,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
         const { data } = await post<Parsed>('admin/orders/parse', { text }, { timeoutMs: 40_000 });
         const set = (part: Field, value: string | null | undefined): void => { if (value) { part.input.value = value; part.input.dispatchEvent(new Event('input', { bubbles: true })); part.input.dispatchEvent(new Event('change', { bubbles: true })); } };
         set(service, data.service_code); set(name, data.customer_name); set(whatsapp, data.customer_whatsapp); set(pickup, data.pickup.address);
-        set(destination, data.destination.address); set(region, data.destination.region_name); set(item, data.item_description); set(notes, data.notes);
+        set(destination, data.destination.address); set(region, data.destination.region_name); if (data.destination.region_name) point.showManual(); set(item, data.item_description); set(notes, data.notes);
         set(payment, data.payment_method ?? 'CASH_COD');
         syncService();
         const rows: [string, string][] = [];
@@ -88,7 +88,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   void get<{ enabled: boolean }>('admin/order-parser').then(({ data }) => { draftCard.hidden = !data.enabled; }, () => undefined);
 
   // Charge hujan: weather at the pickup region, else the destination point or region; the admin can overrule it (Cak Ed, 29 Nov 2026).
-  const rain = rainDetector({ pickupRegion: () => pickupRegion.value(), destinationRegion: () => region.value(), point: () => point?.value() ?? null, onChange: () => { void refreshQuote(); } });
+  const rain = rainDetector({ pickupRegion: () => pickupRegion.value(), destinationRegion: () => region.value(), point: () => point.point(), onChange: () => { void refreshQuote(); } });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi Region Tujuan Untuk Melihat Estimasi Tagihan.');
   const submit = button('PROSES ORDER', { variant: 'primary', large: true, icon: 'check', type: 'submit' });
@@ -126,7 +126,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   // the estimate and PROSES ORDER sit in a Ringkasan panel (a column on desktop, a bar at the bottom on phones).
   const serviceCard = card('1. Layanan', h('div', { class: 'ce-stack' }, service.root));
   const customerCard = card('2. Pelanggan', h('div', { class: 'ce-stack' }, whatsapp.root, name.root, recipientName.root, recipientWhatsapp.root));
-  const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, destination.root, ...(point ? [point.root] : []), region.root, item.root, passengers.root, schedule.root, purchase.root));
+  const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, destination.root, point.root, item.root, passengers.root, schedule.root, purchase.root));
   const adminCard = card('4. Khusus Admin', h('div', { class: 'ce-stack' }, driver.root, rain.root, payment.root, proof.root, notes.root));
   const side = h('aside', { class: 'ce-om-side' }, h('div', { class: 'ce-card ce-om-summary' }, h('h3', { class: 'ce-om-summary-title' }, 'Ringkasan'), quoteBox, submit));
   const form = h('form', { class: 'ce-form ce-om-form', novalidate: true }, summary, h('div', { class: 'ce-om-grid' },
@@ -146,7 +146,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     const payload = {
       service_code: code, customer_name: name.value(), customer_whatsapp: whatsapp.value(),
       pickup: { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
-      destination: { address: destination.value(), region_name: region.value(), ...(point?.value() ? { latitude: Number(point.value()!.latitude.toFixed(6)), longitude: Number(point.value()!.longitude.toFixed(6)) } : {}) },
+      destination: { address: destination.value(), region_name: region.value(), ...(point.point() ? { latitude: Number(point.point()!.latitude.toFixed(6)), longitude: Number(point.point()!.longitude.toFixed(6)) } : {}) },
       ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}),
       ...(driver.value() ? { driver_id: driver.value() } : {}),
       ...(rain.on() ? { rain: true, ...(rain.reason() ? { rain_reason: rain.reason() } : {}) } : {}),
@@ -165,7 +165,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
         h('p', { class: 'ce-muted' }, payload.driver_id ? 'Order Sudah Ditugaskan Ke Driver. Kirim Invoice Ke Pelanggan:' : 'Tugaskan Driver Dari Daftar Order. Kirim Invoice Ke Pelanggan:'),
         shareLinkRow(link, message, data.customer_whatsapp, 'Link Berlaku Sampai ' + new Date(data.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.'),
         button('Buka Di Daftar Order', { variant: 'primary', icon: 'package', onClick: () => { done.close(); navigate('/order?q=' + data.order_code); } }),
-        button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => { done.close(); openAdminOrderDialog(navigate, onCreated, options); } })) });
+        button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => { done.close(); openAdminOrderDialog(navigate, onCreated); } })) });
     }, (error) => {
       if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; return; }
       if ((error as { code?: string }).code === 'RAIN_REASON_REQUIRED') rain.setError('Wajib Diisi.');
