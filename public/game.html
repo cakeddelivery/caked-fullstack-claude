@@ -35,27 +35,39 @@
               <div class="card row"><div class="sp"><div class="muted small">Skor terbaikmu <span id="lbMonth"></span></div><b class="num sx2" id="lbBest">0</b></div><div class="sp sx3"><div class="muted small">Peringkat</div><b id="lbRank">-</b></div></div>
               <button class="btn s" data-go="rank">Lihat ranking bulanan</button>
               <button class="btn g" data-go="claim">Voucher juara saya</button>
+              <div class="card lobtop"><div class="row"><b class="sp">Juara bulan ini</b><span class="pill neu" id="lobLeft">-</span></div><div id="lobList"></div><div class="small muted" id="lobNote"></div></div>
+              <div class="lobstats"><div class="card"><b class="num" id="lobPlayers">0</b><span>Pemain bulan ini</span></div><div class="card"><b class="num" id="lobCoins">0</b><span>Poin Garasimu</span></div></div>
+              <div class="card tips"><b>Cara naik peringkat</b>
+                <div class="tip"><i>1</i><span>Ambil perisai, slow motion, dan kebal di jalan. Item muncul tiap 8 sampai 14 detik.</span></div>
+                <div class="tip"><i>2</i><span>Kumpulkan koin: tiap koin +10 skor, makin tinggi dengan upgrade Koin Emas.</span></div>
+                <div class="tip"><i>3</i><span>Order selesai menambah poin Garasi untuk upgrade perisai dan magnet.</span></div>
+              </div>
             </div>
           </div>
         </section>
 
-        <!-- MAIN -->
+        <!-- MAIN (layar penuh) -->
         <section class="stage hid" data-view="play">
-          <div class="screen">
-            <div class="appbar"><button class="iconbtn" aria-label="Keluar dari game" data-go="wait">&#8592;</button><h2>Balap Motor</h2><span class="pill info" id="st">Permainan</span></div>
-            <div class="body">
-              <div class="hud">
-                <div class="card"><b class="num" id="sc">0</b><span>Skor</span></div>
-                <div class="card"><b class="num" id="best">0</b><span>Terbaik</span></div>
-                <div class="card"><b class="num" id="coin">0</b><span>Koin</span></div>
-                <div class="card"><b class="num" id="lv">1</b><span id="kmh">40 km/j</span></div>
-              </div>
-              <div class="cwrap" id="cwrap">
+          <div class="playframe">
+            <div class="ptop">
+              <button class="iconbtn dark" aria-label="Keluar dari game" data-go="wait"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+              <span class="pill info" id="st">Permainan</span>
+              <span class="sp"></span>
+              <button class="iconbtn dark" id="snd" aria-pressed="true" aria-label="Suara nyala"><svg class="on" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/></svg><svg class="off" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg></button>
+            </div>
+            <div class="hud">
+              <div class="card"><b class="num" id="sc">0</b><span>Skor</span></div>
+              <div class="card"><b class="num" id="best">0</b><span>Terbaik</span></div>
+              <div class="card"><b class="num" id="coin">0</b><span>Koin</span></div>
+              <div class="card"><b class="num" id="lv">1</b><span id="kmh">40 km/j</span></div>
+            </div>
+            <div class="cwrap" id="cwrap">
+              <div class="cbox">
                 <canvas id="cv" width="640" height="840" aria-label="Area permainan balap motor"></canvas>
                 <div class="lvup hid" id="lvup" role="status"><b id="lvTxt">LEVEL 2</b><span id="lvSub">Kecepatan 52 km/j</span></div>
                 <div class="overlay" id="ov">
                   <h3>Balap Motor</h3>
-                  <p class="sx4">Geser ke kiri atau kanan untuk menghindari kendaraan. Ambil koin untuk menambah skor.</p>
+                  <p class="sx4">Ketuk sisi kiri atau kanan layar, atau pakai tombol di bawah, untuk menghindari kendaraan. Ambil koin untuk menambah skor.</p>
                   <button class="btn a" id="startBtn">Mulai</button>
                 </div>
                 <div class="popup hid" id="ovDriver" role="alert">
@@ -64,37 +76,26 @@
                   <span class="muted small">Permainan tetap berjalan.</span>
                   <div class="row"><a class="btn s sm lnk lnk-order hid" href="/">Lihat pesanan</a><button class="btn p sm" id="popKeep">Lanjut main</button></div>
                 </div>
-              </div>
-              <div class="driverbanner hid" id="dbar"><span class="sp">Driver sudah ditemukan</span><a class="btn s sm lnk lnk-order hid" href="/">Lihat pesanan</a></div>
-              <div class="ctrl">
-                <button class="btn s" id="bl" aria-label="Geser ke kiri">&#9664;</button>
-                <button class="btn s" id="br" aria-label="Geser ke kanan">&#9654;</button>
-              </div>
-              <div class="row"><button class="btn g sm" id="snd" aria-pressed="true">Suara: Nyala</button></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- HASIL -->
-        <section class="stage hid" data-view="result">
-          <div class="screen">
-            <div class="appbar"><button class="iconbtn" aria-label="Kembali" data-go="wait">&#8592;</button><h2>Hasil permainan</h2></div>
-            <div class="body">
-              <div class="card scorebox">
-                <span class="pill ok sx5" id="recPill">Rekor baru bulan ini</span>
-                <div class="big num" id="rScore">0</div>
-                <div class="muted">poin putaran ini</div>
-                <div class="stats">
-                  <div><b class="num" id="rDist">0</b><span>Jarak (m)</span></div>
-                  <div><b class="num" id="rCoin">0</b><span>Koin</span></div>
-                  <div><b class="num" id="rLv">1</b><span>Level</span></div>
+                <div class="overlay res hid" id="resOv">
+                  <span class="pill ok" id="recPill">Rekor baru bulan ini</span>
+                  <div class="big num" id="rScore">0</div>
+                  <div class="rlabel">poin putaran ini</div>
+                  <div class="stats">
+                    <div><b class="num" id="rDist">0</b><span>Jarak (m)</span></div>
+                    <div><b class="num" id="rCoin">0</b><span>Koin</span></div>
+                    <div><b class="num" id="rLv">1</b><span>Level</span></div>
+                  </div>
+                  <div class="rrank"><div class="sp"><span class="rlabel">Peringkatmu sekarang</span><b id="rRank">-</b></div><span class="pill warn" id="rPill">Tetap</span></div>
+                  <div class="rlabel" id="rGap"></div>
+                  <button class="btn a" id="againBtn">Main lagi</button>
+                  <div class="row rbtns"><button class="btn gl" data-go="rank">Ranking</button><button class="btn gl" data-go="wait">Kembali</button></div>
                 </div>
               </div>
-              <div class="card row"><div class="sp"><div class="muted small">Peringkatmu sekarang</div><b id="rRank" class="sx2">-</b></div><span class="pill warn" id="rPill">Tetap</span></div>
-              <div class="muted small sx6" id="rGap"></div>
-              <button class="btn p" data-go="play">Main lagi</button>
-              <button class="btn s" data-go="rank">Lihat ranking bulanan</button>
-              <button class="btn g" data-go="wait">Kembali</button>
+            </div>
+            <div class="driverbanner hid" id="dbar"><span class="sp">Driver sudah ditemukan</span><a class="btn s sm lnk lnk-order hid" href="/">Lihat pesanan</a></div>
+            <div class="ctrl">
+              <button class="pad" id="bl" aria-label="Geser ke kiri"><svg width="34" height="34" viewBox="0 0 24 24" fill="#fff"><path d="M15.5 4.5v15L6 12z"/></svg></button>
+              <button class="pad" id="br" aria-label="Geser ke kanan"><svg width="34" height="34" viewBox="0 0 24 24" fill="#fff"><path d="M8.5 4.5v15L18 12z"/></svg></button>
             </div>
           </div>
         </section>

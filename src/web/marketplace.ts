@@ -195,12 +195,14 @@ function merchantRail(title: string, type: 'FOOD' | 'SHOP' | null, query: string
 /** Poin 4 (Cak Ed, 30 Nov 2026): invites every visitor to the racing game; sign-in is asked on the game page itself. */
 function gameBanner(): HTMLElement {
   return h('a', { class: 'ce-game-banner', href: '/game', 'aria-label': 'Main Balap Motor dan menangkan voucher ongkir' },
-    h('span', { class: 'ce-game-banner-art', 'aria-hidden': 'true' }, icon('l-bike', { size: 44 })),
     h('span', { class: 'ce-game-banner-text' },
       h('small', null, 'Game Baru'),
       h('strong', null, 'Main Balap Motor, Menangkan Voucher Ongkir!'),
-      h('span', null, 'Juara 1 Sampai 3 Tiap Bulan Dapat Voucher Dari Cak Ed')),
-    h('span', { class: 'ce-game-banner-cta' }, 'Main Sekarang'));
+      h('span', null, 'Juara 1 Sampai 3 Tiap Bulan Dapat Voucher Dari Cak Ed'),
+      h('span', { class: 'ce-game-banner-cta' }, 'Main Sekarang')),
+    h('span', { class: 'ce-game-banner-art', 'aria-hidden': 'true' },
+      h('span', { class: 'ce-game-phone' }, h('img', { src: '/game/preview.jpg', alt: '', width: 220, height: 360, loading: 'lazy' })),
+      h('img', { class: 'ce-game-mascot', src: '/brand/driver-mascot.png', alt: '', width: 140, height: 117, loading: 'lazy' })));
 }
 
 async function showBeranda(): Promise<void> {
