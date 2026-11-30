@@ -13,6 +13,7 @@ import { customerLoginPanel } from './ui/customer-login.js';
 import { installTile } from './ui/install-app.js';
 import { customerPushCard } from './ui/push-card.js';
 import { gacorBadge, gacorInfoButton } from './ui/gacor-badge.js';
+import { openCustomerCatalogDialog } from './ui/store-catalog.js';
 import { categoryArt, merchantArt, serviceArt } from './marketplace-art.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
@@ -336,6 +337,7 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
         storeHeader(data.merchant, branch),
         padded(
           h('div', { class: 'ce-row-between' }, h('p', { class: 'ce-muted' }, branch.address), hoursBadge(branch)),
+          h('div', { class: 'ce-row' }, button('Katalog', { size: 'sm', icon: 'download', onClick: () => openCustomerCatalogDialog(data.merchant, branch) })),
           categories.length > 1 ? h('div', { class: 'ce-row-between' }, chips, h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); drawCategories(); } }, 'Semua Kategori')) : null,
           h('div', { class: 'ce-row-between' }, h('small', { class: 'ce-hint' }, 'Tampilan'), modeSwitch),
           list));

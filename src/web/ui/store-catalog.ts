@@ -12,7 +12,8 @@ import { A4, A5, dataUrlToBytes, jpegToPdf } from './pdf-image.js';
 // a single JPEG page (see pdf-image.ts).
 
 export type CatalogMerchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; logo_url?: string | null; rating_summary?: { average: number; count: number } | null };
-type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null };
+export type CatalogBranch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null };
+type Branch = CatalogBranch;
 type Product = { id: string; name: string; category: string | null; price: number; photo_urls: string[]; variants: { skus: { price: number; status: string }[] } | null; from_price: number | null };
 type Item = CatalogItem & { id: string; priceLabel: string; soldOut: boolean; photoUrl: string | null };
 
@@ -49,11 +50,12 @@ export function qrMatrix(text: string): boolean[][] {
 
 // ---- Data --------------------------------------------------------------------------------------
 
-async function loadBranches(merchantId: string): Promise<Branch[]> {
-  const { data } = await get<{ branches: Branch[] }>('marketplace/merchants/' + merchantId + '/branches', { anonymous: true });
-  return data.branches;
+async function loadBranches(merchantId: string): Promise<{ merchant: CatalogMerchant; branches: Branch[] }> {
+  const { data } = await get<{ merchant: CatalogMerchant; branches: Branch[] }>('marketplace/merchants/' + merchantId + '/branches', { anonymous: true });
+  return data;
 }
 
+/** Only products that are ready to order go into a catalog: a product whose every combination is sold out is left out (Owner, 30 Nov 2026). */
 function toItems(products: Product[], fallbackCategory: string): Item[] {
   return products.map((product) => {
     const variants = Boolean(product.variants && product.variants.skus.length);
@@ -63,7 +65,7 @@ function toItems(products: Product[], fallbackCategory: string): Item[] {
       id: product.id, name: product.name, category: product.category?.trim() || fallbackCategory, soldOut, photoUrl: product.photo_urls[0] ?? null,
       priceLabel: soldOut ? 'Habis' : (variants ? 'Mulai ' : '') + rupiah(price).replace(/\s+/g, ''),
     };
-  });
+  }).filter((item) => !item.soldOut);
 }
 
 async function loadItems(branchId: string, type: 'FOOD' | 'SHOP'): Promise<Item[]> {
@@ -378,9 +380,9 @@ export function openStoreCatalogDialog(merchant: CatalogMerchant): void {
   const dialog = openDialog({ title: 'Katalog Dan QR Toko', body, variant: 'drawer', guard: false });
   void (async () => {
     try {
-      const [origin, branches] = await Promise.all([customerOrigin(), loadBranches(merchant.id)]);
-      if (!branches.length) { mount(body, errorState('Katalog Tersedia Setelah Cabang Toko Siap Menerima Order Marketplace.')); return; }
-      draw(body, merchant, branches, storeUrl(origin, merchant.slug));
+      const [origin, loaded] = await Promise.all([customerOrigin(), loadBranches(merchant.id)]);
+      if (!loaded.branches.length) { mount(body, errorState('Katalog Tersedia Setelah Cabang Toko Siap Menerima Order Marketplace.')); return; }
+      draw(body, { ...merchant, ...loaded.merchant }, loaded.branches, storeUrl(origin, merchant.slug));
     } catch (error) {
       mount(body, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.'));
     }
@@ -411,11 +413,11 @@ function draw(body: HTMLElement, merchant: CatalogMerchant, branches: Branch[], 
     mount(list, skeleton(2));
     items = await loadItems(branch.id, merchant.merchant_type);
     selected.clear();
-    for (const item of items) if (!item.soldOut) selected.add(item.id);
+    for (const item of items) selected.add(item.id);
     mount(list, items.length ? items.map((item) => {
       const input = h('input', { type: 'checkbox', checked: selected.has(item.id) }) as HTMLInputElement;
       input.addEventListener('change', () => { if (input.checked) selected.add(item.id); else selected.delete(item.id); void refresh(); });
-      return h('label', { class: 'ce-check' }, input, h('span', null, item.name + (item.soldOut ? ' (Habis)' : '')));
+      return h('label', { class: 'ce-check' }, input, h('span', null, item.name));
     }) : h('p', { class: 'ce-muted' }, 'Cabang Ini Belum Punya Produk.'));
     await refresh();
   };
@@ -459,4 +461,43 @@ function draw(body: HTMLElement, merchant: CatalogMerchant, branches: Branch[], 
     h('div', { class: 'ce-stack' }, pdfButton, qrButton, posterButton, copyButton),
     h('small', { class: 'ce-hint' }, 'QR Membuka Toko Ini Di ' + url.replace(/^https?:\/\//, '') + '. QR Tetap Berlaku Walau Menu Atau Harga Berubah.'));
   void loadBranch().catch((error: unknown) => mount(list, errorState(error instanceof Error ? error.message : 'Produk Tidak Dapat Dimuat.')));
+}
+
+// ---- Customer side: fixed catalog, no settings ----------------------------------------------------
+
+/** "Katalog Toko" for a Customer: the same one-page catalog with price and QR, ready products only, nothing to configure. Download it as a PDF or
+ * share it (the PDF itself where the phone allows, otherwise the store link) to a WhatsApp group. */
+export function openCustomerCatalogDialog(merchant: CatalogMerchant, branch: CatalogBranch): void {
+  const body = h('div', { class: 'ce-stack' }, skeleton(4));
+  openDialog({ title: 'Katalog ' + merchant.name, body, variant: 'sheet', guard: false });
+  void (async () => {
+    try {
+      const items = await loadItems(branch.id, merchant.merchant_type);
+      if (!items.length) { mount(body, errorState('Belum Ada Produk Yang Tersedia Untuk Dibuat Katalog.')); return; }
+      const url = storeUrl(window.location.origin, merchant.slug);
+      const result = await renderCatalog({ merchant, branch, items, showPrice: true, showQr: true, url });
+      const filename = 'katalog-' + slugName(merchant.name) + '.pdf';
+      const makePdf = (): Blob => canvasPdf(result.canvas, A4, 'Katalog ' + merchant.name);
+      const text = 'Menu ' + merchant.name + '. Lihat dan pesan di ' + url;
+      const download = button('Download Katalog PDF', { variant: 'primary', icon: 'download', full: true });
+      download.addEventListener('click', () => { saveBlob(makePdf(), filename); toast('Katalog PDF Diunduh.', 'success'); });
+      const share = button('Bagikan Ke WhatsApp', { icon: 'whatsapp', full: true });
+      share.addEventListener('click', () => {
+        void (async () => {
+          const file = new File([makePdf()], filename, { type: 'application/pdf' });
+          try {
+            if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Katalog ' + merchant.name, text }); return; }
+          } catch (error) { if (error instanceof DOMException && error.name === 'AbortError') return; }
+          window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+        })();
+      });
+      mount(body,
+        h('img', { alt: 'Pratinjau Katalog', src: result.canvas.toDataURL('image/jpeg', 0.8), style: 'width:100%;max-width:420px;margin:0 auto;display:block;border-radius:6px;box-shadow:0 6px 24px rgb(38 34 55 / 18%)' }),
+        result.cut > 0 ? h('small', { class: 'ce-hint' }, 'Katalog Memuat ' + result.shown + ' Dari ' + (result.shown + result.cut) + ' Produk Agar Tetap 1 Halaman.') : null,
+        h('div', { class: 'ce-stack' }, download, share),
+        h('small', { class: 'ce-hint' }, 'Berisi produk yang masih tersedia. Di WhatsApp Yang Tidak Bisa Melampirkan File, Yang Dibagikan Adalah Tautan Toko.'));
+    } catch (error) {
+      mount(body, errorState(error instanceof Error ? error.message : 'Katalog Tidak Dapat Dibuat.'));
+    }
+  })();
 }

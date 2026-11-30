@@ -31,7 +31,7 @@ function openEditProfile(profile: Profile, onSaved: () => void): void {
 }
 
 /** Logo + foto depan merchant: satu picker per foto, compressed then posted as base64 (same pipeline as banners/variants). */
-function photoPicker(label: string): { root: HTMLElement; value: () => string } {
+export function photoPicker(label: string): { root: HTMLElement; value: () => string } {
   let data = '';
   const input = h('input', { type: 'file', accept: 'image/jpeg,image/png' });
   const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau ' + label, hidden: true });
@@ -45,12 +45,12 @@ function photoPicker(label: string): { root: HTMLElement; value: () => string } 
 
 function openPhotoDialog(profile: Profile, onSaved: () => void): void {
   const logo = photoPicker('Logo Usaha (Tampil Sebagai Avatar Di Marketplace)');
-  const front = photoPicker('Foto Depan Outlet (Tampil Sebagai Sampul Toko)');
+  const front = photoPicker('Foto Tampak Depan Outlet (Tampil Sebagai Sampul Toko)' + (profile.cover_url ? '' : ' · Wajib'));
   const submit = button('Simpan Foto', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
     title: 'Foto Usaha', variant: 'sheet',
     body: [
-      h('p', { class: 'ce-muted' }, 'Unggah Logo Dan/Atau Foto Depan Outlet. Keduanya Ditampilkan Ke Pelanggan Di Marketplace.'),
+      h('p', { class: 'ce-muted' }, profile.cover_url ? 'Unggah Logo Dan/Atau Foto Depan Outlet. Keduanya Ditampilkan Ke Pelanggan Di Marketplace.' : 'Foto Tampak Depan Outlet Wajib Diunggah Sebelum Toko Dipakai. Logo Boleh Menyusul.'),
       logo.root, front.root,
     ],
     footer: submit,
@@ -60,6 +60,7 @@ function openPhotoDialog(profile: Profile, onSaved: () => void): void {
       const payload: { logo?: string; front_photo?: string } = {};
       if (logo.value()) payload.logo = logo.value();
       if (front.value()) payload.front_photo = front.value();
+      if (!profile.cover_url && !payload.front_photo) { toast('Foto Tampak Depan Outlet Wajib Diunggah.', 'error'); return; }
       if (!payload.logo && !payload.front_photo) { toast('Unggah Setidaknya Logo Atau Foto Depan.', 'error'); return; }
       await patch('merchant/profile/photos', payload);
       dialog.close(); toast('Foto Usaha Disimpan.', 'success'); onSaved();
@@ -123,6 +124,10 @@ function drawMe(host: HTMLElement, app: AppContext, profile: Profile, reload: ()
     h('div', { class: 'ce-mh-tiles' },
       h('div', { class: 'ce-mh-tile' }, h('small', null, 'Rating'), h('strong', null, rating.count > 0 ? rating.average.toFixed(1).replace('.', ',') + ' / 5,0' : 'Belum Ada'), h('small', null, rating.count > 0 ? stars(rating.average) + ' · ' + rating.count + ' penilaian' : 'Menunggu Penilaian Pertama')),
       h('div', { class: 'ce-mh-tile' }, h('small', null, 'Saldo Berjalan'), h('strong', null, rupiah(profile.balance_amount)), h('small', null, profile.status === 'ACTIVE' ? 'Usaha Aktif' : 'Usaha Nonaktif'))),
+    profile.cover_url ? null : h('section', { class: 'ce-inline-notice', role: 'alert' },
+      h('strong', null, 'Foto Tampak Depan Outlet Wajib Diisi'),
+      h('p', null, 'Pelanggan Perlu Melihat Tampak Depan Outlet Anda. Unggah Sekarang Agar Toko Tampil Lengkap.'),
+      button('Unggah Foto Depan', { size: 'sm', variant: 'primary', icon: 'camera', onClick: () => openPhotoDialog(profile, reload) })),
     menuList([
       menuRow('Ringkasan Penjualan', () => { window.location.hash = '/ringkasan'; }),
       menuRow('Tagihan Mingguan', () => { window.location.hash = '/tagihan'; }),
@@ -144,19 +149,22 @@ function drawCreateForm(host: HTMLElement, areas: Area[], reload: () => void): v
   const area = field({ name: 'area_id', label: 'Area Operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
   const address = field({ name: 'address', label: 'Alamat Usaha', required: true, multiline: true, maxlength: 500, capitalize: true, hint: 'Lokasi Utama Usaha Anda. Kalau Punya Lebih Dari Satu Lokasi, Cabang Tambahan Bisa Diatur Belakangan.' });
   const contact = field({ name: 'contact_reference', label: 'Nomor WhatsApp Usaha', maxlength: 160, hint: 'Untuk Koordinasi Dengan Tim Cak Ed.' });
+  const frontPhoto = photoPicker('Foto Tampak Depan Outlet (Wajib)');
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const fields: Field[] = [name, type, area, address, contact];
   const submit = button('Buat Profil Usaha', { variant: 'primary', large: true, icon: 'check' });
   submit.type = 'submit';
-  const form = h('form', { class: 'ce-form', novalidate: true }, summary, name.root, type.root, area.root, address.root, contact.root, submit);
+  const form = h('form', { class: 'ce-form', novalidate: true }, summary, name.root, type.root, area.root, address.root, contact.root, frontPhoto.root, submit);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     for (const item of fields) item.setError(null);
     summary.hidden = true;
     const missing = fields.filter((item) => item.input.required && item.value() === '');
     if (missing.length) { for (const item of missing) item.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi Isian Wajib.'; return; }
+    if (!frontPhoto.value()) { summary.hidden = false; summary.textContent = 'Foto Tampak Depan Outlet Wajib Diunggah.'; return; }
     void withBusy(submit, async () => {
       await post('merchant/profile', { name: name.value(), merchant_type: type.value(), area_id: area.value(), address: address.value(), contact_reference: contact.value() || undefined });
+      await patch('merchant/profile/photos', { front_photo: frontPhoto.value() });
       reload();
     }, (error) => { summary.hidden = false; summary.textContent = error.message; });
   });

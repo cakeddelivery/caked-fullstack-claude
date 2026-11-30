@@ -126,6 +126,9 @@ export function createVariantService(db: Database, storage: FileStorage) {
       return db.transaction(async (tx) => {
         const [photo] = await tx.select().from(merchantProductPhotos).where(and(eq(merchantProductPhotos.id, photoId), eq(merchantProductPhotos.merchantProductId, productId)));
         if (!photo) throw new AppError(404, 'NOT_FOUND', 'Foto tidak ditemukan.');
+        // Every product keeps at least one photo (Owner, 30 Nov 2026): replace it by adding a new one first, then remove the old one.
+        const [{ total } = { total: 0 }] = await tx.select({ total: sql<number>`count(*)::int` }).from(merchantProductPhotos).where(eq(merchantProductPhotos.merchantProductId, productId));
+        if (total <= 1) throw new AppError(422, 'PHOTO_REQUIRED', 'Produk Wajib Punya Minimal 1 Foto. Tambahkan Foto Baru Dulu, Lalu Hapus Yang Lama.');
         await tx.delete(merchantProductPhotos).where(eq(merchantProductPhotos.id, photoId));
         const remaining = await tx.select({ assetId: merchantProductPhotos.photoAssetId }).from(merchantProductPhotos).where(eq(merchantProductPhotos.merchantProductId, productId)).orderBy(asc(merchantProductPhotos.sortOrder)).limit(1);
         await tx.update(merchantProducts).set({ photoAssetId: remaining[0]?.assetId ?? null, updatedAt: new Date() }).where(eq(merchantProducts.id, productId));

@@ -3,6 +3,7 @@ import { badge, button, emptyState, errorState, field, formDialog, pageHead, ske
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { icon } from '../ui/icons.js';
+import { openStoreCatalogDialog } from '../ui/store-catalog.js';
 import { halfHourOptions } from '../ui/time-options.js';
 import { merchantApplicationsTab } from './admin-merchant-applications.js';
 
@@ -10,7 +11,7 @@ type ClaimStatus = 'UNCLAIMED' | 'CLAIM_PENDING' | 'CLAIMED' | 'INACTIVE';
 type MerchantOutlet = {
   id: string; name: string; service_family: string | null; address: string; region_name: string | null; latitude: number | null; longitude: number | null; maps_url: string | null;
   whatsapp_number: string | null; owner_whatsapp: string | null; open_time: string | null; close_time: string | null; open_now: boolean | null;
-  front_photo_file_id: string | null; menu_photo_file_id: string | null; status: 'ACTIVE' | 'INACTIVE'; claim_status: ClaimStatus; merchant_name: string | null; collector_name: string | null; created_at: string;
+  front_photo_file_id: string | null; menu_photo_file_id: string | null; status: 'ACTIVE' | 'INACTIVE'; claim_status: ClaimStatus; merchant_name: string | null; merchant_id: string | null; merchant_slug: string | null; merchant_type: 'FOOD' | 'SHOP' | null; collector_name: string | null; created_at: string;
 };
 type Listing = { counts: Record<'ALL' | ClaimStatus, number>; items: MerchantOutlet[] };
 
@@ -61,6 +62,7 @@ function outletCard(outlet: MerchantOutlet, canEdit: boolean, onSaved: () => voi
       outlet.collector_name ? h('small', { class: 'ce-hint' }, 'Dikumpulkan Oleh ' + outlet.collector_name) : null,
       h('div', { class: 'ce-outlet-actions' },
         outlet.maps_url ? h('a', { class: 'ce-btn ce-btn-sm ce-btn-secondary', href: outlet.maps_url, target: '_blank', rel: 'noreferrer' }, 'Peta') : null,
+        outlet.merchant_id && outlet.merchant_slug ? button('Katalog Dan QR', { size: 'sm', icon: 'download', onClick: () => openStoreCatalogDialog({ id: outlet.merchant_id!, slug: outlet.merchant_slug!, name: outlet.merchant_name ?? outlet.name, merchant_type: outlet.merchant_type ?? 'FOOD' }) }) : null,
         canEdit ? button('Ubah', { size: 'sm', onClick: () => editOutlet(outlet, onSaved) }) : null)));
 }
 

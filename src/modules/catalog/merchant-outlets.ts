@@ -33,7 +33,7 @@ export function createMerchantOutletService(db: Database) {
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '') + '%' : null;
       const search = term ? sql`(${outlets.name} ilike ${term} or ${outlets.address} ilike ${term} or ${outlets.regionName} ilike ${term})` : undefined;
       const rows = await db.select({
-        row: outlets, claim_status: claimStatusSql, merchant_name: merchants.name,
+        row: outlets, claim_status: claimStatusSql, merchant_name: merchants.name, merchant_id: merchants.id, merchant_slug: merchants.slug, merchant_type: merchants.merchantType,
         collector: sql<string | null>`(select "u"."display_name" from "outlet_submissions" "s" join "drivers" "d" on "d"."id" = "s"."driver_id" join "users" "u" on "u"."id" = "d"."user_id" where "s"."outlet_id" = "outlets"."id" limit 1)`,
       }).from(outlets).leftJoin(merchants, eq(merchants.id, outlets.claimedMerchantId))
         .where(and(isNull(outlets.deletedAt), search, query.status ? sql`${claimStatusSql} = ${query.status}` : undefined))
@@ -44,10 +44,10 @@ export function createMerchantOutletService(db: Database) {
       const now = new Date();
       return {
         counts,
-        items: rows.map(({ row, claim_status, merchant_name, collector }) => ({
+        items: rows.map(({ row, claim_status, merchant_name, merchant_id, merchant_slug, merchant_type, collector }) => ({
           id: row.id, name: row.name, service_family: row.serviceFamily, address: row.address, region_name: row.regionName, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude),
           maps_url: row.mapsUrl, whatsapp_number: row.whatsappNumber, owner_whatsapp: row.ownerWhatsapp, open_time: row.openTime, close_time: row.closeTime, open_now: openNow(row.openTime, row.closeTime, now),
-          front_photo_file_id: row.frontPhotoAssetId, menu_photo_file_id: row.menuPhotoAssetId, status: row.status, claim_status, merchant_name, collector_name: collector, created_at: row.createdAt,
+          front_photo_file_id: row.frontPhotoAssetId, menu_photo_file_id: row.menuPhotoAssetId, status: row.status, claim_status, merchant_name, merchant_id, merchant_slug, merchant_type, collector_name: collector, created_at: row.createdAt,
         })),
       };
     },

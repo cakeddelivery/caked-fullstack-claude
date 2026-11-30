@@ -7,7 +7,7 @@ import { icon } from '../ui/icons.js';
 
 type Profile = {
   name: string; merchant_type: 'FOOD' | 'SHOP'; verification_status: 'PENDING' | 'VERIFIED' | 'REJECTED';
-  rating_summary: { average: number; count: number }; balance_amount: number; logo_url: string | null;
+  rating_summary: { average: number; count: number }; balance_amount: number; logo_url: string | null; cover_url?: string | null;
 };
 type Branch = { id: string; name: string; operating_status: 'OPEN' | 'CLOSED' };
 type Order = { id: string; order_code: string; merchant_prep_status: 'NEW' | 'PREPARING' | 'READY' | null; customer_name: string; items: { quantity: number }[]; created_at: string };
@@ -75,6 +75,10 @@ export function renderMerchantHome(host: HTMLElement, _app: AppContext): void {
           badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
         storeStatus(branches, () => { void load(); })),
       h('div', { class: 'ce-mh-home-body' },
+        profile.cover_url === null ? h('section', { class: 'ce-inline-notice', role: 'alert' },
+          h('strong', null, 'Foto Tampak Depan Outlet Wajib Diisi'),
+          h('p', null, 'Unggah Dari Menu Saya Supaya Toko Tampil Lengkap Di Marketplace.'),
+          h('button', { type: 'button', class: 'ce-mh-link', onClick: () => go('/saya') }, 'Buka Menu Saya')) : null,
         h('section', { class: 'ce-mh-counts', 'aria-label': 'Order Aktif' },
           [['NEW', 'Order Baru'], ['PREPARING', 'Diproses'], ['READY', 'Siap Diambil']].map(([status, label]) => h('button', { type: 'button', onClick: () => go('/order') },
             h('strong', { class: status === 'NEW' ? 'is-accent' : '' }, count(status as 'NEW')), h('small', null, label)))),
