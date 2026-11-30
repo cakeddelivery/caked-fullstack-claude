@@ -5,6 +5,28 @@ import type { Chapter } from './types.js';
  * `permission` mengikuti izin menu di src/web/shell/admin.ts; Admin Operasional dan HRD hanya melihat bab Master Data yang boleh mereka baca. */
 export const adminOwnerChapters: readonly Chapter[] = [
   {
+    id: 'game-balap', title: 'Game Balap Motor', summary: 'Ranking bulanan, skor pemain, hadiah voucher, dan pengaturan game saat pelanggan menunggu driver.', routes: ['/game'], checked: '2026-11-30', permission: 'game.manage',
+    features: ['Tab Ringkasan, Skor Pemain, Hadiah, Pengaturan', 'Pilih Bulan', 'Peringkat skor terbaik tiap pelanggan', 'Filter skor dicurigai', 'Diskualifikasi dan Pulihkan skor', 'Batalkan hadiah', 'Pengaturan hadiah, poin, dan biaya Garasi'],
+    blocks: [
+      { kind: 'list', title: 'Isi halaman', items: [
+        'Ringkasan: jumlah pemain, total permainan, skor tertinggi, dan peringkat sepuluh besar bulan yang dipilih.',
+        'Skor Pemain: semua skor yang masuk. Skor yang janggal hanya diberi tanda Dicurigai beserta alasannya; keputusan ada di Owner dan Admin OPS.',
+        'Hadiah: tiga juara tiap bulan dan status voucher potongan ongkir (belum diklaim, sudah diklaim, sudah dipakai, hangus).',
+        'Pengaturan: nominal hadiah juara 1 sampai 3, batas klaim, poin Garasi, dan biaya upgrade.',
+      ] },
+      { kind: 'steps', title: 'Mendiskualifikasi skor', items: [
+        'Buka tab Skor Pemain, pilih bulan, lalu pilih Hanya Yang Dicurigai bila perlu.',
+        'Ketuk Diskualifikasi pada skor yang tidak wajar dan tulis alasannya.',
+        'Skor itu tidak dihitung lagi di ranking. Salah menilai? Ketuk Pulihkan.',
+      ] },
+      { kind: 'note', tone: 'info', title: 'Hadiah ditanggung perusahaan', text: 'Juara ditetapkan otomatis tiap tanggal 1 pukul 00.05 WIB. Voucher memotong ongkir pesanan berikutnya dan harus diklaim pelanggan dalam batas hari yang diatur.' },
+    ],
+    faq: [
+      { q: 'Skor memakai apa sebagai dasar ranking?', a: 'Skor terbaik tiap pelanggan dalam satu bulan kalender.' },
+      { q: 'Siapa yang boleh mengubah hadiah atau mendiskualifikasi?', a: 'Hanya Owner dan Admin OPS.' },
+    ],
+  },
+  {
     id: 'data-pengguna', title: 'Data Pengguna Dan Akses Owner', summary: 'Akun semua peran, status akun, peran admin, dan persetujuan perubahan akses.', routes: ['/akses-owner'], checked: '2026-11-16', permission: 'owner.users.manage',
     features: ['Daftar Data Pengguna dengan Cari Nama dan saringan peran serta status', 'Ubah data pengguna dan Simpan Perubahan', 'Akses Owner: Status Akun beserta alasan', 'Peran Admin: Tambahkan dan Cabut Peran', 'Tambah Akun Ops Admin atau Finance Admin langsung', 'Usulan Assignment Role dan Usulan Perubahan Nama Role', 'Tinjau Persetujuan: Setujui & Jalankan dan Tolak dengan bukti'],
     blocks: [

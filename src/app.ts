@@ -80,6 +80,7 @@ import { registerPortalRoutes } from './modules/portal/routes.js';
 import { registerInsightReportRoutes } from './modules/reports/insights.js';
 import { registerDriverRiskRoutes } from './modules/insights/driver-risk.js';
 import { registerGacorRoutes } from './modules/drivers/gacor.js';
+import { registerGameRoutes } from './modules/game/routes.js';
 import { registerMonthlyRewardRoutes } from './modules/rewards/monthly.js';
 import { registerPartnerRoutes } from './modules/partners/routes.js';
 import { registerAnomalyRoutes } from './modules/insights/anomalies.js';
@@ -343,6 +344,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerDriverRiskRoutes(app, resources.db, authenticate);
   registerGacorRoutes(app, resources.db, authenticate);
   registerMonthlyRewardRoutes(app, resources.db, authenticate);
+  registerGameRoutes(app, resources.db, authenticate);
   registerPartnerRoutes(app, resources.db, storage, authenticate);
   registerAnomalyRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);

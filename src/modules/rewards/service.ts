@@ -12,7 +12,7 @@ const roundUp = (value: number, unit: number): number => (value > 0 ? Math.ceil(
  * Loyalty is for real customers: an order whose customer number is the WhatsApp number of the driver who ran it (or of the boncengan partner) is the driver
  * ordering for themselves, so it never counts toward a free-shipping reward (Cak Ed, 12 Nov 2026). The reward amount follows the same orders.
  */
-const notSelfOrder = sql`not exists (select 1 from drivers d inner join users u on u.id = d.user_id where d.id in (${orders.assignedDriverId}, ${orders.boncenganDriverId}) and u.whatsapp_number = ${orders.customerWhatsappSnapshot})`;
+export const notSelfOrder = sql`not exists (select 1 from drivers d inner join users u on u.id = d.user_id where d.id in (${orders.assignedDriverId}, ${orders.boncenganDriverId}) and u.whatsapp_number = ${orders.customerWhatsappSnapshot})`;
 
 export async function isSelfOrder(store: Store, orderId: string): Promise<boolean> {
   const [row] = await store.select({ id: orders.id }).from(orders).where(and(eq(orders.id, orderId), sql`not (${notSelfOrder})`));
