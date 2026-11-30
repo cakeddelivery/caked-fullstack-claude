@@ -44,6 +44,8 @@ export function toast(message: string, kind: 'success' | 'error' | 'info' = 'inf
   try { toastHost.hidePopover(); } catch { /* not shown yet */ }
   try { toastHost.showPopover(); } catch { /* popover unsupported: z-index still applies outside dialogs */ }
   toastHost.classList.toggle('is-over-dialog', Boolean(document.querySelector('dialog[open]')));
+  // The same message already on screen is not stacked again (a repeated tap used to pile up identical toasts).
+  if (Array.from(toastHost.children).some((child) => !child.classList.contains('is-leaving') && child.textContent === message)) return;
   const tone: Tone = kind === 'success' ? 'success' : kind === 'error' ? 'danger' : 'info';
   const node = h('div', { class: 'ce-toast ce-tone-' + tone, role: kind === 'error' ? 'alert' : 'status' }, icon(TONE_ICON[tone], { size: 18 }), h('span', null, message));
   toastHost.appendChild(node);

@@ -78,6 +78,12 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect((await call('GET', '/admin/region-map/locate?lat=-7.0&lng=112.0', ops.token)).json().data.match).toBe('NONE');
     // A pending match is not used until the Owner accepts it.
     expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.605', ops.token)).json().data.match).toBe('NONE');
+    // "Lokasi Saya" on the Marketplace: no login, only the region name.
+    const open = await app.inject({ method: 'GET', url: '/api/v1/marketplace/locate?lat=-7.195&lng=112.405' });
+    expect(open.statusCode, open.body).toBe(200);
+    expect(open.json().data).toEqual({ match: 'INSIDE', regions: [{ region_name: 'Tumenggungan, Lamongan, Lamongan' }] });
+    expect((await app.inject({ method: 'GET', url: '/api/v1/marketplace/locate?lat=-7.0&lng=112.0' })).json().data.match).toBe('NONE');
+    expect((await app.inject({ method: 'GET', url: '/api/v1/marketplace/locate?lat=abc&lng=112.0' })).statusCode).toBe(400);
   });
 
   it('the Owner accepts a pending match, and a wrong one can be rejected', async () => {
@@ -275,5 +281,36 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     const boundary = await resources.db.select().from(regionBoundaries).where(and(eq(regionBoundaries.areaId, areaId), eq(regionBoundaries.regionKey, regionKey(right)), isNull(regionBoundaries.deletedAt)));
     expect(boundary.map((row) => row.regionName)).toEqual([right]);
     await resources.db.delete(customers).where(eq(customers.id, customer!.id));
+  });
+  it('a drawing takes over only the area it covers, and overlaps are tidied so one point has one region (Cak Ed, 30 Nov 2026)', async () => {
+    const desa = 'Sidomukti Uji, Lamongan, Lamongan'; const perum = 'Perum Kaliber Uji, Lamongan, Lamongan';
+    const big = 'Desa Besar Uji, Lamongan, Lamongan'; const small = 'Desa Kecil Uji, Lamongan, Lamongan';
+    names.push(desa, perum, big, small);
+    for (const name of [desa, perum, big, small]) await resources.db.insert(setupCharges).values({ areaId, regionName: name, regionKey: regionKey(name), tariffType: 'LAMKOT', amount: 10000 });
+    const at = async (lat: number, lng: number) => ((await call('GET', '/admin/region-map/locate?lat=' + lat + '&lng=' + lng, owner.token)).json().data as { regions: { region_name: string }[] }).regions.map((region) => region.region_name);
+    // Sidomukti is a 0.04° square; Perum Kaliber is drawn over its middle.
+    expect((await call('PUT', '/admin/region-map/by-name', owner.token, { area_id: areaId, region_name: desa, geometry: square(113.9, -7.9, 0.04) })).statusCode).toBe(200);
+    const drawn = await call('PUT', '/admin/region-map/by-name', owner.token, { area_id: areaId, region_name: perum, geometry: square(113.91, -7.89, 0.01) });
+    expect(drawn.statusCode, drawn.body).toBe(200);
+    expect(drawn.json().data.cut).toEqual([desa]);
+    expect(await at(-7.885, 113.915)).toEqual([perum]);
+    expect(await at(-7.895, 113.905)).toEqual([desa]);
+    expect(await at(-7.865, 113.935)).toEqual([desa]);
+
+    // Two imported boundaries that overlap (the same file, equally sure): the smaller keeps the shared part.
+    for (const [name, geometry] of [[big, square(113.8, -7.9, 0.03)], [small, square(113.82, -7.88, 0.02)]] as const) {
+      await resources.db.insert(regionBoundaries).values({ areaId, regionKey: regionKey(name), regionName: name, geometry: geometry as never, minLng: geometry.coordinates[0]![0]![0]!, minLat: geometry.coordinates[0]![0]![1]!, maxLng: geometry.coordinates[0]![2]![0]!, maxLat: geometry.coordinates[0]![2]![1]!, status: 'ACTIVE', source: 'UPLOAD', matchType: 'EXACT', confidence: 100 });
+    }
+    expect((await at(-7.875, 113.825)).sort()).toEqual([big, small].sort());
+    expect((await call('POST', '/admin/region-map/resolve-overlaps', ops.token, {})).statusCode).toBe(403);
+    const tidied = await call('POST', '/admin/region-map/resolve-overlaps', owner.token, {});
+    expect(tidied.statusCode, tidied.body).toBe(200);
+    expect(tidied.json().data.cut).toBeGreaterThanOrEqual(1);
+    expect(await at(-7.875, 113.825)).toEqual([small]);
+    expect(await at(-7.895, 113.805)).toEqual([big]);
+    expect(await at(-7.865, 113.835)).toEqual([small]);
+    // Nothing left to tidy here: a second run changes none of this test's boundaries.
+    const again = (await call('POST', '/admin/region-map/resolve-overlaps', owner.token, {})).json().data as { examples: string[] };
+    expect(again.examples.filter((item) => item.includes('Uji'))).toEqual([]);
   });
 });

@@ -64,6 +64,9 @@ type ImportSummary = { regions: number; exact: number; auto_fuzzy: number; pendi
 type Item = { id: string | null; area_id: string; region_key: string; region_name: string; status: 'ACTIVE' | 'PENDING' | 'NOT_FOUND'; confidence: number; source_name: string | null; source_kecamatan?: string | null; note: string | null; bbox: [number, number, number, number] | null; choose_owner?: boolean };
 type CarrySummary = { items: number; applied: number; reviewed: number; kept: number; unknown: number; invalid: number };
 type Tab = 'pending' | 'not_found' | 'active';
+type OverlapSummary = { checked: number; cut: number; removed: number; examples: string[] };
+const overlapText = (data: OverlapSummary) => data.cut + data.removed === 0 ? 'Tidak Ada Batas Yang Tumpang Tindih.'
+  : 'Tumpang Tindih Dirapikan: ' + data.cut + ' Batas Dipotong' + (data.removed ? ', ' + data.removed + ' Tertutup Seluruhnya' : '') + '.';
 type Located = { match: 'INSIDE' | 'OVERLAP' | 'NONE'; regions: { region_name: string; confidence: number }[] };
 
 const TAB_LABEL: Record<Tab, string> = { pending: 'Menunggu Konfirmasi', not_found: 'Belum Dipetakan', active: 'Sudah Dipetakan' };
@@ -111,6 +114,8 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
   const mapNote = h('p', { class: 'ce-hint', role: 'status' }, 'Ketuk Peta Untuk Melihat Titik Itu Masuk Region Yang Mana.');
   const drawBar = h('div', { class: 'ce-actions', hidden: true });
   const canvas = h('div', { class: 'ce-region-map', role: 'application', 'aria-label': 'Peta Batas Region' });
+  // Layar penuh takes the note and the draw buttons along, so the Owner can draw a boundary full screen (Cak Ed, 30 Nov 2026).
+  const frame = h('div', { class: 'ce-region-map-frame' }, mapNote, drawBar, canvas);
   const paging = pager(() => 'region-map:' + tab, () => { void loadList(); });
 
   const alive = () => host.isConnected;
@@ -136,8 +141,8 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
         try {
           toast('Membaca Berkas Dan Mencocokkan Region. Mohon Tunggu.', 'info');
           const parsed: unknown = JSON.parse(await file.text());
-          const { data } = await post<ImportSummary>('admin/region-map/import-file', parsed, { timeoutMs: 240_000 });
-          toast('Selesai: ' + (data.exact + data.auto_fuzzy) + ' Region Otomatis Terpetakan, ' + data.pending + ' Menunggu Konfirmasi.', 'success');
+          const { data } = await post<ImportSummary & { overlaps?: OverlapSummary }>('admin/region-map/import-file', parsed, { timeoutMs: 240_000 });
+          toast('Selesai: ' + (data.exact + data.auto_fuzzy) + ' Region Otomatis Terpetakan, ' + data.pending + ' Menunggu Konfirmasi.' + (data.overlaps ? ' ' + overlapText(data.overlaps) : ''), 'success');
           await refreshAll();
         } catch (error) { toast(error instanceof SyntaxError ? 'Berkas Bukan GeoJSON Yang Valid.' : friendlyError(error as never), 'error'); }
       })();
@@ -151,8 +156,8 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
         try {
           toast('Membaca Berkas Hasil Staging. Mohon Tunggu.', 'info');
           const parsed: unknown = JSON.parse(await file.text());
-          const { data } = await post<CarrySummary>('admin/region-map/import-export', parsed, { timeoutMs: 240_000 });
-          toast('Selesai: ' + data.applied + ' Batas Masuk (' + data.reviewed + ' Sudah Diputuskan), ' + data.kept + ' Dibiarkan, ' + data.unknown + ' Region Tidak Ada Di Sini.', 'success');
+          const { data } = await post<CarrySummary & { overlaps?: OverlapSummary }>('admin/region-map/import-export', parsed, { timeoutMs: 240_000 });
+          toast('Selesai: ' + data.applied + ' Batas Masuk (' + data.reviewed + ' Sudah Diputuskan), ' + data.kept + ' Dibiarkan, ' + data.unknown + ' Region Tidak Ada Di Sini.' + (data.overlaps ? ' ' + overlapText(data.overlaps) : ''), 'success');
           await refreshAll();
         } catch (error) { toast(error instanceof SyntaxError ? 'Berkas Bukan Hasil Ekspor Yang Valid.' : friendlyError(error as never), 'error'); }
       })();
@@ -268,8 +273,9 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
     if (draw.points.length < 3) { toast('Minimal 3 Titik Untuk Membentuk Batas.', 'error'); return; }
     const current = draw;
     await withBusy(target, async () => {
-      await put('admin/region-map/manual', { area_id: current.item.area_id, region_key: current.item.region_key, geometry: { type: 'Polygon', coordinates: [[...current.points, current.points[0]!]] } });
-      toast('Batas ' + current.item.region_name + ' Disimpan.', 'success');
+      const { data } = await put<{ cut?: string[]; removed?: string[] }>('admin/region-map/manual', { area_id: current.item.area_id, region_key: current.item.region_key, geometry: { type: 'Polygon', coordinates: [[...current.points, current.points[0]!]] } });
+      const taken = [...(data.cut ?? []), ...(data.removed ?? [])];
+      toast('Batas ' + current.item.region_name + ' Disimpan.' + (taken.length ? ' Area Yang Digambar Diambil Dari ' + taken.slice(0, 3).join(', ') + (taken.length > 3 ? ' Dan ' + (taken.length - 3) + ' Lainnya' : '') + '.' : ''), 'success');
       stopDrawing(); await refreshAll();
     }, (error) => toast(friendlyError(error), 'error'));
   }
@@ -286,7 +292,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
     try {
       const { data } = await get<Located>('admin/region-map/locate?lat=' + event.lngLat.lat + '&lng=' + event.lngLat.lng);
       mapNote.textContent = data.match === 'INSIDE' ? 'Titik Ini Masuk Region: ' + data.regions[0]!.region_name
-        : data.match === 'OVERLAP' ? 'Titik Ini Masuk Lebih Dari Satu Batas: ' + data.regions.map((region) => region.region_name).join(' / ') + '. Perlu Dirapikan.'
+        : data.match === 'OVERLAP' ? 'Titik Ini Masuk Lebih Dari Satu Batas: ' + data.regions.map((region) => region.region_name).join(' / ') + '. Tekan Rapikan Tumpang Tindih.'
         : 'Titik Ini Belum Masuk Batas Region Mana Pun.';
     } catch (error) { mapNote.textContent = friendlyError(error as never); }
   }
@@ -298,6 +304,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
       const instance = new lib.Map({ container: canvas, style: config.style_url, center: FALLBACK_CENTER, zoom: 11, attributionControl: { compact: true }, cooperativeGestures: true }) as unknown as MapApi;
       map = instance;
       instance.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
+      instance.addControl(new lib.FullscreenControl({ container: frame }), 'top-right');
       instance.on('load', () => {
         instance.addSource('boundaries', { type: 'geojson', data: EMPTY });
         instance.addLayer({ id: 'boundaries-fill', type: 'fill', source: 'boundaries', paint: { 'fill-color': ['case', ['==', ['get', 'status'], 'PENDING'], '#f59b46', '#6834a6'], 'fill-opacity': 0.18 } });
@@ -354,7 +361,15 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
   const acceptAll = canWrite ? button('Terima Semua Yang Yakin (85% Ke Atas)', { icon: 'check', onClick: (_e, target) => {
     void (async () => {
       if (!(await confirmDialog('Terima Semua Yang Yakin', 'Semua kecocokan dengan keyakinan 85% ke atas diterima sekaligus. Yang di bawah itu tetap menunggu Anda.', 'Terima Semua'))) return;
-      await withBusy(target, async () => { const { data } = await post<{ accepted: number }>('admin/region-map/boundaries/accept-all', { min_confidence: 85 }); toast(data.accepted + ' Region Diterima.', 'success'); await refreshAll(); }, (error) => toast(friendlyError(error), 'error'));
+      await withBusy(target, async () => { const { data } = await post<{ accepted: number; overlaps?: OverlapSummary }>('admin/region-map/boundaries/accept-all', { min_confidence: 85 }, { timeoutMs: 240_000 }); toast(data.accepted + ' Region Diterima.' + (data.overlaps && data.overlaps.cut + data.overlaps.removed > 0 ? ' ' + overlapText(data.overlaps) : ''), 'success'); await refreshAll(); }, (error) => toast(friendlyError(error), 'error'));
+    })();
+  } }) : null;
+
+  // Rapikan Tumpang Tindih: a point in two boundaries goes to the drawn one, then the reviewed one, then the smaller one.
+  const tidy = canWrite ? button('Rapikan Tumpang Tindih', { icon: 'check', onClick: (_e, target) => {
+    void (async () => {
+      if (!(await confirmDialog('Rapikan Tumpang Tindih', 'Bagian yang tertutup dua batas diberikan ke satu region saja: yang Anda gambar, lalu yang sudah Anda terima, lalu yang lebih kecil. Di luar bagian itu batas tetap seperti sekarang.', 'Rapikan'))) return;
+      await withBusy(target, async () => { const { data } = await post<OverlapSummary>('admin/region-map/resolve-overlaps', {}, { timeoutMs: 240_000 }); toast(overlapText(data), 'success'); await refreshAll(); }, (error) => toast(friendlyError(error), 'error'));
     })();
   } }) : null;
 
@@ -363,7 +378,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
 
   mount(host,
     statHost, jobHost, researchHost,
-    card('Peta Batas Region', h('div', { class: 'ce-stack' }, mapNote, drawBar, canvas), { className: 'ce-region-map-card' }),
+    card('Peta Batas Region', h('div', { class: 'ce-stack' }, canWrite ? h('div', { class: 'ce-actions' }, tidy) : null, frame), { className: 'ce-region-map-card' }),
     card('Daftar Region', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-actions' }, tabs, canWrite ? acceptAll : null), searchBox.root, listHost)));
   void startMap(config);
   try { await refreshAll(); } catch (error) { mount(host, errorState(friendlyError(error as never), () => { void renderRegionMap(host, canWrite); })); return; }

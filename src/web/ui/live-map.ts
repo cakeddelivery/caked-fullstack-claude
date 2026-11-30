@@ -18,7 +18,7 @@ type MapLike = {
 };
 export type Library = {
   Map: new (options: unknown) => MapLike; Marker: new (options: unknown) => Marker; Popup: new (options: unknown) => { setDOMContent(node: Node): unknown };
-  NavigationControl: new (options?: unknown) => unknown; ScaleControl: new (options?: unknown) => unknown;
+  NavigationControl: new (options?: unknown) => unknown; ScaleControl: new (options?: unknown) => unknown; FullscreenControl: new (options?: { container?: HTMLElement }) => unknown;
 };
 
 const BASE = '/vendor/maplibre/';

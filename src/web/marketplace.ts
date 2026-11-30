@@ -8,6 +8,7 @@ import { type Variants, activePriceRange, comboKey, groupProducts, linePrice, op
 import { dateTime, rupiah } from './ui/format.js';
 import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
 import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
+import { regionLocator } from './ui/region-locator.js';
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
 import { customerLoginPanel } from './ui/customer-login.js';
@@ -520,7 +521,7 @@ function addressPicker(options: { label: string; address: Field; region: Field; 
   const chips = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': options.label, hidden: true });
   const head = h('div', { class: 'ce-row-between', hidden: true }, h('strong', { class: 'ce-mp-picker-label' }, options.label), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showProfil(); } }, 'Kelola'));
   const summary = h('div', { class: 'ce-mp-conf', role: 'status', hidden: true });
-  const fields = h('div', { class: 'ce-stack' }, address.root, region.root);
+  const fields = h('div', { class: 'ce-stack' }, address.root, regionLocator(region).root);
   let rows: SavedAddress[] = [];
   let current = -1; // -1 = the customer types the address
   const fire = (): void => { address.input.dispatchEvent(new Event('input', { bubbles: true })); region.input.dispatchEvent(new Event('change', { bubbles: true })); };
@@ -883,8 +884,8 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
       } }, text)));
       mount(routeHost, roleSwitch, role === 'sender'
         ? [section('Barang Diambil Di', addressPicker({ label: 'Alamat Saya (Pengirim)', address: pickupAddress, region: pickupRegion })),
-          section('Dikirim Ke Penerima', destAddress.root, region.root, recipientName.root, recipientPhone.root)]
-        : [section('Barang Diambil Di', pickupAddress.root, pickupRegion.root, senderName.root, senderPhone.root),
+          section('Dikirim Ke Penerima', destAddress.root, regionLocator(region).root, recipientName.root, recipientPhone.root)]
+        : [section('Barang Diambil Di', pickupAddress.root, regionLocator(pickupRegion).root, senderName.root, senderPhone.root),
           section('Dikirim Ke Alamat Saya', addressPicker({ label: 'Alamat Saya (Penerima)', address: destAddress, region }))]);
       return;
     }

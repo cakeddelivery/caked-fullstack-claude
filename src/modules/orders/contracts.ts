@@ -104,6 +104,9 @@ export const paymentChangeSchema = z
     if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
   });
 
+/** A purchase row is named "Outlet 1 — <outlet name> - <address>", so it must fit a full address (500) and outlet name (160), not 160 in all (30 Nov 2026: a long address made Pesanan Diambil fail). */
+const PURCHASE_NAME_MAX = 700;
+
 /** Entered when the order reaches Pesanan Diambil (Owner, 5 Okt 2026): the nota popup. Everything is optional. */
 export const pickupDetailsSchema = z.object({
   order_count: z.number().int().min(0).max(10_000).optional(),
@@ -122,7 +125,7 @@ export const pickupDetailsSchema = z.object({
   item_check: itemCheckSchema.optional(),
   /** Charge hujan switched on by hand: a live camera photo of the rain is required (Cak Ed, 22 Nov 2026). */
   rain_photo: photo.optional(),
-  purchases: z.array(z.object({ service_code: stopService.optional(), place_index: z.number().int().min(0).max(20).optional(), name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
+  purchases: z.array(z.object({ service_code: stopService.optional(), place_index: z.number().int().min(0).max(20).optional(), name: text(PURCHASE_NAME_MAX), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
 }).strict();
 
 /** Rute & Ongkir Tempat (Owner, 2 Nov 2026): visiting order of the places, a region per place, and the Rute of each NO LAMKOT link. */

@@ -29,7 +29,7 @@ function timeAgo(value: string): string {
  * The bell polls the feed every 20 seconds while the tab is visible and toasts anything new, so news from Drivers,
  * Customers and Merchants reaches the admin without reloading.
  */
-export function createAdminTools(options: { can: (permission: string) => boolean; navigate: (path: string) => void; owner?: boolean }): { root: HTMLElement; destroy: () => void } {
+export function createAdminTools(options: { can: (permission: string) => boolean; navigate: (path: string) => void }): { root: HTMLElement; destroy: () => void } {
   const { can, navigate } = options;
   const root = h('div', { class: 'ce-topbar-tools' });
   const cleanups: (() => void)[] = [];
@@ -73,7 +73,7 @@ export function createAdminTools(options: { can: (permission: string) => boolean
 
   // ---- Order manual --------------------------------------------------------------------------------------------
   if (can('orders.correct')) {
-    root.append(h('button', { type: 'button', class: 'ce-btn ce-btn-primary ce-topbar-order', 'aria-label': 'Order Manual', onClick: () => openAdminOrderDialog(navigate, () => { void load(); }, { mapPoint: options.owner === true }) }, icon('plus', { size: 18 }), h('span', { class: 'ce-topbar-label' }, 'Order Manual')));
+    root.append(h('button', { type: 'button', class: 'ce-btn ce-btn-primary ce-topbar-order', 'aria-label': 'Order Manual', onClick: () => openAdminOrderDialog(navigate, () => { void load(); }) }, icon('plus', { size: 18 }), h('span', { class: 'ce-topbar-label' }, 'Order Manual')));
   }
 
   // ---- Bell ----------------------------------------------------------------------------------------------------
