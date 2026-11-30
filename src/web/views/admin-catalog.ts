@@ -9,6 +9,7 @@ import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/regio
 import type { HubSection } from './admin-hub.js';
 import { merchantApplicationsTab } from './admin-merchant-applications.js';
 import { pageParam, pager } from '../ui/pager.js';
+import { deleteOutlet, mergeOutlet, openOutletTidy } from './outlet-tidy.js';
 
 type Area = { id: string; name: string; status: string };
 /** Riwayat perubahan outlet (Cak Ed, 22 Nov 2026, poin 24): who created or changed it, and what changed. */
@@ -111,14 +112,17 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
           row.created_by ? row.created_by.name + (row.created_by.driver_code ? ' (' + row.created_by.driver_code + ')' : '') : h('span', { class: 'ce-muted' }, '—'),
           activeBadge(row.status === 'ACTIVE'),
           button('Riwayat', { size: 'sm', variant: 'ghost', onClick: () => { void openOutletLog(row); } }),
-          ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => { void openOutlet(row, () => { void load(false); }); } })] : []),
+          ...(canWrite ? [h('div', { class: 'ce-outlet-actions' },
+            button('Ubah', { size: 'sm', onClick: () => { void openOutlet(row, () => { void load(false); }); } }),
+            button('Gabung', { size: 'sm', variant: 'secondary', onClick: () => mergeOutlet(row, () => { void load(false); }) }),
+            button('Hapus', { size: 'sm', variant: 'ghost', onClick: () => { void deleteOutlet(row, () => { void load(false); }); } }))] : []),
         ])));
       }
       const info: PageInfo | null = page;
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Outlet Dan Toko', 'Outlet Langganan Dipakai Driver Untuk Mengisi Alamat Jemput Dengan Cepat.', canWrite ? button('Tambah Outlet', { variant: 'primary', icon: 'plus', onClick: () => { void openOutlet(null, () => { void load(false); }); } }) : null),
+  mount(host, pageHead('Outlet Dan Toko', 'Outlet Langganan Dipakai Driver Untuk Mengisi Alamat Jemput Dengan Cepat.', canWrite ? h('div', { class: 'ce-outlet-actions' }, button('Rapikan Dobel', { variant: 'secondary', onClick: () => openOutletTidy(() => { void load(false); }) }), button('Tambah Outlet', { variant: 'primary', icon: 'plus', onClick: () => { void openOutlet(null, () => { void load(false); }); } })) : null),
     h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more.root);
   drawTabs();
   void load(false);

@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, sql, type AnyColumn } from 'drizzle-orm';
 import { z } from 'zod';
 import { OrderParserError, disabledParser, type OrderParser, type ParserTelemetry } from '../../adapters/order-parser.js';
 import { ItemAssessorError, type ItemPhotoAssessor } from '../../adapters/item-photo-assessor.js';
+import { cleanOutletName } from '../../web/ui/outlet-name.js';
 import type { Database } from '../../db/client.js';
 import type { OrderParserSettings } from '../settings/order-parser.js';
 import { aiParserLogs, areas, customers, outlets, products, serviceTypes, setupCharges } from '../../db/schema.js';
@@ -124,7 +125,7 @@ export function createParserService(db: Database, parser: OrderParser) {
         recipient_name: service?.code === 'ED_SEND' ? raw.recipient_name ?? null : null,
         recipient_whatsapp: service?.code === 'ED_SEND' && raw.recipient_whatsapp && draftWhatsapp(raw.recipient_whatsapp) ? normalizeWhatsapp(draftWhatsapp(raw.recipient_whatsapp)!) : null,
         // The name written in the chat is the outlet name even when it is not in master data; the address stays separate (Owner, 6 Okt 2026).
-        pickup: { outlet_id: outlet?.id ?? null, outlet_name: raw.pickup_outlet_name?.trim() || outlet?.name || null, address: raw.pickup_address ?? outlet?.address ?? null },
+        pickup: { outlet_id: outlet?.id ?? null, outlet_name: (raw.pickup_outlet_name ? cleanOutletName(raw.pickup_outlet_name).name : '') || outlet?.name || null, address: raw.pickup_address ?? outlet?.address ?? null },
         destination: { address: raw.destination_address ?? null, region_name: regionName },
         items, item_description: raw.item_description ?? null, payment_method: raw.payment_method ?? null, notes: raw.notes ?? null, confidence, warnings,
       };
