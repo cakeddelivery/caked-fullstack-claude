@@ -78,6 +78,12 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect((await call('GET', '/admin/region-map/locate?lat=-7.0&lng=112.0', ops.token)).json().data.match).toBe('NONE');
     // A pending match is not used until the Owner accepts it.
     expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.605', ops.token)).json().data.match).toBe('NONE');
+    // "Lokasi Saya" on the Marketplace: no login, only the region name.
+    const open = await app.inject({ method: 'GET', url: '/api/v1/marketplace/locate?lat=-7.195&lng=112.405' });
+    expect(open.statusCode, open.body).toBe(200);
+    expect(open.json().data).toEqual({ match: 'INSIDE', regions: [{ region_name: 'Tumenggungan, Lamongan, Lamongan' }] });
+    expect((await app.inject({ method: 'GET', url: '/api/v1/marketplace/locate?lat=-7.0&lng=112.0' })).json().data.match).toBe('NONE');
+    expect((await app.inject({ method: 'GET', url: '/api/v1/marketplace/locate?lat=abc&lng=112.0' })).statusCode).toBe(400);
   });
 
   it('the Owner accepts a pending match, and a wrong one can be rejected', async () => {

@@ -27,6 +27,14 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
     const q = z.object({ min_lng: z.coerce.number().min(-180).max(180), min_lat: z.coerce.number().min(-90).max(90), max_lng: z.coerce.number().min(-180).max(180), max_lat: z.coerce.number().min(-90).max(90) }).parse(request.query);
     return envelope(request, await boundariesInBox(db, { minLng: q.min_lng, minLat: q.min_lat, maxLng: q.max_lng, maxLat: q.max_lat }));
   });
+  // Peta Region tahap B (Cak Ed, 30 Nov 2026): "Lokasi Saya" on the Marketplace and the admin order form turns a phone position into a region.
+  // Public, like the region list and quotes; only region names leave (no boundary, no confidence).
+  app.get('/api/v1/marketplace/locate', { config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: (request: FastifyRequest) => request.ip } } }, async (request) => {
+    const q = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) }).parse(request.query);
+    const found = await locate(db, q.lat, q.lng);
+    const names = [...new Set(found.regions.map((item) => item.region_name))];
+    return envelope(request, { match: names.length === 0 ? 'NONE' : names.length === 1 ? 'INSIDE' : 'OVERLAP', regions: names.map((region_name) => ({ region_name })) });
+  });
   app.get('/api/v1/admin/region-map/locate', async (request) => {
     await reader(request);
     const q = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) }).parse(request.query);
