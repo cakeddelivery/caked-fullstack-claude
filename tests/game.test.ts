@@ -107,6 +107,10 @@ describe.skipIf(!databaseUrl)('Game Balap: API pelanggan dan Owner', () => {
     expect(prizes.map((p) => p.amount).sort((a, b) => b - a)).toEqual([30_000, 20_000, 10_000]);
     const mine = (await call('GET', '/customer/game/prizes', players[0]!.token)).json().data;
     expect(JSON.stringify(mine)).toContain('30000');
+    const claim = await call('POST', '/customer/game/prizes/claim', players[0]!.token);
+    expect(claim.statusCode, claim.body).toBe(200);
+    expect(claim.json().data.amount).toBe(30_000);
+    expect(JSON.stringify((await call('GET', '/customer/game/prizes', players[0]!.token)).json().data)).toContain('CLAIMED');
     const first = prizes.find((p) => p.rank === 1)!;
     expect((await call('POST', `/admin/game/prizes/${first.id}/cancel`, owner.token, { reason: 'Uji pembatalan' })).statusCode).toBe(200);
     const [reward] = await db.select().from(rewards).where(eq(rewards.id, first.rewardId!));

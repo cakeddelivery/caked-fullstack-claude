@@ -142,8 +142,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // spurious 429s that have nothing to do with the behavior under test.
   // One page load fetches 100+ script modules, so counting static files in this budget made a plain refresh return
   // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
-  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/pratinjau/'];
-  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/push-handlers.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/riwayat', '/masuk', '/daftar']);
+  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/pratinjau/', '/game/'];
+  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/push-handlers.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/game', '/riwayat', '/masuk', '/daftar']);
   // Signed-in requests are counted per session (a hash of the bearer token), not per address: drivers and staff who share one
   // office/base network or one mobile-carrier address (CGNAT) used to share a single 100/min bucket. The token is only an
   // opaque value checked against the database later, so anyone can send made-up tokens to open new buckets; that is why every
@@ -510,6 +510,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     } catch { /* an unknown store still opens the Marketplace, which says the store was not found */ }
     return sendPage(request, reply, 'marketplace.html', face);
   });
+  app.get('/game', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/game') : sendPage(request, reply, 'game.html', { title: 'Balap Motor · Cak Ed', description: 'Main Balap Motor Cak Ed, kumpulkan skor tertinggi bulan ini dan menangkan voucher potongan ongkir.', image: '/brand/logo.png' })));
   app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : sendPage(request, reply, 'marketplace.html', MARKETPLACE_FACE)));
   const daftarKind = z.object({ kind: z.enum(['driver', 'merchant']) });
   app.get('/daftar/:kind', async (request, reply) => {

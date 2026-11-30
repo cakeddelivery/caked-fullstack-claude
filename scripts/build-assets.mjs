@@ -11,7 +11,7 @@ const target = 'public/assets';
 await rm(target, { recursive: true, force: true });
 await mkdir(target, { recursive: true });
 await build({
-  entryPoints: ['app', 'portal', 'marketplace', 'interview', 'riwayat'].map((name) => 'src/web/' + name + '.ts'),
+  entryPoints: ['app', 'portal', 'marketplace', 'interview', 'riwayat', 'game'].map((name) => 'src/web/' + name + '.ts'),
   outdir: target,
   bundle: true,
   splitting: true,
@@ -23,7 +23,7 @@ await build({
   legalComments: 'none',
   logLevel: 'warning',
 });
-for (const file of ['tokens.css', 'auth.css', 'ui.css']) {
+for (const file of ['tokens.css', 'auth.css', 'ui.css', 'game.css']) {
   const css = await transform(await readFile('src/web/' + file, 'utf8'), { loader: 'css', minify: true });
   await writeFile(join(target, file), css.code);
 }

@@ -9,7 +9,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { enqueueMessage } from '../notifications/outbox.js';
 import { authorize } from '../rbac/policy.js';
-import { notSelfOrder } from '../rewards/service.js';
+import { claimReward, notSelfOrder } from '../rewards/service.js';
 import {
   DEFAULT_GAME_CONFIG, FLAG_LABEL, MAX_UPGRADE_LEVEL, SKINS, UPGRADE_KEYS, gameConfigSchema, judgeRun, shortName,
   type FinishInput, type GameConfig, type SkinKey, type UpgradeKey,
@@ -186,6 +186,11 @@ export function createGameService(db: Database) {
     return rows.map((row) => ({ id: row.id, month: row.month, month_label: monthLabel(row.month), rank: row.rank, amount: row.amount, status: row.status === 'CANCELLED' ? 'CANCELLED' : row.rewardStatus ?? 'AVAILABLE', expires_at: row.expiresAt }));
   }
 
+  /** Claims the customer's oldest unclaimed voucher (the same step the invoice page offers); it then cuts the ongkir of the next order. */
+  async function claimPrize(customerId: string, requestId: string) {
+    return db.transaction((tx) => claimReward(tx, customerId, requestId));
+  }
+
   // ---- Owner and Admin OPS -------------------------------------------------------------------------------------------------------
   async function gate(principal: Principal) { return authorize(db, principal.userId, principal.sessionId, 'game.manage'); }
 
@@ -289,7 +294,7 @@ export function createGameService(db: Database) {
     });
   }
 
-  return { state, startRun, finishRun, ranking, purchase, selectSkin, myPrizes, adminSummary, adminPrizes, adminRuns, setDisqualified, saveConfig, closeMonth, cancelPrize, loadConfig: () => loadGameConfig(db) };
+  return { state, startRun, finishRun, ranking, purchase, selectSkin, myPrizes, claimPrize, adminSummary, adminPrizes, adminRuns, setDisqualified, saveConfig, closeMonth, cancelPrize, loadConfig: () => loadGameConfig(db) };
 }
 export type GameService = ReturnType<typeof createGameService>;
 

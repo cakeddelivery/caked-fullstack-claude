@@ -160,7 +160,10 @@ function searchingDriver(): HTMLElement {
       h('img', { class: 'ce-searching-mascot', src: '/brand/driver-mascot.png', alt: '', width: 140, height: 117 }),
       h('span', { class: 'ce-searching-road' })),
     h('strong', null, 'Sedang Mencari Driver Untuk Anda'),
-    h('small', { class: 'ce-muted' }, 'Mohon Tunggu Sebentar. Halaman Ini Berubah Sendiri Begitu Driver Menerima Pesanan.'));
+    h('small', { class: 'ce-muted' }, 'Mohon Tunggu Sebentar. Halaman Ini Berubah Sendiri Begitu Driver Menerima Pesanan.'),
+    // Poin 4 (Cak Ed, 30 Nov 2026): a game while waiting; the game page watches this order and says when a driver accepts.
+    h('a', { class: 'ce-btn ce-btn-primary ce-btn-full ce-game-cta', href: '/game?o=' + encodeURIComponent(token) }, icon('star', { size: 16 }), 'Bosan Menunggu? Main Balap Motor'),
+    h('small', { class: 'ce-muted' }, 'Skor Tertinggi Bulan Ini Menang Voucher Ongkir Dari Cak Ed.'));
 }
 
 function phaseBar(status: string): HTMLElement {

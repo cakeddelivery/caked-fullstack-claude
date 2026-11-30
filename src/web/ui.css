@@ -2563,3 +2563,15 @@ html.is-driver-portal .ce-dialog-drawer .ce-dialog-head { min-height: 68px; padd
 html.is-driver-portal .ce-dialog-drawer .ce-dialog-head .ce-btn { display: none; }
 html.is-driver-portal .ce-toasts { inset: auto max(var(--space-4), calc((100vw - 480px) / 2 + var(--space-4))) calc(var(--bottom-nav-height) + var(--space-4)); }
 html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(--space-4), calc((100vw - 480px) / 2 + var(--space-4))) auto; }
+
+/* Poin 4: banner game balap di Beranda marketplace dan tombol di halaman menunggu driver. */
+.ce-game-banner { display: flex; align-items: center; gap: var(--space-3, 12px); padding: 14px 16px; border-radius: 16px; color: #fff; text-decoration: none; background: linear-gradient(120deg, #51159b 0%, #7a35d1 55%, #f97316 130%); box-shadow: 0 6px 18px rgba(81, 21, 155, 0.28); position: relative; overflow: hidden; }
+.ce-game-banner::after { content: ''; position: absolute; right: -30px; top: -30px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); }
+.ce-game-banner-art { flex: none; width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.18); }
+.ce-game-banner-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.ce-game-banner-text small { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #fed7aa; }
+.ce-game-banner-text strong { font-size: 16px; line-height: 1.25; }
+.ce-game-banner-text span { font-size: 12px; opacity: 0.9; }
+.ce-game-banner-cta { flex: none; background: #f97316; color: #1e1a2b; font-weight: 800; border-radius: 999px; padding: 8px 12px; font-size: 12px; white-space: nowrap; }
+@media (max-width: 380px) { .ce-game-banner-cta { display: none; } }
+.ce-game-cta { margin-top: 12px; }

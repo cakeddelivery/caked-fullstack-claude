@@ -33,6 +33,7 @@ export function registerGameRoutes(app: FastifyInstance, db: Database, authentic
   app.get('/api/v1/customer/game/ranking', async (request) => envelope(request, await service.ranking(await customerOf(request), month(request.query))));
   app.post('/api/v1/customer/game/purchase', async (request) => envelope(request, await service.purchase(await customerOf(request), purchaseBody.parse(request.body).items, request.id)));
   app.post('/api/v1/customer/game/skin', async (request) => envelope(request, await service.selectSkin(await customerOf(request), z.object({ skin: z.enum(SKINS) }).strict().parse(request.body).skin)));
+  app.post('/api/v1/customer/game/prizes/claim', async (request) => envelope(request, await service.claimPrize(await customerOf(request), request.id)));
   app.get('/api/v1/customer/game/prizes', async (request) => envelope(request, await service.myPrizes(await customerOf(request))));
 
   app.get('/api/v1/admin/game/summary', async (request) => envelope(request, await service.adminSummary(await authenticate(request), month(request.query))));
