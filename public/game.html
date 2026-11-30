@@ -49,21 +49,23 @@
         <!-- MAIN (layar penuh) -->
         <section class="stage hid" data-view="play">
           <div class="playframe">
-            <div class="ptop">
-              <button class="iconbtn dark" aria-label="Keluar dari game" data-go="wait"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
-              <span class="pill info" id="st">Permainan</span>
-              <span class="sp"></span>
-              <button class="iconbtn dark" id="snd" aria-pressed="true" aria-label="Suara nyala"><svg class="on" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/></svg><svg class="off" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg></button>
-            </div>
-            <div class="hud">
-              <div class="card"><b class="num" id="sc">0</b><span>Skor</span></div>
-              <div class="card"><b class="num" id="best">0</b><span>Terbaik</span></div>
-              <div class="card"><b class="num" id="coin">0</b><span>Koin</span></div>
-              <div class="card"><b class="num" id="lv">1</b><span id="kmh">40 km/j</span></div>
-            </div>
             <div class="cwrap" id="cwrap">
               <div class="cbox">
                 <canvas id="cv" width="640" height="840" aria-label="Area permainan balap motor"></canvas>
+                <div class="hudtop">
+                    <div class="ptop">
+                      <button class="iconbtn dark" aria-label="Keluar dari game" data-go="wait"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
+                      <span class="pill info" id="st">Permainan</span>
+                      <span class="sp"></span>
+                      <button class="iconbtn dark" id="snd" aria-pressed="true" aria-label="Suara nyala"><svg class="on" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9 9 0 010 13"/></svg><svg class="off" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M22 9l-6 6"/><path d="M16 9l6 6"/></svg></button>
+                    </div>
+                    <div class="hud">
+                      <div class="card"><b class="num" id="sc">0</b><span>Skor</span></div>
+                      <div class="card"><b class="num" id="best">0</b><span>Terbaik</span></div>
+                      <div class="card"><b class="num" id="coin">0</b><span>Koin</span></div>
+                      <div class="card"><b class="num" id="lv">1</b><span id="kmh">40 km/j</span></div>
+                    </div>
+                </div>
                 <div class="lvup hid" id="lvup" role="status"><b id="lvTxt">LEVEL 2</b><span id="lvSub">Kecepatan 52 km/j</span></div>
                 <div class="overlay" id="ov">
                   <h3>Balap Motor</h3>
