@@ -18,7 +18,7 @@ export const REGION_TOLERANCE_M = 500;
  */
 export type RegionTarget = 'ASAL' | 'TUJUAN';
 export type RegionCheckResult = 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM';
-export type RegionCheck = { target: RegionTarget; result: RegionCheckResult; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL'; progress?: string | null; distance_m?: number; chosen?: string; repriced?: { from: string | null; to: string; delivery_fee_before: number; delivery_fee_after: number } };
+export type RegionCheck = { target: RegionTarget; result: RegionCheckResult; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL'; progress?: string | null; distance_m?: number; chosen?: string; chosen_point?: { latitude: number; longitude: number }; repriced?: { from: string | null; to: string; delivery_fee_before: number; delivery_fee_after: number } };
 
 type Place = { region_name?: string | null; additional?: { region_name?: string | null }[] } | null | undefined;
 type Store = Database | Transaction;

@@ -40,6 +40,7 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
   let areaId = '';
   const home = 'Validasi Kota Uji';
   const other = 'Validasi Lain Uji';
+  const third = 'Validasi Ketiga Uji';
   // Two squares far from every other test's boundaries: home at lng 114.90-114.92, other at 114.95-114.97.
   const square = (lng: number): Geometry => ({ type: 'Polygon', coordinates: [[[lng, -8.92], [lng + 0.02, -8.92], [lng + 0.02, -8.90], [lng, -8.90], [lng, -8.92]]] });
   const inHome = { latitude: -8.91, longitude: 114.91 };
@@ -65,14 +66,15 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     areaId = await createArea(resources.db, 'RVL');
     await resources.db.insert(setupCharges).values({ areaId, regionName: home, regionKey: regionKey(home), tariffType: 'LAMKOT', amount: 10000 });
     await resources.db.insert(setupCharges).values({ areaId, regionName: other, regionKey: regionKey(other), tariffType: 'LAMKOT', amount: 15000 });
-    await resources.db.delete(regionBoundaries).where(inArray(regionBoundaries.regionKey, [regionKey(home), regionKey(other)]));
-    for (const [name, lng] of [[home, 114.9], [other, 114.95]] as const) {
+    await resources.db.insert(setupCharges).values({ areaId, regionName: third, regionKey: regionKey(third), tariffType: 'LAMKOT', amount: 12000 });
+    await resources.db.delete(regionBoundaries).where(inArray(regionBoundaries.regionKey, [regionKey(home), regionKey(other), regionKey(third)]));
+    for (const [name, lng] of [[home, 114.9], [other, 114.95], [third, 115.0]] as const) {
       await resources.db.insert(regionBoundaries).values({ areaId, regionKey: regionKey(name), regionName: name, geometry: square(lng), minLng: lng, minLat: -8.92, maxLng: lng + 0.02, maxLat: -8.90, status: 'ACTIVE', source: 'MANUAL', matchType: 'MANUAL', confidence: 100 });
     }
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3087));
   });
   afterAll(async () => {
-    await resources.db.delete(regionBoundaries).where(inArray(regionBoundaries.regionKey, [regionKey(home), regionKey(other)]));
+    await resources.db.delete(regionBoundaries).where(inArray(regionBoundaries.regionKey, [regionKey(home), regionKey(other), regionKey(third)]));
     await app?.close(); await resources.client.end(); rmSync(storageDir, { recursive: true, force: true });
   });
 
@@ -173,5 +175,17 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     expect(kept.pickup.region_name).toBe(home);
     expect(kept.region_checks.ASAL.repriced).toBeUndefined();
   });
-});
 
+  it('accepts a region the driver confirms with a pin on the map, only when the pin lies in it', async () => {
+    const { id, token } = await newOrder();
+    const noPin = await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: third });
+    expect(noPin.json().error.code).toBe('REGION_MISMATCH');
+    const wrongPin = await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: third, region_point: inHome });
+    expect(wrongPin.json().error.code).toBe('REGION_MISMATCH');
+    const pin = { latitude: -8.91, longitude: 115.01 };
+    expect((await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: third, region_point: pin })).statusCode).toBe(200);
+    const detail = (await call('GET', '/driver/orders/' + id, token)).json().data;
+    expect(detail.region_checks.ASAL).toMatchObject({ chosen: third, chosen_point: pin, repriced: { from: home, to: third } });
+    expect(detail.pickup.region_name).toBe(third);
+  });
+});

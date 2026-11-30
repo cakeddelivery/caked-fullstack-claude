@@ -36,3 +36,37 @@ export function regionQuick(region: Field): HTMLElement {
   region.root.append(h('div', { class: 'ce-region-quick' }, onMap), status);
   return region.root;
 }
+
+/**
+ * Validasi Region (Cak Ed, 30 Nov 2026, 20.44 WIB): the driver confirms the region by placing a pin on the map; the region at the pin shows
+ * as the map moves, and Pakai Region Ini returns it with the pin. Resolves null when closed or when the pin lies in no region.
+ */
+export function pickRegionOnMap(title: string): Promise<{ region: string; point: LatLng } | null> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value: { region: string; point: LatLng } | null): void => { if (!done) { done = true; resolve(value); } };
+    void get<MapConfig | null>('public/map-config', { anonymous: true }).then(({ data }) => {
+      let current: { region: string; point: LatLng } | null = null;
+      let token = 0;
+      let timer = 0;
+      const found = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Geser Peta Sampai Pin Tepat Di Lokasi Anda.');
+      const use = button('Pakai Region Ini', { variant: 'primary', icon: 'check', full: true, onClick: () => { finish(current); dialog.close(); } });
+      use.disabled = true;
+      const show = async (at: LatLng): Promise<void> => {
+        const mine = ++token;
+        found.textContent = 'Mencari Region Di Titik Ini…';
+        try {
+          const { data: located } = await get<Located>('marketplace/locate?lat=' + at.latitude.toFixed(6) + '&lng=' + at.longitude.toFixed(6), { anonymous: true });
+          if (mine !== token) return;
+          const name = located.regions[0]?.region_name ?? null;
+          current = name ? { region: name, point: at } : null;
+          found.textContent = name ? 'Region Di Titik Ini: ' + located.regions.map((item) => item.region_name).join(' / ') : 'Titik Ini Belum Ada Di Peta Region. Geser Ke Titik Lain.';
+        } catch { if (mine === token) { current = null; found.textContent = 'Region Belum Bisa Dibaca. Coba Geser Lagi.'; } }
+        use.disabled = !current;
+      };
+      const picker = locationPicker({ label: 'Titik Lokasi Anda', hint: 'Region Mengikuti Titik Pin.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null, simple: true,
+        onChange: (next) => { window.clearTimeout(timer); current = null; use.disabled = true; if (next) timer = window.setTimeout(() => { void show(next); }, 400); } });
+      const dialog = openDialog({ title, variant: 'sheet', guard: false, body: [picker.root, found], footer: [use], onClose: () => finish(null) });
+    }, () => finish(null));
+  });
+}
