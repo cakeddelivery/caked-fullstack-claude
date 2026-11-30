@@ -41,6 +41,7 @@ export const leaveReviewSchema = z.object({
   if (value.decision === 'REJECT' && (value.note?.length ?? 0) < 3) context.addIssue({ code: 'custom', path: ['note'], message: 'Alasan penolakan wajib diisi.' });
 });
 export const leaveChargesSchema = z.object({ charges: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), chargeDay) }).strict();
+export const testAccountSchema = z.object({ region_check_exempt: z.boolean(), reason: z.string().trim().min(3).max(500) }).strict();
 export const privilegeSchema = z.object({ dues_exempt: z.boolean(), penalty_exempt: z.boolean(), reason: z.string().trim().min(3).max(500) }).strict();
 const listQuery = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(), driver_id: z.string().uuid().optional() });
 
@@ -209,6 +210,17 @@ export function createLeaveService(db: Database, storage: FileStorage) {
         return { driver_id: driverId, dues_exempt: input.dues_exempt, penalty_exempt: input.penalty_exempt };
       });
     },
+    /** Akun Uji Coba (Cak Ed, 30 Nov 2026): Owner, Admin OPS or HRD mark a driver account used for test orders; it skips Validasi Region. */
+    async setTestAccount(principal: Principal, driverId: string, input: z.infer<typeof testAccountSchema>, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'drivers.manage');
+      return db.transaction(async (tx) => {
+        const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
+        if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
+        await tx.update(drivers).set({ regionCheckExempt: input.region_check_exempt, updatedAt: new Date() }).where(eq(drivers.id, driverId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.test_account.changed', entityType: 'driver', entityId: driverId, before: { region_check_exempt: driver.regionCheckExempt }, after: { region_check_exempt: input.region_check_exempt, reason: input.reason } });
+        return { driver_id: driverId, region_check_exempt: input.region_check_exempt };
+      });
+    },
   };
 }
 
@@ -224,5 +236,6 @@ export function registerLeaveRoutes(app: FastifyInstance, db: Database, storage:
   app.post('/api/v1/admin/drivers/:driver_id/leaves', { bodyLimit: 4_500_000, config: { rateLimit: { max: 10, timeWindow: '1 hour' } } }, async (request, reply) => reply.code(201).send(envelope(request, await service.submitForDriver(await authenticate(request), id(request.params, 'driver_id'), leaveSubmitSchema.parse(request.body), request.id))));
   app.post('/api/v1/admin/driver-leaves/:leave_id/review', async (request) => envelope(request, await service.review(await authenticate(request), id(request.params, 'leave_id'), leaveReviewSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/driver-leaves/:leave_id/charges', async (request) => envelope(request, await service.updateCharges(await authenticate(request), id(request.params, 'leave_id'), leaveChargesSchema.parse(request.body), request.id)));
+  app.post('/api/v1/admin/drivers/:driver_id/test-account', async (request) => envelope(request, await service.setTestAccount(await authenticate(request), id(request.params, 'driver_id'), testAccountSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/drivers/:driver_id/privilege', async (request) => envelope(request, await service.setPrivilege(await authenticate(request), id(request.params, 'driver_id'), privilegeSchema.parse(request.body), request.id)));
 }

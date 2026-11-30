@@ -35,6 +35,7 @@ type Detail = {
   customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null; goods?: { count: number; unit: string }; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
+  region_check_exempt?: boolean;
   region_checks?: Partial<Record<'ASAL' | 'TUJUAN', { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; found: string[]; at: string }>>;
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
@@ -182,6 +183,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     if (check.result === 'BERBEDA') regionBlocked(order, target, check.order_regions, check.found); else toast(checkText(check), check.result === 'SESUAI' ? 'success' : 'info');
   }
   function validationCard(order: Detail): HTMLElement | null {
+    // Akun Uji Coba (Owner, Admin OPS, HRD testing from the office): no region is validated, so the card stays away.
+    if (order.region_check_exempt) return null;
     if (!['ACCEPTED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status)) return null;
     const target = targetOf(order);
     const saved = order.region_checks ?? {};

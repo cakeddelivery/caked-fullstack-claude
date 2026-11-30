@@ -8,7 +8,7 @@ import { createDatabase } from '../src/db/client.js';
 import { regionBoundaries, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import type { Geometry } from '../src/modules/regionmap/geo.js';
-import { regionTargetFor, regionTargetForStatus } from '../src/modules/orders/region-check.js';
+import { regionCheckExempt, regionTargetFor, regionTargetForStatus } from '../src/modules/orders/region-check.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -23,6 +23,13 @@ describe('Validasi Region: which place a step checks', () => {
     expect(regionTargetFor('COMPLETED')).toBe('TUJUAN');
     expect(regionTargetForStatus('GOING_TO_PICKUP')).toBe('ASAL');
     expect(regionTargetForStatus('PICKED_UP')).toBe('TUJUAN');
+  });
+
+  it('skips the check for Akun Uji Coba and for drivers who are also Owner, Admin OPS or HRD', () => {
+    expect(regionCheckExempt(['DRIVER'], { regionCheckExempt: false })).toBe(false);
+    expect(regionCheckExempt(['DRIVER'], { regionCheckExempt: true })).toBe(true);
+    for (const role of ['OWNER', 'OPS_ADMIN', 'HRD']) expect(regionCheckExempt(['DRIVER', role], { regionCheckExempt: false })).toBe(true);
+    expect(regionCheckExempt(['DRIVER', 'FINANCE_ADMIN'], { regionCheckExempt: false })).toBe(false);
   });
 });
 
@@ -41,7 +48,7 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
   const call = (method: 'GET' | 'POST', url: string, token: string, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...idem(), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
 
-  async function newOrder(): Promise<{ id: string; token: string }> {
+  async function newOrder(): Promise<{ id: string; token: string; driverId: string }> {
     const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const created = await call('POST', '/driver/orders', driver.token, withDriverParties({
       service_code: 'ED_SEND', customer_name: 'Pelanggan', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Uji, Jl. Uji 1', region_name: home },
@@ -50,7 +57,7 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     expect(created.statusCode, created.body).toBe(201);
     const id = created.json().data.id as string;
     expect((await call('POST', '/driver/orders/' + id + '/progress', driver.token, { progress_type: 'GOING_TO_PICKUP' })).statusCode).toBe(200);
-    return { id, token: driver.token };
+    return { id, token: driver.token, driverId: driver.driverId };
   }
 
   beforeAll(async () => {
@@ -105,5 +112,21 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     expect((await call('GET', '/driver/orders/' + id, token)).json().data.region_checks.ASAL.result).toBe('SESUAI');
     const stranger = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     expect((await call('POST', '/driver/orders/' + id + '/region-check', stranger.token, inHome)).statusCode).toBeGreaterThanOrEqual(403);
+  });
+
+  it('lets an Akun Uji Coba set by Admin OPS progress anywhere, without the Validasi Region card', async () => {
+    const { id, token, driverId } = await newOrder();
+    const admin = await createActor(resources.db, 'OPS_ADMIN', 'rvl-admin-uji');
+    expect((await call('POST', '/admin/drivers/' + driverId + '/test-account', admin.token, { region_check_exempt: true })).statusCode).toBe(400);
+    const set = await call('POST', '/admin/drivers/' + driverId + '/test-account', admin.token, { region_check_exempt: true, reason: 'Uji coba kantor' });
+    expect(set.statusCode).toBe(200);
+    expect((await call('GET', '/admin/drivers/' + driverId, admin.token)).json().data.region_check_exempt).toBe(true);
+    expect((await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, accuracy_m: 10 })).statusCode).toBe(200);
+    const detail = (await call('GET', '/driver/orders/' + id, token)).json().data;
+    expect(detail.region_check_exempt).toBe(true);
+    expect(detail.region_checks).toEqual({});
+    expect((await call('POST', '/driver/orders/' + id + '/region-check', token, inOther)).json().error.code).toBe('REGION_CHECK_EXEMPT');
+    const finance = await createActor(resources.db, 'FINANCE_ADMIN', 'rvl-finance');
+    expect((await call('POST', '/admin/drivers/' + driverId + '/test-account', finance.token, { region_check_exempt: false, reason: 'Coba' })).statusCode).toBe(403);
   });
 });

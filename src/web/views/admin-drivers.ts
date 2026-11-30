@@ -20,7 +20,7 @@ type ApplicationDetail = ApplicationRow & {
 };
 type DriverRow = { id: string; driver_code: string; full_name: string; username?: string | null; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
 type DriverDetail = DriverRow & {
-  bpjstk_active?: boolean; bpjstk_monthly_start?: string | null; dues_exempt?: boolean; penalty_exempt?: boolean;
+  bpjstk_active?: boolean; bpjstk_monthly_start?: string | null; dues_exempt?: boolean; penalty_exempt?: boolean; region_check_exempt?: boolean;
   email: string | null; gender: string | null; birth_date: string | null; education: string | null; address_text: string | null; region_name: string | null; bank_name: string | null; bank_account_masked: string | null;
   vehicles: { id: string; brand_model: string; plate_number: string; manufacture_year: number | null }[]; documents: Doc[];
 };
@@ -299,7 +299,24 @@ function privilegeBlock(data: DriverDetail, canManage: boolean, canVerify: boole
     toggle('Bebas Iuran Operasional', 'Iuran Harian Tidak Dipotong.', state.dues_exempt, save('dues_exempt')),
     toggle('Bebas Semua Denda', 'Denda Target Dan Denda Bolos Tidak Dipotong. BPJSTK Tetap.', state.penalty_exempt, save('penalty_exempt')),
     canVerify ? null : h('small', { class: 'ce-hint' }, 'Saklar Hanya Bisa Diubah HRD, Admin Finance, Atau Owner.'),
+    testAccountToggle(data, canManage),
     canManage ? button('Ajukan Izin Untuk Driver Ini', { icon: 'file', onClick: () => openLeaveForm({ path: 'admin/drivers/' + data.id + '/leaves', title: 'Ajukan Izin ' + data.full_name, onDone: () => undefined }) }) : null);
+}
+
+/**
+ * Akun Uji Coba (Cak Ed, 30 Nov 2026): a driver account Owner, Admin OPS or HRD use to test orders from the office skips Validasi Region.
+ * A driver account that also holds Owner, Admin OPS or HRD skips it without this switch.
+ */
+function testAccountToggle(data: DriverDetail, canManage: boolean): HTMLElement {
+  const box = h('input', { type: 'checkbox', checked: Boolean(data.region_check_exempt), disabled: !canManage }) as HTMLInputElement;
+  box.addEventListener('change', () => {
+    const reason = (window.prompt('Alasan mengubah saklar ini (wajib, tercatat di audit):') ?? '').trim();
+    if (reason.length < 3) { box.checked = !box.checked; toast('Alasan wajib diisi.', 'error'); return; }
+    void post('admin/drivers/' + data.id + '/test-account', { region_check_exempt: box.checked, reason })
+      .then(() => toast('Tersimpan.', 'success'))
+      .catch((error: unknown) => { box.checked = !box.checked; toast(error instanceof Error ? error.message : 'Belum Tersimpan.', 'error'); });
+  });
+  return h('label', { class: 'ce-check' }, box, ' ', h('span', null, h('strong', null, 'Akun Uji Coba'), h('small', { class: 'ce-hint' }, ' Lewati Validasi Region Saat Progress. Untuk Uji Coba Order Owner, Admin, Dan HRD Tanpa Ke Lapangan.')));
 }
 
 function openDriver(row: DriverRow, canManage: boolean, canEdit: boolean, onChanged: () => void, canVerify = false): void {
