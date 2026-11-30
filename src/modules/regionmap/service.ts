@@ -1,5 +1,5 @@
 import { and, asc, count, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
-import type { Database } from '../../db/client.js';
+import type { Database, Transaction } from '../../db/client.js';
 import { appSettings, areas, regionBoundaries, setupCharges } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -354,7 +354,7 @@ export async function boundariesInBox(db: Database, box: { minLng: number; minLa
 }
 
 /** Which region contains a GPS point: the ACTIVE boundary that contains it. Two boundaries that overlap are reported, never guessed. */
-export async function locate(db: Database, lat: number, lng: number) {
+export async function locate(db: Database | Transaction, lat: number, lng: number) {
   const rows = await db.select().from(regionBoundaries).where(and(isNull(regionBoundaries.deletedAt), eq(regionBoundaries.status, 'ACTIVE'), lte(regionBoundaries.minLng, lng), gte(regionBoundaries.maxLng, lng), lte(regionBoundaries.minLat, lat), gte(regionBoundaries.maxLat, lat)));
   const inside = rows.filter((row) => containsPoint(row.geometry, lng, lat));
   const regions = inside.map((row) => ({ area_id: row.areaId, region_key: row.regionKey, region_name: row.regionName, confidence: row.confidence, source: row.source }));
