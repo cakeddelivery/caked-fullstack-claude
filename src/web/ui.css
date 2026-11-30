@@ -2587,3 +2587,5 @@ html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(
 .ce-game-cta { margin-top: 12px; }
 /* Driver Order Baru: Pilih Di Peta as one small helper under the region dropdown (Cak Ed, 30 Nov 2026) */
 .ce-region-quick { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }
+/* Katalog preview: always the whole A4 sheet, scaled to fit the dialog on phone and desktop (Cak Ed, 30 Nov 2026) */
+.ce-catalog-preview { display: block; width: auto; height: auto; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 6px; box-shadow: 0 6px 24px rgb(38 34 55 / 18%); background: #fff; }
