@@ -56,7 +56,7 @@ describe.skipIf(!databaseUrl)('Gaji dicatat per bulan kerja (Owner, 11 Nov 2026)
   });
 
   it('a quota draw is booked in the work month, and the unclaimed rest shows as Gaji (Belum Dibayar) and Utang Gaji', async () => {
-    const before = await operatingExpenseOf(db, '2026-01-01', today);
+    const before = await operatingExpenseOf(db, period + '-01', monthEndOf(period));
     expect((await call('POST', '/admin/payroll/withdrawals', finance.token, { user_id: finance.userId, amount: 1_000_000 })).statusCode).toBe(201);
 
     const [expense] = await db.select().from(operatingExpenses).where(and(eq(operatingExpenses.category, 'Gaji'), eq(operatingExpenses.amount, 1_000_000)));
@@ -66,7 +66,7 @@ describe.skipIf(!databaseUrl)('Gaji dicatat per bulan kerja (Owner, 11 Nov 2026)
     expect(unpaid.reduce((sum, item) => sum + item.amount, 0)).toBe(2_000_000);
 
     // Laba Rugi from the start of the month counts the draw plus the unclaimed rest: the whole Rp3.000.000 quota.
-    const after = await operatingExpenseOf(db, period + '-01', today);
+    const after = await operatingExpenseOf(db, period + '-01', monthEndOf(period));
     const gaji = after.by_category.find((row) => row.category === 'Gaji')?.amount ?? 0;
     const belum = after.by_category.find((row) => row.category === 'Gaji (Belum Dibayar)')?.amount ?? 0;
     expect(gaji + belum).toBeGreaterThanOrEqual(3_000_000);
@@ -86,7 +86,7 @@ describe.skipIf(!databaseUrl)('Gaji dicatat per bulan kerja (Owner, 11 Nov 2026)
     const estimate = (await unpaidSalaryOf(db, today)).filter((item) => item.party === name);
     expect(estimate.reduce((sum, item) => sum + item.amount, 0)).toBe(300_000);
     expect(estimate[0]?.description).toContain('Estimasi gaji');
-    const pnl = await operatingExpenseOf(db, period + '-01', today);
+    const pnl = await operatingExpenseOf(db, period + '-01', monthEndOf(period));
     expect(pnl.by_category.find((row) => row.category === 'Gaji (Belum Dibayar)')?.amount ?? 0).toBeGreaterThanOrEqual(300_000);
 
     // Once the slip exists it is the slip that counts (as a draft, then paid), never both.
