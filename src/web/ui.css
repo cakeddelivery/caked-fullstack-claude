@@ -2458,3 +2458,15 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-similar-main { display: grid; gap: 2px; min-width: 0; }
 .ce-similar-main small { overflow-wrap: anywhere; }
 .ce-similar-score { flex: none; padding: 3px 10px; border-radius: 999px; background: #efe9f8; color: #6834a6; font-size: 12px; font-weight: 700; }
+
+/* Penanda popup panjang (Cak Ed, 30 Nov 2026): bilah geser selalu terlihat, dan tombol "Geser Ke Bawah" muncul selama masih ada isi di bawah. */
+.ce-dialog-body { scrollbar-width: thin; scrollbar-color: #8f6fc0 #efe9f8; }
+.ce-dialog-body::-webkit-scrollbar { width: 8px; }
+.ce-dialog-body::-webkit-scrollbar-track { border-radius: 8px; background: #efe9f8; }
+.ce-dialog-body::-webkit-scrollbar-thumb { border-radius: 8px; background: #8f6fc0; }
+.ce-scroll-cue { position: absolute; z-index: 5; right: 0; bottom: 0; left: 0; height: 0; pointer-events: none; }
+.ce-scroll-cue::before { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: 56px; background: linear-gradient(to bottom, rgba(255,255,255,0), var(--surface-overlay, #fff) 90%); }
+.ce-scroll-cue-btn { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 0; border-radius: 999px; background: #6834a6; box-shadow: 0 4px 14px rgba(40,20,70,.28); color: #fff; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+.ce-scroll-cue-btn .ce-icon, .ce-scroll-cue-btn svg { width: 16px; height: 16px; stroke: currentColor; }
+@media (prefers-reduced-motion: no-preference) { .ce-scroll-cue-btn svg { animation: ce-cue-bob 1.4s ease-in-out infinite; } }
+@keyframes ce-cue-bob { 0%, 100% { transform: translateY(-1px); } 50% { transform: translateY(2px); } }
