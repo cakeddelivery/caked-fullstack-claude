@@ -49,3 +49,11 @@ export function withRegionCheck(destinationSnapshot: unknown, check: RegionCheck
   const checks = { ...((current['region_checks'] ?? {}) as Record<string, RegionCheck>), [check.target]: check };
   return { ...current, region_checks: checks };
 }
+
+/** Roles that test orders from the office (Cak Ed, 30 Nov 2026): a driver account of theirs never has to validate the region. */
+export const REGION_TESTER_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD'] as const;
+
+/** Akun Uji Coba: the switch on the driver, or a driver account that also holds Owner, Admin OPS or HRD, skips Validasi Region. */
+export function regionCheckExempt(roleCodes: readonly string[], driver: { regionCheckExempt: boolean }): boolean {
+  return driver.regionCheckExempt || roleCodes.some((code) => (REGION_TESTER_ROLES as readonly string[]).includes(code));
+}

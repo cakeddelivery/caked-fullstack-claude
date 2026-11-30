@@ -201,6 +201,8 @@ export const drivers = pgTable('drivers', {
   /** Privilege switches (Cak Ed, 22 Nov 2026, poin 15): free of iuran operasional, and free of every denda (target and bolos). BPJSTK still applies. */
   duesExempt: boolean('dues_exempt').notNull().default(false),
   penaltyExempt: boolean('penalty_exempt').notNull().default(false),
+  /** Akun Uji Coba (Cak Ed, 30 Nov 2026): Owner, Admin OPS or HRD test orders away from the field, so Validasi Region is skipped. */
+  regionCheckExempt: boolean('region_check_exempt').notNull().default(false),
   bankName: text('bank_name'),
   bankAccountNumber: text('bank_account_number'),
   /** Owner, 21 Okt 2026 (poin 23): only drivers an Admin designated may collect outlet data; `collectorFeeAmount` is the Rp per approved outlet. */

@@ -5,7 +5,7 @@ import { listRegionOptions } from '../pricing/regions.js';
 import { createCache } from '../../shared/cache.js';
 import { regionKey } from '../master/region.js';
 import { locate } from '../regionmap/service.js';
-import { checkRegion, regionTargetFor, regionTargetForStatus, withRegionCheck, type RegionCheck } from './region-check.js';
+import { checkRegion, regionCheckExempt, regionTargetFor, regionTargetForStatus, withRegionCheck, type RegionCheck } from './region-check.js';
 import { pointInside } from '../regionmap/geo.js';
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
@@ -1385,7 +1385,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     async detail(principal: Principal, orderId: string) {
-      const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       // The second driver of a Boncengan order may look at it, read-only (Owner, 21 Okt 2026).
       const [row] = await db.select().from(orders).where(and(eq(orders.id, orderId), or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt)));
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan dalam penugasan Anda.');
@@ -1395,7 +1395,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const [unreadMerchant] = order.merchantBranchId ? await db.select({ total: sql<number>`count(*)::int` }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.channel, 'MERCHANT'), eq(orderMessages.senderType, 'MERCHANT'), isNull(orderMessages.readAt))) : [];
       const otherDriverId = isPartner ? order.assignedDriverId : order.boncenganDriverId;
       const [partner] = otherDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, otherDriverId)) : [];
-      const base = { ...(await orderDetail(db, order, true)), boncengan_driver: partner ? { name: partner.name, code: partner.code } : null, parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0, has_merchant: Boolean(order.merchantBranchId), unread_merchant_messages: unreadMerchant?.total ?? 0, my_role: isPartner ? 'BONCENGAN' as const : 'MAIN' as const };
+      const base = { ...(await orderDetail(db, order, true)), boncengan_driver: partner ? { name: partner.name, code: partner.code } : null, parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0, has_merchant: Boolean(order.merchantBranchId), unread_merchant_messages: unreadMerchant?.total ?? 0, my_role: isPartner ? 'BONCENGAN' as const : 'MAIN' as const, region_check_exempt: regionCheckExempt(actor.roleCodes, driver) };
       // What each driver gets of a Boncengan order (Owner, 1 Nov 2026): ongkir plus charges split main/boncengan, then each pays the commission of their own share.
       const split = order.boncenganDriverId ? boncenganSplit(order) : null;
       // The customer's rating of this order, shown to the driver without the customer's name (Cak Ed, 16 Nov 2026).
@@ -1828,7 +1828,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         }
         // Validasi Region (Cak Ed, 30 Nov 2026): Tiba and Selesai pressed outside the order's region are refused. A step saved offline is
         // only recorded (its position was read on the phone without signal), and no GPS or an unmapped place never blocks.
-        const regionTarget = regionTargetFor(input.progress_type);
+        // Akun Uji Coba (Cak Ed, 30 Nov 2026): Owner, Admin OPS and HRD test orders from the office, so no region is checked for them.
+        const regionTarget = regionCheckExempt(actor.roleCodes, driver) ? null : regionTargetFor(input.progress_type);
         const regionCheck = regionTarget ? await checkRegion(tx, order, regionTarget, input.latitude !== undefined && input.longitude !== undefined ? { latitude: input.latitude, longitude: input.longitude } : null, 'PROGRESS', input.progress_type) : null;
         if (regionCheck?.result === 'BERBEDA' && !input.queued) {
           throw new AppError(422, 'REGION_MISMATCH', 'Posisi Anda masuk region ' + regionCheck.found.join(' / ') + ', bukan region order (' + regionCheck.order_regions.join(' / ') + '). Progress tidak bisa dilanjutkan.', { target: regionCheck.target, order_regions: regionCheck.order_regions, found: regionCheck.found });
@@ -1904,7 +1905,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
     /** Validasi Region button: the driver checks on the spot that the place lies in the order's region (Cak Ed, 30 Nov 2026). */
     async regionCheck(principal: Principal, orderId: string, input: { latitude: number; longitude: number }) {
-      const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      if (regionCheckExempt(actor.roleCodes, driver)) throw new AppError(422, 'REGION_CHECK_EXEMPT', 'Akun uji coba tidak perlu validasi region.');
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (TERMINAL.includes(order.status as never)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai.', { current_status: order.status });
