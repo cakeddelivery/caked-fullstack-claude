@@ -169,7 +169,7 @@ function askSimilarOutlet(typed: string, candidates: SimilarOutlet[]): Promise<S
     const dialog = openDialog({
       title: 'Outlet Yang Sama?', variant: 'sheet', onClose: () => answer(null),
       body: [h('p', { class: 'ce-muted' }, 'Nama "' + typed + '" Mirip Dengan Outlet Di Master Data. Ketuk Outlet Yang Dimaksud:'), h('div', { class: 'ce-stack' }, ...choices)],
-      footer: button('Bukan, Simpan Sebagai Outlet Baru', { variant: 'secondary', icon: 'plus', full: true, onClick: () => answer('NEW') }),
+      footer: button('Bukan, Simpan Sebagai Cabang Baru', { variant: 'secondary', icon: 'plus', full: true, onClick: () => answer('NEW') }),
     });
   });
 }
@@ -396,7 +396,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           return data.map((row) => ({ label: row.name, data: extras.outlets.find((known) => known.id === row.id) ?? { id: row.id, name: row.name, address: '', region_name: null } }));
         },
         isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
-        foundText: 'Toko Ditemukan.', newText: 'Outlet Baru. Tulis Nama Outlet; Tanpa Nama Pakai Nama Produk + Lokasi, Contoh: Nasi Goreng Depan SD Babat.',
+        foundText: 'Toko Ditemukan.', newText: 'Outlet Baru. Format: Nama Brand - Desa/Cabang, Contoh: Geprekin - Sukomulyo. Tanpa Nama Pakai Nama Produk + Lokasi. Jangan Tulis Nomor HP Atau Perintah Pelanggan.',
         onMatch: (item) => {
           const stop = stopRef.current;
           if (!stop || !host.isConnected) return;
@@ -1075,6 +1075,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
               try {
                 const { data } = await post<Outlet>('driver/outlets/resolve', body, { timeoutMs: 15_000 });
                 stop.resolvedOutletId = data.id;
+                // The server cleans the name and marks a branch ("Brand - Desa"); the form shows what was saved.
+                if (data.name && data.name !== stop.outlet.value()) stop.outlet.input.value = data.name;
               } catch (error) {
                 // Poin 24 (Cak Ed, 22 Nov 2026): a name like an outlet already in the master asks whether it is the same outlet.
                 if (!(error instanceof ApiError) || error.code !== 'OUTLET_SIMILAR') throw error;
@@ -1084,6 +1086,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
                 if (picked === 'NEW') {
                   const { data } = await post<Outlet>('driver/outlets/resolve', { ...body, confirm_new: true }, { timeoutMs: 15_000 });
                   stop.resolvedOutletId = data.id;
+                  if (data.name && data.name !== stop.outlet.value()) stop.outlet.input.value = data.name;
                 } else {
                   stop.outlet.input.value = picked.name;
                   stop.resolvedOutletId = picked.id;

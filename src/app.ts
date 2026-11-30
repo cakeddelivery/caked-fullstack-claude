@@ -23,6 +23,7 @@ import { renderHtml } from './shared/share-meta.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCollectorRoutes } from './modules/catalog/collector.js';
 import { registerMerchantOutletRoutes } from './modules/catalog/merchant-outlets.js';
+import { registerOutletTidyRoutes } from './modules/catalog/outlet-tidy.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
 import { registerOperationRoutes } from './modules/operations/service.js';
@@ -340,6 +341,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerCatalogRoutes(app, resources.db, authenticate);
   registerCollectorRoutes(app, resources.db, storage, authenticate);
   registerMerchantOutletRoutes(app, resources.db, authenticate);
+  registerOutletTidyRoutes(app, resources.db, authenticate);
   registerImportRoutes(app, resources.db, storage, authenticate);
   registerInsightRoutes(app, resources.db, authenticate);
   registerDriverRiskRoutes(app, resources.db, authenticate);

@@ -2,6 +2,7 @@ import { normalizeWhatsapp } from '../shared/security.js';
 import { rawParseSchema, type OrderParser, type ParserContext, type RawParse } from './order-parser.js';
 import { localOrderDraft } from '../web/ui/order-draft-parser.js';
 import { findDraftWhatsapp } from '../web/ui/whatsapp.js';
+import { cleanOutletName } from '../web/ui/outlet-name.js';
 import { detectOrderService, filterServiceDraft } from '../web/ui/order-service-schema.js';
 
 /** Chat filler that follows a place name: a standalone "ya", or a payment or WhatsApp clause after it. */
@@ -122,7 +123,7 @@ export function createRuleParser(): OrderParser {
         recipient_whatsapp: explicit.recipient_whatsapp ? normalizeWhatsapp(explicit.recipient_whatsapp) : null,
         destination_region: region,
         destination_address: destinationAddress ?? labeledDestination ?? (!region && destinationMatch ? destinationMatch[1]!.trim() : null),
-        pickup_outlet_name: explicit.pickup_outlet_name ?? null,
+        pickup_outlet_name: explicit.pickup_outlet_name ? cleanOutletName(explicit.pickup_outlet_name).name || null : null,
         pickup_address: explicit.pickup_address ?? (explicit.pickup_outlet_name ? null : labeledPickup) ?? (pickupMatch ? pickupMatch[1]!.trim() : null),
         item_description: explicit.item_description ?? item_description,
         notes: explicit.notes ?? notes,
