@@ -22,6 +22,7 @@ import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } 
 import { suggestField } from './driver-order-form.js';
 import { openSetOutletDialog, searchMinutesLeft } from './driver-outlet-set.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
+import { pickRegionOnMap } from '../ui/region-quick.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
@@ -171,7 +172,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
    * Region berbeda (Cak Ed, 30 Nov 2026): not a block. The driver picks which region this place really is: the order's region, or the
    * region the position reads as. The step then carries on and the choice is kept for Admin. Without `carryOn` it only informs.
    */
-  function regionBlocked(order: Detail, target: Target, orderRegions: string[], found: string[], carryOn?: (choice: string) => Promise<void>): void {
+  function regionBlocked(order: Detail, target: Target, orderRegions: string[], found: string[], carryOn?: (choice: string, point?: { latitude: number; longitude: number }) => Promise<void>): void {
     const word = wordOf(target);
     const own = orderRegions.length ? orderRegions : [regionOf(order, target)].filter(Boolean);
     const options = [...own.map((name) => ({ name, note: 'Region Order' })), ...found.filter((name) => !own.includes(name)).map((name) => ({ name, note: 'Terbaca Dari Posisi Anda' }))];
@@ -181,6 +182,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-inline-notice ce-tone-warning', role: 'status' }, 'Posisi Anda Terbaca Di Region Lain.'),
       carryOn ? h('p', null, 'Pilih Region Yang Benar Untuk Lokasi ' + word + ' Ini:') : keyValues([['Region Order', own.join(' / ') || '—'], ['Posisi Anda', found.join(' / ') || '—']]),
       ...choices,
+      carryOn ? button('Pilih Di Peta', { variant: 'ghost', icon: 'route', full: true, onClick: () => {
+        dialog.close();
+        void pickRegionOnMap('Region ' + word + ' Di Peta').then((picked) => { if (picked) void carryOn(picked.region, picked.point); });
+      } }) : null,
       h('small', { class: 'ce-hint' }, carryOn ? 'Progress Lanjut Setelah Anda Memilih. Bila Memilih Region Posisi, Region Order Diganti Dan Ongkir Dihitung Ulang Otomatis.' : 'Saat Menekan Progress, Anda Akan Diminta Memilih Region Yang Benar.'),
     ], footer: [button(carryOn ? 'Batal' : 'Tutup', { variant: 'ghost', full: true, onClick: () => dialog.close() })] });
   }
@@ -209,12 +214,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     return card('Validasi Region', [row('ASAL'), row('TUJUAN'), h('small', { class: 'ce-hint' }, 'Tekan Saat Sudah Di Lokasi ' + wordOf(target) + '. Bila Lupa, Region Ikut Divalidasi Saat Menekan Progress. Region Berbeda Perlu Konfirmasi Anda.'), go]);
   }
 
-  async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails, regionChoice = ''): Promise<void> {
+  async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails, regionChoice = '', regionPoint?: { latitude: number; longitude: number }): Promise<void> {
     const position = await tryPosition();
     const body = {
       progress_type: next, expected_version: order.state_version,
       ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(photo ? { evidence_photo: photo } : {}),
-      ...(details ? { pickup_details: details } : {}), ...(regionChoice ? { region_choice: regionChoice } : {}),
+      ...(details ? { pickup_details: details } : {}), ...(regionChoice ? { region_choice: regionChoice } : {}), ...(regionChoice && regionPoint ? { region_point: { latitude: regionPoint.latitude, longitude: regionPoint.longitude } } : {}),
     };
     // A step behind another waiting step of this order asks the server for the then-current version just before it is sent.
     const label = order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code);
@@ -235,7 +240,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       if (!(error instanceof ApiError) || error.code !== 'REGION_MISMATCH') throw error;
       const info = (error.details ?? {}) as { target?: Target; order_regions?: string[]; found?: string[] };
       const target = info.target ?? (next === 'ARRIVED_PICKUP' || next === 'PICKED_UP' ? 'ASAL' : 'TUJUAN');
-      regionBlocked(order, target, info.order_regions ?? [], info.found ?? [], (choice) => submitProgress(order, next, photo, details, choice));
+      regionBlocked(order, target, info.order_regions ?? [], info.found ?? [], (choice, point) => submitProgress(order, next, photo, details, choice, point));
       return;
     }
     if (result !== 'sent') return;

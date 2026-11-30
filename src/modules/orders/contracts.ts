@@ -199,6 +199,8 @@ export const progressSchema = z
     queued: z.boolean().optional(),
     /** Validasi Region (Cak Ed, 30 Nov 2026): the position reads as another region, and the driver picks which region the place really is. */
     region_choice: z.string().trim().min(2).max(120).optional(),
+    /** The pin the driver placed on the map for that choice (Pilih Di Peta); the chosen region must lie at it. */
+    region_point: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict().optional(),
   })
   .strict()
   .superRefine((value, context) => {
