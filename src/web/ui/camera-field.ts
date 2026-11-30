@@ -51,7 +51,8 @@ export function cameraField(options: { label: string; hint: string; allowGallery
   // The camera opens by itself once the field is on screen (Owner, 6 Okt 2026); this button only appears when the browser refused it.
   const open = button('Coba Lagi', { icon: 'camera', variant: 'secondary', full: true, onClick: () => { void startCamera(); } });
   open.hidden = true;
-  const take = button('Ambil Foto', { icon: 'camera', variant: 'primary', full: true, onClick: () => {
+  // Dengan shutterOutside, Ambil Foto berdampingan dengan tombol aksi utama di footer: dibuat outline supaya tidak mirip tombol utama (Cak Ed, 30 Nov 2026).
+  const take = button('Ambil Foto', { icon: 'camera', variant: options.shutterOutside ? 'secondary' : 'primary', full: true, onClick: () => {
     if (!video.videoWidth) { toast('Kamera Belum Siap. Tunggu Sebentar.', 'info'); return; }
     showPhoto(frameToDataUrl(video));
   } });

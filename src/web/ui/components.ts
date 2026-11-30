@@ -148,7 +148,28 @@ export function openDialog(options: DialogOptions): DialogHandle {
     root.addEventListener('change', persistSoon);
     persist();
   }
+  attachScrollCue(root);
   return { root, close };
+}
+
+/**
+ * Popup yang panjang ke bawah (Cak Ed, 30 Nov 2026): selama isinya masih ada di bawah layar, muncul penanda "Geser Ke Bawah" dengan bayangan
+ * di tepi bawah, supaya driver tidak mengira popup hanya bagian atas. Hilang sendiri saat sudah sampai dasar atau bila isi muat satu layar.
+ */
+function attachScrollCue(root: HTMLDialogElement): void {
+  const body = root.querySelector<HTMLElement>(':scope > .ce-dialog-body');
+  if (!body) return;
+  const cue = h('button', { type: 'button', class: 'ce-scroll-cue-btn', 'aria-label': 'Geser Ke Bawah, Masih Ada Isi Di Bawah' }, icon('chevronDown', { size: 16 }), 'Geser Ke Bawah');
+  const wrap = h('div', { class: 'ce-scroll-cue', hidden: true, 'aria-live': 'polite' }, cue);
+  // Di luar area yang digeser dan tepat di atas tombol aksi bawah, supaya posisinya tetap walau isi punya ruang kosong di bawah.
+  const foot = root.querySelector<HTMLElement>(':scope > .ce-dialog-foot');
+  root.append(wrap);
+  const update = (): void => { wrap.style.bottom = (foot ? foot.offsetHeight : 0) + 'px'; const hide = body.scrollHeight - body.scrollTop - body.clientHeight <= 24; if (wrap.hidden !== hide) wrap.hidden = hide; };
+  cue.addEventListener('click', () => body.scrollBy({ top: Math.max(160, body.clientHeight * 0.7), behavior: 'smooth' }));
+  body.addEventListener('scroll', update, { passive: true });
+  if (typeof ResizeObserver !== 'undefined') { const watch = new ResizeObserver(update); watch.observe(body); for (const child of Array.from(body.children)) watch.observe(child); if (foot) watch.observe(foot); }
+  if (typeof MutationObserver !== 'undefined') new MutationObserver(update).observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  update();
 }
 
 export function confirmDialog(title: string, message: string, confirmLabel: string, destructive = false): Promise<boolean> {
