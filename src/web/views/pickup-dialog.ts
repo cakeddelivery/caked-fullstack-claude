@@ -207,6 +207,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
 
   // Bike and Car have no outlets: one parkir for the trip.
   const soloParking = hasPlaces ? null : parkingPicker(order.pickup.parking_amount ?? 0);
+  // Judul bagian sudah 'Parkir'; label kolom yang sama disembunyikan agar tidak tampil dua kali (redesain 30 Nov 2026).
+  soloParking?.root.querySelector(':scope > label')?.setAttribute('hidden', '');
 
   const pureSend = isSend && showSend && !mixedServices;
   const hasDetails = (!(isMarketplace || (isSend && !showSend)) || showSend) && !noRincian;

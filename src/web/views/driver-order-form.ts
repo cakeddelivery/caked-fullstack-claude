@@ -162,11 +162,13 @@ function askSimilarOutlet(typed: string, candidates: SimilarOutlet[]): Promise<S
   return new Promise((resolve) => {
     let answered = false;
     const answer = (value: SimilarOutlet | 'NEW' | null) => { if (answered) return; answered = true; dialog.close(); resolve(value); };
-    const choices = candidates.map((row) => button(row.name + (row.address && row.address !== '-' ? ' — ' + row.address : '') + ' (' + Math.round(row.similarity * 100) + '% Mirip)', { full: true, icon: 'check', onClick: () => answer(row) }));
+    const choices = candidates.map((row) => h('button', { type: 'button', class: 'ce-similar-choice', onClick: () => answer(row) },
+      h('span', { class: 'ce-similar-main' }, h('strong', null, row.name), h('small', { class: 'ce-hint' }, [row.address && row.address !== '-' ? row.address : '', row.region_name ?? ''].filter(Boolean).join(' · ') || 'Alamat Belum Ada')),
+      h('span', { class: 'ce-similar-score' }, Math.round(row.similarity * 100) + '% Mirip')));
     const dialog = openDialog({
       title: 'Outlet Yang Sama?', variant: 'sheet', onClose: () => answer(null),
-      body: [h('p', null, 'Nama "' + typed + '" Mirip Dengan Outlet Di Master Data. Apakah Yang Dimaksud Outlet Ini?'), h('div', { class: 'ce-stack' }, ...choices)],
-      footer: button('Bukan, Simpan Sebagai Outlet Baru', { variant: 'primary', icon: 'plus', full: true, onClick: () => answer('NEW') }),
+      body: [h('p', { class: 'ce-muted' }, 'Nama "' + typed + '" Mirip Dengan Outlet Di Master Data. Ketuk Outlet Yang Dimaksud:'), h('div', { class: 'ce-stack' }, ...choices)],
+      footer: button('Bukan, Simpan Sebagai Outlet Baru', { variant: 'secondary', icon: 'plus', full: true, onClick: () => answer('NEW') }),
     });
   });
 }
@@ -235,14 +237,17 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     if (!form.can_create) {
       // A popup over the page, closable with the X (or Ke Beranda), not a full page that traps the driver.
       mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Order Baru')));
-      // The driver switches ON here, centred in the popup; success reloads this form, closing without it goes to Beranda.
+      // Redesain 30 Nov 2026: penjelasan singkat dan satu tombol tindakan; pemeriksaan saldo minimal dan absen tetap dijalankan switchOnBid.
       let finished = false;
-      const toggle: HTMLButtonElement = h('button', { type: 'button', role: 'switch', class: 'ce-switch', 'aria-checked': 'false', 'aria-label': 'Status ON BID', onClick: () => {
-        void switchOnBid(toggle, () => { finished = true; dialog.close(); renderDriverOrderForm(host, app, navigate); });
-      } }, h('span', { class: 'ce-switch-knob' }));
-      const dialog = openDialog({ title: 'ON BID Diperlukan', body: h('div', { class: 'ce-stack ce-bid-popup' },
-        h('p', { class: 'ce-muted' }, 'Silahkan ON Dulu Sebelum Mengerjakan Order'),
-        h('div', { class: 'ce-bid-toggle' }, toggle)), onClose: () => { if (!finished) navigate('/beranda'); } });
+      const turnOn: HTMLButtonElement = button('Aktifkan ON BID', { variant: 'primary', icon: 'power', full: true, onClick: () => {
+        void switchOnBid(turnOn, () => { finished = true; dialog.close(); renderDriverOrderForm(host, app, navigate); });
+      } });
+      const dialog = openDialog({ title: 'ON BID Diperlukan', variant: 'sheet', body: h('div', { class: 'ce-stack ce-bid-popup' },
+        h('span', { class: 'ce-bid-icon' }, icon('radar', { size: 28 })),
+        h('p', { class: 'ce-bid-lead' }, 'Aktifkan ON BID Dulu Sebelum Membuat Order'),
+        h('p', { class: 'ce-muted' }, 'Saldo Minimal Dan Absen Masuk Diperiksa Otomatis Saat Anda Menekan Tombol Di Bawah.')),
+      footer: [turnOn, button('Nanti Saja', { variant: 'ghost', full: true, onClick: () => dialog.close() })],
+      onClose: () => { if (!finished) navigate('/beranda'); } });
       return;
     }
 
@@ -870,12 +875,12 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       if (send) {
         customerCardBody.replaceChildren(customerRole.root, otherName.root, otherPhone.root, customerPhone.root, f.customer_name.root, stopsHost, addStopButton);
         recipientCardBody.replaceChildren(mainRecipientHeading, recipientName.root, recipientPhone.root, destinationFields, mainCheck.block, recipientsHost, addRecipientButton);
-        formNode.insertBefore(destinationCard, serviceCard);
-        formNode.insertBefore(recipientCard, serviceCard);
+        formNode.insertBefore(destinationCard, purchaseCard);
+        formNode.insertBefore(recipientCard, purchaseCard);
       } else {
         customerCardBody.replaceChildren(customerPhone.root, f.customer_name.root, customerRole.root, recipientName.root, recipientPhone.root, otherName.root, otherPhone.root, ...(ride ? [] : [destinationFields]));
         pickupCardBody.replaceChildren(outletMode.root, anyHint, stopsHost, addStopButton);
-        if (ride) { destinationCardBody.append(destinationFields); formNode.insertBefore(pickupCard, serviceCard); formNode.insertBefore(destinationCard, serviceCard); }
+        if (ride) { destinationCardBody.append(destinationFields); formNode.insertBefore(pickupCard, purchaseCard); formNode.insertBefore(destinationCard, purchaseCard); }
         else { formNode.insertBefore(pickupCard, purchaseCard); formNode.insertBefore(destinationCard, pickupCard); }
       }
       pickupCard.hidden = send;
@@ -932,13 +937,16 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const pickupCardBody = pickupCard.querySelector('.ce-card-body')!;
     const serviceCard = card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]);
     const paymentCard = card('Pembayaran Ongkir', [deliveryFeePayer.root, f.payment_method.root, proofField]);
+    const notesCard = card('Catatan', [f.notes.root]);
+    for (const step of [serviceCard, customerCard, destinationCard, recipientCard, pickupCard, notesCard]) step.classList.add('ce-ostep');
     const formNode = h('form', { class: 'ce-form ce-order-form', novalidate: true },
       draftNotice, summary, parserCard,
-      customerCard, destinationCard, recipientCard,
+      // Redesain 30 Nov 2026: empat langkah bernomor dengan urutan yang sama untuk semua layanan: Layanan, Pelanggan, Alamat, Catatan.
       serviceCard,
+      customerCard, destinationCard, recipientCard,
       pickupCard,
       // Detail pembelian, pembayaran, dan catatan harus terlihat agar hasil parser dapat ditinjau dan dikirim.
-      purchaseCard, chargeCard, extrasFold, paymentCard, card('Catatan', [f.notes.root]),
+      purchaseCard, chargeCard, extrasFold, paymentCard, notesCard,
     );
     // Cak Ed, 22 Nov 2026 (poin 1): the first form only takes who, where and which service. Pembelian, charges, parking, payment and
     // the jumlah pesanan are filled later in the Pesanan Diambil popup and the order page; the fields stay so the parser and drafts still work.

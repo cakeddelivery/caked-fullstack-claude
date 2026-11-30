@@ -2443,3 +2443,127 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
   .ce-om-side { top: 0; bottom: auto; margin: 0; padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); box-shadow: none; }
 }
 @media (max-width: 899px) { .ce-om-summary-title { display: none; } .ce-om-summary { gap: var(--space-2); } .ce-om-summary .ce-kv { font-size: var(--text-small); } }
+
+/* ---- Marketplace: Food/Shop switch row, category chips, store page and product sheet ---- */
+.ce-mp-switchrow { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.ce-mp-switchrow .ce-mp-search { flex: 1; min-width: 0; margin-top: 0; height: 44px; padding: 0 var(--space-3); }
+.ce-mp-switch { flex: none; display: inline-flex; padding: 3px; border-radius: 14px; background: rgb(255 255 255 / 22%); }
+.ce-mp-switch-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; color: #fff; border: 0; border-radius: 11px; background: transparent; font-weight: 700; font-size: var(--text-small); }
+.ce-mp-switch-btn[aria-selected='true'] { color: var(--brand-primary); background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 14%); }
+.ce-mp-cat-strip { display: flex; gap: var(--space-2); overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.ce-mp-cat-strip::-webkit-scrollbar { display: none; }
+.ce-mp-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; color: var(--text-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); font-size: var(--text-small); font-weight: 600; white-space: nowrap; }
+.ce-mp-chip[aria-pressed='true'] { color: var(--brand-primary); border-color: #d9c7ef; background: var(--brand-primary-soft); }
+.ce-mp-pcard-media[data-accent] > svg { color: var(--ink-orange); }
+.ce-mp-pcard-media[data-accent='shop'] > svg { color: var(--ink-skin); }
+.ce-mp-pcard-media:has(> svg) { display: grid; place-items: center; background: var(--tint-orange); }
+.ce-mp-pcard-media[data-accent='shop']:has(> svg) { background: var(--tint-skin); }
+.ce-mp-pcard-sub { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.ce-mp-type { padding: 1px 8px; color: var(--ink-orange); border-radius: var(--radius-pill); background: var(--tint-orange); font-size: var(--text-caption); font-weight: 700; }
+.ce-mp-type.is-shop { color: var(--ink-skin); background: var(--tint-skin); }
+.ce-store-avatar > svg { color: var(--ink-orange); }
+.ce-store[data-accent='shop'] .ce-store-avatar > svg { color: var(--ink-skin); }
+.ce-mp .ce-store-avatar:has(> svg) { background: var(--tint-orange); }
+.ce-mp .ce-store[data-accent='shop'] .ce-store-avatar:has(> svg) { background: var(--tint-skin); }
+.ce-mp2-info { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.ce-mp2-addr { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-secondary); font-size: var(--text-small); }
+.ce-mp2-addr span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-mp2-closed { margin: 0; }
+.ce-mp2-tools { display: flex; align-items: center; gap: var(--space-2); }
+.ce-mp2-tools .ce-mp-search { flex: 1; min-width: 0; margin-top: 0; height: 44px; border: 1px solid var(--border-default); }
+.ce-mp2-tabs { position: sticky; top: 0; z-index: 5; margin: 0 calc(var(--space-4) * -1); padding: var(--space-2) var(--space-4); background: var(--surface-page, #f7f3fc); }
+.ce-mp2-section-title { display: flex; align-items: baseline; justify-content: space-between; margin: 0; font-size: var(--text-large); }
+.ce-mp2-section-title small { color: var(--text-tertiary); font-weight: 500; }
+.ce-mp2-list { display: grid; gap: var(--space-2); }
+.ce-mp2-card { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-2); border-radius: 16px; background: var(--surface-card); }
+.ce-mp2-card[role='button'] { cursor: pointer; }
+.ce-mp2-card.is-off { opacity: .6; }
+.ce-mp2-photo { position: relative; width: 84px; height: 84px; }
+.ce-mp2-photo .ce-product-photo { width: 84px; height: 84px; aspect-ratio: auto; border-radius: 12px; }
+.ce-mp2-badge { position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; color: #fff; border-radius: var(--radius-pill); background: var(--brand-primary); font-size: var(--text-caption); font-weight: 700; }
+.ce-mp2-text { gap: 3px; }
+.ce-mp2-text > strong:first-child { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ce-mp2-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-secondary); white-space: normal; }
+.ce-mp2-action { display: flex; align-items: center; justify-content: flex-end; }
+.ce-mp2-state { color: var(--text-tertiary); font-size: var(--text-small); font-weight: 700; }
+.ce-mp2-group { display: grid; gap: var(--space-2); }
+.ce-mp2-group h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; font-size: var(--text-body); }
+.ce-mp2-req { padding: 2px 8px; color: var(--brand-primary); border-radius: var(--radius-pill); background: var(--brand-primary-soft); font-size: var(--text-caption); font-weight: 700; }
+.ce-mp2-req.is-optional { color: var(--text-secondary); background: var(--surface-section); }
+.ce-mp2-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--space-2); }
+.ce-mp2-opt { display: grid; gap: 2px; justify-items: center; min-height: 52px; padding: 8px 10px; color: var(--text-primary); border: 1.5px solid var(--border-default); border-radius: 14px; background: var(--surface-card); font-weight: 600; text-align: center; }
+.ce-mp2-opt small { min-height: 1em; color: var(--text-secondary); font-weight: 500; }
+.ce-mp2-opt[aria-pressed='true'] { color: var(--brand-primary); border-color: var(--brand-primary); background: var(--brand-primary-soft); }
+.ce-mp2-opt:disabled, .ce-mp2-opt.is-soldout { color: var(--text-tertiary); background: var(--surface-section); text-decoration: line-through; cursor: not-allowed; }
+.ce-mp2-opt:disabled small { text-decoration: none; }
+.ce-mp2-rows { display: grid; gap: var(--space-2); }
+.ce-mp2-row { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: 0 var(--space-3); color: var(--text-primary); border: 1.5px solid var(--border-default); border-radius: 14px; background: var(--surface-card); text-align: left; }
+.ce-mp2-row[aria-checked='true'] { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
+.ce-mp2-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; color: #fff; border: 1.5px solid var(--border-default); border-radius: 6px; background: var(--surface-card); }
+.ce-mp2-mark.is-radio { border-radius: 50%; }
+.ce-mp2-row[aria-checked='true'] .ce-mp2-mark { border-color: var(--brand-primary); background: var(--brand-primary); }
+.ce-mp2-rowname { flex: 1; min-width: 0; font-weight: 600; }
+.ce-mp2-rowprice { color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
+/* Redesain form Order Baru driver dan popup (30 Nov 2026): empat langkah bernomor, popup dengan satu tindakan utama. */
+.ce-order-form { counter-reset: ce-step; }
+.ce-order-form > .ce-ostep:not([hidden]) { counter-increment: ce-step; }
+.ce-order-form > .ce-ostep:not([hidden]) > .ce-card-head h3 { display: flex; align-items: center; gap: 10px; }
+.ce-order-form > .ce-ostep:not([hidden]) > .ce-card-head h3::before { content: counter(ce-step); flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #6834a6; color: #fff; font-size: 13px; font-weight: 700; letter-spacing: 0; }
+.ce-order-form > .ce-ostep:not([hidden]) > .ce-card-head { padding-bottom: var(--space-1); }
+.ce-order-form > .ce-card:not(.ce-ostep) > .ce-card-head h3 { font-size: 15px; color: #70697f; }
+.ce-bid-popup { gap: var(--space-2); }
+.ce-bid-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: #efe9f8; color: #6834a6; }
+.ce-bid-lead { margin: 0; font-size: 17px; font-weight: 700; }
+.ce-card-section { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid #e7e3ed; border-radius: 14px; background: #fbfafd; }
+.ce-card-section > h3 { margin: 0; font-size: 15px; }
+.ce-similar-choice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; padding: var(--space-3); border: 1px solid #e7e3ed; border-radius: 14px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ce-similar-choice:active { border-color: #6834a6; background: #f5f0fb; }
+.ce-similar-main { display: grid; gap: 2px; min-width: 0; }
+.ce-similar-main small { overflow-wrap: anywhere; }
+.ce-similar-score { flex: none; padding: 3px 10px; border-radius: 999px; background: #efe9f8; color: #6834a6; font-size: 12px; font-weight: 700; }
+
+/* Penanda popup panjang (Cak Ed, 30 Nov 2026): bilah geser selalu terlihat, dan tombol "Geser Ke Bawah" muncul selama masih ada isi di bawah. */
+.ce-dialog-body { scrollbar-width: thin; scrollbar-color: #8f6fc0 #efe9f8; }
+.ce-dialog-body::-webkit-scrollbar { width: 8px; }
+.ce-dialog-body::-webkit-scrollbar-track { border-radius: 8px; background: #efe9f8; }
+.ce-dialog-body::-webkit-scrollbar-thumb { border-radius: 8px; background: #8f6fc0; }
+.ce-scroll-cue { position: absolute; z-index: 5; right: 0; bottom: 0; left: 0; height: 0; pointer-events: none; }
+.ce-scroll-cue::before { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: 56px; background: linear-gradient(to bottom, rgba(255,255,255,0), var(--surface-overlay, #fff) 90%); }
+.ce-scroll-cue-btn { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 0; border-radius: 999px; background: #6834a6; box-shadow: 0 4px 14px rgba(40,20,70,.28); color: #fff; font: inherit; font-size: 13px; font-weight: 700; white-space: nowrap; pointer-events: auto; cursor: pointer; }
+.ce-scroll-cue-btn .ce-icon, .ce-scroll-cue-btn svg { width: 16px; height: 16px; stroke: currentColor; }
+@media (prefers-reduced-motion: no-preference) { .ce-scroll-cue-btn svg { animation: ce-cue-bob 1.4s ease-in-out infinite; } }
+@keyframes ce-cue-bob { 0%, 100% { transform: translateY(-1px); } 50% { transform: translateY(2px); } }
+
+/* Pilihan (tab) di dalam form dan popup disamakan (Cak Ed, 30 Nov 2026): teks di tengah, tiap pilihan sama lebar, dan latar abu-abu mengikuti jumlah pilihan. 2 = 2 kolom, 3 = 3, 4 = satu baris, 5 = 3 lalu 2 melebar, 6 = 3x2, 7+ = 3 kolom. Filter halaman (Klasemen, Riwayat, dan sejenisnya) tetap geser samping. */
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; flex-wrap: initial; padding: 4px; overflow: visible; border-radius: 14px; background: #efeff4; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):not(:has(> :nth-child(2))) { grid-template-columns: minmax(0, 1fr); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(3)):not(:has(> :nth-child(4))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(4)):not(:has(> :nth-child(5))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(5)):not(:has(> :nth-child(6))) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(5)):not(:has(> :nth-child(6))) > .ce-tab { grid-column: span 2; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(5)):not(:has(> :nth-child(6))) > .ce-tab:nth-child(n+4) { grid-column: span 3; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(6)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg) > .ce-tab { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: #625c72; font-size: 13px; font-weight: 600; line-height: 1.25; text-align: center; white-space: normal; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg) > .ce-tab[aria-pressed='true'] { background: #fff; color: #6834a6; box-shadow: 0 1px 3px rgba(40, 20, 70, .16); }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg) > .ce-tab-input { background: #fff; color: #6834a6; }
+
+/* Dua tombol atau lebih di footer popup disamakan: HP bertumpuk lebar penuh, tinggi sama, jarak sama, tombol utama di paling bawah; kotak konfirmasi tengah sejajar dua kolom. */
+.ce-dialog-sheet .ce-dialog-foot, .ce-dialog-drawer .ce-dialog-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.ce-dialog-sheet .ce-dialog-foot > .ce-btn, .ce-dialog-drawer .ce-dialog-foot > .ce-btn { width: 100%; min-height: 48px; justify-content: center; }
+.ce-dialog-modal .ce-dialog-foot:has(> .ce-btn:nth-child(2)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ce-dialog-modal .ce-dialog-foot:has(> .ce-btn:nth-child(3)) { grid-template-columns: minmax(0, 1fr); }
+.ce-dialog-modal .ce-dialog-foot > .ce-btn { width: 100%; min-height: 48px; justify-content: center; }
+.ce-dialog-foot > small { text-align: center; }
+:is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(.ce-tabs-six):not(.ce-seg):has(> :nth-child(7)) > .ce-tab:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+/* Portal driver: desktop is forced to look exactly like the phone (Cak Ed, 30 Nov 2026). The page is a 480px column, and every dialog (sheet, modal, drawer, wide, photo) is capped to the same column, centered; the backdrop still covers the whole screen. */
+html.is-driver-portal .ce-dialog,
+html.is-driver-portal .ce-dialog-wide,
+html.is-driver-portal .ce-dialog-report,
+html.is-driver-portal .ce-dialog:has(.ce-photo-viewer, .ce-zoom) { width: min(100vw, 480px); max-width: 480px; }
+html.is-driver-portal .ce-dialog-sheet { inset: auto 0 0 0; margin: 0 auto; width: min(100%, 480px); }
+html.is-driver-portal .ce-dialog-drawer { inset: 0; margin: 0 auto; width: min(100%, 480px); max-width: 480px; height: 100%; border-radius: 0; }
+html.is-driver-portal .ce-dialog-drawer .ce-dialog-back { position: absolute; z-index: 1; top: max(var(--space-3), env(safe-area-inset-top)); left: var(--space-3); display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--border-default); border-radius: 50%; background: var(--surface-card); color: var(--text-primary); box-shadow: var(--shadow-overlay); }
+html.is-driver-portal .ce-dialog-drawer .ce-dialog-head { min-height: 68px; padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-4) 0 calc(var(--space-3) + 44px + var(--space-3)); }
+html.is-driver-portal .ce-dialog-drawer .ce-dialog-head .ce-btn { display: none; }
+html.is-driver-portal .ce-toasts { inset: auto max(var(--space-4), calc((100vw - 480px) / 2 + var(--space-4))) calc(var(--bottom-nav-height) + var(--space-4)); }
+html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(--space-4), calc((100vw - 480px) / 2 + var(--space-4))) auto; }
