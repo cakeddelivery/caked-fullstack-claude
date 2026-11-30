@@ -47,7 +47,7 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true, hidden: true });
   const preview = h('img', { class: 'ce-camera', alt: 'Foto Barang Di Atas Motor', hidden: true });
   const cameraNote = h('small', { class: 'ce-hint' }, 'Letakkan Barang Di Atas Motor Lalu Foto, Supaya Ukurannya Bisa Dibandingkan.');
-  const capture = button('Ambil Foto Barang', { icon: 'camera', variant: 'primary', full: true });
+  const capture = button('Ambil Foto Barang', { icon: 'camera', variant: 'secondary', full: true });
   const retake = button('Foto Ulang', { icon: 'refresh', full: true });
   retake.hidden = true;
 
