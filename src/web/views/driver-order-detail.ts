@@ -181,7 +181,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-inline-notice ce-tone-warning', role: 'status' }, 'Posisi Anda Terbaca Di Region Lain.'),
       carryOn ? h('p', null, 'Pilih Region Yang Benar Untuk Lokasi ' + word + ' Ini:') : keyValues([['Region Order', own.join(' / ') || '—'], ['Posisi Anda', found.join(' / ') || '—']]),
       ...choices,
-      h('small', { class: 'ce-hint' }, carryOn ? 'Progress Lanjut Setelah Anda Memilih. Pilihan Anda Tercatat Untuk Admin.' : 'Saat Menekan Progress, Anda Akan Diminta Memilih Region Yang Benar.'),
+      h('small', { class: 'ce-hint' }, carryOn ? 'Progress Lanjut Setelah Anda Memilih. Bila Memilih Region Posisi, Region Order Diganti Dan Ongkir Dihitung Ulang Otomatis.' : 'Saat Menekan Progress, Anda Akan Diminta Memilih Region Yang Benar.'),
     ], footer: [button(carryOn ? 'Batal' : 'Tutup', { variant: 'ghost', full: true, onClick: () => dialog.close() })] });
   }
   async function validateNow(order: Detail, target: Target): Promise<void> {

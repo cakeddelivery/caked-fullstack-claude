@@ -19,7 +19,7 @@ export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
   created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
 };
-type RegionCheckView = { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL'; chosen?: string; distance_m?: number };
+type RegionCheckView = { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL'; chosen?: string; distance_m?: number; repriced?: { from: string | null; to: string; delivery_fee_before: number; delivery_fee_after: number } };
 type Detail = Row & {
   region_checks?: Partial<Record<'ASAL' | 'TUJUAN', RegionCheckView>>;
   customer_whatsapp: string; pickup: { goods?: { count: number; unit: string }; address: string; region_name: string | null; additional?: ExtraPlace[]; outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
@@ -370,7 +370,7 @@ function regionCheckCard(data: Detail): HTMLElement | null {
     const check = saved[target];
     if (!check) return [];
     const label = check.result === 'SESUAI' ? 'Sesuai' : check.result === 'BERBEDA' ? 'Berbeda' : check.result === 'TIDAK_DI_PETA' ? 'Tidak Di Peta' : 'Belum Divalidasi';
-    return [[target === 'ASAL' ? 'Region Asal' : 'Region Tujuan', label + (check.found.length ? ' · Posisi ' + check.found.join(' / ') : '') + (check.chosen ? ' · Dipilih Driver: ' + check.chosen : '') + ' · ' + dateTime(check.at) + (check.via === 'TOMBOL' ? ' (Tombol)' : ' (Progress)')] as const];
+    return [[target === 'ASAL' ? 'Region Asal' : 'Region Tujuan', label + (check.found.length ? ' · Posisi ' + check.found.join(' / ') : '') + (check.chosen ? ' · Dipilih Driver: ' + check.chosen : '') + (check.repriced ? ' · Ongkir ' + rupiah(check.repriced.delivery_fee_before) + ' → ' + rupiah(check.repriced.delivery_fee_after) : '') + ' · ' + dateTime(check.at) + (check.via === 'TOMBOL' ? ' (Tombol)' : ' (Progress)')] as const];
   });
   return rows.length ? card('Validasi Region', keyValues(rows)) : null;
 }

@@ -599,6 +599,37 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    * Saves the order of the places, their regions and the Rute of each NO LAMKOT link, then re-prices the order. The driver may do it
    * until the order ends; Ops Admin also after it is completed, when the commission difference is settled on the driver's saldo.
    */
+  /**
+   * Validasi Region, driver memilih region posisi (Cak Ed, 30 Nov 2026): the place being reached takes the chosen region and the order is priced
+   * again through the Rute plan, like Ganti Alamat without a new address. Only a side with one current place is moved: the pickup now being
+   * visited, or a single destination. Returns the totals before and after, or null when nothing could be moved.
+   */
+  async function moveToChosenRegion(tx: Transaction, order: typeof orders.$inferSelect, target: 'ASAL' | 'TUJUAN', region: string, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string) {
+    type Place = { region_name?: string | null; additional?: Place[]; picked_stops?: number; route_plan?: RoutePlan; history?: unknown[] } & Record<string, unknown>;
+    const pickup = { ...(order.pickupSnapshot as Place) };
+    const destination = { ...(order.destinationSnapshot as Place) };
+    const holder = target === 'ASAL' ? pickup : destination;
+    const index = target === 'ASAL' ? Math.min(pickup.picked_stops ?? 0, (pickup.additional ?? []).length) : (destination.additional?.length ? -1 : 0);
+    if (index < 0) return null;
+    const place = index === 0 ? holder : holder.additional![index - 1]!;
+    const from = place.region_name ?? null;
+    const now = new Date();
+    const moved: Place = { ...place, region_name: region, history: [...(place.history ?? []), { region_name: from, reason: 'REGION_DIPILIH_DRIVER', at: now.toISOString(), by: by.type }] };
+    if (index === 0) Object.assign(holder, moved); else holder.additional = holder.additional!.map((item, at) => (at === index - 1 ? moved : item));
+    const plan = normalizePlan(pickup.route_plan, stopKeys(pickup as PlanPickup, destination as PlanDestination));
+    const changed = { ...order, pickupSnapshot: { ...pickup, route_plan: plan }, destinationSnapshot: destination };
+    const regions = { [(target === 'ASAL' ? 'P' : 'D') + index]: region };
+    // A region outside the Master Ongkir cannot be priced: the choice is then only recorded and the ongkir stays.
+    try { await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, regions, dry_run: true }, by, requestId, now); }
+    catch (error) { if (error instanceof AppError && error.code === 'REGION_NOT_PRICED') return null; throw error; }
+    await tx.update(orders).set({ pickupSnapshot: changed.pickupSnapshot, destinationSnapshot: destination, updatedAt: now }).where(eq(orders.id, order.id));
+    await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, regions }, by, requestId, now);
+    const [after] = await tx.select({ total: orders.totalAmount, fee: orders.deliveryFeeAmount }).from(orders).where(eq(orders.id, order.id));
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.region_chosen', fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now,
+      metadata: { target, place_index: index, from, to: region, delivery_fee_before: order.deliveryFeeAmount, delivery_fee_after: after?.fee ?? null, total_before: order.totalAmount, total_after: after?.total ?? null } });
+    return { from, to: region, delivery_fee_before: order.deliveryFeeAmount, delivery_fee_after: after?.fee ?? order.deliveryFeeAmount };
+  }
+
   async function saveRoutePlan(tx: Transaction, order: typeof orders.$inferSelect, input: RoutePlanInput, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date) {
     if (by.type === 'ADMIN') assertCorrectionWindow(order, now);
     const keys = stopKeys(order.pickupSnapshot as PlanPickup, order.destinationSnapshot as PlanDestination);
@@ -1811,7 +1842,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const uploadedPickupItemCheck = input.pickup_details?.item_check ? await uploadOrderImage(input.pickup_details.item_check.photo, 'item_check') : null;
       const uploadedPickupRain = input.pickup_details?.rain_photo ? await uploadOrderImage(input.pickup_details.rain_photo, 'rain_photo') : null;
       return db.transaction(async (tx) => {
-        const order = await ownOrder(tx, orderId, driver.id, true);
+        let order = await ownOrder(tx, orderId, driver.id, true);
         if (input.expected_version !== undefined && input.expected_version !== order.stateVersion) throw new AppError(409, 'ORDER_VERSION_CONFLICT', 'Order sudah berubah. Muat ulang lalu coba lagi.', { current_version: order.stateVersion });
         const expected = nextProgressFor(order);
         if (!expected || input.progress_type !== expected) {
@@ -1835,7 +1866,15 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // carries on and stays marked Berbeda for Admin.
         const choice = regionCheck?.result === 'BERBEDA' && input.region_choice
           ? [...regionCheck.order_regions, ...regionCheck.found].find((name) => regionKey(name) === regionKey(input.region_choice!)) : undefined;
-        if (regionCheck && choice) regionCheck.chosen = choice;
+        if (regionCheck && choice) {
+          regionCheck.chosen = choice;
+          // The driver says the place lies in the region read from the position: the place takes it and the ongkir is priced again at once.
+          // Admin only watches this (Cak Ed, 30 Nov 2026, 20.14 WIB); the change is in the order history and the audit.
+          if (!regionCheck.order_regions.some((name) => regionKey(name) === regionKey(choice))) {
+            const repriced = await moveToChosenRegion(tx, order, regionCheck.target, choice, { userId: actor.user.id, type: 'DRIVER' }, requestId);
+            if (repriced) { regionCheck.repriced = repriced; order = await ownOrder(tx, orderId, driver.id, true); }
+          }
+        }
         if (regionCheck?.result === 'BERBEDA' && !input.queued && !choice) {
           throw new AppError(422, 'REGION_MISMATCH', 'Posisi Anda masuk region ' + regionCheck.found.join(' / ') + ', bukan region order (' + regionCheck.order_regions.join(' / ') + '). Progress tidak bisa dilanjutkan.', { target: regionCheck.target, order_regions: regionCheck.order_regions, found: regionCheck.found });
         }

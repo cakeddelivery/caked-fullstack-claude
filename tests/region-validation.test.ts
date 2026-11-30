@@ -64,6 +64,7 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     await prepareDatabase(resources.db);
     areaId = await createArea(resources.db, 'RVL');
     await resources.db.insert(setupCharges).values({ areaId, regionName: home, regionKey: regionKey(home), tariffType: 'LAMKOT', amount: 10000 });
+    await resources.db.insert(setupCharges).values({ areaId, regionName: other, regionKey: regionKey(other), tariffType: 'LAMKOT', amount: 15000 });
     await resources.db.delete(regionBoundaries).where(inArray(regionBoundaries.regionKey, [regionKey(home), regionKey(other)]));
     for (const [name, lng] of [[home, 114.9], [other, 114.95]] as const) {
       await resources.db.insert(regionBoundaries).values({ areaId, regionKey: regionKey(name), regionName: name, geometry: square(lng), minLng: lng, minLat: -8.92, maxLng: lng + 0.02, maxLat: -8.90, status: 'ACTIVE', source: 'MANUAL', matchType: 'MANUAL', confidence: 100 });
@@ -161,7 +162,16 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     expect(refused.json().error.code).toBe('REGION_MISMATCH');
     const picked = await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: other });
     expect(picked.statusCode).toBe(200);
-    expect((await call('GET', '/driver/orders/' + id, token)).json().data.region_checks.ASAL).toMatchObject({ result: 'BERBEDA', chosen: other, found: [other] });
+    const detail = (await call('GET', '/driver/orders/' + id, token)).json().data;
+    expect(detail.region_checks.ASAL).toMatchObject({ result: 'BERBEDA', chosen: other, found: [other], repriced: { from: home, to: other } });
+    expect(detail.pickup.region_name).toBe(other);
+    expect(detail.status).toBe('ARRIVED_PICKUP');
+    // Picking the order's own region keeps it and its ongkir.
+    const keep = await newOrder();
+    expect((await call('POST', '/driver/orders/' + keep.id + '/progress', keep.token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: home })).statusCode).toBe(200);
+    const kept = (await call('GET', '/driver/orders/' + keep.id, keep.token)).json().data;
+    expect(kept.pickup.region_name).toBe(home);
+    expect(kept.region_checks.ASAL.repriced).toBeUndefined();
   });
 });
 
