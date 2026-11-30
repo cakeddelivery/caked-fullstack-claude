@@ -25,7 +25,9 @@ const MUTED = '#7a7390';
 const FONT = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
 const LOGO_URL = '/brand/logo-wide.png';
 const TONES: [string, string, string][] = [['#efe6fb', '#e1d2f6', 'rgb(81 21 155 / 38%)'], ['#fff1e3', '#ffdcb8', 'rgb(168 100 26 / 50%)'], ['#e6f5ee', '#cfe9dc', 'rgb(31 107 70 / 45%)']];
-const SCALE = 1.6;
+/** Canvas pixels per sheet unit. The PDF uses 1.25 (about 150 dpi on A4: sharp text, small file for old phones); the on-screen preview uses 0.6. */
+export const PDF_SCALE = 1.25;
+export const PREVIEW_SCALE = 0.6;
 
 const KIND_LABEL = { FOOD: 'Ed Food', SHOP: 'Ed Shop' } as const;
 
@@ -154,12 +156,12 @@ function drawChip(ctx: Ctx, text: string, x: number, y: number, fontSize: number
   return width;
 }
 
-function newSheet(width: number, height: number): { canvas: HTMLCanvasElement; ctx: Ctx } {
+function newSheet(width: number, height: number, scale: number): { canvas: HTMLCanvasElement; ctx: Ctx } {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(width * SCALE); canvas.height = Math.round(height * SCALE);
+  canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Peramban Tidak Mendukung Pembuatan Gambar.');
-  ctx.scale(SCALE, SCALE);
+  ctx.scale(scale, scale);
   return { canvas, ctx };
 }
 
@@ -178,7 +180,7 @@ function drawBand(ctx: Ctx, width: number, height: number, radius: number): void
 }
 
 export type CatalogOptions = {
-  merchant: CatalogMerchant; branch: Branch; items: Item[]; showPrice: boolean; showQr: boolean; url: string;
+  merchant: CatalogMerchant; branch: Branch; items: Item[]; showPrice: boolean; showQr: boolean; url: string; scale?: number;
 };
 
 /** The one-page A4 catalog. Returns the canvas and how many products did not fit (they are left out, never squeezed unreadably). */
@@ -189,7 +191,7 @@ export async function renderCatalog(options: CatalogOptions): Promise<{ canvas: 
   const shownItems = plan.groups.flatMap((entry) => entry.items);
   const [logoWide, logoStore, ...photos] = await Promise.all([loadImage(LOGO_URL), loadImage(merchant.logo_url ?? null), ...shownItems.map((item) => loadImage(item.photoUrl))]);
   const photoOf = new Map(shownItems.map((item, index) => [item.id, photos[index] ?? null]));
-  const { canvas, ctx } = newSheet(SHEET.width, SHEET.height);
+  const { canvas, ctx } = newSheet(SHEET.width, SHEET.height, options.scale ?? PDF_SCALE);
 
   ctx.fillStyle = '#fbf9ff'; ctx.fillRect(0, 0, SHEET.width, SHEET.height);
 
@@ -303,7 +305,7 @@ export async function renderQrPoster(merchant: CatalogMerchant, url: string): Pr
   await ensureFonts();
   const W = 1000, H = 1420;
   const [logoWide, logoStore] = await Promise.all([loadImage(LOGO_URL), loadImage(merchant.logo_url ?? null)]);
-  const { canvas, ctx } = newSheet(W, H);
+  const { canvas, ctx } = newSheet(W, H, PDF_SCALE);
   ctx.fillStyle = '#fbf9ff'; ctx.fillRect(0, 0, W, H);
   drawBand(ctx, W, 360, 70);
   if (logoWide) { const logoH = 84; ctx.drawImage(logoWide, (W - logoH * (logoWide.naturalWidth / logoWide.naturalHeight)) / 2, 44, logoH * (logoWide.naturalWidth / logoWide.naturalHeight), logoH); }
@@ -368,7 +370,7 @@ function saveBlob(blob: Blob, filename: string): void {
 const slugName = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'toko';
 
 function canvasPdf(canvas: HTMLCanvasElement, page: { width: number; height: number }, title: string): Blob {
-  const bytes = jpegToPdf(dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92)), canvas.width, canvas.height, page, title);
+  const bytes = jpegToPdf(dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.8)), canvas.width, canvas.height, page, title);
   return new Blob([bytes.slice().buffer], { type: 'application/pdf' });
 }
 
@@ -396,7 +398,7 @@ function draw(body: HTMLElement, merchant: CatalogMerchant, branches: Branch[], 
   const selected = new Set<string>();
   let showPrice = true, showQr = true;
   let busy = 0;
-  const preview = h('img', { class: 'ce-catalog-preview', alt: 'Pratinjau Katalog', style: 'width:100%;max-width:420px;margin:0 auto;display:block;border-radius:6px;box-shadow:0 6px 24px rgb(38 34 55 / 18%)' });
+  const preview = h('img', { class: 'ce-catalog-preview', alt: 'Pratinjau Katalog' });
   const note = h('p', { class: 'ce-hint', role: 'status' });
   const list = h('div', { class: 'ce-check-list' });
   const branchSelect = h('select', { class: 'ce-input', 'aria-label': 'Cabang' }, ...branches.map((entry) => h('option', { value: entry.id }, entry.name)));
@@ -404,7 +406,7 @@ function draw(body: HTMLElement, merchant: CatalogMerchant, branches: Branch[], 
   const chosen = (): Item[] => items.filter((item) => selected.has(item.id));
   const refresh = async (): Promise<void> => {
     const ticket = ++busy;
-    const result = await renderCatalog({ merchant, branch, items: chosen(), showPrice, showQr, url });
+    const result = await renderCatalog({ merchant, branch, items: chosen(), showPrice, showQr, url, scale: PREVIEW_SCALE });
     if (ticket !== busy) return;
     preview.src = result.canvas.toDataURL('image/jpeg', 0.8);
     note.textContent = result.cut > 0 ? result.cut + ' Produk Terakhir Tidak Muat Di 1 Halaman A4. Kurangi Pilihan Produk.' : 'Selalu 1 Halaman A4 · ' + result.shown + ' Produk.';
@@ -475,24 +477,26 @@ export function openCustomerCatalogDialog(merchant: CatalogMerchant, branch: Cat
       const items = await loadItems(branch.id, merchant.merchant_type);
       if (!items.length) { mount(body, errorState('Belum Ada Produk Yang Tersedia Untuk Dibuat Katalog.')); return; }
       const url = storeUrl(window.location.origin, merchant.slug);
-      const result = await renderCatalog({ merchant, branch, items, showPrice: true, showQr: true, url });
+      const result = await renderCatalog({ merchant, branch, items, showPrice: true, showQr: true, url, scale: PREVIEW_SCALE });
       const filename = 'katalog-' + slugName(merchant.name) + '.pdf';
-      const makePdf = (): Blob => canvasPdf(result.canvas, A4, 'Katalog ' + merchant.name);
-      const text = 'Menu ' + merchant.name + '. Lihat dan pesan di ' + url;
+      // The print-size sheet is drawn only when needed, so opening the dialog stays light on older phones.
+      const makePdf = async (): Promise<Blob> => canvasPdf((await renderCatalog({ merchant, branch, items, showPrice: true, showQr: true, url })).canvas, A4, 'Katalog ' + merchant.name);
+      const text = '*' + merchant.name + '*\nLihat menu dan pesan online lewat Cak Ed Delivery:\n' + url + '\n\nKatalog lengkap ada di file PDF terlampir.';
       const download = button('Download Katalog PDF', { variant: 'primary', icon: 'download', full: true });
-      download.addEventListener('click', () => { saveBlob(makePdf(), filename); toast('Katalog PDF Diunduh.', 'success'); });
+      download.addEventListener('click', () => { void withBusy(download, async () => { saveBlob(await makePdf(), filename); toast('Katalog PDF Diunduh.', 'success'); }, (error) => toast(error.message, 'error')).catch(() => toast('Gagal Membuat File.', 'error')); });
       const share = button('Bagikan Ke WhatsApp', { icon: 'whatsapp', full: true });
       share.addEventListener('click', () => {
-        void (async () => {
-          const file = new File([makePdf()], filename, { type: 'application/pdf' });
+        void withBusy(share, async () => {
+          const file = new File([await makePdf()], filename, { type: 'application/pdf' });
           try {
             if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Katalog ' + merchant.name, text }); return; }
           } catch (error) { if (error instanceof DOMException && error.name === 'AbortError') return; }
-          window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
-        })();
+          const linkText = '*' + merchant.name + '*\nLihat menu dan pesan online lewat Cak Ed Delivery:\n' + url;
+          window.open('https://wa.me/?text=' + encodeURIComponent(linkText), '_blank', 'noopener');
+        }, (error) => toast(error.message, 'error')).catch(() => toast('Gagal Membuat File.', 'error'));
       });
       mount(body,
-        h('img', { alt: 'Pratinjau Katalog', src: result.canvas.toDataURL('image/jpeg', 0.8), style: 'width:100%;max-width:420px;margin:0 auto;display:block;border-radius:6px;box-shadow:0 6px 24px rgb(38 34 55 / 18%)' }),
+        h('img', { class: 'ce-catalog-preview', alt: 'Pratinjau Katalog', src: result.canvas.toDataURL('image/jpeg', 0.8) }),
         result.cut > 0 ? h('small', { class: 'ce-hint' }, 'Katalog Memuat ' + result.shown + ' Dari ' + (result.shown + result.cut) + ' Produk Agar Tetap 1 Halaman.') : null,
         h('div', { class: 'ce-stack' }, download, share),
         h('small', { class: 'ce-hint' }, 'Berisi produk yang masih tersedia. Di WhatsApp Yang Tidak Bisa Melampirkan File, Yang Dibagikan Adalah Tautan Toko.'));

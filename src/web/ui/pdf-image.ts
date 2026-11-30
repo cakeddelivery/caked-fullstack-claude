@@ -23,7 +23,7 @@ export function jpegToPdf(jpeg: Uint8Array, pixelWidth: number, pixelHeight: num
   push('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n');
   begin(1); push('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
   begin(2); push('<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
-  begin(3); push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + n(page.width) + ' ' + n(page.height) + '] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n');
+  begin(3); push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + n(page.width) + ' ' + n(page.height) + '] /Resources << /ProcSet [/PDF /ImageC] /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n');
   begin(4);
   push('<< /Type /XObject /Subtype /Image /Width ' + pixelWidth + ' /Height ' + pixelHeight + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpeg.length + ' >>\nstream\n');
   push(jpeg);
