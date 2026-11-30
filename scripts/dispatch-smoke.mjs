@@ -72,7 +72,7 @@ try {
   const customer = await open({ width: 390, height: 844 });
   await customer.goto(base + order.portal_url);
   await customer.waitForSelector('.ce-searching', { timeout: 15_000 }).catch(() => fail('animasi Mencari Driver tidak muncul'));
-  if (!(await customer.evaluate(() => { const node = document.querySelector('.ce-searching-mascot'); return node && getComputedStyle(node).animationName === 'ce-searching-ride' && node.naturalWidth > 0; }))) fail('maskot tidak bergerak atau gambarnya tidak termuat');
+  if (!(await customer.evaluate(() => { const node = document.querySelector('.ce-searching-mascot'); return node && getComputedStyle(node).animationName.split(',').map((n) => n.trim()).includes('ce-searching-ride') && node.naturalWidth > 0; }))) fail('maskot tidak bergerak atau gambarnya tidak termuat');
   await shot(customer, '1-pelanggan-mencari-driver');
 
   where = 'driver';
