@@ -224,3 +224,24 @@ export function relationGeometry(element: OverpassElement): Geometry | null {
   const candidate: Geometry = polygons.length === 1 ? { type: 'Polygon', coordinates: polygons[0]! } : { type: 'MultiPolygon', coordinates: polygons };
   return isGeometry(candidate) ? candidate : null;
 }
+
+/** Metres from a point to the nearest edge of the geometry (0 when inside). Flat projection around the point: fine for a few km. */
+export function distanceToGeometryMeters(geometry: Geometry, lng: number, lat: number): number {
+  if (containsPoint(geometry, lng, lat)) return 0;
+  const mx = 111_320 * Math.cos((lat * Math.PI) / 180);
+  const my = 110_540;
+  let best = Infinity;
+  for (const polygon of polygonsOf(geometry)) {
+    for (const ring of polygon) {
+      for (let i = 1; i < ring.length; i += 1) {
+        const ax = (ring[i - 1]![0] - lng) * mx, ay = (ring[i - 1]![1] - lat) * my;
+        const bx = (ring[i]![0] - lng) * mx, by = (ring[i]![1] - lat) * my;
+        const dx = bx - ax, dy = by - ay;
+        const len = dx * dx + dy * dy;
+        const t = len === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len));
+        best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+      }
+    }
+  }
+  return best;
+}

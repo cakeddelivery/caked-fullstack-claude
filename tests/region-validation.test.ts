@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { regionBoundaries, setupCharges } from '../src/db/schema.js';
@@ -64,6 +64,7 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     await prepareDatabase(resources.db);
     areaId = await createArea(resources.db, 'RVL');
     await resources.db.insert(setupCharges).values({ areaId, regionName: home, regionKey: regionKey(home), tariffType: 'LAMKOT', amount: 10000 });
+    await resources.db.insert(setupCharges).values({ areaId, regionName: other, regionKey: regionKey(other), tariffType: 'LAMKOT', amount: 15000 });
     await resources.db.delete(regionBoundaries).where(inArray(regionBoundaries.regionKey, [regionKey(home), regionKey(other)]));
     for (const [name, lng] of [[home, 114.9], [other, 114.95]] as const) {
       await resources.db.insert(regionBoundaries).values({ areaId, regionKey: regionKey(name), regionName: name, geometry: square(lng), minLng: lng, minLat: -8.92, maxLng: lng + 0.02, maxLat: -8.90, status: 'ACTIVE', source: 'MANUAL', matchType: 'MANUAL', confidence: 100 });
@@ -129,4 +130,48 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     const finance = await createActor(resources.db, 'FINANCE_ADMIN', 'rvl-finance');
     expect((await call('POST', '/admin/drivers/' + driverId + '/test-account', finance.token, { region_check_exempt: false, reason: 'Coba' })).statusCode).toBe(403);
   });
+
+  it('accepts a position just outside the order region, and never refuses when the order region is not on the map', async () => {
+    const near = await newOrder();
+    // 0.002 degrees (about 220 m) west of the home square, inside no region.
+    expect((await call('POST', '/driver/orders/' + near.id + '/progress', near.token, { progress_type: 'ARRIVED_PICKUP', latitude: -8.91, longitude: 114.898 })).statusCode).toBe(200);
+    expect((await call('GET', '/driver/orders/' + near.id, near.token)).json().data.region_checks.ASAL.result).toBe('TIDAK_DI_PETA');
+    // Inside the other square but 300 m from home: still accepted.
+    await resources.db.update(regionBoundaries).set({ geometry: square(114.9227), minLng: 114.9227, maxLng: 114.9427 }).where(eq(regionBoundaries.regionKey, regionKey(other)));
+    try {
+      const edge = await newOrder();
+      const res = await call('POST', '/driver/orders/' + edge.id + '/region-check', edge.token, { latitude: -8.91, longitude: 114.923 });
+      expect(res.json().data).toMatchObject({ result: 'SESUAI', found: [other] });
+    } finally {
+      await resources.db.update(regionBoundaries).set({ geometry: square(114.95), minLng: 114.95, maxLng: 114.97 }).where(eq(regionBoundaries.regionKey, regionKey(other)));
+    }
+    // The order's region has no boundary: a driver inside another region is not refused.
+    await resources.db.update(regionBoundaries).set({ status: 'PENDING' }).where(eq(regionBoundaries.regionKey, regionKey(home)));
+    try {
+      const unmapped = await newOrder();
+      expect((await call('POST', '/driver/orders/' + unmapped.id + '/progress', unmapped.token, { progress_type: 'ARRIVED_PICKUP', ...inOther })).statusCode).toBe(200);
+      expect((await call('GET', '/driver/orders/' + unmapped.id, unmapped.token)).json().data.region_checks.ASAL.result).toBe('TIDAK_DI_PETA');
+    } finally {
+      await resources.db.update(regionBoundaries).set({ status: 'ACTIVE' }).where(eq(regionBoundaries.regionKey, regionKey(home)));
+    }
+  });
+
+  it('lets the driver pick the region when the position reads as another one, and keeps the choice', async () => {
+    const { id, token } = await newOrder();
+    const refused = await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: 'Region Lain Sama Sekali' });
+    expect(refused.json().error.code).toBe('REGION_MISMATCH');
+    const picked = await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: other });
+    expect(picked.statusCode).toBe(200);
+    const detail = (await call('GET', '/driver/orders/' + id, token)).json().data;
+    expect(detail.region_checks.ASAL).toMatchObject({ result: 'BERBEDA', chosen: other, found: [other], repriced: { from: home, to: other } });
+    expect(detail.pickup.region_name).toBe(other);
+    expect(detail.status).toBe('ARRIVED_PICKUP');
+    // Picking the order's own region keeps it and its ongkir.
+    const keep = await newOrder();
+    expect((await call('POST', '/driver/orders/' + keep.id + '/progress', keep.token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: home })).statusCode).toBe(200);
+    const kept = (await call('GET', '/driver/orders/' + keep.id, keep.token)).json().data;
+    expect(kept.pickup.region_name).toBe(home);
+    expect(kept.region_checks.ASAL.repriced).toBeUndefined();
+  });
 });
+

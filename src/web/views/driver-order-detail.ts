@@ -167,13 +167,22 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   const regionOf = (order: Detail, target: Target): string => (target === 'ASAL' ? order.pickup.region_name : order.destination.region_name) ?? '';
   const checkText = (check: ServerCheck): string => check.result === 'SESUAI' ? 'Region ' + wordOf(check.target) + ' Sesuai: ' + check.found.join(' / ')
     : check.result === 'TIDAK_DI_PETA' ? 'Lokasi Ini Belum Ada Di Peta Region. Tetap Tercatat.' : 'Region ' + wordOf(check.target) + ' Belum Divalidasi.';
-  function regionBlocked(order: Detail, target: Target, orderRegions: string[], found: string[]): void {
+  /**
+   * Region berbeda (Cak Ed, 30 Nov 2026): not a block. The driver picks which region this place really is: the order's region, or the
+   * region the position reads as. The step then carries on and the choice is kept for Admin. Without `carryOn` it only informs.
+   */
+  function regionBlocked(order: Detail, target: Target, orderRegions: string[], found: string[], carryOn?: (choice: string) => Promise<void>): void {
     const word = wordOf(target);
-    const dialog = openDialog({ title: 'Region ' + word + ' Tidak Sesuai', variant: 'sheet', guard: false, body: [
-      h('div', { class: 'ce-inline-notice ce-tone-danger', role: 'alert' }, 'Progress Tidak Bisa Dilanjutkan.'),
-      keyValues([['Region Order', orderRegions.join(' / ') || regionOf(order, target) || '—'], ['Posisi Anda', found.join(' / ') || '—']]),
-      h('p', { class: 'ce-muted' }, 'Pastikan Anda Sudah Di Lokasi ' + word + ' Yang Benar Lalu Tekan Validasi Ulang. Bila Alamat Order Yang Salah, Ganti Alamat Dulu; Ongkir Dihitung Ulang Dari Region Baru.'),
-    ], footer: [button('Validasi Ulang', { variant: 'primary', icon: 'pin', full: true, onClick: () => { dialog.close(); void validateNow(order, target); } })] });
+    const own = orderRegions.length ? orderRegions : [regionOf(order, target)].filter(Boolean);
+    const options = [...own.map((name) => ({ name, note: 'Region Order' })), ...found.filter((name) => !own.includes(name)).map((name) => ({ name, note: 'Terbaca Dari Posisi Anda' }))];
+    const choices = carryOn ? options.map((option) => button(h('span', { class: 'ce-stack' }, h('strong', null, option.name), h('small', null, option.note)), {
+      variant: 'secondary', full: true, onClick: () => { dialog.close(); void carryOn(option.name); } })) : [];
+    const dialog = openDialog({ title: 'Region ' + word + ' Berbeda', variant: 'sheet', guard: false, body: [
+      h('div', { class: 'ce-inline-notice ce-tone-warning', role: 'status' }, 'Posisi Anda Terbaca Di Region Lain.'),
+      carryOn ? h('p', null, 'Pilih Region Yang Benar Untuk Lokasi ' + word + ' Ini:') : keyValues([['Region Order', own.join(' / ') || '—'], ['Posisi Anda', found.join(' / ') || '—']]),
+      ...choices,
+      h('small', { class: 'ce-hint' }, carryOn ? 'Progress Lanjut Setelah Anda Memilih. Bila Memilih Region Posisi, Region Order Diganti Dan Ongkir Dihitung Ulang Otomatis.' : 'Saat Menekan Progress, Anda Akan Diminta Memilih Region Yang Benar.'),
+    ], footer: [button(carryOn ? 'Batal' : 'Tutup', { variant: 'ghost', full: true, onClick: () => dialog.close() })] });
   }
   async function validateNow(order: Detail, target: Target): Promise<void> {
     const position = await readPosition().catch(() => null);
@@ -197,15 +206,15 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     };
     const done = saved[target]?.result === 'SESUAI';
     const go = button('Validasi Region ' + wordOf(target), { icon: 'pin', variant: done ? 'secondary' : 'primary', full: true, onClick: () => { void withBusy(go, () => validateNow(order, target)); } });
-    return card('Validasi Region', [row('ASAL'), row('TUJUAN'), h('small', { class: 'ce-hint' }, 'Tekan Saat Sudah Di Lokasi ' + wordOf(target) + '. Bila Lupa, Region Ikut Divalidasi Saat Menekan Progress. Region Berbeda = Progress Tidak Bisa Dilanjutkan.'), go]);
+    return card('Validasi Region', [row('ASAL'), row('TUJUAN'), h('small', { class: 'ce-hint' }, 'Tekan Saat Sudah Di Lokasi ' + wordOf(target) + '. Bila Lupa, Region Ikut Divalidasi Saat Menekan Progress. Region Berbeda Perlu Konfirmasi Anda.'), go]);
   }
 
-  async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails): Promise<void> {
+  async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails, regionChoice = ''): Promise<void> {
     const position = await tryPosition();
     const body = {
       progress_type: next, expected_version: order.state_version,
       ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(photo ? { evidence_photo: photo } : {}),
-      ...(details ? { pickup_details: details } : {}),
+      ...(details ? { pickup_details: details } : {}), ...(regionChoice ? { region_choice: regionChoice } : {}),
     };
     // A step behind another waiting step of this order asks the server for the then-current version just before it is sent.
     const label = order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code);
@@ -226,8 +235,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       if (!(error instanceof ApiError) || error.code !== 'REGION_MISMATCH') throw error;
       const info = (error.details ?? {}) as { target?: Target; order_regions?: string[]; found?: string[] };
       const target = info.target ?? (next === 'ARRIVED_PICKUP' || next === 'PICKED_UP' ? 'ASAL' : 'TUJUAN');
-      await load();
-      regionBlocked(order, target, info.order_regions ?? [], info.found ?? []);
+      regionBlocked(order, target, info.order_regions ?? [], info.found ?? [], (choice) => submitProgress(order, next, photo, details, choice));
       return;
     }
     if (result !== 'sent') return;
