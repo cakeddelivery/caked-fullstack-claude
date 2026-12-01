@@ -2,7 +2,8 @@ import { get } from './api.js';
 import { button, toast, type Field } from './components.js';
 import { h, mount } from './dom.js';
 import { attachRegionCombobox, type RegionOption } from './region-combobox.js';
-import { pickRegionOnMap } from './region-quick.js';
+import type { MapConfig } from './live-map.js';
+import { locationPicker, type LatLng } from './location-picker.js';
 
 /** Region of an outlet is one of the Master Data regions: the field searches that list as the Admin types (Owner, 25 Okt 2026). */
 export function withRegionList(region: Field): () => RegionOption[] {
@@ -40,13 +41,42 @@ export function outletPointTools(options: { outletId?: string | undefined; regio
     setValue(options.latitude, String(item.latitude)); setValue(options.longitude, String(item.longitude));
     if (options.region.value().trim()) say('Titik Terisi Dari Lokasi Driver.'); else void regionAt(item.latitude, item.longitude);
   };
+  // Pilih Di Peta opens inside the drawer itself (Cak Ed, 1 Des 2026): no popup over the form.
+  const mapBox = h('div', { class: 'ce-stack', hidden: true });
+  let built = false;
+  const buildMap = async (): Promise<void> => {
+    let config: MapConfig | null = null;
+    try { config = (await get<MapConfig | null>('public/map-config', { anonymous: true })).data; } catch { say('Peta Tidak Bisa Dimuat. Isi Latitude Dan Longitude Manual.'); return; }
+    let current: LatLng | null = null;
+    let found: { region: string | null } = { region: null };
+    let token = 0;
+    let timer = 0;
+    const note = h('small', { class: 'ce-hint', role: 'status' }, 'Geser Peta Sampai Pin Tepat Di Outlet.');
+    const use = button('Pakai Titik Ini', { variant: 'primary', icon: 'check', full: true, onClick: () => {
+      if (!current) return;
+      setValue(options.latitude, current.latitude.toFixed(6)); setValue(options.longitude, current.longitude.toFixed(6));
+      if (found.region) setValue(options.region, found.region);
+      say(found.region ? 'Titik Dan Region Terisi Dari Peta: ' + found.region : 'Titik Terisi Dari Peta. Pilih Region Dari Daftar.');
+      mapBox.hidden = true;
+    } });
+    use.disabled = true;
+    const show = async (at: LatLng): Promise<void> => {
+      const mine = ++token;
+      note.textContent = 'Mencari Region Di Titik Ini…';
+      try {
+        const { data } = await get<Located>('marketplace/locate?lat=' + at.latitude.toFixed(6) + '&lng=' + at.longitude.toFixed(6), { anonymous: true });
+        if (mine !== token) return;
+        found = { region: data.match === 'INSIDE' ? data.regions[0]!.region_name : null };
+        note.textContent = data.regions.length ? 'Region Di Titik Ini: ' + data.regions.map((item) => item.region_name).join(' / ') : 'Titik Ini Belum Ada Di Peta Region. Titik Tetap Bisa Dipakai.';
+      } catch { if (mine === token) { found = { region: null }; note.textContent = 'Region Belum Bisa Dibaca. Titik Tetap Bisa Dipakai.'; } }
+    };
+    const picker = locationPicker({ label: 'Titik Outlet', hint: 'Region Mengikuti Titik Pin.', styleUrl: config?.style_url ?? null, attribution: config?.attribution ?? null, simple: true,
+      onChange: (next) => { window.clearTimeout(timer); current = next; use.disabled = !next; if (next) timer = window.setTimeout(() => { void show(next); }, 400); } });
+    mount(mapBox, picker.root, note, use);
+  };
   const onMap = button('Pilih Di Peta', { size: 'sm', variant: 'secondary', icon: 'route', onClick: () => {
-    void pickRegionOnMap('Pilih Titik Outlet Di Peta').then((picked) => {
-      if (!picked) return;
-      setValue(options.latitude, picked.point.latitude.toFixed(6)); setValue(options.longitude, picked.point.longitude.toFixed(6));
-      setValue(options.region, picked.region);
-      say('Titik Dan Region Terisi Dari Peta: ' + picked.region);
-    });
+    mapBox.hidden = !mapBox.hidden;
+    if (!mapBox.hidden && !built) { built = true; void buildMap(); }
   } });
   if (options.outletId) {
     void get<Sighting[]>('admin/outlets/' + options.outletId + '/sightings').then(({ data }) => {
@@ -56,7 +86,7 @@ export function outletPointTools(options: { outletId?: string | undefined; regio
           { size: 'sm', variant: 'ghost', icon: 'pin', onClick: () => useDriverPoint(item) })));
     }, () => { toast('Saran Titik Driver Belum Bisa Dimuat.', 'info'); });
   }
-  return h('div', { class: 'ce-stack' }, h('div', { class: 'ce-outlet-actions' }, onMap), suggestions, status);
+  return h('div', { class: 'ce-stack' }, h('div', { class: 'ce-outlet-actions' }, onMap), mapBox, suggestions, status);
 }
 
 /** The tools as a form member (no value of its own), so they sit between the fields of formDialog. */
