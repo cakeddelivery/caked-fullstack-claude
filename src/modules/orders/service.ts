@@ -1784,7 +1784,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (order.status !== 'GOING_TO_PICKUP') throw new AppError(422, 'ORDER_INVALID_STATE', 'Tekan Mulai Mencari Outlet dulu sebelum menetapkan outlet.', { current_status: order.status });
         const [outlet] = await tx.select().from(outlets).where(and(eq(outlets.id, input.outlet_id), eq(outlets.areaId, order.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
         if (!outlet) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'outlet_id', code: 'invalid_enum_value' }]);
-        if (!uploaded && (outlet.latitude === null || outlet.longitude === null)) throw new AppError(400, 'VALIDATION_ERROR', 'Outlet baru wajib difoto tampak depan.', [{ field: 'photo', code: 'invalid_type' }]);
+        if (!uploaded && (outlet.latitude === null || outlet.longitude === null)) throw new AppError(400, 'VALIDATION_ERROR', 'Outlet ini belum punya titik. Foto tampak depan wajib diambil dari kamera.', [{ field: 'photo', code: 'invalid_type' }]);
         const region = outlet.regionName ?? input.region_name;
         if (!region) throw new AppError(400, 'VALIDATION_ERROR', 'Region outlet wajib diisi.', [{ field: 'region_name', code: 'too_small' }]);
         const tolerance = Math.min(input.accuracy_m ?? 0, OUTLET_SET_RADIUS_METERS);

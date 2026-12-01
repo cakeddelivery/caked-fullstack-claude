@@ -8,7 +8,7 @@ import { addressSuggestions } from '../ui/address-suggest.js';
 import { readPosition, type Position } from './attendance-dialog.js';
 import { suggestField } from './driver-order-form.js';
 
-type OutletHit = { id: string; name: string; address: string; region_name: string | null };
+type OutletHit = { id: string; name: string; address: string; region_name: string | null; latitude?: number | null; longitude?: number | null };
 type Similar = { id: string; name: string; address: string; region_name: string | null; similarity: number };
 
 /** Search limit of Outlet Menyusul (Cak Ed, 29 Nov 2026): the same 60 minutes the server alerts Admin OPS at. */
@@ -41,8 +41,8 @@ export async function openSetOutletDialog(order: { id: string; searchRegion: str
     },
     isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
     foundText: 'Outlet Ditemukan.', newText: 'Belum Ada Di Daftar. Pilih Outlet Baru Bila Memang Outlet Baru.',
-    onMatch: (item) => { picked = item.data; regionFor.hidden = Boolean(item.data.region_name); if (item.data.region_name) region.input.value = item.data.region_name; },
-    onCleared: () => { picked = null; },
+    onMatch: (item) => { picked = item.data; syncPhoto(); regionFor.hidden = Boolean(item.data.region_name); if (item.data.region_name) region.input.value = item.data.region_name; },
+    onCleared: () => { picked = null; syncPhoto(); },
   });
   const name = field({ name: 'new_name', label: 'Nama Outlet Baru', maxlength: 160, capitalize: true, hint: 'Tulis Nama Outlet. Tanpa Nama: Nama Produk + Lokasi, Contoh: Nasi Goreng Depan SD Babat.' });
   const address = addressSuggestions(field({ name: 'new_address', label: 'Alamat Outlet Baru', multiline: true, maxlength: 500, capitalize: true }));
@@ -57,9 +57,19 @@ export async function openSetOutletDialog(order: { id: string; searchRegion: str
     catch (error) { position = null; gps.textContent = error instanceof Error ? error.message : 'Lokasi Tidak Tersedia.'; }
   };
   void readGps();
-  const photo = cameraField({ label: 'Foto Tampak Depan Outlet', hint: 'Ambil Foto Langsung Dari Kamera Di Depan Outlet. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
+  const photo = cameraField({ label: 'Foto Tampak Depan Outlet', hint: 'Dibutuhkan Untuk Outlet Baru Atau Outlet Yang Belum Punya Titik. Ambil Foto Langsung Dari Kamera Di Depan Outlet. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
   photo.root.hidden = true;
-  mode.input.addEventListener('change', () => { const isNew = mode.value() === 'NEW'; photo.root.hidden = !isNew; if (isNew) photo.restart(); else { photo.stop(); if (photo.shutter) photo.shutter.hidden = true; } newBox.hidden = !isNew; listed.root.hidden = isNew; regionFor.hidden = !isNew && Boolean(picked?.region_name); });
+  // The photo is asked for a new outlet, and for a listed outlet that has no point yet (the server needs one of the two to place it).
+  const needsPhoto = (): boolean => mode.value() === 'NEW' || Boolean(picked && (picked.latitude === null || picked.latitude === undefined || picked.longitude === null || picked.longitude === undefined));
+  let photoOn = false;
+  function syncPhoto(): void {
+    const want = needsPhoto();
+    photo.root.hidden = !want;
+    if (want && !photoOn) photo.restart();
+    if (!want && photoOn) { photo.stop(); if (photo.shutter) photo.shutter.hidden = true; }
+    photoOn = want;
+  }
+  mode.input.addEventListener('change', () => { const isNew = mode.value() === 'NEW'; syncPhoto(); newBox.hidden = !isNew; listed.root.hidden = isNew; regionFor.hidden = !isNew && Boolean(picked?.region_name); });
   const save = button('Simpan Outlet', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
     title: 'Tetapkan Outlet', variant: 'sheet', onClose: () => photo.stop(),
@@ -92,8 +102,8 @@ export async function openSetOutletDialog(order: { id: string; searchRegion: str
     if (isNew && address.value().trim().length < 5) { address.setError('Isi Alamat Outlet, Minimal 5 Karakter.'); return; }
     if (!isNew && !picked) { listed.setError('Pilih Outlet Dari Daftar.'); return; }
     if (!region.root.closest('[hidden]') && region.value().trim().length < 2 && (isNew || !picked?.region_name)) { region.setError('Isi Region Outlet.'); return; }
-    const image = isNew ? photo.value() : null;
-    if (isNew && !image) { toast('Ambil Foto Tampak Depan Outlet Dari Kamera.', 'error'); return; }
+    const image = needsPhoto() ? photo.value() : null;
+    if (needsPhoto() && !image) { toast('Ambil Foto Tampak Depan Outlet Dari Kamera.', 'error'); return; }
     void withBusy(save, async () => {
       if (!position) await readGps();
       if (!position) { toast('Lokasi Belum Terbaca. Aktifkan GPS Lalu Coba Lagi.', 'error'); return; }
