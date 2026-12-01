@@ -37,7 +37,7 @@ describe('Ed Send item size charge (Owner tiers, 28 Sep 2026)', () => {
     expect(computeItemSize([], { length_cm: 200, width_cm: 200, height_cm: 200, weight_kg: 200 }).charge).toBe(0);
   });
 
-  describe('a side of 150 cm or more (Owner, 23-24 Nov 2026)', () => {
+  describe('a side that reaches the SIDE table (Owner, 23 Nov - 1 Dec 2026)', () => {
     const withSide: SizeTier[] = [...tiers, { kind: 'SIDE', minValue: 150, maxValue: 200, amount: 25000 }, { kind: 'SIDE', minValue: 200, maxValue: 300, amount: 50000 }];
     const box = (length_cm: number, width_cm: number, height_cm: number, weight_kg = 1) => computeItemSize(withSide, { length_cm, width_cm, height_cm, weight_kg });
 
@@ -64,6 +64,14 @@ describe('Ed Send item size charge (Owner tiers, 28 Sep 2026)', () => {
 
     it('keeps the old rules until the SIDE table is filled', () => {
       expect(() => computeItemSize(tiers, { length_cm: 150, width_cm: 100, height_cm: 100, weight_kg: 1 })).toThrow(/melebihi batas/);
+    });
+
+    it('starts at the lowest "from" of the SIDE table, so 121 cm works too (Owner, 1 Dec 2026)', () => {
+      const from121: SizeTier[] = [...tiers, { kind: 'SIDE', minValue: 121, maxValue: 300, amount: 5000 }];
+      // 150 x 30 x 20 cm, 5 kg: volumetric 15 kg is Rp5.000 (10-20), side 150 cm is Rp5.000.
+      expect(computeItemSize(from121, { length_cm: 150, width_cm: 30, height_cm: 20, weight_kg: 5 })).toMatchObject({ charge: 5000, side_charge: 5000, basis: 'SIDE' });
+      expect(computeItemSize(from121, { length_cm: 121, width_cm: 5, height_cm: 5, weight_kg: 1 })).toMatchObject({ charge: 5000, side_charge: 5000 });
+      expect(computeItemSize(from121, { length_cm: 120, width_cm: 5, height_cm: 5, weight_kg: 1 })).toMatchObject({ charge: 0, side_charge: 0, basis: 'NONE' });
     });
   });
 });
