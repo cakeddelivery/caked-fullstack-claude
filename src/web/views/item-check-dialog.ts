@@ -9,7 +9,6 @@ export type ItemCheck = { photo: string; size_class: SizeClass; length_cm: numbe
 export type ItemSizeHint = { volumetric_kg: number; dimension_charge: number; weight_charge: number; side_charge: number; charge: number; basis: 'DIMENSION' | 'WEIGHT' | 'SIDE' | 'NONE'; longest_side_cm: number; error: string | null };
 
 const VOLUMETRIC_DIVISOR = 6000;
-const SIDE_THRESHOLD_CM = 150;
 const SIZE_CLASSES: { value: SizeClass; label: string; hint: string }[] = [
   { value: 'KECIL', label: 'Kecil', hint: 'Muat Di Pangkuan Atau Jok Depan, Lebih Kecil Dari Separuh Jok Belakang Motor.' },
   { value: 'SEDANG', label: 'Sedang', hint: 'Memenuhi Jok Belakang Motor, Masih Aman Diikat Tanpa Menutupi Lampu.' },
@@ -29,7 +28,8 @@ export function itemSizeHint(tiers: readonly SizeTier[], values: { length_cm: nu
     return { amount: tier?.amount ?? 0, error: null };
   };
   const longest = Math.max(values.length_cm, values.width_cm, values.height_cm);
-  const sideApplies = longest >= SIDE_THRESHOLD_CM && tiers.some((tier) => tier.kind === 'SIDE');
+  const sideFrom = Math.min(...tiers.filter((tier) => tier.kind === 'SIDE').map((tier) => tier.min_value));
+  const sideApplies = longest >= sideFrom;
   const side = sideApplies ? find('SIDE', longest) : { amount: 0, error: null };
   const dimension = find('DIMENSION', volumetric, sideApplies);
   const weight = find('WEIGHT', values.weight_kg);
@@ -81,11 +81,11 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
     if (!complete) { mount(result, flat ? 'Isi Berat Untuk Melihat Charge.' : 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
     const hint = itemSizeHint(options.tiers, values);
     result.className = 'ce-inline-notice' + (hint.error ? ' ce-inline-notice-danger' : '');
-    const sideShown = hint.longest_side_cm >= SIDE_THRESHOLD_CM && options.tiers.some((tier) => tier.kind === 'SIDE');
+    const sideShown = hint.side_charge > 0 || hint.basis === 'SIDE' || options.tiers.some((tier) => tier.kind === 'SIDE' && hint.longest_side_cm >= tier.min_value);
     mount(result, hint.error ?? [
       flat ? null : h('div', null, 'Dimensi: ' + values.length_cm + '×' + values.width_cm + '×' + values.height_cm + ' ÷ 6000 = ' + hint.volumetric_kg + ' kg → ' + rupiah(hint.dimension_charge)),
       h('div', null, 'Berat: ' + values.weight_kg + ' kg → ' + rupiah(hint.weight_charge)),
-      sideShown ? h('div', null, 'Sisi Terpanjang ' + hint.longest_side_cm + ' Cm (≥ ' + SIDE_THRESHOLD_CM + ' Cm) → ' + rupiah(hint.side_charge)) : null,
+      sideShown ? h('div', null, 'Sisi Terpanjang ' + hint.longest_side_cm + ' Cm → ' + rupiah(hint.side_charge)) : null,
       h('strong', null, 'Charge Berlaku (Yang Terbesar): ' + rupiah(hint.charge) + (hint.basis === 'NONE' ? '' : hint.basis === 'SIDE' ? ' · Dari Panjang Sisi' : hint.basis === 'DIMENSION' ? ' · Dari Dimensi' : ' · Dari Berat')),
     ]);
     save.disabled = Boolean(hint.error) || !photo || !sizeClass;

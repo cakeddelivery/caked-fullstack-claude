@@ -4,8 +4,6 @@ import { itemSizeTiers } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 
 export const VOLUMETRIC_DIVISOR = 6000;
-/** Owner, 23 Nov 2026: once any side (length, width or height) reaches this, the SIDE table replaces the dimension and weight charge. */
-export const SIDE_THRESHOLD_CM = 150;
 export type SizeTier = { kind: 'DIMENSION' | 'WEIGHT' | 'SIDE'; minValue: number; maxValue: number; amount: number };
 export type ItemSizeInput = { length_cm: number; width_cm: number; height_cm: number; weight_kg: number };
 export type ItemSizeResult = { volumetric_kg: number; dimension_charge: number; weight_charge: number; side_charge: number; charge: number; basis: 'DIMENSION' | 'WEIGHT' | 'SIDE' | 'NONE'; longest_side_cm: number };
@@ -31,10 +29,12 @@ function chargeFor(tiers: readonly SizeTier[], kind: SizeTier['kind'], value: nu
 export function computeItemSize(tiers: readonly SizeTier[], input: ItemSizeInput): ItemSizeResult {
   const longest = Math.max(input.length_cm, input.width_cm, input.height_cm);
   const volumetric = round2((input.length_cm * input.width_cm * input.height_cm) / VOLUMETRIC_DIVISOR);
-  // Owner, 24 Nov 2026: the old dimension and weight rules stay. A side of 150 cm or more adds the SIDE table (longest side in cm -> amount)
+  // Owner, 24 Nov 2026: the old dimension and weight rules stay. A side that reaches the SIDE table adds the SIDE table (longest side in cm -> amount)
   // and the largest of the three charges applies. Such a long item can exceed the volumetric ceiling, so only then the dimension charge
   // takes the top tier instead of refusing the order; the weight limit and the SIDE ceiling still refuse. Until the SIDE table is filled nothing changes.
-  const sideApplies = longest >= SIDE_THRESHOLD_CM && tiers.some((tier) => tier.kind === 'SIDE');
+  // The threshold is the lowest 'from' of the SIDE table (Owner, 1 Dec 2026: 121 cm), so the Owner sets it in Master Data instead of the code.
+  const sideFrom = Math.min(...tiers.filter((tier) => tier.kind === 'SIDE').map((tier) => tier.minValue));
+  const sideApplies = longest >= sideFrom;
   const side = sideApplies ? chargeFor(tiers, 'SIDE', longest, 'Sisi terpanjang (' + longest + ' cm)') : 0;
   const dimension = chargeFor(tiers, 'DIMENSION', volumetric, 'Berat volumetrik (' + volumetric + ' kg)', sideApplies);
   const weight = chargeFor(tiers, 'WEIGHT', input.weight_kg, 'Berat barang (' + input.weight_kg + ' kg)');

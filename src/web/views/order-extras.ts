@@ -30,7 +30,7 @@ export function itemCheckCard(check: ItemCheckView | null | undefined, title = '
   return card(title, h('div', { class: 'ce-stack' }, photo, keyValues([
     ['Ukuran Dibanding Motor', check.size_class.charAt(0) + check.size_class.slice(1).toLowerCase()],
     ['Dimensi', check.length_cm + ' × ' + check.width_cm + ' × ' + check.height_cm + ' cm (' + check.volumetric_kg + ' kg Volumetrik)'],
-    ['Berat', check.weight_kg + ' kg'], ['Charge Ukuran/Berat', rupiah(check.charge_amount) + (Math.max(check.length_cm, check.width_cm, check.height_cm) >= 150 ? ' (Sisi ≥ 150 Cm Ikut Dihitung)' : '')],
+    ['Berat', check.weight_kg + ' kg'], ['Charge Ukuran/Berat', rupiah(check.charge_amount)],
   ])));
 }
 
