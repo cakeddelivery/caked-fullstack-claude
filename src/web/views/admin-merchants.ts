@@ -6,6 +6,7 @@ import { icon } from '../ui/icons.js';
 import { openStoreCatalogDialog } from '../ui/store-catalog.js';
 import { halfHourOptions } from '../ui/time-options.js';
 import { merchantApplicationsTab } from './admin-merchant-applications.js';
+import { outletPointField, withRegionList } from '../ui/outlet-point-tools.js';
 import { deleteOutlet, mergeOutlet, openOutletTidy } from './outlet-tidy.js';
 
 type ClaimStatus = 'UNCLAIMED' | 'CLAIM_PENDING' | 'CLAIMED' | 'INACTIVE';
@@ -27,17 +28,20 @@ const FAMILY: Record<string, string> = { FOOD: 'Ed Food', SHOP: 'Ed Shop' };
 function editOutlet(outlet: MerchantOutlet, onSaved: () => void): void {
   const name = field({ name: 'name', label: 'Nama Outlet', required: true, maxlength: 120, value: outlet.name, capitalize: true, hint: 'Format: Nama Brand - Desa/Cabang.' });
   const address = field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, value: outlet.address, capitalize: true });
-  const region = field({ name: 'region_name', label: 'Region', maxlength: 120, value: outlet.region_name ?? '', capitalize: true });
+  const region = field({ name: 'region_name', label: 'Region', maxlength: 120, value: outlet.region_name ?? '', capitalize: true, hint: 'Pilih Dari Daftar Region Master Ongkir.', placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar' });
+  withRegionList(region);
+  const latitude = field({ name: 'latitude', label: 'Latitude', type: 'number', value: outlet.latitude === null ? '' : String(outlet.latitude) });
+  const longitude = field({ name: 'longitude', label: 'Longitude', type: 'number', value: outlet.longitude === null ? '' : String(outlet.longitude) });
   const open = field({ name: 'open_time', label: 'Jam Buka (WIB)', options: halfHourOptions(outlet.open_time ?? ''), placeholder: 'Belum Diisi', value: outlet.open_time ?? '', hint: 'Pilih Jam Dan Menit (Per 30 Menit). Kosongkan Kedua Jam Bila Belum Diketahui.' });
   const close = field({ name: 'close_time', label: 'Jam Tutup (WIB)', options: halfHourOptions(outlet.close_time ?? ''), placeholder: 'Belum Diisi', value: outlet.close_time ?? '', hint: 'Pilih Jam Dan Menit; 24:00 Untuk Tengah Malam.' });
   const wa = field({ name: 'whatsapp_number', label: 'WhatsApp Outlet (Menerima Pesanan Driver)', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.whatsapp_number ?? '' });
   const owner = field({ name: 'owner_whatsapp', label: 'WhatsApp Penanggung Jawab / Pemilik', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.owner_whatsapp ?? '' });
   const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: outlet.status });
   formDialog({
-    title: 'Ubah ' + outlet.name, fields: [name, address, region, open, close, wa, owner, status], submitLabel: 'Simpan', successMessage: 'Data Outlet Disimpan.', variant: 'drawer',
+    title: 'Ubah ' + outlet.name, fields: [name, address, region, outletPointField({ outletId: outlet.id, region, latitude, longitude }), latitude, longitude, open, close, wa, owner, status], submitLabel: 'Simpan', successMessage: 'Data Outlet Disimpan.', variant: 'drawer',
     onSubmit: async () => {
       const hours = open.value().trim() || close.value().trim() ? { open_time: open.value().trim(), close_time: close.value().trim() } : { open_time: null, close_time: null };
-      await patch('admin/outlets/' + outlet.id, { name: name.value().trim(), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), ...hours, whatsapp_number: wa.value().trim() || null, owner_whatsapp: owner.value().trim() || null, status: status.value() });
+      await patch('admin/outlets/' + outlet.id, { name: name.value().trim(), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), ...(latitude.value().trim() && longitude.value().trim() ? { latitude: Number(latitude.value()), longitude: Number(longitude.value()) } : {}), ...hours, whatsapp_number: wa.value().trim() || null, owner_whatsapp: owner.value().trim() || null, status: status.value() });
       onSaved();
     },
   });

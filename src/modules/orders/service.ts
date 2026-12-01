@@ -1932,7 +1932,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (regionCheck) await keepRegionCheck(tx, order.id, regionCheck);
         // Titik dan region outlet dari order yang berjalan (Cak Ed, 30 Nov 2026): the position pressed at the pickup fills an outlet that has none yet.
         if ((input.progress_type === 'ARRIVED_PICKUP' || input.progress_type === 'PICKED_UP') && input.latitude !== undefined && input.longitude !== undefined && !input.queued) {
-          await learnOutletPosition(tx, order.pickupSnapshot, { latitude: input.latitude, longitude: input.longitude, accuracy_m: input.accuracy_m }, { userId: actor.user.id, driverId: driver.id });
+          await learnOutletPosition(tx, order.pickupSnapshot, { latitude: input.latitude, longitude: input.longitude, accuracy_m: input.accuracy_m }, { userId: actor.user.id, driverId: driver.id }, order.id);
         }
         await pushOrderProgress(tx, order, input.progress_type);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.progressed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: input.progress_type } });
