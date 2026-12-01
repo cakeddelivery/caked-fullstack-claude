@@ -5,10 +5,11 @@ import { badge, button, countLabel, dataTable, emptyState, errorState, field, fo
 import { h, mount, type Child } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
-import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
+import { findRegion } from '../ui/region-combobox.js';
 import type { HubSection } from './admin-hub.js';
 import { merchantApplicationsTab } from './admin-merchant-applications.js';
 import { pageParam, pager } from '../ui/pager.js';
+import { outletPointField, withRegionList } from '../ui/outlet-point-tools.js';
 import { deleteOutlet, mergeOutlet, openOutletTidy } from './outlet-tidy.js';
 
 type Area = { id: string; name: string; status: string };
@@ -47,14 +48,6 @@ const activeBadge = (active: boolean): HTMLElement => badge(active ? 'Aktif' : '
 
 // ---- Outlets ----------------------------------------------------------------------------------
 
-/** Region ongkir is always one of the Master Data regions: the field searches that list as the Admin types (Owner, 25 Okt 2026). */
-function withRegionList(region: Field): () => RegionOption[] {
-  let options: RegionOption[] = [];
-  attachRegionCombobox(region, () => options);
-  void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { options = data; }, () => undefined);
-  return () => options;
-}
-
 async function openOutlet(outlet: Outlet | null, onSaved: () => void): Promise<void> {
   const areas = (await get<Area[]>('admin/areas')).data.filter((area) => area.status === 'ACTIVE');
   const area = withValue(field({ name: 'area_id', label: 'Area', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) }), outlet?.area_id ?? areas[0]?.id ?? '');
@@ -67,7 +60,8 @@ async function openOutlet(outlet: Outlet | null, onSaved: () => void): Promise<v
   const longitude = field({ name: 'longitude', label: 'Longitude', type: 'number', value: outlet?.longitude === null || outlet?.longitude === undefined ? '' : String(outlet.longitude) });
   const maps = field({ name: 'maps_url', label: 'Link Google Maps', type: 'url', maxlength: 500, value: outlet?.maps_url ?? '' });
   const status = withValue(field({ name: 'status', label: 'Status', options: STATUS_OPTIONS }), outlet?.status ?? 'ACTIVE');
-  const fields = outlet ? [name, family, address, region, latitude, longitude, maps, status] : [area, name, family, address, region, latitude, longitude, maps];
+  const tools = outletPointField({ outletId: outlet?.id, region, latitude, longitude });
+  const fields = outlet ? [name, family, address, region, tools, latitude, longitude, maps, status] : [area, name, family, address, region, tools, latitude, longitude, maps];
   drawerForm({
     title: outlet ? 'Ubah Outlet' : 'Tambah Outlet', fields, submitLabel: 'Simpan', successMessage: 'Outlet Disimpan.',
     onSubmit: async () => {

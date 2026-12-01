@@ -108,4 +108,20 @@ describe.skipIf(!databaseUrl)('Rapikan outlet dobel: nama, cabang, gabung, hapus
     [row] = await resources.db.select().from(outlets).where(eq(outlets.id, outlet!.id));
     expect(Number(row!.latitude)).toBeCloseTo(-7.1, 3);
   });
+
+  it('lokasi driver saat tiba tersimpan sebagai saran titik (sekali per order) dan tidak muncul di riwayat', async () => {
+    const [outlet] = await resources.db.insert(outlets).values({ areaId, name: 'Outlet Saran Tidy', nameNormalized: 'outlet saran tidy', address: '-', latitude: '-7.100000', longitude: '112.400000' }).returning();
+    const actor = { userId: (await createActor(resources.db, 'OPS_ADMIN', 'Pelapor Saran')).userId, driverId: null };
+    const pickup = { outlet_id: outlet!.id, region_name: 'Made' };
+    await learnOutletPosition(resources.db, pickup, { latitude: -7.1002, longitude: 112.4003, accuracy_m: 15 }, actor, 'order-a');
+    await learnOutletPosition(resources.db, pickup, { latitude: -7.1002, longitude: 112.4003, accuracy_m: 15 }, actor, 'order-a');
+    await learnOutletPosition(resources.db, pickup, { latitude: -7.5, longitude: 112.9, accuracy_m: 90 }, actor, 'order-b');
+    const list = await call('GET', '/admin/outlets/' + outlet!.id + '/sightings', ops.token);
+    expect(list.statusCode).toBe(200);
+    expect(list.json().data).toHaveLength(1);
+    expect(list.json().data[0]).toMatchObject({ latitude: -7.1002, accuracy_m: 15 });
+    expect((await call('GET', '/admin/outlets/' + outlet!.id + '/sightings', finance.token)).statusCode).toBe(403);
+    const history = await call('GET', '/admin/outlets/' + outlet!.id + '/changes', ops.token);
+    expect((history.json().data as { after: { source?: string } }[]).some((row) => row.after.source === 'DRIVER_SIGHTING')).toBe(false);
+  });
 });

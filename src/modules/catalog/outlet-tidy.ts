@@ -69,6 +69,14 @@ export function createOutletTidyService(db: Database) {
       return { groups: multi.map((group) => group.map(view)), pasted: pasted.map(view) };
     },
 
+    /** Where drivers stood when they pressed Tiba at this outlet, newest first: the suggested point for Admin's form. */
+    async sightings(principal: Principal, outletId: string) {
+      await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const rows = await db.select({ after: outletChanges.after, at: outletChanges.createdAt }).from(outletChanges)
+        .where(and(eq(outletChanges.outletId, outletId), sql`${outletChanges.after}->>'source' = 'DRIVER_SIGHTING'`)).orderBy(sql`${outletChanges.createdAt} desc`).limit(5);
+      return rows.map((row) => { const after = row.after as { latitude: number; longitude: number; accuracy_m: number | null; order_id: string }; return { latitude: after.latitude, longitude: after.longitude, accuracy_m: after.accuracy_m, order_id: after.order_id, at: row.at }; });
+    },
+
     async remove(principal: Principal, outletId: string, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'catalog.manage');
@@ -130,7 +138,7 @@ export function createOutletTidyService(db: Database) {
  * or region already in the master is never overwritten here; Admin changes those by hand.
  */
 export const OUTLET_LEARN_MAX_ACCURACY_M = 50;
-export async function learnOutletPosition(store: Store, pickup: unknown, point: { latitude: number; longitude: number; accuracy_m?: number | undefined } | null, driver: { userId: string; driverId: string }): Promise<void> {
+export async function learnOutletPosition(store: Store, pickup: unknown, point: { latitude: number; longitude: number; accuracy_m?: number | undefined } | null, driver: { userId: string; driverId: string | null }, orderId?: string): Promise<void> {
   const place = pickup as { outlet_id?: string | null; region_name?: string | null; additional?: unknown[] } | null;
   if (!place?.outlet_id || (place.additional?.length ?? 0) > 0) return;
   const [outlet] = await store.select().from(outlets).where(and(eq(outlets.id, place.outlet_id), isNull(outlets.deletedAt)));
@@ -140,6 +148,11 @@ export async function learnOutletPosition(store: Store, pickup: unknown, point: 
     ...(outlet.latitude === null && goodPoint ? { latitude: goodPoint.latitude.toFixed(6), longitude: goodPoint.longitude.toFixed(6) } : {}),
     ...(!outlet.regionName && place.region_name ? { regionName: place.region_name } : {}),
   };
+  // Saran titik (Cak Ed, 1 Des 2026): every accurate arrival is kept once per order, so Admin sees where drivers really stood and can take that point for the outlet.
+  if (goodPoint && orderId) {
+    const [seen] = await store.select({ id: outletChanges.id }).from(outletChanges).where(and(eq(outletChanges.outletId, outlet.id), sql`${outletChanges.after}->>'source' = 'DRIVER_SIGHTING'`, sql`${outletChanges.after}->>'order_id' = ${orderId}`)).limit(1);
+    if (!seen) await store.insert(outletChanges).values({ outletId: outlet.id, actorUserId: driver.userId, actorDriverId: driver.driverId, action: 'UPDATED', before: null, after: { source: 'DRIVER_SIGHTING', order_id: orderId, latitude: goodPoint.latitude, longitude: goodPoint.longitude, accuracy_m: goodPoint.accuracy_m ?? null } });
+  }
   if (!Object.keys(set).length) return;
   await store.update(outlets).set({ ...set, updatedAt: new Date() }).where(eq(outlets.id, outlet.id));
   await store.insert(outletChanges).values({ outletId: outlet.id, actorUserId: driver.userId, actorDriverId: driver.driverId, action: 'UPDATED', before: { latitude: outlet.latitude, longitude: outlet.longitude, region_name: outlet.regionName }, after: { ...set, source: 'ORDER_GPS' } });
@@ -152,6 +165,7 @@ export function registerOutletTidyRoutes(app: FastifyInstance, db: Database, aut
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const id = (params: unknown): string => z.object({ outlet_id: z.string().uuid() }).parse(params).outlet_id;
   app.get('/api/v1/admin/outlet-duplicates', async (request) => envelope(request, await service.duplicates(await authenticate(request))));
+  app.get('/api/v1/admin/outlets/:outlet_id/sightings', async (request) => envelope(request, await service.sightings(await authenticate(request), id(request.params))));
   app.delete('/api/v1/admin/outlets/:outlet_id', async (request) => envelope(request, await service.remove(await authenticate(request), id(request.params), request.id)));
   app.post('/api/v1/admin/outlets/:outlet_id/merge', async (request) => envelope(request, await service.merge(await authenticate(request), id(request.params), mergeSchema.parse(request.body), request.id)));
 }

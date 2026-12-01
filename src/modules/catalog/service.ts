@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, asc, desc, eq, ilike, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { areas, drivers, outletChanges, outlets, products, users } from '../../db/schema.js';
@@ -79,7 +79,7 @@ export function createCatalogService(db: Database) {
       await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
       const rows = await db.select({ id: outletChanges.id, action: outletChanges.action, before: outletChanges.before, after: outletChanges.after, created_at: outletChanges.createdAt, actor_name: users.displayName, driver_code: drivers.driverCode })
         .from(outletChanges).leftJoin(users, eq(users.id, outletChanges.actorUserId)).leftJoin(drivers, eq(drivers.id, outletChanges.actorDriverId))
-        .where(eq(outletChanges.outletId, outletId)).orderBy(desc(outletChanges.createdAt)).limit(100);
+        .where(and(eq(outletChanges.outletId, outletId), sql`coalesce(${outletChanges.after}->>'source', '') <> 'DRIVER_SIGHTING'`)).orderBy(desc(outletChanges.createdAt)).limit(100);
       return rows;
     },
 
