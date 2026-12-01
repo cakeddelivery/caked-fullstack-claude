@@ -6,7 +6,8 @@ import { locationPicker, type LocationPickerField } from '../ui/location-picker.
 import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 import { brandHeader } from './login.js';
 import { portalLinkButton } from './portal-link.js';
-import { photoField, type PhotoField } from './register.js';
+import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
+import { dropPhoto, loadPhoto, photoField, REGISTER_DRAFT_TTL_MS, type PhotoField } from './register.js';
 
 const TYPES = [{ value: 'FOOD', label: 'Makanan Dan Minuman (Ed Food)' }, { value: 'SHOP', label: 'Toko Dan Belanja (Ed Shop)' }] as const;
 type Category = { id: string; name: string };
@@ -66,6 +67,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
 
   // Kategori follows the chosen type; the list comes from the master data Owner maintains.
   let category: Field | null = null;
+  let pendingCategory = '';
   const categoryHost = h('div', { class: 'ce-stack' });
   const renderCategories = (type: string): void => {
     category = null;
@@ -76,13 +78,14 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
       if (!data.length) { mount(categoryHost, h('p', { class: 'ce-muted' }, 'Belum Ada Kategori Untuk Jenis Usaha Ini. Hubungi Admin Cak Ed.')); return; }
       category = field({ name: 'category_id', label: 'Kategori Usaha', required: true, buttons: true, options: data.map((item) => ({ value: item.id, label: item.name })) });
       mount(categoryHost, category.root);
+      if (pendingCategory) { applyValues(category.root, { category_id: pendingCategory }); pendingCategory = ''; }
     }, () => { mount(categoryHost, h('p', { class: 'ce-inline-notice ce-inline-notice-danger' }, 'Kategori Belum Dapat Dimuat. Muat Ulang Halaman.')); });
   };
   text.merchant_type.input.addEventListener('change', () => { renderCategories(text.merchant_type.value()); loadMatches(); });
   renderCategories('');
 
-  const logo: PhotoField = photoField('logo', 'Logo Outlet', { required: true, hint: 'Logo Dipakai Sebagai Identitas Outlet Di Marketplace. JPG Atau PNG.' });
-  const front: PhotoField = photoField('front_photo', 'Foto Depan Outlet/Toko', { required: true, hint: 'Foto Depan Dipakai Sebagai Sampul Toko Di Marketplace Dan Membantu Driver Menemukan Tempatnya. JPG Atau PNG.' });
+  const logo: PhotoField = photoField('logo', 'Logo Outlet', { required: true, persist: 'merchant', hint: 'Logo Dipakai Sebagai Identitas Outlet Di Marketplace. JPG Atau PNG.' });
+  const front: PhotoField = photoField('front_photo', 'Foto Depan Outlet/Toko', { required: true, persist: 'merchant', hint: 'Foto Depan Dipakai Sebagai Sampul Toko Di Marketplace Dan Membantu Driver Menemukan Tempatnya. JPG Atau PNG.' });
 
   // The pin needs the map style from the server, so it appears once that answer arrives.
   const pinHost = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Memuat Peta…'));
@@ -113,6 +116,32 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     card('Persetujuan', [h('p', { class: 'ce-muted ce-consent-text' }, 'Data Yang Anda Kirim Hanya Dipakai Admin Cak Ed Untuk Memverifikasi Outlet. Setelah Disetujui, Anda Masuk Ke Portal Merchant Dengan Akun Google Memakai Email Di Atas.'), consent.root]),
     submit,
   );
+
+  // Draft (Owner, 1 Des 2026): typed fields, the claimed outlet and both photos (the map pin restarts at the phone's location) survive a refresh or closing the browser for 3 days; cleared on a successful submit.
+  const DRAFT_KEY = 'merchant-register';
+  let draftTimer = 0;
+  const persistDraft = (): void => {
+    window.clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(() => {
+      const values = collectValues(form);
+      if (category) values.category_id = category.value();
+      if (claimOutletId) values._claim = claimOutletId;
+      saveDraft(DRAFT_KEY, values, false, REGISTER_DRAFT_TTL_MS);
+    }, 300);
+  };
+  const saved = loadDraft(DRAFT_KEY);
+  if (saved) {
+    pendingCategory = saved.category_id ?? '';
+    const restored = applyValues(form, saved);
+    if (saved._claim) claimOutletId = saved._claim;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (restored) toast('Isian Sebelumnya Dipulihkan.', 'info');
+  }
+  for (const [key, item] of [['logo', logo], ['front_photo', front]] as const) void loadPhoto('merchant:' + key).then((url) => { if (url && item.value() === '') item.restore(url); });
+  form.addEventListener('input', persistDraft);
+  form.addEventListener('change', persistDraft);
+  categoryHost.addEventListener('click', persistDraft);
+  matchHost.addEventListener('click', persistDraft);
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -149,7 +178,10 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     const point = pin?.current() ?? null;
     if (point) { body.latitude = point.latitude; body.longitude = point.longitude; }
     void withBusy(submit, async () => {
-      await post('public/merchant-applications', body, { anonymous: true, idempotencyKey });
+      await post('public/merchant-applications', body, { anonymous: true, idempotencyKey, timeoutMs: 90_000 });
+      window.clearTimeout(draftTimer);
+      clearDraft(DRAFT_KEY);
+      void dropPhoto('merchant:logo'); void dropPhoto('merchant:front_photo');
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima Kasih. Tim Cak Ed Akan Memeriksa Data Outlet Anda.'),
         h('div', { class: 'ce-auth-body' },

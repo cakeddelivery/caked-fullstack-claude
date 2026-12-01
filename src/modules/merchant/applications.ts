@@ -188,7 +188,7 @@ export function registerMerchantApplicationRoutes(app: FastifyInstance, db: Data
     return reply.code(result.status).send(result.body ?? envelope(request, null));
   };
 
-  app.post('/api/v1/public/merchant-applications', { config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (request, reply) => {
+  app.post('/api/v1/public/merchant-applications', { bodyLimit: 2_000_000, config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (request, reply) => {
     const input = merchantApplicationSchema.parse(request.body);
     const result = await withIdempotency(db, { actorKey: 'public', path: '/public/merchant-applications', key: key(request), payload: safeHash(JSON.stringify(input)) }, async () => ({
       status: 201, body: envelope(request, await service.submit(input, request.id)),
