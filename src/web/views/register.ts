@@ -12,9 +12,10 @@ export type PhotoField = Field & { input: HTMLInputElement; restore(url: string)
 
 /**
  * Applicant drafts survive the phone killing the page while the camera app is open (common on iPhone/low-memory Android):
- * text goes to localStorage (existing 12h draft helper), compressed photos to IndexedDB (too big for localStorage).
+ * text goes to localStorage (draft helper, kept 3 days for registration forms, Owner 1 Des 2026), compressed photos to IndexedDB (too big for localStorage).
  */
 const DRAFT_KEY = 'driver-register';
+export const REGISTER_DRAFT_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 const PHOTO_DB = 'ce-register-photos';
 function photoStore<T>(run: (store: IDBObjectStore) => IDBRequest<T>, mode: IDBTransactionMode = 'readonly'): Promise<T | undefined> {
   return new Promise((resolve) => {
@@ -30,15 +31,15 @@ function photoStore<T>(run: (store: IDBObjectStore) => IDBRequest<T>, mode: IDBT
     } catch { resolve(undefined); }
   });
 }
-const savePhoto = (name: string, url: string): Promise<unknown> => photoStore((store) => store.put({ at: Date.now(), url }, name), 'readwrite');
-const dropPhoto = (name: string): Promise<unknown> => photoStore((store) => store.delete(name), 'readwrite');
-async function loadPhoto(name: string): Promise<string> {
+export const savePhoto = (name: string, url: string): Promise<unknown> => photoStore((store) => store.put({ at: Date.now(), url }, name), 'readwrite');
+export const dropPhoto = (name: string): Promise<unknown> => photoStore((store) => store.delete(name), 'readwrite');
+export async function loadPhoto(name: string): Promise<string> {
   const row = await photoStore((store) => store.get(name)) as { at: number; url: string } | undefined;
-  return row && Date.now() - row.at < 12 * 60 * 60 * 1000 ? row.url : '';
+  return row && Date.now() - row.at < REGISTER_DRAFT_TTL_MS ? row.url : '';
 }
 
 /** Photo input that compresses on the phone before upload and previews what will be sent. */
-export function photoField(name: string, label: string, options: { required?: boolean; hint: string; camera?: boolean; persist?: boolean }): PhotoField {
+export function photoField(name: string, label: string, options: { required?: boolean; hint: string; camera?: boolean; persist?: boolean | string }): PhotoField {
   let dataUrl = '';
   const id = 'f-' + name;
   const errorNode = h('small', { id: id + '-error', class: 'ce-field-error' });
@@ -51,7 +52,7 @@ export function photoField(name: string, label: string, options: { required?: bo
     errorNode.textContent = '';
     if (!file) return;
     void compressImage(file).then(
-      (result) => { dataUrl = result; preview.src = result; preview.hidden = false; if (options.persist) void savePhoto(name, result); },
+      (result) => { dataUrl = result; preview.src = result; preview.hidden = false; if (options.persist) void savePhoto(typeof options.persist === 'string' ? options.persist + ':' + name : name, result); },
       (error: unknown) => { input.value = ''; errorNode.textContent = error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.'; },
     );
   });
@@ -179,7 +180,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
 
   // Draft: restore what was typed (and the step) if the phone reloaded the page while the camera was open.
   let draftTimer = 0;
-  const persistDraft = (): void => { window.clearTimeout(draftTimer); draftTimer = window.setTimeout(() => saveDraft(DRAFT_KEY, { ...collectValues(form), _step: String(step) }), 300); };
+  const persistDraft = (): void => { window.clearTimeout(draftTimer); draftTimer = window.setTimeout(() => saveDraft(DRAFT_KEY, { ...collectValues(form), _step: String(step) }, false, REGISTER_DRAFT_TTL_MS), 300); };
   const savedDraft = loadDraft(DRAFT_KEY);
   if (savedDraft) {
     const restored = applyValues(form, savedDraft);

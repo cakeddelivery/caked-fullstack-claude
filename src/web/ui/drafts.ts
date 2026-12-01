@@ -6,14 +6,14 @@
 const PREFIX = 'ce-draft:';
 const TTL_MS = 12 * 60 * 60 * 1000;
 
-type Stored = { at: number; open: boolean; values: Record<string, string> };
+type Stored = { at: number; open: boolean; values: Record<string, string>; ttl?: number };
 
 function read(key: string): Stored | null {
   try {
     const raw = window.localStorage.getItem(PREFIX + key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Stored;
-    if (Date.now() - parsed.at > TTL_MS) { window.localStorage.removeItem(PREFIX + key); return null; }
+    if (Date.now() - parsed.at > (parsed.ttl ?? TTL_MS)) { window.localStorage.removeItem(PREFIX + key); return null; }
     return parsed;
   } catch { return null; }
 }
@@ -25,7 +25,8 @@ export function clearDraft(key: string): void {
   try { window.localStorage.removeItem(PREFIX + key); } catch { /* ignore */ }
 }
 export function loadDraft(key: string): Record<string, string> | null { return read(key)?.values ?? null; }
-export function saveDraft(key: string, values: Record<string, string>, open = false): void { write(key, { at: Date.now(), open, values }); }
+/** `ttlMs` overrides the 12-hour default (registration forms keep 3 days). */
+export function saveDraft(key: string, values: Record<string, string>, open = false, ttlMs?: number): void { write(key, { at: Date.now(), open, values, ...(ttlMs ? { ttl: ttlMs } : {}) }); }
 /** True when a dialog was still open the last time it saved, i.e. the page was reloaded or killed mid-edit. */
 export function wasOpen(key: string): boolean { return read(key)?.open === true; }
 
