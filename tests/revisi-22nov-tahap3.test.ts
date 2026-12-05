@@ -85,6 +85,49 @@ describe.skipIf(!databaseUrl)('Revisi 22 Nov tahap 3: Ganti Outlet', () => {
     expect((await call('POST', '/driver/orders/' + order.id + '/places/change', driver.token, { target: 'PICKUP', place_index: 0, reason: 'TUTUP', photo: tinyJpeg(45), remove: true })).statusCode).toBe(400);
   });
 
+  it('takes the new outlet from the master, bills the third outlet change Rp2.000 and gives the driver the words for the customer', async () => {
+    // Cak Ed, 1 Des 2026: two changes per order are free, the third and later cost Rp2.000 per place.
+    const listed = await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Soto Master Uji', address: 'Jl. Master 9', region_name: 'Lamongan Kota', service_code: 'ED_FOOD' });
+    expect(listed.statusCode, listed.body).toBe(200);
+    const master = listed.json().data as { id: string; service_family: string | null };
+    expect(master.service_family).toBe('FOOD');
+    // Outlets are classified by service: a Food outlet does not show under Shop, an unclassified one shows under both.
+    const foodHits = (await call('GET', '/driver/outlets?q=Soto%20Master&service=ED_FOOD', driver.token)).json().data as { id: string }[];
+    const shopHits = (await call('GET', '/driver/outlets?q=Soto%20Master&service=ED_SHOP', driver.token)).json().data as { id: string }[];
+    expect(foodHits.map((row) => row.id)).toContain(master.id);
+    expect(shopHits.map((row) => row.id)).not.toContain(master.id);
+
+    const order = await create();
+    const path = '/driver/orders/' + order.id + '/places/change';
+    const change = (index: number, extra: Record<string, unknown>) => call('POST', path, driver.token, { target: 'PICKUP', place_index: 0, reason: 'TUTUP', photo: tinyJpeg(60 + index), address: 'Jl. Uji ' + index, ...extra });
+    const first = await change(1, { outlet_id: master.id });
+    expect(first.statusCode, first.body).toBe(200);
+    const now = await detail(order.id);
+    // The master wins over what the app sent: name, address and region come from the outlet.
+    expect(now.pickup).toMatchObject({ outlet_name: 'Soto Master Uji', address: 'Jl. Master 9' });
+    const base = now.total_amount;
+    expect((await change(2, { outlet_name: 'Warung Tiga' })).statusCode).toBe(200);
+    const afterTwo = await detail(order.id) as unknown as { total_amount: number; outlet_changes: number; outlet_change_charge: number };
+    expect(afterTwo.outlet_changes).toBe(2);
+    expect(afterTwo.outlet_change_charge).toBe(0);
+    expect(afterTwo.total_amount).toBe(base);
+    expect((await change(3, { outlet_name: 'Warung Empat' })).statusCode).toBe(200);
+    const afterThree = await detail(order.id) as unknown as { total_amount: number; outlet_changes: number; outlet_change_charge: number };
+    expect(afterThree.outlet_changes).toBe(3);
+    expect(afterThree.outlet_change_charge).toBe(2000);
+    expect(afterThree.total_amount).toBe(base + 2000);
+    expect((await change(4, { outlet_name: 'Warung Lima' })).statusCode).toBe(200);
+    expect(((await detail(order.id) as unknown as { total_amount: number })).total_amount).toBe(base + 4000);
+
+    const contact = await call('GET', '/driver/orders/' + order.id + '/outlet-contact', driver.token);
+    expect(contact.statusCode, contact.body).toBe(200);
+    const words = contact.json().data as { whatsapp: string; text: string };
+    expect(words.text).toContain('Warung Lima');
+    expect(words.text).toContain('Rp2.000');
+    expect(words.text).toContain('Rp3.000');
+    expect(words.whatsapp).toMatch(/^\+?\d+$/);
+  });
+
   it('asks before saving an outlet whose name is 80% like one in the master, stamps the driver and logs every change', async () => {
     const first = await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Geprek Sai Babat', address: 'Jl. Raya Babat 1' });
     expect(first.statusCode, first.body).toBe(200);

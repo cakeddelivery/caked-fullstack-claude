@@ -155,6 +155,8 @@ export const placeChangeSchema = z.object({
   reason: z.enum([...OUTLET_CHANGE_REASONS, ...ADDRESS_CHANGE_REASONS]),
   photo,
   remove: z.boolean().optional(),
+  /** The outlet picked from the master (Cak Ed, 1 Des 2026): name, address and region then come from the master; without it the outlet is new. */
+  outlet_id: z.string().uuid().optional(),
   outlet_name: text(160).optional(),
   address: text(500, 5).optional(),
   region_name: text(120, 2).optional(),
