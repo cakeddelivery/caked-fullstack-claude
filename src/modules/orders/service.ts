@@ -339,15 +339,17 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (serviceCode !== 'ED_SEND') throw new AppError(422, 'ITEM_CHECK_NOT_ALLOWED', 'Validasi barang hanya untuk layanan Ed Send.');
     return computeItemSize(await loadItemSizeTiers(store), check);
   }
-  const sizeCharge = (size: ItemSizeResult | null): Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> => (size && size.charge > 0
-    ? { item_size_charge: size.charge, item_size_label: 'Charge ukuran/berat barang (' + (size.basis === 'SIDE' ? 'sisi terpanjang ' + size.longest_side_cm + ' cm' : size.basis === 'DIMENSION' ? 'volumetrik ' + size.volumetric_kg + ' kg' : 'berat aktual') + ')' }
+  type SizeInput = Pick<QuoteInput, 'item_size_charge' | 'item_size_label' | 'item_size_parts'>;
+  const sizeCharged = (size: ItemSizeResult | null): size is ItemSizeResult => Boolean(size && (size.charge > 0 || size.ratio_percent > 0));
+  const sizeCharge = (size: ItemSizeResult | null): SizeInput => (sizeCharged(size)
+    ? { item_size_charge: size.charge, item_size_parts: [{ amount: size.charge, ratio_percent: size.ratio_percent }], item_size_label: 'Charge ukuran/berat barang (' + (size.basis === 'SIDE' ? 'sisi terpanjang ' + size.longest_side_cm + ' cm' : size.basis === 'DIMENSION' ? 'volumetrik ' + size.volumetric_kg + ' kg' : 'berat aktual') + ')' }
     : {});
 
   /** Ed Send with several recipients: every recipient's Validasi Barang is charged, so the order carries the sum (Owner, 22 Okt 2026). */
-  const sizesCharge = (sizes: readonly (ItemSizeResult | null)[]): Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> => {
-    const charged = sizes.filter((size): size is ItemSizeResult => Boolean(size && size.charge > 0));
+  const sizesCharge = (sizes: readonly (ItemSizeResult | null)[]): SizeInput => {
+    const charged = sizes.filter(sizeCharged);
     if (charged.length <= 1) return sizeCharge(charged[0] ?? null);
-    return { item_size_charge: charged.reduce((sum, size) => sum + size.charge, 0), item_size_label: 'Charge ukuran/berat barang (' + charged.length + ' barang)' };
+    return { item_size_charge: charged.reduce((sum, size) => sum + size.charge, 0), item_size_parts: charged.map((size) => ({ amount: size.charge, ratio_percent: size.ratio_percent })), item_size_label: 'Charge ukuran/berat barang (' + charged.length + ' barang)' };
   };
 
   /** What the driver changes when the order reaches pickup (Owner, 5 Okt 2026). Everything is optional. */
@@ -415,7 +417,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const waitingMinutes = arrived ? Math.max(0, Math.floor((waitingEnd.getTime() - new Date(arrived.at).getTime()) / 60_000)) : 0;
 
     // A new Validasi Barang replaces the old one; without it the stored size charge stands.
-    let sizeInput: Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> = { item_size_charge: base.item_size_charge, item_size_label: base.item_size_label };
+    let sizeInput: SizeInput = { item_size_charge: base.item_size_charge, item_size_label: base.item_size_label, item_size_parts: base.item_size_parts };
     if (change.item_check && serviceCode !== 'ED_SEND') {
       // Ed Food and Ed Shop (Cak Ed, 23 Nov 2026): Validasi Barang is optional and only recorded, never charged.
       if (serviceCode !== 'ED_FOOD' && serviceCode !== 'ED_SHOP') throw new AppError(422, 'ITEM_CHECK_NOT_ALLOWED', 'Validasi barang hanya untuk layanan Ed Send, Ed Food, dan Ed Shop.');
@@ -430,9 +432,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const photoAssetId = await insertOrderImage(tx, uploadedItemCheck!, order.id, change.actorId);
       // A new Validasi Barang at pickup replaces the first recipient's; the other recipients keep theirs and their charge.
       await tx.delete(orderItemChecks).where(and(eq(orderItemChecks.orderId, order.id), eq(orderItemChecks.recipientIndex, 0)));
-      await tx.insert(orderItemChecks).values({ orderId: order.id, recipientIndex: 0, photoAssetId, sizeClass: change.item_check.size_class, lengthCm: String(change.item_check.length_cm), widthCm: String(change.item_check.width_cm), heightCm: String(change.item_check.height_cm), weightKg: String(change.item_check.weight_kg), volumetricKg: String(size.volumetric_kg), dimensionCharge: size.dimension_charge, weightCharge: size.weight_charge, chargeAmount: size.charge });
-      const stored = await tx.select({ charge: orderItemChecks.chargeAmount }).from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
-      if (stored.length > 1) sizeInput = { item_size_charge: stored.reduce((sum, row) => sum + row.charge, 0), item_size_label: 'Charge ukuran/berat barang (' + stored.length + ' barang)' };
+      await tx.insert(orderItemChecks).values({ orderId: order.id, recipientIndex: 0, photoAssetId, sizeClass: change.item_check.size_class, lengthCm: String(change.item_check.length_cm), widthCm: String(change.item_check.width_cm), heightCm: String(change.item_check.height_cm), weightKg: String(change.item_check.weight_kg), volumetricKg: String(size.volumetric_kg), dimensionCharge: size.dimension_charge, weightCharge: size.weight_charge, chargeAmount: size.charge, ratioPercent: String(size.ratio_percent) });
+      const stored = await tx.select({ charge: orderItemChecks.chargeAmount, ratio: orderItemChecks.ratioPercent }).from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
+      if (stored.length > 1) sizeInput = { item_size_charge: stored.reduce((sum, row) => sum + row.charge, 0), item_size_parts: stored.map((row) => ({ amount: row.charge, ratio_percent: Number(row.ratio) })), item_size_label: 'Charge ukuran/berat barang (' + stored.length + ' barang)' };
     }
 
     // Purchases per outlet: a pickup submission replaces them; otherwise the stored rows stand.
@@ -955,7 +957,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         loadItemSizeTiers(db),
       ]);
       const context = await loadPricingContext(db, driver.areaId, services[0]?.code ?? 'ED_SEND');
-      const sizeTiers = rawTiers.map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount }));
+      const sizeTiers = rawTiers.map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount, ratio_percent: tier.ratioPercent ?? 0 }));
       return {
         item_size_tiers: sizeTiers,
         services, regions, cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
@@ -1142,7 +1144,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           const checkSize = sizes[recipientIndex];
           if (!check || !checkSize) continue;
           const photoAssetId = await insertOrderImage(tx, uploadedItemChecks[recipientIndex]!, order!.id, actor.user.id);
-          await tx.insert(orderItemChecks).values({ orderId: order!.id, recipientIndex, photoAssetId, sizeClass: check.size_class, lengthCm: String(check.length_cm), widthCm: String(check.width_cm), heightCm: String(check.height_cm), weightKg: String(check.weight_kg), volumetricKg: String(checkSize.volumetric_kg), dimensionCharge: checkSize.dimension_charge, weightCharge: checkSize.weight_charge, chargeAmount: checkSize.charge });
+          await tx.insert(orderItemChecks).values({ orderId: order!.id, recipientIndex, photoAssetId, sizeClass: check.size_class, lengthCm: String(check.length_cm), widthCm: String(check.width_cm), heightCm: String(check.height_cm), weightKg: String(check.weight_kg), volumetricKg: String(checkSize.volumetric_kg), dimensionCharge: checkSize.dimension_charge, weightCharge: checkSize.weight_charge, chargeAmount: checkSize.charge, ratioPercent: String(checkSize.ratio_percent) });
         }
         const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...purchases.map((row) => ({ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Pembelian: ' + row.name, amount: row.amount })), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
