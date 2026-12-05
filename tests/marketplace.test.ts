@@ -9,7 +9,7 @@ import { merchantCategories, merchants, notificationOutbox, orders, rewardRules,
 import { regionKey } from '../src/modules/master/region.js';
 import { LOYALTY_CODE } from '../src/modules/rewards/service.js';
 import { jakartaDayOfWeek } from '../src/shared/time.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, customerTokenForOrder, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const DRIVER_PROGRESS_CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
 
@@ -385,9 +385,11 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     const afterComplete = await call('GET', '/public/orders/' + portalToken, null);
     expect(afterComplete.json().data.merchant.rating).toEqual({ can_rate: true, score: null, review: null });
 
-    const rate = await call('POST', '/public/orders/' + portalToken + '/rating/merchant', null, { score: 5, review: 'Enak dan cepat' });
+        const ownerToken = await customerTokenForOrder(resources.db, orderId);
+    expect((await call('POST', '/public/orders/' + portalToken + '/rating/merchant', null, { score: 5 })).json().error.code).toBe('CUSTOMER_LOGIN_REQUIRED');
+    const rate = await call('POST', '/public/orders/' + portalToken + '/rating/merchant', ownerToken, { score: 5, review: 'Enak dan cepat' });
     expect(rate.statusCode).toBe(200);
-    expect((await call('POST', '/public/orders/' + portalToken + '/rating/merchant', null, { score: 4 })).json().error.code).toBe('RATING_ALREADY_SUBMITTED');
+    expect((await call('POST', '/public/orders/' + portalToken + '/rating/merchant', ownerToken, { score: 4 })).json().error.code).toBe('RATING_ALREADY_SUBMITTED');
 
     const merchantProfile = await call('GET', '/merchant/profile', merchant.token);
     expect(merchantProfile.json().data.rating_summary).toMatchObject({ average: 5, count: expect.any(Number) });

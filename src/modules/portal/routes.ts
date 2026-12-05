@@ -4,8 +4,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import type { Principal } from '../auth/service.js';
-import { AppError } from '../../shared/errors.js';
-import { createPortalService } from './service.js';
+import { createPortalService, requireCustomerSession } from './service.js';
 import { RATING_REASON_CODES } from '../ratings/quality.js';
 
 const token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
@@ -18,6 +17,7 @@ const limit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
 export function registerPortalRoutes(app: FastifyInstance, db: Database, config: Config, storage: FileStorage, authenticate: (request: FastifyRequest) => Promise<Principal>) {
   const service = createPortalService(db, config, storage);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const requireCustomer = (request: FastifyRequest, purpose: string) => requireCustomerSession(authenticate, request, purpose);
 
   app.get('/api/v1/public/orders/:token', limit, async (request) => envelope(request, await service.view(token.parse(request.params).token)));
   // Order history reached from an invoice link: scoped to that link's customer, with its own tighter limit.
@@ -54,13 +54,12 @@ export function registerPortalRoutes(app: FastifyInstance, db: Database, config:
   app.post('/api/v1/public/orders/:token/reward-claim', limit, async (request) => {
     z.object({}).strict().parse(request.body ?? {});
     // Owner, 25 Okt 2026: claiming needs a signed-in Customer (WhatsApp code), not just possession of the invoice link.
-    let principal: Principal;
-    try { principal = await authenticate(request); } catch { throw new AppError(401, 'CUSTOMER_LOGIN_REQUIRED', 'Masuk dengan kode WhatsApp dulu untuk mengklaim gratis ongkir.'); }
+    const principal = await requireCustomer(request, 'mengklaim gratis ongkir');
     return envelope(request, await service.claim(token.parse(request.params).token, principal, request.id));
   });
-  app.post('/api/v1/public/orders/:token/rating', limit, async (request) => envelope(request, await service.rate(token.parse(request.params).token, driverRatingSchema.parse(request.body), request.id)));
-  app.post('/api/v1/public/orders/:token/rating/edit', limit, async (request) => envelope(request, await service.editRating(token.parse(request.params).token, driverRatingSchema.parse(request.body), request.id)));
-  app.post('/api/v1/public/orders/:token/rating/merchant', limit, async (request) => envelope(request, await service.rateMerchant(token.parse(request.params).token, ratingSchema.parse(request.body), request.id)));
+  app.post('/api/v1/public/orders/:token/rating', limit, async (request) => envelope(request, await service.rate(token.parse(request.params).token, await requireCustomer(request, 'memberi penilaian'), driverRatingSchema.parse(request.body), request.id)));
+  app.post('/api/v1/public/orders/:token/rating/edit', limit, async (request) => envelope(request, await service.editRating(token.parse(request.params).token, await requireCustomer(request, 'mengubah penilaian'), driverRatingSchema.parse(request.body), request.id)));
+  app.post('/api/v1/public/orders/:token/rating/merchant', limit, async (request) => envelope(request, await service.rateMerchant(token.parse(request.params).token, await requireCustomer(request, 'memberi penilaian'), ratingSchema.parse(request.body), request.id)));
   app.post('/api/v1/public/orders/:token/location', limit, async (request) => envelope(request, await service.shareLocation(token.parse(request.params).token, locationSchema.parse(request.body), request.id)));
   return service;
 }
