@@ -278,17 +278,17 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   const marketplaceServiceCode = (merchantType: string): 'ED_FOOD' | 'ED_SHOP' => (merchantType === 'FOOD' ? 'ED_FOOD' : 'ED_SHOP');
   const promoLineLabel = (promo: typeof merchantPromos.$inferSelect): string => (promo.discountType === 'FREE_ONGKIR' ? 'Gratis ongkir: ' + promo.name : 'Diskon ' + promo.name);
 
-  /** Ongkir Marketplace (Owner decision, 27 Sep 2026): dihitung murni dari region tujuan (pelanggan), bukan dari
-   * kombinasi rute asal-tujuan seperti order Driver Self-Input — order Marketplace cuma 1 jemput + 1 antar, tidak
-   * ada driver yang menilai SEARAH/SEJALAN/BEDA_ARAH secara manual saat checkout. tariff_type dipaksa LAMKOT karena
-   * computeQuote() lalu memakai destinationRate apa adanya (lihat quote.ts baris 86) tanpa menyentuh origin sama
-   * sekali; origin_region sengaja tidak dikirim supaya cabang manapun tidak pernah masuk ke jalur kombinasi NO_LAMKOT.
+  /** Ongkir Marketplace: the destination is the customer's region; the origin is the outlet's own region (Cak Ed, 1 Des 2026). A LAMKOT
+   * outlet and a LAMKOT destination price as the destination's LAMKOT rate (Owner, 27 Sep 2026); an outlet or a destination in a NO LAMKOT
+   * region follows the NO LAMKOT rule that applies to Driver orders (computeQuote: the NO LAMKOT side is the basis, two NO LAMKOT sides add
+   * up as Beda arah). The customer cannot judge a Rute, so Beda arah is the fixed Rute here.
    */
-  async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string) {
+  async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string, origin?: { region: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }) {
     const context = await loadPricingContext(store, merchantAreaId, marketplaceServiceCode(merchantType));
-    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, origin_tariff_type: origin.tariff_type } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
     return quote;
   }
+  const branchOrigin = (branch: { regionName: string | null; tariffType: string | null }) => (branch.regionName && (branch.tariffType === 'LAMKOT' || branch.tariffType === 'NO_LAMKOT') ? { region: branch.regionName, tariff_type: branch.tariffType as 'LAMKOT' | 'NO_LAMKOT' } : undefined);
 
   /** Ed Bike/Send/Car have no Merchant to carry an area, so the order takes the operating area itself — currently the
    * single active area (first by code). If a second active area is ever added, the request will need an explicit
@@ -1162,7 +1162,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { branch, merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
       const productLines = await priceMerchantItems(db, branch.id, input.items);
       const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
-      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region);
+      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region, branchOrigin(branch));
       const best = await findBestPromo(db, branch.id, productLines, quote.deliveryFee);
       const promoDiscount = best?.discount ?? 0;
       const lines = [...quote.lines, ...productLines, ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(best!.promo), amount: promoDiscount }] : [])];
@@ -1171,8 +1171,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
     /** Drivers ON BID the customer can pick for this order, free ones first; a driver still on the road comes with the minutes to wait. Public like the quote: it needs no identity and shows only nicknames. */
     async marketplaceDrivers(input: MarketplaceDriversRequest) {
-      const { merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
-      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region);
+      const { branch, merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
+      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region, branchOrigin(branch));
       // The list is public and each build reads 60 days of orders, so one build per area, region and gender is shared for 20 seconds (audit 15 Nov, S6).
       const key = [merchant.areaId, quote.commissionAmount, regionKey(input.destination_region), input.gender ?? ''].join('|');
       return requestableDriversCache.getOrLoad(key, () => listRequestableDrivers(db, { areaId: merchant.areaId, commissionAmount: quote.commissionAmount, gender: input.gender }));
@@ -1191,7 +1191,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (!isWithinHours(opensAt, closesAt)) throw new AppError(422, 'BRANCH_CLOSED', 'Cabang ini sedang di luar jam operasional.', { opens_at: opensAt, closes_at: closesAt });
         const productLines = await priceMerchantItems(tx, branch.id, input.items);
         const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
-        const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name);
+        const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name, branchOrigin(branch));
         const best = await findBestPromo(tx, branch.id, productLines, quote.deliveryFee);
         const promoDiscount = best?.discount ?? 0;
         const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
@@ -1215,7 +1215,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           orderCode, serviceTypeId: service!.id, customerId, areaId: merchant.areaId, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
           merchantBranchId: branch.id, merchantPrepStatus: 'NEW', merchantFeeAmount, requestedDriverId: requested.driverId, requestedGender: requested.gender,
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
-          pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name },
+          pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name,
+            // Ukuran dan berat dari Merchant (Shop): Driver tinggal ambil dan antar, tanpa Validasi Barang (Cak Ed, 1 Des 2026).
+            ...(merchant.merchantType === 'SHOP' && productLines.some((line) => line.product.lengthCm || line.product.weightGram) ? { goods_size: productLines.map((line) => ({ name: line.product.name, quantity: line.quantity, length_cm: line.product.lengthCm, width_cm: line.product.widthCm, height_cm: line.product.heightCm, weight_gram: line.product.weightGram })) } : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
           notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, promoDiscountAmount: promoDiscount, rewardDiscountAmount: rewardDiscount, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,

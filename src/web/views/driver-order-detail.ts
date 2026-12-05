@@ -35,7 +35,7 @@ type Detail = {
   cancel_requested_at?: string | null; cancel_stage?: 'FREE' | 'TRANSIT' | 'AT_PICKUP'; cancel_no_lamkot?: boolean; cancel_regions?: string[]; progress_wait_seconds?: number;
   customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
-  pickup: { outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null; goods?: { count: number; unit: string }; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
+  pickup: { outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null; goods?: { count: number; unit: string }; goods_size?: { name: string; quantity: number; length_cm: number | null; width_cm: number | null; height_cm: number | null; weight_gram: number | null }[]; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
   region_check_exempt?: boolean;
   region_checks?: Partial<Record<'ASAL' | 'TUJUAN', { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; found: string[]; at: string }>>;
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
@@ -286,11 +286,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       const row = stored.find((item) => item.name === word + ' ' + (index + 1) + ' — ' + placeName);
       return h('div', { class: 'ce-purchase-block' }, h('strong', null, word + ' ' + (index + 1) + ' — ' + placeName),
         row ? h('div', { class: 'ce-purchase-line-read' }, h('span', null, row.service_code === 'ED_SEND' ? 'Total Pembayaran' : row.quantity + ' ' + (row.unit ?? '—')), h('strong', null, rupiah(row.amount)))
-          : h('small', { class: 'ce-hint' }, 'Belum Diisi.'), parkingOf(index) > 0 ? h('small', { class: 'ce-hint' }, 'Parkir ' + rupiah(parkingOf(index))) : null);
+          : (order.fixed_items?.length ? null : h('small', { class: 'ce-hint' }, 'Belum Diisi.')), parkingOf(index) > 0 ? h('small', { class: 'ce-hint' }, 'Parkir ' + rupiah(parkingOf(index))) : null);
     });
     const total = stored.reduce((sum, row) => sum + row.amount, 0);
     return card('Pembelian', [
       showPlaces ? h('div', { class: 'ce-stack' }, rows, h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), h('strong', null, rupiah(total)))) : null,
+      order.pickup.goods_size?.length ? h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Ukuran & Berat Barang Dari Merchant (Tidak Perlu Validasi Barang)'),
+        keyValues(order.pickup.goods_size.map((item) => [item.name + ' × ' + item.quantity, [item.length_cm && item.width_cm && item.height_cm ? item.length_cm + '×' + item.width_cm + '×' + item.height_cm + ' cm' : null, item.weight_gram ? (item.weight_gram >= 1000 ? String(item.weight_gram / 1000).replace('.', ',') + ' kg' : item.weight_gram + ' g') : null].filter(Boolean).join(' · ') || '—'] as const))) : null,
       order.pickup.goods ? keyValues([['Jumlah Barang', order.pickup.goods.count + ' ' + order.pickup.goods.unit] as const]) : null,
       otherProducts.length ? keyValues(otherProducts.map((line) => [line.label, rupiah(line.amount)] as const)) : null,
       showPlaces && chargesEditable(order) ? h('div', { class: 'ce-actions-row' }, button('Ubah Pembelian', { variant: 'secondary', icon: 'sliders', onClick: () => void openPickupFlow(order, 'edit') })) : null,

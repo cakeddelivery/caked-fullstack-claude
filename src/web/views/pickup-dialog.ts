@@ -227,7 +227,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const pureSend = isSend && showSend && !mixedServices;
   const hasDetails = (!(isMarketplace || (isSend && !showSend)) || showSend) && !noRincian;
   // Ed Shop: Rincian Order sits under the purchase rows, with Jumlah Barang and the Ed Shop satuan.
-  const showGoods = code === 'ED_SHOP';
+  // A customer's Marketplace order already counts its items, so the driver is not asked for the goods count (Cak Ed, 1 Des 2026).
+  const showGoods = code === 'ED_SHOP' && fixedItems.length === 0;
   // Shop places not shown in this popup (picked up earlier) keep the count they were saved with.
   const shopItemCount = (): number => {
     const typed = rows.filter((row) => row.service === 'ED_SHOP');

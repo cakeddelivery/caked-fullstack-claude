@@ -771,6 +771,13 @@
       "when": 1795750579425,
       "tag": "0109_region_check_exempt",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1795836979425,
+      "tag": "0110_product_size",
+      "breakpoints": true
     }
   ]
 }
