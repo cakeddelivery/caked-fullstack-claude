@@ -144,7 +144,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // spurious 429s that have nothing to do with the behavior under test.
   // One page load fetches 100+ script modules, so counting static files in this budget made a plain refresh return
   // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
-  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/pratinjau/', '/game/'];
+  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/gabung/', '/pratinjau/', '/game/'];
   const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/push-handlers.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/game', '/riwayat', '/masuk', '/daftar']);
   // Signed-in requests are counted per session (a hash of the bearer token), not per address: drivers and staff who share one
   // office/base network or one mobile-carrier address (CGNAT) used to share a single 100/min bucket. The token is only an
@@ -516,6 +516,12 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   });
   app.get('/game', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/game') : sendPage(request, reply, 'game.html', { title: 'Balap Motor · Cak Ed', description: 'Main Balap Motor Cak Ed, kumpulkan skor tertinggi bulan ini dan menangkan voucher potongan ongkir.', image: '/brand/logo.png' })));
   app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : sendPage(request, reply, 'marketplace.html', MARKETPLACE_FACE)));
+  // Education landing pages before the registration forms (Cak Ed, 1 Des 2026): /gabung/driver and /gabung/merchant; their "Daftar Sekarang" buttons open /daftar/<kind>.
+  app.get('/gabung/:kind', async (request, reply) => {
+    const { kind } = z.object({ kind: z.enum(['driver', 'merchant']) }).parse(request.params);
+    if (isPortalHost(request)) return reply.redirect(appOrigin + '/gabung/' + kind);
+    return reply.header('cache-control', 'public, max-age=300').sendFile('gabung/' + kind + '.html');
+  });
   const daftarKind = z.object({ kind: z.enum(['driver', 'merchant']) });
   app.get('/daftar/:kind', async (request, reply) => {
     const { kind } = daftarKind.parse(request.params);

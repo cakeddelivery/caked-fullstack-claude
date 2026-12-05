@@ -1654,6 +1654,9 @@ export const merchantCategories = pgTable('merchant_categories', {
 
 export const merchants = pgTable('merchants', {
   id: uuid('id').primaryKey().defaultRandom(),
+  /** PPN is per merchant, not per product; true only with proof reviewed by an Admin (Cak Ed, 1 Des 2026). */
+  vatRegistered: boolean('vat_registered').notNull().default(false),
+  vatProofAssetId: uuid('vat_proof_asset_id').references(() => fileAssets.id),
   ownerId: uuid('owner_id').notNull().references(() => users.id).unique(),
   name: text('name').notNull(),
   nameNormalized: text('name_normalized').notNull(),
@@ -1971,6 +1974,10 @@ export const merchantApplications = pgTable('merchant_applications', {
   merchantId: uuid('merchant_id').references(() => merchants.id),
   /** The collected outlet the applicant says is theirs; an Admin confirms it on approval (Owner, 21 Okt 2026). */
   claimOutletId: uuid('claim_outlet_id').references(() => outlets.id),
+  /** Pledge not to mark up menu/shelf prices unless the outlet charges PPN (Cak Ed, 1 Des 2026); VAT is switched on per merchant and needs proof. */
+  noMarkupAcceptedAt: time('no_markup_accepted_at'),
+  vatRegistered: boolean('vat_registered').notNull().default(false),
+  vatProofAssetId: uuid('vat_proof_asset_id').references(() => fileAssets.id),
 }, (t) => [
   uniqueIndex('merchant_applications_pending_claim').on(t.claimOutletId).where(sql`${t.status} = 'PENDING' and ${t.claimOutletId} is not null`),
   index('merchant_applications_status_index').on(t.status, t.submittedAt),

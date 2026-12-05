@@ -329,6 +329,9 @@ export function createDriverService(db: Database, storage: FileStorage) {
         // artwork and the payment proof are gated to catalog.manage (Admin review) or the owning Merchant.
         const [owner] = await db.select({ userId: merchants.ownerId }).from(merchants).where(eq(merchants.id, asset.ownerId));
         allowed = has('catalog.manage') || owner?.userId === userId;
+      } else if (asset.ownerType === 'MERCHANT_VAT_PROOF') {
+        // Tax proof attached to a merchant application; only Admin review (catalog.manage) opens it.
+        allowed = has('catalog.manage');
       } else if (asset.ownerType === 'ANNOUNCEMENT') {
         // A broadcast picture is meant for every driver, so any driver account may read it (plus its Admin authors).
         const [ownDriver] = await db.select({ id: drivers.id }).from(drivers).where(and(eq(drivers.userId, userId), isNull(drivers.deletedAt)));
