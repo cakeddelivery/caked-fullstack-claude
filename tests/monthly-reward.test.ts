@@ -194,6 +194,19 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
     expect(list.items.filter((item) => item.month === '2026-02').map((item) => [item.category, item.driver_id]).sort()).toEqual([['FEE', q.driverId], ['ORDERS', d.driverId]]);
   });
 
+  it('driver Gacor tidak ikut klasemen dan tidak bisa jadi pemenang (Cak Ed, 1 Des 2026)', async () => {
+    const [g, r] = [await completedDriver(), await completedDriver()];
+    for (const fee of [90_000, 90_000, 90_000]) await completed(g, fee, undefined, '2026-04-10T05:00:00Z');
+    await completed(r, 10_000, undefined, '2026-04-11T05:00:00Z');
+    const ids = async () => ((await call('GET', '/driver/klasemen?month=2026-04', r.token)).json().data as { categories: { category: string; rows: { driver_id: string }[] }[] }).categories.find((item) => item.category === 'ORDERS')!.rows.map((row) => row.driver_id);
+    expect(await ids()).toEqual([g.driverId, r.driverId]);
+    await db.update(drivers).set({ gacorSince: new Date('2026-04-01T00:00:00Z') }).where(eq(drivers.id, g.driverId));
+    expect(await ids()).toEqual([r.driverId]);
+    await call('POST', '/admin/monthly-rewards/close', finance.token, { month: '2026-04' });
+    const list = (await call('GET', '/admin/monthly-rewards', finance.token)).json().data as { items: { month: string; driver_id: string }[] };
+    expect(list.items.filter((item) => item.month === '2026-04').map((item) => item.driver_id)).not.toContain(g.driverId);
+  });
+
   it('Mitra RS: order RSIM dan RSINU digabung, satu driver terbanyak mendapat Rp25.000', async () => {
     const [x, y] = [await completedDriver(), await completedDriver()];
     const [rsinu] = await db.select().from(partners).where(eq(partners.code, 'RSINU'));
