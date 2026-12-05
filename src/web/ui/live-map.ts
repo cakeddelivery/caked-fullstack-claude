@@ -1,11 +1,12 @@
 import { getObjectUrl } from './api.js';
 import { h, mount } from './dom.js';
+import { gacorCrownMark } from './gacor-badge.js';
 /**
  * Live Tracking map: MapLibre GL JS with the vector style from the configured server (OpenFreeMap by default).
  * The library is served from /vendor (never a CDN) and only loaded when the Live Tracking page opens.
  */
 export type MapConfig = { style_url: string; attribution: string };
-export type MapPin = { id: string; kind: 'stay' | 'progress' | 'break'; text: string; title: string; detail: string; latitude: number; longitude: number; stale: boolean; link: string; orders?: { id: string; code: string; status: string; route: string }[]; name?: string; photo_file_id?: string | null };
+export type MapPin = { id: string; kind: 'stay' | 'progress' | 'break'; text: string; title: string; detail: string; latitude: number; longitude: number; stale: boolean; link: string; orders?: { id: string; code: string; status: string; route: string }[]; name?: string; photo_file_id?: string | null; gacor?: boolean };
 export type MapCenter = { name: string; latitude: number; longitude: number; radius_m: number } | null;
 export type LiveMap = { update(pins: MapPin[], center: MapCenter): void; recenter(): void; destroy(): void; onTileError(handler: (message: string | null) => void): void; onOrderClick(handler: (orderId: string) => void): void; resize(): void };
 
@@ -219,13 +220,13 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
         markers.set(pin.id, marker);
       }
       const element = marker.getElement();
-      element.className = 'ce-map-pin ce-map-pin-' + pin.kind + (pin.stale ? ' is-stale' : '');
+      element.className = 'ce-map-pin ce-map-pin-' + pin.kind + (pin.gacor ? ' is-gacor' : '') + (pin.stale ? ' is-stale' : '');
       // Photo and queue number are one unit (the number sits on the photo's corner); the driver's name follows (Owner, 6 Okt 2026).
-      element.replaceChildren(h('span', { class: 'ce-map-pin-stack' }, pinPhoto(pin), h('span', { class: 'ce-map-pin-queue' }, pin.text)), h('span', { class: 'ce-map-pin-name' }, pin.name ?? pin.title));
-      element.setAttribute('aria-label', pin.title + '. ' + pin.detail);
+      element.replaceChildren(h('span', { class: 'ce-map-pin-stack' }, pinPhoto(pin), h('span', { class: 'ce-map-pin-queue' }, pin.text), pin.gacor ? h('span', { class: 'ce-map-pin-crown' }, gacorCrownMark(22)) : null), h('span', { class: 'ce-map-pin-name' }, pin.name ?? pin.title));
+      element.setAttribute('aria-label', pin.title + (pin.gacor ? ' (Gacor)' : '') + '. ' + pin.detail);
       marker.setLngLat([pin.longitude, pin.latitude]);
       const card = document.createElement('div'); card.className = 'ce-map-popup';
-      const name = document.createElement('strong'); name.textContent = pin.title;
+      const name = document.createElement('strong'); name.textContent = pin.title + (pin.gacor ? ' · Gacor' : '');
       const info = document.createElement('span'); info.textContent = pin.detail;
       const link = document.createElement('a'); link.href = pin.link; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Buka Di Google Maps';
       card.append(name, info);
