@@ -1,4 +1,4 @@
-import { get, post } from '../ui/api.js';
+import { get, getObjectUrl, post } from '../ui/api.js';
 import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
@@ -6,7 +6,7 @@ import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/regio
 
 type Application = {
   id: string; status: string; owner_name: string; whatsapp_number: string; email: string; outlet_name: string; merchant_type: 'FOOD' | 'SHOP'; address_text: string;
-  region_name: string; contact_reference: string | null; submitted_at: string; reviewed_at: string | null; review_note: string | null; merchant_id: string | null;
+  region_name: string; contact_reference: string | null; submitted_at: string; reviewed_at: string | null; review_note: string | null; merchant_id: string | null; vat_registered?: boolean; vat_proof_file_id?: string | null;
   claim_outlet?: { id: string; name: string; address: string; whatsapp_number: string | null; owner_whatsapp: string | null } | null;
 };
 type Area = { id: string; name: string; status: string };
@@ -22,6 +22,11 @@ function review(row: Application, onDecided: () => void): void {
     card('Pemilik', keyValues([['Nama', row.owner_name], ['WhatsApp', row.whatsapp_number], ['Email Google', row.email]])),
     card('Outlet', keyValues([['Nama Outlet', row.outlet_name], ['Jenis', TYPE_LABEL[row.merchant_type]], ['Alamat', row.address_text], ['Desa/Kelurahan', row.region_name], ['Kontak Outlet', row.contact_reference ?? '—'], ['Masuk', dateTime(row.submitted_at)]])),
   ];
+  const vat = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-hint' }, 'Pendaftar Berjanji Tidak Menaikkan Harga Jual Kecuali Outlet Ber-PPN. Tolak Atau Batalkan Bila Diketahui Menaikkan Harga.'));
+  if (row.vat_registered && row.vat_proof_file_id) {
+    void getObjectUrl('files/' + encodeURIComponent(row.vat_proof_file_id)).then((url) => vat.append(h('img', { class: 'ce-photo-preview', src: url, alt: 'Bukti PPN ' + row.outlet_name })), () => vat.append(h('p', { class: 'ce-hint' }, 'Bukti PPN Belum Dapat Dimuat.')));
+  }
+  parts.push(card('PPN Dan Harga', [keyValues([['PPN Outlet', row.vat_registered ? 'Ada PPN (Bukti Dilampirkan)' : 'Tidak Ada PPN']]), vat]));
   if (row.claim_outlet) {
     const outlet = row.claim_outlet;
     parts.push(card('Klaim Outlet Terdata', [

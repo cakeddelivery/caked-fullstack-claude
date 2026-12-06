@@ -31,7 +31,7 @@ describe.skipIf(!databaseUrl)('Merchant registration and registration identity r
   const tag = () => randomUUID().slice(0, 8);
   const merchantBody = (overrides: Record<string, unknown> = {}) => ({
     owner_name: 'Ibu Sari', whatsapp_number: uniquePhone(), email: 'sari-' + randomUUID() + '@example.com', outlet_name: 'Warung Sari ' + tag(), merchant_type: 'FOOD',
-    address_text: 'Jl. Pahlawan No. 5, Lamongan', region_name: 'Lamongan Kota', consent: true,
+    address_text: 'Jl. Pahlawan No. 5, Lamongan', region_name: 'Lamongan Kota', consent: true, no_markup_pledge: true,
     category_id: categoryId, logo: tinyJpeg(41), front_photo: tinyJpeg(42), ...overrides,
   });
   const submitMerchant = (body: unknown, headers: Record<string, string> = idem()) =>
@@ -66,6 +66,32 @@ describe.skipIf(!databaseUrl)('Merchant registration and registration identity r
     const list = await app.inject({ url: '/api/v1/admin/merchant-applications?status=PENDING', headers: authHeader(ops.token) });
     expect(list.statusCode).toBe(200);
     expect(list.json().data.some((row: { outlet_name: string }) => row.outlet_name === body.outlet_name)).toBe(true);
+  });
+
+  it('requires the no-markup pledge, and a PPN proof when the outlet has PPN', async () => {
+    const noPledge = await submitMerchant(merchantBody({ no_markup_pledge: undefined }));
+    expect(noPledge.statusCode).toBe(400);
+    const vatNoProof = await submitMerchant(merchantBody({ vat_registered: true }));
+    expect(vatNoProof.statusCode).toBe(400);
+    const withProof = merchantBody({ vat_registered: true, vat_proof: tinyJpeg(43) });
+    expect((await submitMerchant(withProof)).statusCode).toBe(201);
+    const list = await app.inject({ url: '/api/v1/admin/merchant-applications?status=PENDING', headers: authHeader(ops.token) });
+    const row = list.json().data.find((item: { outlet_name: string }) => item.outlet_name === withProof.outlet_name);
+    expect(row.vat_registered).toBe(true);
+    expect(row.no_markup_accepted_at).toBeTruthy();
+    const proof = await app.inject({ url: '/api/v1/files/' + row.vat_proof_file_id, headers: authHeader(ops.token) });
+    expect(proof.statusCode).toBe(200);
+    const finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance PPN');
+    expect((await app.inject({ url: '/api/v1/files/' + row.vat_proof_file_id, headers: authHeader(finance.token) })).statusCode).toBe(404);
+  });
+
+  it('serves the education landing pages before the registration forms', async () => {
+    for (const kind of ['driver', 'merchant']) {
+      const page = await app.inject({ url: '/gabung/' + kind });
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain('href="/daftar/' + kind + '"');
+    }
+    expect((await app.inject({ url: '/gabung/lain' })).statusCode).toBe(400);
   });
 
   it('refuses a WhatsApp number or email already used by a Driver, and lets a Driver register with different data', async () => {
