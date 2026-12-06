@@ -1197,8 +1197,14 @@ button.ce-alert:hover { filter: brightness(.97); }
 /* Live map pin (Owner, 6 Okt 2026): the photo in a #51159b ring, the queue number on top of the photo, the name below it, so the label never covers the face. */
 .ce-map-pin { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: none; padding: 0; background: transparent; box-shadow: none; }
 .ce-map-pin-photo { width: 40px; height: 40px; border: 3px solid #51159b; background: #ffffff; color: #51159b; }
-.ce-map-pin-name { max-width: 120px; padding: 1px 6px; border-radius: 999px; background: var(--surface-card); box-shadow: var(--shadow-overlay); font-size: 11px; }
+/* The pin's box is only the photo, so MapLibre's centre anchor sits on the photo and the name hangs below it: the spot stays put when zooming (Cak Ed, 1 Dec 2026). */
+.ce-map-pin { position: relative; }
+.ce-map-pin-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px; max-width: 120px; padding: 1px 6px; border-radius: 999px; background: var(--surface-card); box-shadow: var(--shadow-overlay); font-size: 11px; }
 .ce-map-pin-stack { position: relative; flex: none; display: inline-block; }
+/* Gacor driver: gold ring and a small crown on the photo's corner. */
+.ce-map-pin.is-gacor .ce-map-pin-photo { border-color: #f0a91f; box-shadow: 0 0 0 2px #fff3c4; }
+.ce-map-pin.is-gacor .ce-map-pin-name { color: #8a5a00; font-weight: 800; }
+.ce-map-pin-crown { position: absolute; top: -13px; left: -9px; transform: rotate(-20deg); line-height: 0; pointer-events: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 35%)); }
 /* Cek Ongkir (Owner, 6 Okt 2026): form left, result table right on desktop; on phones the result sits above the bottom navigation. */
 .ce-shipping-split { display: grid; gap: var(--space-4); align-items: start; }
 @media (min-width: 1024px) {
@@ -2589,3 +2595,9 @@ html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(
 .ce-region-quick { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }
 /* Katalog preview: always the whole A4 sheet, scaled to fit the dialog on phone and desktop (Cak Ed, 30 Nov 2026) */
 .ce-catalog-preview { display: block; width: auto; height: auto; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 6px; box-shadow: 0 6px 24px rgb(38 34 55 / 18%); background: #fff; }
+
+/* Live STAY queue split in Gacor and Reguler groups (Cak Ed, 1 Dec 2026). */
+.ce-queue-group { display: grid; gap: var(--space-2); }
+.ce-queue-group-title { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-small); font-weight: 800; }
+.ce-queue-group.is-gacor .ce-queue-group-title { color: #8a5a00; }
+.ce-queue-group-empty { margin: 0; font-size: var(--text-small); }

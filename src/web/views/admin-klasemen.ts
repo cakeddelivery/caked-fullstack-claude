@@ -41,7 +41,7 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
     picker.input.addEventListener('change', () => { month = picker.value(); void draw(); });
     const closeAction = canVerify && data.closed ? button('Tutup Bulan Dan Kirim Pemenang', { icon: 'check', onClick: (_event, target) => { void withBusy(target, async () => { await change(() => post('admin/monthly-rewards/close', { month }), 'Bulan Ditutup. Pemenang Yang Baru Dikabari Lewat WhatsApp.'); }); } }) : null;
     mount(content, h('div', { class: 'ce-stack' }, picker.root,
-      h('p', { class: 'ce-hint' }, (data.is_current ? 'Peringkat sementara. ' : 'Hasil akhir. ') + data.driver_count + ' driver aktif ikut (Training tidak ikut). Bulan ditutup otomatis tiap tanggal 1, pemenang dikabari lewat WhatsApp.'),
+      h('p', { class: 'ce-hint' }, (data.is_current ? 'Peringkat sementara. ' : 'Hasil akhir. ') + data.driver_count + ' driver aktif ikut (Training dan Gacor tidak ikut). Bulan ditutup otomatis tiap tanggal 1, pemenang dikabari lewat WhatsApp.'),
       h('div', { class: 'ce-row' }, button('Lihat Detail Klasemen', { variant: 'primary', icon: 'chart', onClick: () => navigate('/driver/klasemen/' + month) }), button('Pratinjau PDF', { icon: 'file', onClick: () => openKlasemenPreview(data) }), closeAction),
       data.categories.map((category) => card(category.label + (category.prize > 0 ? ' · Hadiah ' + rupiah(category.prize) : ' · Hadiah Belum Diatur'), klasemenTable(category, 3),
         { footer: category.rows.length > 3 ? button('Lihat Semua ' + category.rows.length + ' Driver', { size: 'sm', onClick: () => navigate('/driver/klasemen/' + month) }) : undefined }))));
