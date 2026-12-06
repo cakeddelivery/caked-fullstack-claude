@@ -21,7 +21,7 @@ export function pickupLabels(pickup: PickupSnapshot): string[] {
 }
 
 /** The pickup snapshot fields the progress and charge rules read (Owner, 6 Okt 2026). */
-export type PickupSnapshot = { service_code?: string | null; outlet_name?: string | null; address?: string; quantity?: number; additional?: { service_code?: string | null; outlet_name?: string | null; address?: string; stop_amount?: number; parking_amount?: number; quantity?: number }[]; parking_amount?: number; picked_stops?: number; goods?: { count: number; unit: string } } | null | undefined;
+export type PickupSnapshot = { service_code?: string | null; outlet_name?: string | null; address?: string; quantity?: number; additional?: { service_code?: string | null; outlet_name?: string | null; address?: string; stop_amount?: number; parking_amount?: number; quantity?: number }[]; parking_amount?: number; picked_stops?: number; goods?: { count: number; unit: string }; goods_size?: { name: string; quantity: number; length_cm: number | null; width_cm: number | null; height_cm: number | null; weight_gram: number | null }[] } | null | undefined;
 
 /** Pickups on the order: its own place plus every extra outlet. */
 export function pickupStops(pickup: PickupSnapshot): number { return 1 + (pickup?.additional?.length ?? 0); }

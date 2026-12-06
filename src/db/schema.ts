@@ -1762,6 +1762,11 @@ export const merchantProducts = pgTable('merchant_products', {
   price: integer('price').notNull(),
   description: text('description'),
   photoAssetId: uuid('photo_asset_id').references(() => fileAssets.id),
+  /** Ukuran dan berat barang (Shop saja), diisi Merchant supaya Driver tidak perlu Validasi Barang. Berat dalam gram. */
+  lengthCm: integer('length_cm'),
+  widthCm: integer('width_cm'),
+  heightCm: integer('height_cm'),
+  weightGram: integer('weight_gram'),
   status: text('status').notNull().default('ACTIVE'),
   sortOrder: integer('sort_order').notNull().default(0),
   ...timestamps(),
