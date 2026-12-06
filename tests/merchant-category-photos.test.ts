@@ -25,7 +25,7 @@ describe.skipIf(!databaseUrl)('Merchant registration: category, logo, front phot
   const tag = () => randomUUID().slice(0, 8);
   const body = (overrides: Record<string, unknown> = {}) => ({
     owner_name: 'Ibu Dina', whatsapp_number: uniquePhone(), email: 'dina-' + randomUUID() + '@example.com', outlet_name: 'Warung Dina ' + tag(), merchant_type: 'FOOD',
-    address_text: 'Jl. Kenanga No. 2, Lamongan', region_name: 'Lamongan Kota', consent: true,
+    address_text: 'Jl. Kenanga No. 2, Lamongan', region_name: 'Lamongan Kota', consent: true, no_markup_pledge: true,
     category_id: foodCategory, logo: tinyJpeg(51), front_photo: tinyJpeg(52), ...overrides,
   });
   const submit = (payload: unknown) => app.inject({ method: 'POST', url: '/api/v1/public/merchant-applications', remoteAddress: '10.44.10.' + (++ip), headers: { 'content-type': 'application/json', ...idem() }, payload: JSON.stringify(payload) });

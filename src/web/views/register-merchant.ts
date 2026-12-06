@@ -26,6 +26,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     merchant_type: field({ name: 'merchant_type', label: 'Jenis Usaha', required: true, buttons: true, options: TYPES }),
     address_text: field({ name: 'address_text', label: 'Alamat Outlet', required: true, multiline: true, maxlength: 500, capitalize: true }),
     region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar', capitalize: true }),
+    vat_registered: field({ name: 'vat_registered', label: 'Apakah Outlet Memiliki PPN?', required: true, buttons: true, options: [{ value: 'NO', label: 'Tidak Ada PPN' }, { value: 'YES', label: 'Ada PPN' }], hint: 'PPN Diaktifkan Per Merchant, Bukan Per Produk. Bila Ada PPN, Bukti PPN Outlet Wajib Dilampirkan.' }),
     contact_reference: field({ name: 'contact_reference', label: 'Kontak Outlet (Opsional)', maxlength: 160, hint: 'Nomor Atau Nama Yang Bisa Dihubungi Driver Saat Menjemput Pesanan.', capitalize: true }),
   };
   let regionOptions: RegionOption[] = [];
@@ -87,6 +88,16 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   const logo: PhotoField = photoField('logo', 'Logo Outlet', { required: true, persist: 'merchant', hint: 'Logo Dipakai Sebagai Identitas Outlet Di Marketplace. JPG Atau PNG.' });
   const front: PhotoField = photoField('front_photo', 'Foto Depan Outlet/Toko', { required: true, persist: 'merchant', hint: 'Foto Depan Dipakai Sebagai Sampul Toko Di Marketplace Dan Membantu Driver Menemukan Tempatnya. JPG Atau PNG.' });
 
+  const vatProof: PhotoField = photoField('vat_proof', 'Bukti PPN Outlet', { persist: 'merchant', hint: 'Foto Bukti PPN Outlet, Misalnya Sertifikat PKP, NPWP Usaha, Atau Faktur Pajak. JPG Atau PNG.' });
+  const toggleVat = (): void => {
+    const show = text.vat_registered.value() === 'YES';
+    vatProof.root.hidden = !show;
+    vatProof.input.required = show;
+    if (!show) vatProof.setError(null);
+  };
+  toggleVat();
+  text.vat_registered.input.addEventListener('change', toggleVat);
+
   // The pin needs the map style from the server, so it appears once that answer arrives.
   const pinHost = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Memuat Peta…'));
   let pin: LocationPickerField | null = null;
@@ -103,8 +114,16 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     input: consentInput, name: 'consent', value: () => (consentInput.checked ? 'true' : ''),
     setError(message) { consentError.textContent = message ?? ''; },
   };
+  const pledgeId = 'f-no-markup';
+  const pledgeError = h('small', { id: pledgeId + '-error', class: 'ce-field-error' });
+  const pledgeInput = h('input', { id: pledgeId, name: 'no_markup_pledge', type: 'checkbox', required: true, 'aria-describedby': pledgeId + '-error' });
+  const pledge: Field = {
+    root: h('div', { class: 'ce-field ce-field-consent' }, h('label', { for: pledgeId }, pledgeInput, ' Saya Setuju Tidak Menaikkan Harga Jual Di Cak Ed Dari Harga Di Outlet, Kecuali Outlet Memiliki PPN Dan Bukti PPN Sudah Dilampirkan.'), pledgeError),
+    input: pledgeInput, name: 'no_markup_pledge', value: () => (pledgeInput.checked ? 'true' : ''),
+    setError(message) { pledgeError.textContent = message ?? ''; },
+  };
   // Everything that must be filled: the text fields, the consent, the logo, the front photo, and the category once it is shown.
-  const required = (): Field[] => [...Object.values(text), consent, logo, front, ...(category ? [category] : [])];
+  const required = (): Field[] => [...Object.values(text), pledge, consent, logo, front, ...(vatProof.input.required ? [vatProof] : []), ...(category ? [category] : [])];
 
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const submit = button('Kirim Pendaftaran', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'check' });
@@ -113,6 +132,8 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     card('Data Pemilik', [text.owner_name.root, text.whatsapp_number.root, text.email.root]),
     card('Data Outlet', [text.outlet_name.root, matchHost, text.merchant_type.root, categoryHost, text.address_text.root, text.region_name.root, text.contact_reference.root]),
     card('Logo, Foto, Dan Lokasi', [logo.root, front.root, pinHost]),
+    card('PPN Outlet', [text.vat_registered.root, vatProof.root]),
+    card('Persetujuan Harga', [h('p', { class: 'ce-muted ce-consent-text' }, 'Harga Jual Di Cak Ed Harus Sama Dengan Harga Di Outlet Anda. Menaikkan Harga Hanya Diperbolehkan Bila Outlet Memiliki PPN, Dengan Bukti PPN Yang Dilampirkan. Admin Berhak Menolak Atau Membatalkan Pendaftaran Bila Diketahui Merchant Menaikkan Harga Produk.'), pledge.root]),
     card('Persetujuan', [h('p', { class: 'ce-muted ce-consent-text' }, 'Data Yang Anda Kirim Hanya Dipakai Admin Cak Ed Untuk Memverifikasi Outlet. Setelah Disetujui, Anda Masuk Ke Portal Merchant Dengan Akun Google Memakai Email Di Atas.'), consent.root]),
     submit,
   );
@@ -137,7 +158,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     (document.activeElement as HTMLElement | null)?.blur?.();
     if (restored) toast('Isian Sebelumnya Dipulihkan.', 'info');
   }
-  for (const [key, item] of [['logo', logo], ['front_photo', front]] as const) void loadPhoto('merchant:' + key).then((url) => { if (url && item.value() === '') item.restore(url); });
+  for (const [key, item] of [['logo', logo], ['front_photo', front], ['vat_proof', vatProof]] as const) void loadPhoto('merchant:' + key).then((url) => { if (url && item.value() === '') item.restore(url); });
   form.addEventListener('input', persistDraft);
   form.addEventListener('change', persistDraft);
   categoryHost.addEventListener('click', persistDraft);
@@ -150,7 +171,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     for (const item of fields) item.setError(null);
     const missing = fields.filter((item) => item.input.required && item.value() === '');
     if (missing.length) {
-      for (const item of missing) item.setError(item === consent ? 'Wajib Dicentang.' : 'Wajib Diisi.');
+      for (const item of missing) item.setError(item === consent || item === pledge ? 'Wajib Dicentang.' : 'Wajib Diisi.');
       summary.hidden = false;
       summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib Yang Ditandai.';
       missing[0]!.input.focus();
@@ -169,7 +190,10 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
       text.region_name.input.value = known.name;
     }
     const body: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(text)) { const value = item.value(); if (value !== '') body[key] = value; }
+    for (const [key, item] of Object.entries(text)) { const value = item.value(); if (value !== '' && key !== 'vat_registered') body[key] = value; }
+    body.vat_registered = text.vat_registered.value() === 'YES';
+    if (body.vat_registered) body.vat_proof = vatProof.value();
+    body.no_markup_pledge = true;
     body.consent = true;
     if (claimOutletId) body.claim_outlet_id = claimOutletId;
     body.category_id = category ? category.value() : undefined;
@@ -181,7 +205,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
       await post('public/merchant-applications', body, { anonymous: true, idempotencyKey, timeoutMs: 90_000 });
       window.clearTimeout(draftTimer);
       clearDraft(DRAFT_KEY);
-      void dropPhoto('merchant:logo'); void dropPhoto('merchant:front_photo');
+      void dropPhoto('merchant:logo'); void dropPhoto('merchant:front_photo'); void dropPhoto('merchant:vat_proof');
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima Kasih. Tim Cak Ed Akan Memeriksa Data Outlet Anda.'),
         h('div', { class: 'ce-auth-body' },

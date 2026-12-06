@@ -116,7 +116,7 @@ describe.skipIf(!databaseUrl)('Google-only sign-in for Driver and Admin (Postgre
   it('tells a merchant applicant their pending application is still being reviewed, instead of the generic not-registered message', async () => {
     const email = 'pending-merchant-' + randomUUID() + '@example.com';
     const [category] = await resources.db.select({ id: merchantCategories.id }).from(merchantCategories).where(eq(merchantCategories.merchantType, 'FOOD')).limit(1);
-    const payload = { category_id: category!.id, logo: tinyJpeg(43), front_photo: tinyJpeg(44), owner_name: 'Ibu Sari', whatsapp_number: uniquePhone(), email, outlet_name: 'Warung Sari ' + randomUUID().slice(0, 8), merchant_type: 'FOOD', address_text: 'Jl. Pahlawan No. 5, Lamongan', region_name: 'Lamongan Kota', consent: true };
+    const payload = { category_id: category!.id, logo: tinyJpeg(43), front_photo: tinyJpeg(44), owner_name: 'Ibu Sari', whatsapp_number: uniquePhone(), email, outlet_name: 'Warung Sari ' + randomUUID().slice(0, 8), merchant_type: 'FOOD', address_text: 'Jl. Pahlawan No. 5, Lamongan', region_name: 'Lamongan Kota', consent: true, no_markup_pledge: true };
     const submitted = await inject({ method: 'POST', url: '/api/v1/public/merchant-applications', headers: { 'content-type': 'application/json', ...idem() }, payload: JSON.stringify(payload) });
     expect(submitted.statusCode).toBe(201);
     const res2 = await loginWith({ sub: 'sub-' + randomUUID(), email, email_verified: true });

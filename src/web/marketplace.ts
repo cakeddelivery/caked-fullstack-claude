@@ -226,7 +226,7 @@ function joinSection(): HTMLElement {
     h('strong', null, title), h('small', null, note), h('span', { class: 'ce-mp-join-cta' }, 'Daftar Sekarang'));
   return h('section', { class: 'ce-stack ce-mp-join' },
     h('h2', { class: 'ce-section-title' }, 'Gabung Bersama Cak Ed'),
-    h('div', { class: 'ce-mp-join-row' }, partner('/daftar/driver', 'BIKE', 'Mitra Driver', 'Gabung Jadi Driver'), partner('/daftar/merchant', 'SHOP', 'Merchant', 'Jual Lewat Cak Ed')),
+    h('div', { class: 'ce-mp-join-row' }, partner('/gabung/driver', 'BIKE', 'Mitra Driver', 'Gabung Jadi Driver'), partner('/gabung/merchant', 'SHOP', 'Merchant', 'Jual Lewat Cak Ed')),
     company ? h('a', { class: 'ce-mp-about', href: company }, 'Tentang Cak Ed') : null);
 }
 

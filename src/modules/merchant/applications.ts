@@ -39,7 +39,12 @@ export const merchantApplicationSchema = z.object({
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
   consent: z.literal(true),
-}).strict().refine((value) => (value.latitude === undefined) === (value.longitude === undefined), { message: 'Lintang dan bujur dikirim bersamaan.', path: ['latitude'] });
+  /** Pledge not to raise selling prices above the in-store price unless the outlet charges PPN (Cak Ed, 1 Des 2026). */
+  no_markup_pledge: z.literal(true),
+  vat_registered: z.boolean().default(false),
+  /** Required when the outlet charges PPN: a photo of the PPN proof (PKP certificate / NPWP / tax invoice). */
+  vat_proof: z.string().min(64).max(700_000).optional(),
+}).strict().refine((value) => !value.vat_registered || Boolean(value.vat_proof), { message: 'Bukti PPN wajib dilampirkan bila outlet memiliki PPN.', path: ['vat_proof'] }).refine((value) => (value.latitude === undefined) === (value.longitude === undefined), { message: 'Lintang dan bujur dikirim bersamaan.', path: ['latitude'] });
 const listQuery = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING'), limit: z.coerce.number().int().min(1).max(100).default(50) }).strict();
 /** Approving a merchant also sets the first branch's ongkir region and tariff, so it never lands in Marketplace as "Belum siap" (Owner, 25 Okt 2026). */
 const approveSchema = z.object({ area_id: z.string().uuid(), region_name: text(120), tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']), note: text(500).optional() }).strict();
@@ -74,6 +79,7 @@ const lockKeys = (tx: Transaction, keys: string[]) => Promise.all([...keys].sort
 const shape = (row: typeof merchantApplications.$inferSelect) => ({
   id: row.id, status: row.status, owner_name: row.ownerName, whatsapp_number: row.whatsappNumber, email: row.email, outlet_name: row.outletName, merchant_type: row.merchantType,
   address_text: row.addressText, region_name: row.regionName, contact_reference: row.contactReference, submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, merchant_id: row.merchantId,
+  vat_registered: row.vatRegistered, vat_proof_file_id: row.vatProofAssetId, no_markup_accepted_at: row.noMarkupAcceptedAt,
   claim_outlet_id: row.claimOutletId, category_id: row.categoryId, logo_asset_id: row.logoAssetId, front_photo_asset_id: row.frontPhotoAssetId, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude),
 });
 
@@ -93,7 +99,7 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
   return {
     async submit(input: z.infer<typeof merchantApplicationSchema>, requestId: string) {
       const outletNormalized = normalizeName(input.outlet_name);
-      const [uploadedLogo, uploadedFront] = await Promise.all([uploadPublicPhoto(storage, input.logo, 'logo'), uploadPublicPhoto(storage, input.front_photo, 'front_photo')]);
+      const [uploadedLogo, uploadedFront, uploadedVat] = await Promise.all([uploadPublicPhoto(storage, input.logo, 'logo'), uploadPublicPhoto(storage, input.front_photo, 'front_photo'), input.vat_registered && input.vat_proof ? uploadPublicPhoto(storage, input.vat_proof, 'vat_proof') : Promise.resolve(null)]);
       return db.transaction(async (tx) => {
         await lockKeys(tx, [input.whatsapp_number, input.email, outletNormalized]);
         const conflict = await findConflict(tx, { whatsapp: input.whatsapp_number, email: input.email, outletNormalized });
@@ -110,7 +116,10 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
         }
         const logoAssetId = await insertPublicPhoto(tx, uploadedLogo, 'MERCHANT_APPLICATION', null);
         const frontPhotoAssetId = await insertPublicPhoto(tx, uploadedFront, 'MERCHANT_APPLICATION', null);
+        // The PPN proof is a tax document, so it is PRIVATE (only Admin review reads it), unlike the logo and the front photo.
+        const vatProofAssetId = uploadedVat ? (await tx.insert(fileAssets).values({ ...uploadedVat, ownerType: 'MERCHANT_VAT_PROOF', ownerId: null, uploadedBy: null, visibility: 'PRIVATE' }).returning({ id: fileAssets.id }))[0]!.id : null;
         const [created] = await tx.insert(merchantApplications).values({
+          noMarkupAcceptedAt: new Date(), vatRegistered: input.vat_registered, vatProofAssetId,
           ownerName: input.owner_name, whatsappNumber: input.whatsapp_number, email: input.email, outletName: input.outlet_name, outletNameNormalized: outletNormalized,
           merchantType: input.merchant_type, addressText: input.address_text, regionName: input.region_name, contactReference: input.contact_reference ?? null, consentAcceptedAt: new Date(),
           categoryId: category.id, logoAssetId, frontPhotoAssetId, claimOutletId: input.claim_outlet_id ?? null,
@@ -150,7 +159,7 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
         await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, user!.id));
         await tx.update(merchantBranches).set({ regionName: input.region_name, tariffType: input.tariff_type, updatedAt: now }).where(eq(merchantBranches.merchantId, merchant.id));
         // The photos, pin, and category travel with the outlet; the application keeps its own copy as the record.
-        await tx.update(merchants).set({ categoryId: application.categoryId, logoAssetId: application.logoAssetId, frontPhotoAssetId: application.frontPhotoAssetId, latitude: application.latitude, longitude: application.longitude, updatedAt: now }).where(eq(merchants.id, merchant.id));
+        await tx.update(merchants).set({ categoryId: application.categoryId, logoAssetId: application.logoAssetId, frontPhotoAssetId: application.frontPhotoAssetId, vatRegistered: application.vatRegistered, vatProofAssetId: application.vatProofAssetId, latitude: application.latitude, longitude: application.longitude, updatedAt: now }).where(eq(merchants.id, merchant.id));
         // The applicant said a collected outlet is theirs: approving confirms it, so the outlet now belongs to the new merchant (Owner, 21 Okt 2026).
         if (application.claimOutletId) {
           const claimed = await tx.update(outlets).set({ claimedMerchantId: merchant.id, claimedAt: now, updatedAt: now }).where(and(eq(outlets.id, application.claimOutletId), isNull(outlets.claimedMerchantId), isNull(outlets.deletedAt))).returning({ id: outlets.id });
