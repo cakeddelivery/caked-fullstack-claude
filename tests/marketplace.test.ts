@@ -306,6 +306,7 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     }, idem());
     expect(order.statusCode).toBe(201);
     const [row] = await resources.db.select().from(orders).where(eq(orders.id, order.json().data.id as string));
+    expect((row!.pickupSnapshot as { goods_total?: unknown }).goods_total).toEqual({ weight_kg: 6, volumetric_kg: 8, longest_side_cm: 40, incomplete: false });
     expect((row!.pickupSnapshot as { goods_size?: unknown }).goods_size).toEqual([{ name: 'Kardus Besar', quantity: 2, length_cm: 40, width_cm: 30, height_cm: 20, weight_gram: 3000 }]);
   });
 

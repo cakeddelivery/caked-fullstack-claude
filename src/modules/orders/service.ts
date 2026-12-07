@@ -39,7 +39,7 @@ import { distanceMeters } from '../../shared/geo.js';
 import { isSelfOrder } from '../rewards/service.js';
 import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAIR_THRESHOLD } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
-import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
+import { combineGoodsSizes, computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, extraPlaceAmount, outletChangeCharge, OUTLET_CHANGE_FEE, OUTLET_CHANGE_FREE, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
 import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
@@ -285,7 +285,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    */
   async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string, origin?: { region: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }) {
     const context = await loadPricingContext(store, merchantAreaId, marketplaceServiceCode(merchantType));
-    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, origin_tariff_type: origin.tariff_type } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+    // The outlet's own flag decides when its region has a rate of that type; if only the other type is in the master, that one is used instead of silently pricing from the destination.
+    const originInfo = origin ? rateInfo(context.rates, origin.region, origin.tariff_type) : null;
+    const originHint = originInfo ? (originInfo.selected ? origin!.tariff_type : undefined) : undefined;
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, ...(originHint ? { origin_tariff_type: originHint } : {}) } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
     return quote;
   }
   const branchOrigin = (branch: { regionName: string | null; tariffType: string | null }) => (branch.regionName && (branch.tariffType === 'LAMKOT' || branch.tariffType === 'NO_LAMKOT') ? { region: branch.regionName, tariff_type: branch.tariffType as 'LAMKOT' | 'NO_LAMKOT' } : undefined);
@@ -1235,7 +1238,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
           pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name,
             // Ukuran dan berat dari Merchant (Shop): Driver tinggal ambil dan antar, tanpa Validasi Barang (Cak Ed, 1 Des 2026).
-            ...(merchant.merchantType === 'SHOP' && productLines.some((line) => line.product.lengthCm || line.product.weightGram) ? { goods_size: productLines.map((line) => ({ name: line.product.name, quantity: line.quantity, length_cm: line.product.lengthCm, width_cm: line.product.widthCm, height_cm: line.product.heightCm, weight_gram: line.product.weightGram })) } : {}) },
+            ...(merchant.merchantType === 'SHOP' && productLines.some((line) => line.product.lengthCm || line.product.weightGram) ? (() => { const goods = productLines.map((line) => ({ name: line.product.name, quantity: line.quantity, length_cm: line.product.lengthCm, width_cm: line.product.widthCm, height_cm: line.product.heightCm, weight_gram: line.product.weightGram })); return { goods_size: goods, goods_total: combineGoodsSizes(goods) }; })() : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
           notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, promoDiscountAmount: promoDiscount, rewardDiscountAmount: rewardDiscount, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,

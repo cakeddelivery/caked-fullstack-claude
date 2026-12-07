@@ -25,6 +25,19 @@ function chargeFor(tiers: readonly SizeTier[], kind: SizeTier['kind'], value: nu
   return tier?.amount ?? 0;
 }
 
+/** The merchant's own sizes of everything in one order (Cak Ed, 7 Des 2026): weights add up, volumes add up (volumetric = total cm3 / 6.000, the same divisor as Validasi Barang)
+ * and the longest side is the longest of all. A product without its size makes the total incomplete. Recorded for the driver, never charged on Ed Shop (Cak Ed, 23 Nov 2026). */
+export type GoodsSizeLine = { quantity: number; length_cm: number | null; width_cm: number | null; height_cm: number | null; weight_gram: number | null };
+export function combineGoodsSizes(lines: readonly GoodsSizeLine[]): { weight_kg: number; volumetric_kg: number; longest_side_cm: number; incomplete: boolean } {
+  let volume = 0; let grams = 0; let longest = 0; let incomplete = false;
+  for (const line of lines) {
+    const { length_cm: l, width_cm: w, height_cm: h, weight_gram: g } = line;
+    if (l && w && h) { volume += l * w * h * line.quantity; longest = Math.max(longest, l, w, h); } else incomplete = true;
+    if (g) grams += g * line.quantity; else incomplete = true;
+  }
+  return { weight_kg: round2(grams / 1000), volumetric_kg: round2(volume / VOLUMETRIC_DIVISOR), longest_side_cm: longest, incomplete };
+}
+
 /** Ed Send validation: the larger of the dimension charge and the weight charge applies (Owner decision, 28 Sep 2026). */
 export function computeItemSize(tiers: readonly SizeTier[], input: ItemSizeInput): ItemSizeResult {
   const longest = Math.max(input.length_cm, input.width_cm, input.height_cm);
