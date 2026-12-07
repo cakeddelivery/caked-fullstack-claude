@@ -217,7 +217,7 @@ export function createMasterService(db: Database) {
       const rows = await db.select().from(serviceUnits).where(isNull(serviceUnits.deletedAt)).orderBy(asc(serviceUnits.serviceFamily), asc(serviceUnits.sortOrder), asc(serviceUnits.name));
       return rows.map((row) => ({ id: row.id, service_family: row.serviceFamily, name: row.name, sort_order: row.sortOrder, status: row.status }));
     },
-    async createUnit(principal: Principal, input: { service_family: 'FOOD' | 'SHOP' | 'DELIVERY' | 'BIKE' | 'CAR'; name: string; sort_order: number }, requestId: string) {
+    async createUnit(principal: Principal, input: { service_family: 'FOOD' | 'SHOP' | 'DELIVERY' | 'BIKE' | 'CAR' | 'HEWAN'; name: string; sort_order: number }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const normalized = normalizeName(input.name);

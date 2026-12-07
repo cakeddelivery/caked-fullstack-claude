@@ -8,6 +8,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf, pageOffset } from '../../shared/pagination.js';
 import { hashToken } from '../../shared/security.js';
 import { TERMINAL } from '../orders/service.js';
+import type { FastifyRequest } from 'fastify';
 import type { Principal } from '../auth/service.js';
 import { claimReward, customerRewardSummary } from '../rewards/service.js';
 import { RATING_REASON_MAX_SCORE, refreshDriverQuality } from '../ratings/quality.js';
@@ -45,6 +46,16 @@ export async function resolvePortalOrder(db: Database, config: Pick<Config, 'tok
  * (except the one Owner-approved exception in `view()` below), internal commission, other customers' data or
  * free-text progress notes (AGENTS.md §8.4).
  */
+/** Cak Ed, 1 Des 2026: rating, bantuan/komplain, and the free-shipping claim need a signed-in customer whose WhatsApp number owns this invoice, so a driver cannot rate himself from the link. */
+export function assertInvoiceOwner(order: { customerId: string }, principal: Principal): void {
+  if (principal.guest || !principal.userId || principal.customerId !== order.customerId) throw new AppError(403, 'CUSTOMER_MISMATCH', 'Nomor WhatsApp yang masuk bukan pemilik invoice ini. Masuk dengan nomor pelanggan invoice ini.');
+}
+
+/** A request with no valid customer session gets 401 CUSTOMER_LOGIN_REQUIRED, which the invoice page answers with the WhatsApp-code login. */
+export async function requireCustomerSession(authenticate: (request: FastifyRequest) => Promise<Principal>, request: FastifyRequest, purpose: string): Promise<Principal> {
+  try { return await authenticate(request); } catch { throw new AppError(401, 'CUSTOMER_LOGIN_REQUIRED', 'Masuk dengan kode WhatsApp dulu untuk ' + purpose + '.'); }
+}
+
 export function createPortalService(db: Database, config: Config, storage: FileStorage) {
   const resolve = (token: string) => resolvePortalOrder(db, config, token);
 
@@ -211,7 +222,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
 
     async claim(token: string, principal: Principal, requestId: string) {
       const order = await resolve(token);
-      if (principal.guest || !principal.userId || principal.customerId !== order.customerId) throw new AppError(403, 'CUSTOMER_MISMATCH', 'Nomor WhatsApp yang masuk bukan pemilik invoice ini. Masuk dengan nomor pelanggan invoice ini.');
+      assertInvoiceOwner(order, principal);
       return db.transaction(async (tx) => {
         const claimed = await claimReward(tx, order.customerId, requestId);
         return { ...claimed, summary: await customerRewardSummary(tx, order.customerId) };
@@ -230,8 +241,9 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       return { shared: true };
     },
 
-    async rate(token: string, input: { score: number; review?: string | undefined; reason?: string | undefined }, requestId: string) {
+    async rate(token: string, principal: Principal, input: { score: number; review?: string | undefined; reason?: string | undefined }, requestId: string) {
       const order = await resolve(token);
+      assertInvoiceOwner(order, principal);
       if (input.reason && input.score > RATING_REASON_MAX_SCORE) throw new AppError(422, 'RATING_REASON_NOT_ALLOWED', 'Alasan hanya untuk penilaian bintang 1 sampai 3.');
       if (order.status !== 'COMPLETED' || !order.assignedDriverId) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rating dapat diberikan setelah pesanan selesai.', { current_status: order.status });
       return db.transaction(async (tx) => {
@@ -245,8 +257,9 @@ export function createPortalService(db: Database, config: Config, storage: FileS
     },
 
     /** Poin 22 (Cak Ed, 22 Nov 2026): one change of the driver rating, within 7 days of completion; the first answer is kept as history. */
-    async editRating(token: string, input: { score: number; review?: string | undefined; reason?: string | undefined }, requestId: string) {
+    async editRating(token: string, principal: Principal, input: { score: number; review?: string | undefined; reason?: string | undefined }, requestId: string) {
       const order = await resolve(token);
+      assertInvoiceOwner(order, principal);
       if (input.reason && input.score > RATING_REASON_MAX_SCORE) throw new AppError(422, 'RATING_REASON_NOT_ALLOWED', 'Alasan hanya untuk penilaian bintang 1 sampai 3.');
       if (!ratingEditOpen(order)) throw new AppError(422, 'RATING_EDIT_CLOSED', 'Penilaian hanya bisa diubah sampai ' + RATING_EDIT_DAYS + ' hari setelah pesanan selesai.');
       return db.transaction(async (tx) => {
@@ -262,8 +275,9 @@ export function createPortalService(db: Database, config: Config, storage: FileS
 
     /** Customer rates the Merchant (not the Driver) on the same invoice page — a distinct rating row and a
      * distinct ratingSummary column on `merchants`, gated the same way: only after COMPLETED, once per order. */
-    async rateMerchant(token: string, input: { score: number; review?: string | undefined }, requestId: string) {
+    async rateMerchant(token: string, principal: Principal, input: { score: number; review?: string | undefined }, requestId: string) {
       const order = await resolve(token);
+      assertInvoiceOwner(order, principal);
       if (order.status !== 'COMPLETED' || !order.merchantBranchId) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rating dapat diberikan setelah pesanan selesai.', { current_status: order.status });
       const [branch] = await db.select({ merchantId: merchantBranches.merchantId }).from(merchantBranches).where(eq(merchantBranches.id, order.merchantBranchId));
       if (!branch) throw new AppError(404, 'NOT_FOUND', 'Merchant tidak ditemukan.');

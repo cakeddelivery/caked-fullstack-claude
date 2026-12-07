@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import type { Config } from '../src/config/env.js';
 import type { Database } from '../src/db/client.js';
-import { areas, customers, devices, drivers, permissions, rolePermissions, roles, sessions, userRoles, users } from '../src/db/schema.js';
+import { areas, customers, orders, devices, drivers, permissions, rolePermissions, roles, sessions, userRoles, users } from '../src/db/schema.js';
 import { nextDriverCode } from '../src/modules/drivers/codes.js';
 import { ensureFinanceDefaults } from '../src/modules/finance/service.js';
 import { ensureMasterDefaults } from '../src/modules/master/defaults.js';
@@ -127,4 +127,23 @@ export async function createCustomer(db: Database, overrides: Partial<typeof cus
 export async function createArea(db: Database, label: string): Promise<string> {
   const [area] = await db.insert(areas).values({ code: label + '-' + randomBytes(3).toString('hex'), name: 'Area ' + label }).returning();
   return area!.id;
+}
+
+/** A signed-in customer session for the customer of an existing order (the invoice page needs it for rating, Bantuan and the reward claim, Cak Ed 1 Des 2026). */
+export async function customerTokenForOrder(db: Database, orderId: string): Promise<string> {
+  const [order] = await db.select({ customerId: orders.customerId }).from(orders).where(eq(orders.id, orderId));
+  const [customer] = await db.select().from(customers).where(eq(customers.id, order!.customerId));
+  let userId = customer!.userId;
+  if (!userId) {
+    userId = randomUUID();
+    await db.insert(users).values({ id: userId, userType: 'CUSTOMER', displayName: customer!.name, whatsappNumber: customer!.whatsappNumber });
+    await db.update(customers).set({ userId }).where(eq(customers.id, customer!.id));
+    const [role] = await db.select().from(roles).where(eq(roles.code, 'CUSTOMER'));
+    await db.insert(userRoles).values({ userId, roleId: role!.id, scopeType: 'SELF', scopeId: customer!.id, assignedBy: userId, reason: 'test fixture', effectiveFrom: new Date() });
+  }
+  const deviceId = randomUUID();
+  const token = randomBytes(32).toString('base64url');
+  await db.insert(devices).values({ id: deviceId, userId, customerId: customer!.id, name: 'test', platform: 'test' });
+  await db.insert(sessions).values({ id: randomUUID(), userId, customerId: customer!.id, deviceId, tokenHash: hashToken(token, TOKEN_SECRET), kind: 'ACCOUNT', verificationLevel: 'VERIFIED', expiresAt: new Date(Date.now() + 3_600_000) });
+  return token;
 }

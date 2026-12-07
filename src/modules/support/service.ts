@@ -11,13 +11,13 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { renderMessage } from '../notifications/templates.js';
 import { businessName, notify, portalUrlFor, queueAdminNotice } from '../notifications/triggers.js';
-import { resolvePortalOrder } from '../portal/service.js';
+import { assertInvoiceOwner, requireCustomerSession, resolvePortalOrder } from '../portal/service.js';
 import { refreshDriverQuality } from '../ratings/quality.js';
 import { authorize } from '../rbac/policy.js';
 
 /**
- * Customer support from the invoice page (AC-CUS-012). The invoice link is the customer's credential, exactly as for rating and the
- * free-shipping claim, so a customer only ever reads and writes the requests of the order that link belongs to. Admin reads with
+ * Customer support from the invoice page (AC-CUS-012). The invoice link alone is not enough (Cak Ed, 1 Des 2026): like rating and the
+ * free-shipping claim, it needs a signed-in customer whose WhatsApp number owns the order, who only reads and writes the requests of that order. Admin reads with
  * `orders.read.all` and handles with `orders.correct` (Owner and Ops Admin).
  */
 export const CATEGORY_LABEL: Record<string, string> = { KETERLAMBATAN: 'Keterlambatan', BARANG: 'Barang', DRIVER: 'Driver', PEMBAYARAN: 'Pembayaran', LAINNYA: 'Lainnya' };
@@ -69,15 +69,17 @@ export function createSupportService(db: Database, config: Config) {
 
   return {
     // ---- Customer side (through the invoice link) -----------------------------------------------------------
-    async customerList(tokenValue: string) {
+    async customerList(principal: Principal, tokenValue: string) {
       const order = await resolvePortalOrder(db, config, tokenValue);
+      assertInvoiceOwner(order, principal);
       const rows = await db.select().from(supportRequests).where(and(eq(supportRequests.orderId, order.id), isNull(supportRequests.deletedAt))).orderBy(desc(supportRequests.createdAt));
       const messages = await thread(db, rows.map((row) => row.id));
       return { open_limit: MAX_OPEN_PER_ORDER, requests: rows.map((row) => customerView(row, messages.get(row.id) ?? [])) };
     },
 
-    async customerCreate(tokenValue: string, input: z.infer<typeof createSchema>, requestId: string) {
+    async customerCreate(principal: Principal, tokenValue: string, input: z.infer<typeof createSchema>, requestId: string) {
       const order = await resolvePortalOrder(db, config, tokenValue);
+      assertInvoiceOwner(order, principal);
       return db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'support:' + order.id}))`);
         const [open] = await tx.select({ total: sql<number>`count(*)::int` }).from(supportRequests).where(and(eq(supportRequests.orderId, order.id), sql`${supportRequests.status} <> 'RESOLVED'`));
@@ -96,8 +98,9 @@ export function createSupportService(db: Database, config: Config) {
       });
     },
 
-    async customerReply(tokenValue: string, id: string, input: z.infer<typeof replySchema>, requestId: string) {
+    async customerReply(principal: Principal, tokenValue: string, id: string, input: z.infer<typeof replySchema>, requestId: string) {
       const order = await resolvePortalOrder(db, config, tokenValue);
+      assertInvoiceOwner(order, principal);
       return db.transaction(async (tx) => {
         const [row] = await tx.select().from(supportRequests).where(and(eq(supportRequests.id, id), eq(supportRequests.orderId, order.id), isNull(supportRequests.deletedAt))).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Keluhan tidak ditemukan.');
@@ -212,12 +215,13 @@ export function registerSupportRoutes(app: FastifyInstance, db: Database, config
   const service = createSupportService(db, config);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const idParam = z.object({ id: z.string().uuid() });
+  const customer = (request: FastifyRequest) => requireCustomerSession(authenticate, request, 'menghubungi kami');
 
-  app.get('/api/v1/public/orders/:token/support', limit, async (request) => envelope(request, await service.customerList(token.parse(request.params).token)));
-  app.post('/api/v1/public/orders/:token/support', limit, async (request) => envelope(request, await service.customerCreate(token.parse(request.params).token, createSchema.parse(request.body), request.id)));
+  app.get('/api/v1/public/orders/:token/support', limit, async (request) => envelope(request, await service.customerList(await customer(request), token.parse(request.params).token)));
+  app.post('/api/v1/public/orders/:token/support', limit, async (request) => envelope(request, await service.customerCreate(await customer(request), token.parse(request.params).token, createSchema.parse(request.body), request.id)));
   app.post('/api/v1/public/orders/:token/support/:id/messages', limit, async (request) => {
     const params = token.extend({ id: z.string().uuid() }).parse(request.params);
-    return envelope(request, await service.customerReply(params.token, params.id, replySchema.parse(request.body), request.id));
+    return envelope(request, await service.customerReply(await customer(request), params.token, params.id, replySchema.parse(request.body), request.id));
   });
 
   app.get('/api/v1/admin/support-requests', async (request) => {
