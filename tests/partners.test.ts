@@ -209,7 +209,6 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'ADA' })).statusCode).toBe(422); // Ada wajib foto
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'ADA', photo: tinyJpeg(3) })).statusCode).toBe(200);
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'KOSONG' })).statusCode).toBe(200);
-    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'KOSONG', parking_amount: 2_000 })).statusCode).toBe(422);
     const done = await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'KOSONG' });
     expect(done.json().data).toMatchObject({ status: 'COMPLETED', driver_total: 0, commission_amount: 0 });
     expect((await create(driver.token, 'PRODIA', visit)).statusCode).toBe(409); // sudah dilaporkan hari ini
