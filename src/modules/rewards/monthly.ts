@@ -47,10 +47,10 @@ export async function loadRewardConfig(store: Database | Transaction): Promise<R
 export type StandingRow = { driver_id: string; code: string; name: string; orders: number; fee: number; mitra: number };
 export type Ranked = StandingRow & { rank: number };
 
-/** Drivers' completed orders and ongkir of one calendar month. A Boncengan order counts for both drivers, each with their own share of the ongkir. Training drivers do not take part. */
+/** Drivers' completed orders and ongkir of one calendar month. A Boncengan order counts for both drivers, each with their own share of the ongkir. Training drivers and Gacor drivers do not take part (Cak Ed, 1 Dec 2026: Gacor has its own priority in dispatch, so the monthly standing is for the regular drivers). */
 export async function monthlyFigures(db: Database | Transaction, month: string): Promise<StandingRow[]> {
   const people = await db.select({ id: drivers.id, code: drivers.driverCode, username: drivers.username, name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
-    .where(and(isNull(drivers.deletedAt), eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED')));
+    .where(and(isNull(drivers.deletedAt), eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.gacorSince)));
   const from = monthStart(month);
   const to = monthStart(nextMonth(month));
   const inMonth = and(eq(orders.status, 'COMPLETED'), isNull(orders.deletedAt), sql`${orders.completedAt} >= ${from.toISOString()}::timestamptz`, sql`${orders.completedAt} < ${to.toISOString()}::timestamptz`);

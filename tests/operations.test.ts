@@ -44,7 +44,7 @@ describe.skipIf(!databaseUrl)('Operations: driver location, live tracking, opera
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const live = async (token = ops.token) => (await call('GET', '/admin/operations/live?area_id=' + areaId, token)).json().data as {
     counts: Record<string, number>; stages: Record<string, number>; center: { radius_m: number } | null;
-    drivers: { id: string; driver_code: string; operational_state: string; queue_position: number | null; stay_minutes: number | null; break_minutes: number | null; order: { order_code: string; status: string; minutes_in_status: number } | null; orders: { id: string; order_code: string; status: string }[]; location: { stale: boolean; latitude: number } | null }[];
+    drivers: { id: string; driver_code: string; operational_state: string; queue_position: number | null; gacor: boolean; group_position: number | null; stay_minutes: number | null; break_minutes: number | null; order: { order_code: string; status: string; minutes_in_status: number } | null; orders: { id: string; order_code: string; status: string }[]; location: { stale: boolean; latitude: number } | null }[];
   };
   const placeOrder = async (driver: { token: string }) => (await call('POST', '/driver/orders', driver.token, withDriverParties({
     service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
@@ -125,6 +125,15 @@ describe.skipIf(!databaseUrl)('Operations: driver location, live tracking, opera
     expect(queue.map((driver) => driver.queue_position)).toEqual([1, 2, 3]);
     expect(queue[0]!.stay_minutes).toBeGreaterThanOrEqual(39);
     expect(queue[2]!.stay_minutes).toBeLessThanOrEqual(6);
+  });
+
+  it('keeps a separate STAY queue for Gacor drivers and regular drivers (Cak Ed, 1 Dec 2026)', async () => {
+    await db.update(drivers).set({ gacorSince: new Date() }).where(eq(drivers.id, third.driverId));
+    try {
+      const queue = (await live()).drivers.filter((driver) => driver.operational_state === 'STAY');
+      expect(queue.find((driver) => driver.id === third.driverId)).toMatchObject({ gacor: true, group_position: 1, queue_position: 3 });
+      expect(queue.filter((driver) => !driver.gacor).map((driver) => [driver.id, driver.group_position])).toEqual([[first.driverId, 1], [second.driverId, 2]]);
+    } finally { await db.update(drivers).set({ gacorSince: null }).where(eq(drivers.id, third.driverId)); }
   });
 
   it('follows a driver through an order: leaves the queue, then joins it at the back when the order ends', async () => {

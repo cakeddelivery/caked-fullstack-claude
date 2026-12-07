@@ -44,6 +44,7 @@ const shapeMerchantOrder = (row: typeof orders.$inferSelect, items: (typeof orde
 const NEXT_PREP_STATUS: Record<string, string | undefined> = { NEW: 'PREPARING', PREPARING: 'READY' };
 const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({
   id: row.id, branch_id: row.merchantBranchId, name: row.name, category: row.category, price: row.price, description: row.description, status: row.status, sort_order: row.sortOrder,
+  length_cm: row.lengthCm, width_cm: row.widthCm, height_cm: row.heightCm, weight_gram: row.weightGram,
 });
 const shapePromo = (row: typeof merchantPromos.$inferSelect) => ({
   id: row.id, branch_id: row.merchantBranchId, name: row.name, discount_type: row.discountType, discount_percent: row.discountPercent, discount_amount: row.discountAmount,
@@ -295,13 +296,14 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       return shapeBranch(updated!);
     },
 
-    async createProduct(principal: Principal, input: { branch_id: string; name: string; price: number; category?: string | undefined; description?: string | undefined; sort_order?: number | undefined }, requestId: string) {
+    async createProduct(principal: Principal, input: { branch_id: string; name: string; price: number; category?: string | undefined; description?: string | undefined; sort_order?: number | undefined; length_cm?: number | null | undefined; width_cm?: number | null | undefined; height_cm?: number | null | undefined; weight_gram?: number | null | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [branch] = await db.select({ id: merchantBranches.id }).from(merchantBranches).where(and(eq(merchantBranches.id, input.branch_id), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
       if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
       const [row] = await db.insert(merchantProducts).values({
         merchantBranchId: branch.id, name: input.name, nameNormalized: normalizeName(input.name), category: input.category ?? null,
         price: input.price, description: input.description ?? null, sortOrder: input.sort_order ?? 0,
+        ...(merchant.merchantType === 'SHOP' ? { lengthCm: input.length_cm ?? null, widthCm: input.width_cm ?? null, heightCm: input.height_cm ?? null, weightGram: input.weight_gram ?? null } : {}),
       }).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.product.created', entityType: 'merchant_product', entityId: row!.id, after: { name: input.name, price: input.price } });
       return shapeProduct(row!);
@@ -321,7 +323,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       return rows.map((row) => ({ ...shapeProduct(row.product), first_photo_id: firstPhoto.get(row.product.id) ?? null }));
     },
 
-    async updateProduct(principal: Principal, productId: string, input: { name?: string | undefined; price?: number | undefined; category?: string | undefined; description?: string | undefined; sort_order?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+    async updateProduct(principal: Principal, productId: string, input: { name?: string | undefined; price?: number | undefined; category?: string | undefined; description?: string | undefined; sort_order?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined; length_cm?: number | null | undefined; width_cm?: number | null | undefined; height_cm?: number | null | undefined; weight_gram?: number | null | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [existing] = await db.select({ product: merchantProducts }).from(merchantProducts)
         .innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
@@ -333,6 +335,10 @@ export function createMerchantService(db: Database, storage: FileStorage) {
         ...(input.price !== undefined ? { price: input.price } : {}), ...(input.category !== undefined ? { category: input.category } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}), ...(input.sort_order !== undefined ? { sortOrder: input.sort_order } : {}),
         ...(input.status ? { status: input.status } : {}),
+        ...(merchant.merchantType === 'SHOP' ? {
+          ...(input.length_cm !== undefined ? { lengthCm: input.length_cm } : {}), ...(input.width_cm !== undefined ? { widthCm: input.width_cm } : {}),
+          ...(input.height_cm !== undefined ? { heightCm: input.height_cm } : {}), ...(input.weight_gram !== undefined ? { weightGram: input.weight_gram } : {}),
+        } : {}),
         updatedAt: new Date(),
       }).where(eq(merchantProducts.id, productId)).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.product.updated', entityType: 'merchant_product', entityId: productId, before, after: shapeProduct(updated!) });

@@ -4,6 +4,7 @@ import { get } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, skeleton, stat } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { clock } from '../ui/format.js';
+import { gacorCrownMark } from '../ui/gacor-badge.js';
 import { icon } from '../ui/icons.js';
 import { createLiveMap, type LiveMap, type MapConfig, type MapPin } from '../ui/live-map.js';
 import { STATUS_LABEL } from './order-meta.js';
@@ -12,7 +13,7 @@ import { openOrder, type Row } from './admin-orders.js';
 type Location = { latitude: number; longitude: number; accuracy_m: number | null; recorded_at: string; age_seconds: number | null; stale: boolean };
 export type LiveDriver = {
   id: string; driver_code: string; full_name: string; username?: string | null; whatsapp_number: string; area_name: string; bid_status: 'ON_BID' | 'BREAK'; operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null;
-  queue_position: number | null; low_balance: boolean; stay_minutes: number | null; break_minutes: number | null; avatar_file_id: string | null;
+  queue_position: number | null; gacor?: boolean; group_position?: number | null; low_balance: boolean; stay_minutes: number | null; break_minutes: number | null; avatar_file_id: string | null;
   orders?: { id: string; order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null }[];
   order: { order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null } | null;
   location: Location | null;
@@ -49,7 +50,7 @@ export function livePins(data: Live): MapPin[] {
     // The number on the photo is how many orders the driver is working on (0 for a STAY driver with none); BREAK stays 'B' (Cak Ed, 23 Nov 2026).
     text: driver.bid_status === 'BREAK' ? 'B' : String(driver.orders?.length ?? (driver.order ? 1 : 0)), title: driver.full_name + ' (' + driver.driver_code + ')',
     // The nickname (username) is what the pin shows, the full name when none is set (Owner, 6 Okt 2026).
-    name: driver.username || driver.full_name, photo_file_id: driver.avatar_file_id,
+    name: driver.username || driver.full_name, photo_file_id: driver.avatar_file_id, gacor: Boolean(driver.gacor),
     detail: (driver.bid_status === 'BREAK' ? 'BREAK' : driver.operational_state === 'ON_PROGRESS' ? 'ON PROGRESS' : 'STAY') + ' · ' + ageText(driver.location),
     orders: (driver.orders ?? []).map((item) => ({ id: item.id, code: item.order_code, status: STATUS_LABEL[item.status] ?? item.status, route: (item.pickup_address ?? '-') + ' → ' + (item.destination_address ?? '-') })),
     latitude: driver.location!.latitude, longitude: driver.location!.longitude, stale: driver.location!.stale, link: mapsLink(driver.location!),
@@ -185,13 +186,17 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
     if (controller) controller.update(pins, data.center);
     else mount(fallback, plot(data));
 
-    const queueView = (): HTMLElement | string => queue.length
-      ? h('ol', { class: 'ce-queue-list' }, [...queue.map((driver) => h('li', { class: driver.queue_position === 1 ? 'is-first' : '' },
-        h('span', { class: 'ce-queue-no' }, String(driver.queue_position)), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + minutes(driver.stay_minutes))), driver.queue_position === 1 ? badge('Berikutnya', 'brand') : null)),
-        ...blocked.map((driver) => h('li', { class: 'is-blocked' },
-          h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · Saldo Minim, Top-up Dulu'))))])
-      : blocked.length ? h('ol', { class: 'ce-queue-list' }, blocked.map((driver) => h('li', { class: 'is-blocked' },
-          h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · Saldo Minim, Top-up Dulu')))))
+    // Two queues (Cak Ed, 1 Dec 2026): Gacor drivers are offered orders first, then the regular STAY drivers; each group counts from 1.
+    const blockedRows = (): HTMLElement[] => blocked.map((driver) => h('li', { class: 'is-blocked' },
+      h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · Saldo Minim, Top-up Dulu'))));
+    const groupView = (title: string, rows: LiveDriver[], gacor: boolean): HTMLElement => h('section', { class: 'ce-queue-group' + (gacor ? ' is-gacor' : '') },
+      h('h4', { class: 'ce-queue-group-title' }, gacor ? gacorCrownMark(20) : null, h('span', null, title + ' (' + rows.length + ')')),
+      rows.length
+        ? h('ol', { class: 'ce-queue-list' }, rows.map((driver) => h('li', { class: driver.group_position === 1 ? 'is-first' : '' },
+          h('span', { class: 'ce-queue-no' }, String(driver.group_position ?? driver.queue_position)), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + minutes(driver.stay_minutes))), driver.group_position === 1 ? badge('Berikutnya', 'brand') : null)))
+        : h('p', { class: 'ce-muted ce-queue-group-empty' }, gacor ? 'Tidak Ada Driver Gacor Yang STAY.' : 'Tidak Ada Driver Reguler Yang STAY.'));
+    const queueView = (): HTMLElement | string => queue.length || blocked.length
+      ? h('div', { class: 'ce-stack' }, queue.length ? [groupView('Antrean Gacor', queue.filter((driver) => driver.gacor), true), groupView('Antrean Reguler', queue.filter((driver) => !driver.gacor), false)] : null, blocked.length ? h('ol', { class: 'ce-queue-list' }, blockedRows()) : null)
       : emptyState('stay', 'Tidak Ada Driver STAY', 'Driver Yang ON BID Dan Tidak Sedang Mengantar Muncul Di Sini; Yang Paling Lama Menunggu Di Urutan Pertama.');
     mount(queueHost, card('Antrean STAY (Siapa Duluan)', queueView()));
     mount(queuePanelBody, queueView());

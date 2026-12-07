@@ -264,6 +264,8 @@ export const driverApplications = pgTable('driver_applications', {
   bankAccountNumber: text('bank_account_number'),
   platformExperience: text('platform_experience'),
   platformName: text('platform_name'),
+  /** Area code of the landing link the applicant came from (/gabung/<jenis>/<KODE>), kept as source info for the reviewing Admin. */
+  registrationAreaCode: text('registration_area_code'),
   selfieAssetId: uuid('selfie_asset_id').notNull().references(() => fileAssets.id),
   simAssetId: uuid('sim_asset_id').notNull().references(() => fileAssets.id),
   stnkAssetId: uuid('stnk_asset_id').notNull().references(() => fileAssets.id),
@@ -513,12 +515,15 @@ export const itemSizeTiers = pgTable('item_size_tiers', {
   minValue: numeric('min_value', { precision: 8, scale: 2 }).notNull(),
   maxValue: numeric('max_value', { precision: 8, scale: 2 }).notNull(),
   amount: integer('amount').notNull(),
+  /** Percent of the ongkir; the tier charges the larger of `amount` and this share (rounded up to Rp1.000). 0 = fixed amount only (Cak Ed, 1 Des 2026). */
+  ratioPercent: numeric('ratio_percent', { precision: 5, scale: 2 }).notNull().default('0'),
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
 }, (t) => [
   index('item_size_tiers_kind_index').on(t.kind, t.status),
   check('item_size_tiers_kind_valid', sql`${t.kind} in ('DIMENSION', 'WEIGHT', 'SIDE')`),
   check('item_size_tiers_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('item_size_tiers_ratio_valid', sql`${t.ratioPercent} between 0 and 100`),
   check('item_size_tiers_range_valid', sql`${t.minValue} >= 0 and ${t.maxValue} > ${t.minValue} and ${t.amount} >= 0`),
 ]);
 
@@ -1530,6 +1535,8 @@ export const orderItemChecks = pgTable('order_item_checks', {
   dimensionCharge: integer('dimension_charge').notNull(),
   weightCharge: integer('weight_charge').notNull(),
   chargeAmount: integer('charge_amount').notNull(),
+  /** The share of the ongkir this check may also charge (largest ratio of the tiers it fell in); the final charge is max(chargeAmount, ratio x ongkir). */
+  ratioPercent: numeric('ratio_percent', { precision: 5, scale: 2 }).notNull().default('0'),
   /** Ed Send with several recipients: the Validasi Barang of recipient N (0 is the first recipient). */
   recipientIndex: integer('recipient_index').notNull().default(0),
   createdAt: time('created_at').notNull().defaultNow(),
@@ -1654,6 +1661,9 @@ export const merchantCategories = pgTable('merchant_categories', {
 
 export const merchants = pgTable('merchants', {
   id: uuid('id').primaryKey().defaultRandom(),
+  /** PPN is per merchant, not per product; true only with proof reviewed by an Admin (Cak Ed, 1 Des 2026). */
+  vatRegistered: boolean('vat_registered').notNull().default(false),
+  vatProofAssetId: uuid('vat_proof_asset_id').references(() => fileAssets.id),
   ownerId: uuid('owner_id').notNull().references(() => users.id).unique(),
   name: text('name').notNull(),
   nameNormalized: text('name_normalized').notNull(),
@@ -1759,6 +1769,11 @@ export const merchantProducts = pgTable('merchant_products', {
   price: integer('price').notNull(),
   description: text('description'),
   photoAssetId: uuid('photo_asset_id').references(() => fileAssets.id),
+  /** Ukuran dan berat barang (Shop saja), diisi Merchant supaya Driver tidak perlu Validasi Barang. Berat dalam gram. */
+  lengthCm: integer('length_cm'),
+  widthCm: integer('width_cm'),
+  heightCm: integer('height_cm'),
+  weightGram: integer('weight_gram'),
   status: text('status').notNull().default('ACTIVE'),
   sortOrder: integer('sort_order').notNull().default(0),
   ...timestamps(),
@@ -1971,6 +1986,11 @@ export const merchantApplications = pgTable('merchant_applications', {
   merchantId: uuid('merchant_id').references(() => merchants.id),
   /** The collected outlet the applicant says is theirs; an Admin confirms it on approval (Owner, 21 Okt 2026). */
   claimOutletId: uuid('claim_outlet_id').references(() => outlets.id),
+  /** Pledge not to mark up menu/shelf prices unless the outlet charges PPN (Cak Ed, 1 Des 2026); VAT is switched on per merchant and needs proof. */
+  noMarkupAcceptedAt: time('no_markup_accepted_at'),
+  vatRegistered: boolean('vat_registered').notNull().default(false),
+  vatProofAssetId: uuid('vat_proof_asset_id').references(() => fileAssets.id),
+  registrationAreaCode: text('registration_area_code'),
 }, (t) => [
   uniqueIndex('merchant_applications_pending_claim').on(t.claimOutletId).where(sql`${t.status} = 'PENDING' and ${t.claimOutletId} is not null`),
   index('merchant_applications_status_index').on(t.status, t.submittedAt),

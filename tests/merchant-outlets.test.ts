@@ -50,7 +50,7 @@ describe.skipIf(!databaseUrl)('Menu Merchant: outlet list, hours, and the claim 
   };
   const application = (outletName: string, extra: Record<string, unknown> = {}) => ({
     owner_name: 'Pak Budi', whatsapp_number: uniquePhone(), email: 'budi-' + randomUUID() + '@example.com', outlet_name: outletName, merchant_type: 'FOOD', address_text: 'Jl. Sunan Giri 5, Lamongan',
-    region_name: 'Lamongan Kota', consent: true, category_id: categoryId, logo: tinyJpeg(41), front_photo: tinyJpeg(42), ...extra,
+    region_name: 'Lamongan Kota', consent: true, no_markup_pledge: true, category_id: categoryId, logo: tinyJpeg(41), front_photo: tinyJpeg(42), ...extra,
   });
   const submitApplication = (body: unknown) => app.inject({ method: 'POST', url: '/api/v1/public/merchant-applications', remoteAddress: '10.51.30.' + (++ip), headers: { 'content-type': 'application/json', ...idem() }, payload: JSON.stringify(body) });
 

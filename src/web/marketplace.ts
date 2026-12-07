@@ -24,7 +24,7 @@ type OptionGroup = { id: string; name: string; selection_type: 'SINGLE' | 'MULTI
 type Product = { id: string; name: string; category: string | null; price: number; description: string | null; option_groups: OptionGroup[]; photo_urls: string[]; variants: Variants | null; from_price: number | null };
 type CartLine = { product: Product; quantity: number; chosenChoices: OptionChoice[]; unitPrice: number; sku: { key: string; label: string } | null };
 type QuoteLine = { kind: string; label: string; amount: number };
-type Quote = { delivery_fee: number; product_subtotal: number; promo_discount: number; promo_name: string | null; total_amount: number; lines: QuoteLine[] };
+type Quote = { basis?: { origin: { region: string; tariff_type: string } | null; destination: { region: string; tariff_type: string } | null }; delivery_fee: number; product_subtotal: number; promo_discount: number; promo_name: string | null; total_amount: number; lines: QuoteLine[] };
 type Banner = { id: string; image_url: string; merchant: Merchant };
 
 const root = document.getElementById('app');
@@ -48,7 +48,21 @@ const cartKey = (productId: string, choiceIds: string[], skuKey = ''): string =>
 const cartCount = (): number => [...cart.values()].reduce((sum, line) => sum + line.quantity, 0);
 const cartSubtotal = (): number => [...cart.values()].reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
 const cartItemsPayload = () => [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity, ...(line.sku ? { sku_key: line.sku.key } : {}), ...(line.chosenChoices.length ? { option_choice_ids: line.chosenChoices.map((choice) => choice.id) } : {}) }));
-function resetCart(): void { cart.clear(); currentMerchant = null; currentBranch = null; }
+function resetCart(): void { cart.clear(); stashedCart = null; currentMerchant = null; currentBranch = null; }
+/** Beli Sekarang (Cak Ed, 7 Des 2026): checks out one product on its own; the cart is set aside and comes back when the customer returns to the store or the order is made. */
+let stashedCart: Map<string, CartLine> | null = null;
+function restoreStashedCart(): void {
+  if (!stashedCart) return;
+  cart.clear();
+  for (const [key, line] of stashedCart) cart.set(key, line);
+  stashedCart = null;
+}
+function buyNow(key: string, line: CartLine): void {
+  if (!stashedCart) stashedCart = new Map(cart);
+  cart.clear();
+  cart.set(key, line);
+  void showCheckout();
+}
 
 type Accent = 'brand' | 'food' | 'bike' | 'send' | 'shop' | 'car';
 const accentOf = (code: string): Accent => (code === 'FOOD' ? 'food' : code === 'BIKE' ? 'bike' : code === 'SEND' ? 'send' : code === 'SHOP' ? 'shop' : code === 'CAR' ? 'car' : 'brand');
@@ -80,10 +94,11 @@ function hoursBadge(branch: Branch): ReturnType<typeof badge> | null {
   return branch.is_open_now ? badge('Buka · ' + branch.opens_at + '–' + branch.closes_at, 'success', 'check') : badge('Tutup · Buka ' + branch.opens_at, 'neutral', 'more');
 }
 
-function cartBar(onOpen: () => void): HTMLElement | null {
+function cartBar(onOpen: () => void, onCart: () => void): HTMLElement | null {
   if (!cart.size) return null;
   return h('div', { class: 'ce-sticky-action ce-cart-float' }, h('div', { class: 'ce-sticky-action-row' },
     h('div', { class: 'ce-stack' }, h('small', null, cartCount() + ' item'), h('strong', { class: 'ce-money' }, rupiah(cartSubtotal()))),
+    button('Keranjang', { variant: 'secondary', icon: 'l-shopping-cart', onClick: onCart }),
     button('Checkout', { variant: 'primary', icon: 'check', onClick: onOpen })));
 }
 
@@ -226,7 +241,7 @@ function joinSection(): HTMLElement {
     h('strong', null, title), h('small', null, note), h('span', { class: 'ce-mp-join-cta' }, 'Daftar Sekarang'));
   return h('section', { class: 'ce-stack ce-mp-join' },
     h('h2', { class: 'ce-section-title' }, 'Gabung Bersama Cak Ed'),
-    h('div', { class: 'ce-mp-join-row' }, partner('/daftar/driver', 'BIKE', 'Mitra Driver', 'Gabung Jadi Driver'), partner('/daftar/merchant', 'SHOP', 'Merchant', 'Jual Lewat Cak Ed')),
+    h('div', { class: 'ce-mp-join-row' }, partner('/gabung/driver', 'BIKE', 'Mitra Driver', 'Gabung Jadi Driver'), partner('/gabung/merchant', 'SHOP', 'Merchant', 'Jual Lewat Cak Ed')),
     company ? h('a', { class: 'ce-mp-about', href: company }, 'Tentang Cak Ed') : null);
 }
 
@@ -305,6 +320,7 @@ async function leaveStore(go: () => void): Promise<void> {
 }
 
 async function showMerchant(merchant: Merchant, branch?: Branch): Promise<void> {
+  restoreStashedCart();
   // Opening a different store (banner, promo) starts a fresh cart; coming back to the same store (checkout → Tambah Menu) keeps it.
   if (currentMerchant && currentMerchant.id !== merchant.id) resetCart();
   const body = h('div', { class: 'ce-stack ce-mp-store-page' }, padded(skeleton(4)));
@@ -335,7 +351,7 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
     const categories = groupProducts(data.products, '').map((group) => group.category);
     const sections = h('div', { class: 'ce-stack ce-mp2-sections' });
     const chips = h('div', { class: 'ce-mp-cat-strip ce-mp2-tabs', role: 'group', 'aria-label': 'Kategori Produk' });
-    const refreshBar = (): void => { mount(bar, cartBar(() => void showCheckout())); };
+    const refreshBar = (): void => { mount(bar, cartBar(() => void showCheckout(), () => void showKeranjang())); };
     const drawChips = (): void => mount(chips, [null, ...categories].map((category) => h('button', { type: 'button', class: 'ce-mp-chip', 'aria-pressed': String(activeCategory === category), onClick: () => { activeCategory = category; drawChips(); drawSections(); } }, h('span', null, category ?? 'Semua'))));
     const drawSections = (): void => {
       const groups = groupProducts(data.products, term).filter((group) => !activeCategory || group.category === activeCategory);
@@ -400,9 +416,12 @@ function productCard(product: Product, storeOpen: boolean, onChange: () => void)
   const inCart = productQuantity(cart.values(), product.id);
   const plainKey = cartKey(product.id, []);
   const action = h('div', { class: 'ce-mp2-action' });
-  const drawPlain = (): void => mount(action, (cart.get(plainKey)?.quantity ?? 0) > 0
-    ? quantityBox(cart.get(plainKey)!.quantity, (next) => { if (next <= 0) cart.delete(plainKey); else cart.set(plainKey, { product, quantity: next, chosenChoices: [], unitPrice: product.price, sku: null }); drawPlain(); onChange(); })
-    : button('Tambah', { size: 'sm', variant: 'primary', icon: 'plus', onClick: () => { cart.set(plainKey, { product, quantity: 1, chosenChoices: [], unitPrice: product.price, sku: null }); drawPlain(); onChange(); } }));
+  const plainLine = (quantity: number): CartLine => ({ product, quantity, chosenChoices: [], unitPrice: product.price, sku: null });
+  const drawPlain = (): void => mount(action, h('div', { class: 'ce-mp2-actions' },
+    (cart.get(plainKey)?.quantity ?? 0) > 0
+      ? quantityBox(cart.get(plainKey)!.quantity, (next) => { if (next <= 0) cart.delete(plainKey); else cart.set(plainKey, plainLine(next)); drawPlain(); onChange(); })
+      : button(icon('l-shopping-cart', { size: 16 }), { size: 'sm', variant: 'secondary', label: 'Tambah Ke Keranjang', onClick: () => { cart.set(plainKey, plainLine(1)); drawPlain(); onChange(); } }),
+    button('Beli', { size: 'sm', variant: 'primary', label: 'Beli Sekarang', onClick: () => buyNow(plainKey, plainLine(1)) })));
   if (!storeOpen) mount(action, h('span', { class: 'ce-mp2-state' }, 'Tutup'));
   else if (soldOut) mount(action, h('span', { class: 'ce-mp2-state' }, 'Habis'));
   else if (needsSheet) mount(action, button(inCart ? 'Ubah · ' + inCart : 'Pilih', { size: 'sm', variant: inCart ? 'secondary' : 'primary', ...(inCart ? {} : { icon: 'plus' }), onClick: (event) => { event.stopPropagation(); openProductSheet(product, onChange); } }));
@@ -426,7 +445,8 @@ function openProductSheet(product: Product, onAdded: () => void): void {
   const addOns = product.option_groups.map((group) => ({ group, chosen: new Set<string>(group.selection_type === 'SINGLE' && group.required && group.choices[0] ? [group.choices[0].id] : []) }));
   const total = h('strong', { class: 'ce-money' });
   const note = h('small', { class: 'ce-hint', role: 'status' });
-  const addButton = button('Tambah Ke Keranjang', { variant: 'primary', icon: 'plus', full: true });
+  const addButton = button('Tambah Ke Keranjang', { variant: 'secondary', icon: 'l-shopping-cart', full: true });
+  const buyButton = button('Beli Sekarang', { variant: 'primary', icon: 'check', full: true });
   const variantHost = h('div', { class: 'ce-stack' });
   const addOnHost = h('div', { class: 'ce-stack' });
   const qtyHost = h('div');
@@ -445,7 +465,8 @@ function openProductSheet(product: Product, onAdded: () => void): void {
     else if (missing) note.textContent = 'Pilih ' + missing + ' Terlebih Dahulu.';
     else note.textContent = variants ? sku?.label ?? '' : '';
     addButton.toggleAttribute('disabled', price === null || missing !== null);
-    addButton.replaceChildren(icon('plus', { size: 18 }), document.createTextNode(price ? ' Tambah · ' + rupiahShort(price.total) : ' Tambah Ke Keranjang'));
+    buyButton.toggleAttribute('disabled', price === null || missing !== null);
+    addButton.replaceChildren(icon('l-shopping-cart', { size: 18 }), document.createTextNode(price ? ' Keranjang · ' + rupiahShort(price.total) : ' Tambah Ke Keranjang'));
     if (variants) variants.groups.forEach((group, groupIndex) => {
       const showPrice = optionsDifferInPrice(variants, picks, groupIndex);
       variantHost.querySelectorAll<HTMLButtonElement>('button[data-group="' + groupIndex + '"]').forEach((node) => {
@@ -484,19 +505,31 @@ function openProductSheet(product: Product, onAdded: () => void): void {
     title: product.name, variant: 'sheet', guard: false,
     body: [product.description ? h('p', { class: 'ce-muted' }, product.description) : null, variantHost, addOnHost,
       h('div', { class: 'ce-row-between ce-mp2-qty' }, h('span', null, 'Jumlah'), qtyHost), h('div', { class: 'ce-row-between' }, h('span', null, 'Total'), total), note],
-    footer: addButton,
+    footer: h('div', { class: 'ce-stack' }, buyButton, addButton),
   });
-  addButton.addEventListener('click', () => {
+  /** The line the sheet describes, or null while a variant or a required add-on is still missing. */
+  const picked = (): { key: string; chosen: OptionChoice[]; unit: number; sku: ReturnType<typeof currentSku> } | null => {
     const sku = currentSku();
-    if (variants && (!sku || sku.status !== 'ACTIVE')) return;
-    if (missingAddOn()) return;
+    if (variants && (!sku || sku.status !== 'ACTIVE')) return null;
+    if (missingAddOn()) return null;
     const chosen = chosenChoices();
     const { unit } = linePrice(variants ? sku!.price : product.price, chosen.map((choice) => choice.price_delta), 1);
-    const key = cartKey(product.id, chosen.map((choice) => choice.id), sku?.key ?? '');
-    cart.set(key, { product, quantity: Math.min(99, (cart.get(key)?.quantity ?? 0) + quantity.value), chosenChoices: chosen, unitPrice: unit, sku: sku ? { key: sku.key, label: sku.label } : null });
+    return { key: cartKey(product.id, chosen.map((choice) => choice.id), sku?.key ?? ''), chosen, unit, sku };
+  };
+  const lineOf = (pick: NonNullable<ReturnType<typeof picked>>, count: number): CartLine => ({ product, quantity: Math.min(99, count), chosenChoices: pick.chosen, unitPrice: pick.unit, sku: pick.sku ? { key: pick.sku.key, label: pick.sku.label } : null });
+  addButton.addEventListener('click', () => {
+    const pick = picked();
+    if (!pick) return;
+    cart.set(pick.key, lineOf(pick, (cart.get(pick.key)?.quantity ?? 0) + quantity.value));
     dialog.close();
     toast('Ditambahkan Ke Keranjang.', 'success');
     onAdded();
+  });
+  buyButton.addEventListener('click', () => {
+    const pick = picked();
+    if (!pick) return;
+    dialog.close();
+    buyNow(pick.key, lineOf(pick, quantity.value));
   });
   refresh();
 }
@@ -714,6 +747,31 @@ function driverChoiceCard(branchId: string, region: Field) {
   };
 }
 
+/** Keranjang (Cak Ed, 7 Des 2026): what the customer picked so far, before checkout. */
+function showKeranjang(): void {
+  if (!currentMerchant || !currentBranch || !cart.size) { void showBeranda(); return; }
+  const merchant = currentMerchant;
+  const branch = currentBranch;
+  const lines = h('div', { class: 'ce-mp-lines' });
+  const subtotal = h('strong', { class: 'ce-money' }, '');
+  const draw = (): void => {
+    if (!cart.size) { void showMerchant(merchant, branch); return; }
+    subtotal.textContent = rupiah(cartSubtotal());
+    mount(lines, [...cart.entries()].map(([key, line]) => {
+      const detail = [line.sku?.label, ...line.chosenChoices.map((choice) => choice.name)].filter(Boolean).join(' · ');
+      return h('div', { class: 'ce-mp-line' },
+        h('div', { class: 'ce-mp-line-text' }, h('strong', null, line.product.name), detail ? h('small', null, detail) : null, h('strong', { class: 'ce-money' }, rupiah(line.unitPrice * line.quantity))),
+        quantityBox(line.quantity, (next) => { if (next <= 0) cart.delete(key); else line.quantity = next; draw(); }));
+    }));
+  };
+  mountPage(h('div', { class: 'ce-marketplace ce-mp' },
+    header('Keranjang', () => { void showMerchant(merchant, branch); }),
+    padded(lines, h('div', { class: 'ce-row-between' }, h('span', null, 'Subtotal Produk'), subtotal),
+      button('Checkout', { variant: 'primary', icon: 'check', full: true, onClick: () => void showCheckout() }),
+      button('Tambah Menu', { variant: 'secondary', icon: 'plus', full: true, onClick: () => void showMerchant(merchant, branch) }))));
+  draw();
+}
+
 async function showCheckout(): Promise<void> {
   if (!currentMerchant || !currentBranch || !cart.size) { void showBeranda(); return; }
   await restoreSession();
@@ -776,7 +834,7 @@ async function showCheckout(): Promise<void> {
         ['Subtotal Produk', rupiah(data.product_subtotal)], ['Ongkos Kirim', rupiah(data.delivery_fee)],
         ...(data.promo_discount > 0 ? [['Diskon' + (data.promo_name ? ' (' + data.promo_name + ')' : ''), '− ' + rupiah(data.promo_discount)] as const] : []),
         ['Total', rupiah(data.total_amount)],
-      ]));
+      ]), data.basis ? h('small', { class: 'ce-hint' }, 'Ongkir Dari ' + (data.basis.origin ? data.basis.origin.region + ' (' + (data.basis.origin.tariff_type === 'NO_LAMKOT' ? 'NO LAMKOT' : 'LAMKOT') + ')' : 'Outlet') + ' Ke ' + (data.basis.destination?.region ?? region.value()) + '.') : null);
       submitLabel.textContent = 'Buat Pesanan · ' + rupiah(data.total_amount);
     } catch (error) { quoted = false; mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
   }
@@ -811,7 +869,7 @@ async function showCheckout(): Promise<void> {
         payment_method: 'CASH_COD',
         ...(wanted.driverId ? { requested_driver_id: wanted.driverId } : {}), ...(wanted.gender ? { requested_gender: wanted.gender } : {}),
       }, { idempotent: true });
-      resetCart();
+      if (stashedCart) { restoreStashedCart(); } else resetCart();
       showSuccess(data, null, { name: wantedName, offer: data.request_offer });
     }, (error) => { toast(error.message, 'error'); });
   });

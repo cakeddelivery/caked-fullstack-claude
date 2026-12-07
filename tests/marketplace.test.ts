@@ -37,6 +37,8 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     // separate `vitest run` invocations, so a setup_charges row on a shared area would collide with itself on rerun.
     areaId = await createArea(resources.db, 'MKT');
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 8000 });
+    // Set up before the first quote: the pricing context of an area is cached.
+    await resources.db.insert(setupCharges).values({ areaId, regionName: 'Tugu Mantup', regionKey: regionKey('Tugu Mantup'), tariffType: 'NO_LAMKOT', amount: 30000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3014));
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Admin');
     merchant = await createActor(resources.db, 'MERCHANT', 'Pemilik Warung Marketplace');
@@ -271,6 +273,42 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect(scopedQuote.json().data.promo_name).toBe('Diskon 10%');
     const scopedQuoteWithTea = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: branchId, items: [{ product_id: otherProductId, quantity: 1 }], destination_region: 'Lamongan Kota' });
     expect(scopedQuoteWithTea.json().data).toMatchObject({ promo_name: 'Khusus Es Teh', promo_discount: 1000 });
+  });
+
+  it('uses the outlet\'s own region as the ongkir origin, so a NO LAMKOT outlet follows the NO LAMKOT rule (Cak Ed, 1 Des 2026)', async () => {
+    const branch = await call('POST', '/merchant/branches', merchant.token, { name: 'Cabang Tugu', address: 'Tugu, Mantup, Lamongan' });
+    const tuguBranchId = branch.json().data.id as string;
+    await call('PATCH', '/admin/merchant-branches/' + tuguBranchId + '/region', ops.token, { region_name: 'Tugu Mantup', tariff_type: 'NO_LAMKOT' });
+    const tuguProduct = await call('POST', '/merchant/products', merchant.token, { branch_id: tuguBranchId, name: 'Produk Tugu', price: 10000 });
+    const guest = reusableGuest;
+    const fromTugu = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: tuguBranchId, items: [{ product_id: tuguProduct.json().data.id as string, quantity: 1 }], destination_region: 'Lamongan Kota' });
+    expect(fromTugu.statusCode, JSON.stringify(fromTugu.json())).toBe(200);
+    expect(fromTugu.json().data.basis.origin).toMatchObject({ region: 'Tugu Mantup', tariff_type: 'NO_LAMKOT' });
+    // A NO LAMKOT origin must not fall back to the flat LAMKOT price of the destination (8.000).
+    expect(fromTugu.json().data.delivery_fee).toBeGreaterThan(8000);
+    expect(fromTugu.json().data.delivery_fee % 1000).toBe(0);
+  });
+
+  it('keeps a Shop product\'s size and weight from the Merchant on the order for the Driver, and ignores them for a Food merchant', async () => {
+    const shop = await createActor(resources.db, 'MERCHANT', 'Pemilik Toko Ukuran');
+    await call('POST', '/merchant/profile', shop.token, { name: 'Toko Ukuran ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Toko No. 1' });
+    const shopBranchId = (await call('GET', '/merchant/branches', shop.token)).json().data[0].id as string;
+    await call('PATCH', '/admin/merchant-branches/' + shopBranchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+    const created = await call('POST', '/merchant/products', shop.token, { branch_id: shopBranchId, name: 'Kardus Besar', price: 50000, length_cm: 40, width_cm: 30, height_cm: 20, weight_gram: 2500 });
+    expect(created.json().data).toMatchObject({ length_cm: 40, width_cm: 30, height_cm: 20, weight_gram: 2500 });
+    const updated = await call('PATCH', '/merchant/products/' + created.json().data.id, shop.token, { weight_gram: 3000 });
+    expect(updated.json().data).toMatchObject({ length_cm: 40, weight_gram: 3000 });
+    const foodProduct = await call('POST', '/merchant/products', merchant.token, { branch_id: branchId, name: 'Nasi Berat ' + Date.now(), price: 12000, weight_gram: 500 });
+    expect(foodProduct.json().data.weight_gram).toBeNull();
+
+    const order = await call('POST', '/customer/orders', reusableGuest, {
+      merchant_branch_id: shopBranchId, items: [{ product_id: created.json().data.id as string, quantity: 2 }],
+      destination: { address: 'Jl. Ukuran No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(order.statusCode).toBe(201);
+    const [row] = await resources.db.select().from(orders).where(eq(orders.id, order.json().data.id as string));
+    expect((row!.pickupSnapshot as { goods_total?: unknown }).goods_total).toEqual({ weight_kg: 6, volumetric_kg: 8, longest_side_cm: 40, incomplete: false });
+    expect((row!.pickupSnapshot as { goods_size?: unknown }).goods_size).toEqual([{ name: 'Kardus Besar', quantity: 2, length_cm: 40, width_cm: 30, height_cm: 20, weight_gram: 3000 }]);
   });
 
   it('prices a Marketplace order using the chosen product options, enforcing a required single-choice group', async () => {

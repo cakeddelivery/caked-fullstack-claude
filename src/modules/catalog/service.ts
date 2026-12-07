@@ -18,6 +18,9 @@ const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
 export const normalizeName = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, ' ');
 const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
 
+const OUTLET_FOOD_CLASSES = ['FOOD', 'ED_FOOD', 'MAKANAN', 'RESTORAN'];
+const OUTLET_SHOP_CLASSES = ['SHOP', 'ED_SHOP', 'TOKO'];
+
 const outletBase = {
   name: text(120, 2), service_family: text(40).optional(), address: text(500, 5), region_name: text(120, 2).optional(),
   latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), maps_url: z.string().trim().url().max(500).optional(),
@@ -35,7 +38,7 @@ export const productSchema = z.object({
 export const productUpdateSchema = productSchema.partial().strict();
 const outletQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), area_id: z.string().uuid().optional() });
 const productQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), type: z.enum(['FOOD', 'DRINK', 'GOODS', 'SERVICE']).optional() });
-export const outletResolveSchema = z.object({ name: text(120, 2), address: text(500, 5).optional(), region_name: text(120, 2).optional(), confirm_new: z.boolean().optional() }).strict();
+export const outletResolveSchema = z.object({ service_code: z.enum(['ED_FOOD', 'ED_SHOP']).optional(), name: text(120, 2), address: text(500, 5).optional(), region_name: text(120, 2).optional(), confirm_new: z.boolean().optional() }).strict();
 export const productResolveSchema = z.object({ name: text(160, 2), price: z.number().int().min(0).max(100_000_000), unit: text(20).default('Pcs') }).strict();
 
 export function createCatalogService(db: Database) {
@@ -169,9 +172,11 @@ export function createCatalogService(db: Database) {
     },
 
     // ---- Driver-facing lookups for the order form ------------------------------------------------
-    async driverOutlets(principal: Principal, q: string | undefined) {
+    async driverOutlets(principal: Principal, q: string | undefined, service?: 'ED_FOOD' | 'ED_SHOP') {
       const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
-      const rows = await db.select().from(outlets).where(and(isNull(outlets.deletedAt), eq(outlets.status, 'ACTIVE'), eq(outlets.areaId, driver.areaId), q ? or(ilike(outlets.name, like(q)), ilike(outlets.address, like(q))) : undefined)).orderBy(asc(outlets.name)).limit(30);
+      // Cak Ed, 1 Des 2026: an outlet is classified by its service, so a Food outlet does not show up under Shop; one not classified yet shows under both.
+      const classes = service === 'ED_FOOD' ? OUTLET_FOOD_CLASSES : service === 'ED_SHOP' ? OUTLET_SHOP_CLASSES : null;
+      const rows = await db.select().from(outlets).where(and(isNull(outlets.deletedAt), eq(outlets.status, 'ACTIVE'), eq(outlets.areaId, driver.areaId), classes ? or(isNull(outlets.serviceFamily), sql`upper(trim(${outlets.serviceFamily})) in (${sql.join(classes.map((item) => sql`${item}`), sql`, `)})`) : undefined, q ? or(ilike(outlets.name, like(q)), ilike(outlets.address, like(q))) : undefined)).orderBy(asc(outlets.name)).limit(30);
       return rows.map(outletView);
     },
     async driverProducts(principal: Principal, q: string | undefined) {
@@ -186,9 +191,10 @@ export function createCatalogService(db: Database) {
      * up duplicates later from Master Data. Audited with a distinct action so admin-created and driver-created
      * outlets stay distinguishable.
      */
-    async findOrCreateOutlet(principal: Principal, input: { name: string; address?: string | undefined; region_name?: string | undefined; confirm_new?: boolean | undefined }, requestId: string) {
+    async findOrCreateOutlet(principal: Principal, input: { name: string; service_code?: 'ED_FOOD' | 'ED_SHOP' | undefined; address?: string | undefined; region_name?: string | undefined; confirm_new?: boolean | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         const { actor, driver } = await requireOwnDriver(tx, principal, 'orders.create.own');
+        const family = input.service_code === 'ED_FOOD' ? 'FOOD' : input.service_code === 'ED_SHOP' ? 'SHOP' : null;
         // Cak Ed, 30 Nov 2026: a pasted chat line ("Geprekin Mana Aja Kirim Ke SMP ... 0897...") is cut back to the outlet's own name first.
         const cleaned = cleanOutletName(input.name);
         if (cleaned.name.length < 3) {
@@ -207,7 +213,7 @@ export function createCatalogService(db: Database) {
         }
         if (existing && !regionDiffers) {
           // A driver who knows the address or region of an outlet saved without one fills it in; the change is logged under their name.
-          const fill = { ...(existing.address === '-' && input.address ? { address: input.address } : {}), ...(!existing.regionName && input.region_name ? { regionName: input.region_name } : {}) };
+          const fill = { ...(!existing.serviceFamily && family ? { serviceFamily: family } : {}), ...(existing.address === '-' && input.address ? { address: input.address } : {}), ...(!existing.regionName && input.region_name ? { regionName: input.region_name } : {}) };
           if (!Object.keys(fill).length) return outletView(existing);
           const [filled] = await tx.update(outlets).set({ ...fill, updatedAt: new Date() }).where(eq(outlets.id, existing.id)).returning();
           await logOutletChange(tx, { outletId: existing.id, userId: actor.user.id, driverId: driver.id, action: 'UPDATED', before: { ...(fill.address ? { address: existing.address } : {}), ...(fill.regionName ? { region_name: existing.regionName } : {}) }, after: { ...(fill.address ? { address: fill.address } : {}), ...(fill.regionName ? { region_name: fill.regionName } : {}) } });
@@ -238,7 +244,7 @@ export function createCatalogService(db: Database) {
           const [taken] = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.nameNormalized, normalized), isNull(outlets.deletedAt)));
           if (taken) return outletView(taken);
         }
-        const [created] = await tx.insert(outlets).values({ areaId: driver.areaId, name, nameNormalized: normalized, address: input.address ?? '-', regionName: input.region_name ?? null, createdByUserId: actor.user.id, createdByDriverId: driver.id }).returning();
+        const [created] = await tx.insert(outlets).values({ areaId: driver.areaId, name, nameNormalized: normalized, address: input.address ?? '-', regionName: input.region_name ?? null, serviceFamily: family, createdByUserId: actor.user.id, createdByDriverId: driver.id }).returning();
         await logOutletChange(tx, { outletId: created!.id, userId: actor.user.id, driverId: driver.id, action: 'CREATED', after: { name, address: input.address ?? null, region_name: input.region_name ?? null } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.created_by_driver', entityType: 'outlet', entityId: created!.id, after: { name, area_id: driver.areaId } });
         return outletView(created!);
@@ -266,7 +272,7 @@ export function registerCatalogRoutes(app: FastifyInstance, db: Database, authen
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const paged = (request: FastifyRequest, result: { data: unknown; page: unknown }) => ({ data: result.data, meta: { request_id: request.id, page: result.page } });
   const id = (params: unknown, name: string): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;
-  const search = z.object({ q: text(80).optional() }).passthrough();
+  const search = z.object({ q: text(80).optional(), service: z.enum(['ED_FOOD', 'ED_SHOP']).optional() }).passthrough();
 
   app.get('/api/v1/admin/outlets', async (request) => paged(request, await service.listOutlets(await authenticate(request), outletQuery.parse(request.query))));
   app.post('/api/v1/admin/outlets', async (request, reply) => reply.code(201).send(envelope(request, await service.createOutlet(await authenticate(request), outletCreateSchema.parse(request.body), request.id))));
@@ -275,7 +281,7 @@ export function registerCatalogRoutes(app: FastifyInstance, db: Database, authen
   app.get('/api/v1/admin/products', async (request) => paged(request, await service.listProducts(await authenticate(request), productQuery.parse(request.query))));
   app.post('/api/v1/admin/products', async (request, reply) => reply.code(201).send(envelope(request, await service.createProduct(await authenticate(request), productSchema.parse(request.body), request.id))));
   app.patch('/api/v1/admin/products/:product_id', async (request) => envelope(request, await service.updateProduct(await authenticate(request), id(request.params, 'product_id'), productUpdateSchema.parse(request.body), request.id)));
-  app.get('/api/v1/driver/outlets', async (request) => envelope(request, await service.driverOutlets(await authenticate(request), search.parse(request.query).q)));
+  app.get('/api/v1/driver/outlets', async (request) => envelope(request, await service.driverOutlets(await authenticate(request), search.parse(request.query).q, search.parse(request.query).service)));
   app.get('/api/v1/driver/products', async (request) => envelope(request, await service.driverProducts(await authenticate(request), search.parse(request.query).q)));
   app.post('/api/v1/driver/outlets/resolve', async (request) => envelope(request, await service.findOrCreateOutlet(await authenticate(request), outletResolveSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/products/resolve', async (request) => envelope(request, await service.findOrCreateProduct(await authenticate(request), productResolveSchema.parse(request.body), request.id)));

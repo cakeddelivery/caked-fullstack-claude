@@ -389,7 +389,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         name: 'stop' + id + '.outlet', label: OUTLET_LABEL, placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2,
         search: async (typed) => {
           // Without signal the outlets already seen on this phone answer instead.
-          const { data } = await get<{ id: string; name: string }[]>('driver/outlets?q=' + encodeURIComponent(typed), { timeoutMs: 8000 }).catch((error: unknown) => {
+          // Outlets are classified by service (Cak Ed, 1 Des 2026): a Food outlet does not show under Shop.
+          const wanted = stopRef.current ? stopCode(stopRef.current, stops.indexOf(stopRef.current)) : f.service_code.value();
+          const { data } = await get<{ id: string; name: string }[]>('driver/outlets?q=' + encodeURIComponent(typed) + (wanted === 'ED_FOOD' || wanted === 'ED_SHOP' ? '&service=' + wanted : ''), { timeoutMs: 8000 }).catch((error: unknown) => {
             if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: extras.outlets.filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
             throw error;
           });
@@ -526,7 +528,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       if (!check) return;
       const hint = slot.hint ?? itemSizeHint(form.item_size_tiers, check);
       mount(slot.summary, h('div', null, 'Barang Tervalidasi: ' + check.size_class.toLowerCase() + ' · ' + check.length_cm + '×' + check.width_cm + '×' + check.height_cm + ' cm · ' + check.weight_kg + ' kg'),
-        h('strong', null, 'Charge Ukuran/Berat: ' + rupiah(hint.charge)),
+        h('strong', null, 'Charge Ukuran/Berat: ' + rupiah(hint.charge) + (hint.ratio_percent > 0 ? ' Atau ' + hint.ratio_percent + '% Ongkir (Yang Lebih Besar)' : '')),
         button('Hapus Validasi', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { slot.check = null; slot.hint = null; drawCheckSlot(slot); scheduleQuote(); } }));
     }
     const mainCheck = makeCheckSlot();
@@ -633,6 +635,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     f.destination_region.input.addEventListener('input', () => suggestTariff());
     for (const item of [f.service_code, f.tariff_type, f.route, f.destination_region] as Field[]) { item.input.addEventListener('input', scheduleQuote); item.input.addEventListener('change', scheduleQuote); }
     order_count.input.addEventListener('input', scheduleQuote);
+    order_count.input.addEventListener('change', () => { if (f.service_code.value() === 'ED_BIKE' && !(Number(order_count.value()) >= 1)) { order_count.input.value = '1'; scheduleQuote(); } });
     item_count.input.addEventListener('input', scheduleQuote);
 
     // ---- Pelanggan: WhatsApp suggestions from 4 digits, green/orange hint, autofill and reset -------------
@@ -894,6 +897,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       f.item_description.root.hidden = (family === 'MARKETPLACE' || family === 'RIDE') && !f.item_description.value();
       if (code !== 'ED_SEND' && mainCheck.check) { mainCheck.check = null; mainCheck.hint = null; drawCheckSlot(mainCheck); }
       order_count.root.hidden = family === 'MARKETPLACE';
+      const bike = code === 'ED_BIKE';
+      if (bike && order_count.root.parentElement !== passengerBody) passengerBody.append(order_count.root);
+      else if (!bike && order_count.root.parentElement === passengerBody) extrasFold.querySelector('.ce-two')?.prepend(order_count.root);
+      passengerCard.hidden = !bike;
+      if (bike && !(Number(order_count.value()) >= 1)) order_count.input.value = '1';
       repaintOrderTotal();
       const unitOptions = unitsForService(code);
       // order_unit is a button-group field; rebuild it in place so options always match the selected service family.
@@ -939,7 +947,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const serviceCard = card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]);
     const paymentCard = card('Pembayaran Ongkir', [deliveryFeePayer.root, f.payment_method.root, proofField]);
     const notesCard = card('Catatan', [f.notes.root]);
-    for (const step of [serviceCard, customerCard, destinationCard, recipientCard, pickupCard, notesCard]) step.classList.add('ce-ostep');
+    // Ed Bike (Cak Ed, 1 Des 2026): section Penumpang with only the passenger count, default 1. It is the same order_count field the charge tiers read.
+    const passengerCard = card('Penumpang', []);
+    passengerCard.hidden = true;
+    const passengerBody = passengerCard.querySelector('.ce-card-body')!;
+    for (const step of [serviceCard, customerCard, destinationCard, recipientCard, pickupCard, passengerCard, notesCard]) step.classList.add('ce-ostep');
     const formNode = h('form', { class: 'ce-form ce-order-form', novalidate: true },
       draftNotice, summary, parserCard,
       // Redesain 30 Nov 2026: empat langkah bernomor dengan urutan yang sama untuk semua layanan: Layanan, Pelanggan, Alamat, Catatan.
@@ -947,7 +959,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       customerCard, destinationCard, recipientCard,
       pickupCard,
       // Detail pembelian, pembayaran, dan catatan harus terlihat agar hasil parser dapat ditinjau dan dikirim.
-      purchaseCard, chargeCard, extrasFold, paymentCard, notesCard,
+      purchaseCard, chargeCard, extrasFold, paymentCard, passengerCard, notesCard,
     );
     // Cak Ed, 22 Nov 2026 (poin 1): the first form only takes who, where and which service. Pembelian, charges, parking, payment and
     // the jumlah pesanan are filled later in the Pesanan Diambil popup and the order page; the fields stay so the parser and drafts still work.
@@ -1122,7 +1134,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const localRef = crypto.randomUUID();
         const unresolved: ResolveOutlet[] = namedStops.filter((stop) => !stop.resolvedOutletId).map((stop) => ({
           slot: stops.indexOf(stop) === 0 ? 'pickup' as const : stops.indexOf(stop) - 1,
-          body: { name: stop.outlet.value(), address: stop.address.value(), ...(stop.region.value() ? { region_name: stop.region.value() } : {}) },
+          body: { name: stop.outlet.value(), address: stop.address.value(), ...(stop.region.value() ? { region_name: stop.region.value() } : {}), ...(['ED_FOOD', 'ED_SHOP'].includes(stopCode(stop, stops.indexOf(stop))) ? { service_code: stopCode(stop, stops.indexOf(stop)) } : {}) },
         }));
         const label = partyPayload.customer_name + ' — ' + f.destination_region.value();
         /** Keeps the order on the phone. Only says "saved" once the phone has really written it. */

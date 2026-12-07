@@ -39,6 +39,10 @@ export type QuoteInput = {
   /** Ed Send validated item charge, computed by the server from item_size_tiers before pricing (never a client amount). */
   item_size_charge?: number | undefined;
   item_size_label?: string | undefined;
+  /** Ganti Outlet (Cak Ed, 1 Des 2026): how many times a driver replaced an outlet on this order; the first two are free, every later one is billed. */
+  outlet_change_count?: number | undefined;
+  /** One entry per Validasi Barang (starting amount + share of the ongkir): the charge is the sum of max(amount, share x ongkir). Without it item_size_charge is a plain Rp amount. */
+  item_size_parts?: { amount: number; ratio_percent: number }[] | undefined;
 };
 
 export type Rate = { id: string; regionKey: string; regionName: string; tariffType: TariffType; amount: number };
@@ -69,12 +73,20 @@ export type Quote = {
 /** Legacy rounding: any positive amount goes up to the next thousand rupiah. */
 export const ceilToThousand = (value: number): number => (value > 0 ? Math.ceil(value / 1000) * 1000 : 0);
 
+/** The charge of one Validasi Barang once the ongkir is known: the larger of the starting amount and the share of the ongkir, rounded up to Rp1.000 (Cak Ed, 1 Des 2026). */
+export const effectiveSizeCharge = (part: { amount: number; ratio_percent: number }, ongkir: number): number =>
+  Math.max(part.amount, part.ratio_percent > 0 ? ceilToThousand((ongkir * part.ratio_percent) / 100) : 0);
+
 const NIGHT_THRESHOLD_FALLBACK = 20_000;
 /** Owner, 1 Nov 2026: Biaya jumlah order and Biaya luar operasional start at Rp5.000, however small the ongkir is. */
 export const MIN_START_CHARGE = 5_000;
 /** Owner, 1 Nov 2026: on a Boncengan order the charge of every extra place (Tambah Tempat) is doubled. */
 export const BONCENGAN_EXTRA_PLACE_FACTOR = 2;
 const WAITING_BLOCK_MINUTES = 30;
+/** Cak Ed, 1 Des 2026: two outlet changes per order are free; the third and every later one costs Rp2.000 per place. */
+export const OUTLET_CHANGE_FREE = 2;
+export const OUTLET_CHANGE_FEE = 2_000;
+export const outletChangeCharge = (count: number): number => Math.max(0, Math.round(count) - OUTLET_CHANGE_FREE) * OUTLET_CHANGE_FEE;
 
 function findRate(rates: readonly Rate[], key: string, type: TariffType): Rate | null {
   if (!key) return null;
@@ -275,10 +287,15 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const parkingAmount = Math.max(0, Math.round(input.parking_amount ?? 0));
   if (parkingAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'PARKING', label: 'Parkir', amount: parkingAmount });
 
-  const itemSizeAmount = Math.max(0, input.item_size_charge ?? 0);
+  const itemSizeAmount = input.item_size_parts?.length
+    ? input.item_size_parts.reduce((sum, part) => sum + effectiveSizeCharge(part, chargeBase), 0)
+    : Math.max(0, input.item_size_charge ?? 0);
   if (itemSizeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'ITEM_SIZE', label: input.item_size_label ?? 'Charge ukuran/berat barang', amount: itemSizeAmount });
 
-  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount + itemChargeAmount + itemSizeAmount + parkingAmount;
+  const outletChangeAmount = outletChangeCharge(input.outlet_change_count ?? 0);
+  if (outletChangeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'OUTLET_CHANGE', label: 'Biaya ganti outlet (' + (input.outlet_change_count ?? 0) + 'x, 2 pertama gratis)', amount: outletChangeAmount });
+
+  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount + itemChargeAmount + itemSizeAmount + parkingAmount + outletChangeAmount;
   // Commission is taken from the ongkir plus every biaya tambahan, but never from parking (Owner decision, 4 Okt 2026).
   const commissionBase = deliveryFee + additionalCharge - parkingAmount;
   const commissionAmount = Math.round(commissionBase * (rules.commission.percent / 100));

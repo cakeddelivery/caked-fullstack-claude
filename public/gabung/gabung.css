@@ -1,0 +1,86 @@
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:"Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1c1c22;background:#fff;line-height:1.6}
+@font-face{font-family:"Plus Jakarta Sans";src:url(/fonts/plus-jakarta-sans-latin.woff2) format("woff2");font-weight:400 800;font-display:swap}
+img{max-width:100%;display:block}a{color:inherit}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+.top{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.95);border-bottom:1px solid #e7e7ec}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;text-decoration:none}.brand img{width:32px;height:32px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 22px;border-radius:12px;background:#51159b;color:#fff;font-weight:700;text-decoration:none;border:2px solid #51159b;white-space:nowrap}
+.btn:hover{background:#431180}.btn.sm{min-height:38px;padding:0 16px;font-size:14px}.btn.lg{min-height:54px;padding:0 30px;font-size:17px}
+.kicker{display:inline-block;color:#51159b;font-weight:700;font-size:14px;margin-bottom:8px}
+h1{font-size:clamp(28px,4.4vw,44px);line-height:1.15;margin:0 0 14px}h2{font-size:clamp(22px,3vw,30px);margin:0 0 10px;line-height:1.25}h3{font-size:18px;margin:0 0 6px}
+.lead{color:#46464f;font-size:18px;margin:0 0 22px}.muted{color:#5d5d68}
+.photo{margin:0;border-radius:18px;overflow:hidden;background:#e4e4ea;aspect-ratio:4/3}.photo img{width:100%;height:100%;object-fit:cover}
+.section{padding:48px 0}.section.alt{background:#f6f6f8}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-top:22px}
+.card{background:#fff;border:1px solid #e7e7ec;border-radius:16px;padding:20px}
+.card .num{display:inline-flex;width:34px;height:34px;border-radius:50%;background:#f1e9fa;color:#51159b;font-weight:800;align-items:center;justify-content:center;margin-bottom:10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:center}
+.price{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin:10px 0 4px}.price s{color:#8b8b96;font-size:28px;font-weight:700}.price strong{color:#51159b;font-size:44px;line-height:1}
+table{width:100%;border-collapse:collapse;margin-top:18px;background:#fff;border:1px solid #e7e7ec;border-radius:16px;overflow:hidden}
+th,td{padding:12px 14px;text-align:left;border-bottom:1px solid #eeeef2;font-size:15px;vertical-align:top}th{background:#f6f6f8}td.us{color:#51159b;font-weight:700}
+ul.ticks{list-style:none;padding:0;margin:14px 0 0}ul.ticks li{padding:7px 0 7px 28px;position:relative}ul.ticks li:before{content:"";position:absolute;left:4px;top:15px;width:10px;height:6px;border-left:3px solid #51159b;border-bottom:3px solid #51159b;transform:rotate(-45deg)}
+.note{background:#f1e9fa;border-radius:14px;padding:16px 18px;margin-top:18px;color:#3b1170}
+.cta{background:#f6f6f8;text-align:center;padding:48px 0;border-top:1px solid #e7e7ec}.cta p{color:#5d5d68;margin:0 0 20px}
+footer{padding:22px 0;color:#5d5d68;font-size:14px;border-top:1px solid #e7e7ec}footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+.sticky-cta{display:none}
+@media(max-width:760px){.hero .wrap,.two{grid-template-columns:1fr}.hero{padding:28px 0}.section{padding:34px 0}
+.sticky-cta{display:block;position:fixed;left:0;right:0;bottom:0;padding:10px 16px;background:#fff;border-top:1px solid #e7e7ec;z-index:6}.sticky-cta .btn{width:100%}body{padding-bottom:72px}th,td{padding:10px;font-size:14px}}
+
+/* Foto sebagai latar dengan gradasi gelap agar teks terbaca (Cak Ed, 7 Des 2026) */
+.hero{position:relative;overflow:hidden;background:#1d0b36;color:#fff;padding:0}
+.hero-bg{position:absolute;top:0;right:0;width:68%;height:100%;object-fit:cover;object-position:center 40%}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#1d0b36 0%,#1d0b36 32%,rgba(29,11,54,.72) 58%,rgba(29,11,54,.15) 100%)}
+.hero .wrap{position:relative;z-index:1}.hero-copy{max-width:540px;padding:64px 0}
+.hero h1{color:#fff}.hero .lead{color:#e8def5}.hero .kicker{color:#e3c9ff}.hero .muted{color:#e8def5}
+
+.price span{color:#e8def5;font-size:14px;align-self:center}.hero .price s{color:#cdbfe3}.hero .price strong{color:#fff}
+.photo-sec{position:relative;overflow:hidden}.photo-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.photo-sec .wrap{position:relative;z-index:1}
+.photo-sec.has-photo{background:#1d0b36;color:#fff}.photo-sec.has-photo::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(29,11,54,.92) 0%,rgba(29,11,54,.7) 55%,rgba(29,11,54,.35) 100%)}
+.photo-sec.has-photo h2{color:#fff}.photo-sec.has-photo .muted{color:#e8def5}.photo-sec.has-photo .kicker{color:#e3c9ff}
+.photo-sec.has-photo ul.ticks li:before{border-color:#fff}.photo-sec .wrap{max-width:1040px}.photo-sec.has-photo .wrap>*{max-width:560px}
+@media(max-width:760px){
+.hero-bg{width:100%;object-position:center 42%}
+.hero::after{background:linear-gradient(180deg,rgba(29,11,54,.15) 0%,rgba(29,11,54,.55) 38%,rgba(29,11,54,.94) 100%)}
+.hero-copy{padding:150px 0 22px;max-width:none}.hero h1{font-size:26px;margin-bottom:8px}.hero .lead{font-size:14.5px;margin-bottom:14px}
+.hero .btn.lg{min-height:46px;font-size:15px}.price{margin:4px 0}.price s{font-size:20px}.price strong{font-size:30px}
+.section{padding:24px 0}h2{font-size:20px}.muted{font-size:14px}
+.grid{grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}.grid.req{grid-template-columns:1fr 1fr}.grid.req ul.ticks li{font-size:12.5px;padding:3px 0 3px 20px}.grid.req ul.ticks li:before{left:2px;top:8px;width:8px;height:5px}
+.card{padding:12px;border-radius:12px}.card h3{font-size:14px;margin-bottom:3px}.card p{font-size:12.5px;margin:0}.card .num{width:28px;height:28px;font-size:12px;margin-bottom:6px}
+ul.ticks li{padding:4px 0 4px 24px;font-size:14px}ul.ticks li:before{top:10px}
+table{margin-top:12px}th,td{padding:7px 8px;font-size:12px}.note{padding:12px;font-size:14px;margin-top:12px}
+.cta{padding:26px 0}.cta p{margin-bottom:14px}.photo-sec.has-photo::after{background:linear-gradient(180deg,rgba(29,11,54,.6),rgba(29,11,54,.92))}
+body{padding-bottom:64px}.sticky-cta{padding:8px 14px}
+}
+.fee{font-size:22px;font-weight:800;color:#fff;margin:0 0 14px}.fee s{color:#e3c9ff;text-decoration-thickness:3px}.fee b{font-size:30px;font-weight:800;margin-left:4px}
+@media(max-width:760px){.hero-copy{padding:44px 0 20px}.hero-bg{object-position:center 30%}.fee{font-size:19px;margin-bottom:12px}.fee b{font-size:27px}
+.hero::after{background:linear-gradient(180deg,rgba(29,11,54,.35) 0%,rgba(29,11,54,.75) 45%,rgba(29,11,54,.95) 100%)}}
+.sticky-cta{transition:transform .25s ease}
+@media(max-width:760px){.sticky-cta{transform:translateY(110%)}.sticky-cta.show{transform:none}body{padding-bottom:0}.cta{padding-bottom:84px}}
+.hero .btn{box-shadow:0 0 0 2px rgba(255,255,255,.9)}
+.fee span{display:block;font-size:17px}.fee strong{display:block;font-size:34px;line-height:1.15;margin-top:2px}.fee strong s{font-size:26px;margin-right:6px}
+
+/* Foto Unsplash sebagai ikon kartu + animasi (Cak Ed, 7 Des 2026) */
+.ico{width:56px;height:56px;border-radius:50%;object-fit:cover;display:block;margin-bottom:10px;border:3px solid #fff;box-shadow:0 0 0 2px #51159b,0 6px 14px rgba(81,21,155,.28);animation:ico-float 3.6s ease-in-out infinite}
+.card:nth-child(2n) .ico{animation-delay:-.9s}.card:nth-child(3n) .ico{animation-delay:-1.8s}
+@keyframes ico-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.card{transition:transform .2s ease,box-shadow .2s ease}.card:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(29,11,54,.12)}
+.js .reveal{opacity:0;transform:translateY(18px);transition:opacity .5s ease,transform .5s ease}.js .reveal.in{opacity:1;transform:none}
+.hero-bg{animation:kenburns 18s ease-in-out infinite alternate;transform-origin:center}
+@keyframes kenburns{from{transform:scale(1)}to{transform:scale(1.08)}}
+.btn{transition:transform .15s ease,background .15s ease}.btn:active{transform:scale(.97)}
+.hero .btn.lg{animation:btn-pulse 2.4s ease-in-out infinite}
+@keyframes btn-pulse{0%,100%{box-shadow:0 0 0 2px rgba(255,255,255,.9),0 0 0 0 rgba(255,255,255,.45)}50%{box-shadow:0 0 0 2px rgba(255,255,255,.9),0 0 0 10px rgba(255,255,255,0)}}
+@media(max-width:760px){.ico{width:52px;height:52px;margin-bottom:8px}}
+@media(prefers-reduced-motion:reduce){.ico,.hero-bg,.hero .btn.lg{animation:none}.js .reveal{opacity:1;transform:none;transition:none}}
+
+/* Kartu berlatar foto: gradasi gelap, teks putih rata tengah */
+.card.pc{position:relative;overflow:hidden;text-align:center;background:#1d0b36;border-color:#1d0b36;color:#fff;display:flex;flex-direction:column;justify-content:flex-end;min-height:168px;padding:16px 14px}
+.card.pc .ico{position:absolute;inset:0;width:100%;height:100%;max-width:none;border:0;border-radius:0;box-shadow:none;margin:0;animation:pc-zoom 14s ease-in-out infinite alternate}
+@keyframes pc-zoom{from{transform:scale(1)}to{transform:scale(1.1)}}
+.card.pc::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(29,11,54,.25) 0%,rgba(29,11,54,.78) 55%,rgba(29,11,54,.94) 100%)}
+.card.pc h3,.card.pc p{position:relative;z-index:1;color:#fff}.card.pc p{color:#ece3f7}
+@media(max-width:760px){.card.pc{min-height:150px;padding:12px 10px}.card.pc h3{font-size:14.5px}.card.pc p{font-size:12.5px}}
+@media(prefers-reduced-motion:reduce){.card.pc .ico{animation:none}}

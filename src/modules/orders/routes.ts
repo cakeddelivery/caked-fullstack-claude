@@ -84,6 +84,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   });
   app.post('/api/v1/driver/orders/:order_id/route-plan', async (request) => envelope(request, await service.driverRoutePlan(await authenticate(request), id(request.params), routePlanSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/orders/:order_id/places/change', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.changePlace(await authenticate(request), id(request.params), placeChangeSchema.parse(request.body), request.id)));
+  app.get('/api/v1/driver/orders/:order_id/outlet-contact', async (request) => envelope(request, await service.outletContact(await authenticate(request), id(request.params))));
   app.post('/api/v1/driver/orders/:order_id/outlet', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.setOutlet(await authenticate(request), id(request.params), outletSetSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/outlet-approval', async (request) => envelope(request, await service.answerOutlet(await authenticate(request), id(request.params), outletApprovalSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/places/change', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.adminChangePlace(await authenticate(request), id(request.params), placeChangeSchema.parse(request.body), request.id)));
