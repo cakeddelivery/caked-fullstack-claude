@@ -25,6 +25,8 @@ type Product = { id: string; name: string; category: string | null; price: numbe
 type CartLine = { product: Product; quantity: number; chosenChoices: OptionChoice[]; unitPrice: number; sku: { key: string; label: string } | null };
 type QuoteLine = { kind: string; label: string; amount: number };
 type Quote = { basis?: { origin: { region: string; tariff_type: string } | null; destination: { region: string; tariff_type: string } | null }; delivery_fee: number; product_subtotal: number; promo_discount: number; promo_name: string | null; total_amount: number; lines: QuoteLine[] };
+type CartQuote = { places: number; basis?: Quote['basis']; product_subtotal: number; delivery_fee: number; promo_discount: number; total_amount: number; ongkir: { label: string; amount: number }[] };
+type CartOrderResult = { id: string; order_code: string; portal_url: string; request_offer: 'SENT' | 'FALLBACK' | null; group: { total_amount: number; delivery_fee: number; promo_discount: number }; orders: { id: string; order_code: string; merchant_name: string; total_amount: number; portal_url: string }[] };
 type Banner = { id: string; image_url: string; merchant: Merchant };
 
 const root = document.getElementById('app');
@@ -39,28 +41,47 @@ function mountPage(node: HTMLElement): void {
 
 // The cart is deliberately client-side only and never persisted (AGENTS.md AC-CUS-004: a cart is always an
 // estimate; the real order only exists once checkout submits everything through the service layer in one call).
+// Keranjang multi toko (Cak Ed, 7 Des 2026): one basket per store, any number of stores, all ordered at one checkout.
+type StoreCart = { merchant: Merchant; branch: Branch; lines: Map<string, CartLine> };
 let currentMerchant: Merchant | null = null;
 let currentBranch: Branch | null = null;
-// Keyed by product id + the sorted chosen choice ids, so "Es Kopi Susu (Large)" and "Es Kopi Susu (Regular)" are
+let baskets = new Map<string, StoreCart>();
+// The lines of the store being viewed. Keyed by product id + the sorted chosen choice ids, so "Es Kopi Susu (Large)" and "Es Kopi Susu (Regular)" are
 // separate lines — quantity alone cannot tell two different customizations of the same product apart.
-const cart = new Map<string, CartLine>();
+let cart = new Map<string, CartLine>();
 const cartKey = (productId: string, choiceIds: string[], skuKey = ''): string => productId + '|' + skuKey + '|' + [...choiceIds].sort().join(',');
-const cartCount = (): number => [...cart.values()].reduce((sum, line) => sum + line.quantity, 0);
-const cartSubtotal = (): number => [...cart.values()].reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
-const cartItemsPayload = () => [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity, ...(line.sku ? { sku_key: line.sku.key } : {}), ...(line.chosenChoices.length ? { option_choice_ids: line.chosenChoices.map((choice) => choice.id) } : {}) }));
-function resetCart(): void { cart.clear(); stashedCart = null; currentMerchant = null; currentBranch = null; }
-/** Beli Sekarang (Cak Ed, 7 Des 2026): checks out one product on its own; the cart is set aside and comes back when the customer returns to the store or the order is made. */
-let stashedCart: Map<string, CartLine> | null = null;
+const filledStores = (): StoreCart[] => [...baskets.values()].filter((store) => store.lines.size > 0);
+const storeCount = (store: StoreCart): number => [...store.lines.values()].reduce((sum, line) => sum + line.quantity, 0);
+const storeSubtotal = (store: StoreCart): number => [...store.lines.values()].reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+const cartCount = (): number => filledStores().reduce((sum, store) => sum + storeCount(store), 0);
+const cartSubtotal = (): number => filledStores().reduce((sum, store) => sum + storeSubtotal(store), 0);
+const storesPayload = () => filledStores().map((store) => ({
+  merchant_branch_id: store.branch.id,
+  items: [...store.lines.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity, ...(line.sku ? { sku_key: line.sku.key } : {}), ...(line.chosenChoices.length ? { option_choice_ids: line.chosenChoices.map((choice) => choice.id) } : {}) })),
+}));
+/** Opens (or creates) the basket of a store; the lines being edited from now on are that store's. */
+function useBasket(merchant: Merchant, branch: Branch): void {
+  let store = baskets.get(branch.id);
+  if (!store) { store = { merchant, branch, lines: new Map() }; baskets.set(branch.id, store); }
+  cart = store.lines;
+  currentMerchant = merchant;
+  currentBranch = branch;
+}
+function resetCart(): void { baskets = new Map(); cart = new Map(); stashedBaskets = null; currentMerchant = null; currentBranch = null; }
+/** Beli Sekarang (Cak Ed, 7 Des 2026): checks out one product on its own; the whole cart is set aside and comes back when the customer returns to the store or the order is made. */
+let stashedBaskets: Map<string, StoreCart> | null = null;
 function restoreStashedCart(): void {
-  if (!stashedCart) return;
-  cart.clear();
-  for (const [key, line] of stashedCart) cart.set(key, line);
-  stashedCart = null;
+  if (!stashedBaskets) return;
+  baskets = stashedBaskets;
+  stashedBaskets = null;
+  cart = (currentBranch ? baskets.get(currentBranch.id)?.lines : undefined) ?? new Map();
 }
 function buyNow(key: string, line: CartLine): void {
-  if (!stashedCart) stashedCart = new Map(cart);
-  cart.clear();
-  cart.set(key, line);
+  if (!currentMerchant || !currentBranch) return;
+  if (!stashedBaskets) stashedBaskets = new Map([...baskets].map(([id, store]) => [id, { ...store, lines: new Map(store.lines) }]));
+  const single: StoreCart = { merchant: currentMerchant, branch: currentBranch, lines: new Map([[key, line]]) };
+  baskets = new Map([[currentBranch.id, single]]);
+  cart = single.lines;
   void showCheckout();
 }
 
@@ -72,18 +93,31 @@ function backButton(onBack: () => void): HTMLButtonElement {
 }
 
 /** White top bar with the back button and the page title (checkout, orders, profile). */
-function header(title: string, onBack?: () => void): HTMLElement {
-  return h('header', { class: 'ce-mp-bar' }, onBack ? h('span', { class: 'ce-mp-back' }, backButton(onBack)) : null, h('h1', { class: 'ce-mp-bar-title' }, title));
+function header(title: string, onBack?: () => void, withCart = true): HTMLElement {
+  return h('header', { class: 'ce-mp-bar' }, onBack ? h('span', { class: 'ce-mp-back' }, backButton(onBack)) : null, h('h1', { class: 'ce-mp-bar-title' }, title), withCart ? cartButton() : null);
+}
+
+/** The cart icon of the header (Cak Ed, 7 Des 2026): on every marketplace page, with the number of items of all stores. */
+function cartButton(): HTMLElement {
+  const count = cartCount();
+  return h('button', { type: 'button', class: 'ce-mp-cart-btn', 'aria-label': 'Keranjang' + (count ? ', ' + count + ' item' : ''), onClick: () => { showKeranjang(); } },
+    icon('l-shopping-cart', { size: 20 }), h('span', { class: 'ce-mp-cart-badge', hidden: count === 0 }, count > 99 ? '99+' : String(count)));
+}
+/** Keeps every cart icon on the page in step after the cart changes. */
+function refreshCartBadges(): void {
+  const count = cartCount();
+  for (const badgeNode of Array.from(document.querySelectorAll<HTMLElement>('.ce-mp-cart-badge'))) { badgeNode.hidden = count === 0; badgeNode.textContent = count > 99 ? '99+' : String(count); }
 }
 
 /** Coloured top block with the soft four-petal flower ornament at the top right: the service's own colour on Ed Food/Bike/Send/Shop/Car,
  * Cak Ed purple on the Beranda. `extra` (search field) sits inside the block, below the title. */
-function hero(title: string, options: { accent?: Accent; onBack?: () => void; intro?: string; brand?: boolean; extra?: HTMLElement } = {}): HTMLElement {
+function hero(title: string, options: { accent?: Accent; onBack?: () => void; intro?: string; brand?: boolean; extra?: HTMLElement; noCart?: boolean } = {}): HTMLElement {
   return h('header', { class: 'ce-mp-hero' + (options.brand ? ' is-brand' : ''), 'data-accent': options.accent ?? 'brand' },
     options.brand ? h('div', { class: 'ce-mp-brand' }, h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }), h('strong', null, 'Cak Ed')) : options.onBack ? h('span', { class: 'ce-mp-back' }, backButton(options.onBack)) : null,
     h('h1', { class: 'ce-mp-hero-title' }, title),
     options.intro ? h('p', { class: 'ce-mp-hero-intro' }, options.intro) : null,
-    options.extra ?? null);
+    options.extra ?? null,
+    options.noCart ? null : cartButton());
 }
 
 /** Everything below a page's top block, padded like a phone screen. */
@@ -95,9 +129,10 @@ function hoursBadge(branch: Branch): ReturnType<typeof badge> | null {
 }
 
 function cartBar(onOpen: () => void, onCart: () => void): HTMLElement | null {
-  if (!cart.size) return null;
+  if (!cartCount()) return null;
+  const stores = filledStores().length;
   return h('div', { class: 'ce-sticky-action ce-cart-float' }, h('div', { class: 'ce-sticky-action-row' },
-    h('div', { class: 'ce-stack' }, h('small', null, cartCount() + ' item'), h('strong', { class: 'ce-money' }, rupiah(cartSubtotal()))),
+    h('div', { class: 'ce-stack' }, h('small', null, cartCount() + ' item' + (stores > 1 ? ' · ' + stores + ' toko' : '')), h('strong', { class: 'ce-money' }, rupiah(cartSubtotal()))),
     button('Keranjang', { variant: 'secondary', icon: 'l-shopping-cart', onClick: onCart }),
     button('Checkout', { variant: 'primary', icon: 'check', onClick: onOpen })));
 }
@@ -221,7 +256,6 @@ function gameBanner(): HTMLElement {
 }
 
 async function showBeranda(): Promise<void> {
-  resetCart();
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' },
     hero('Mau Pesan Apa Hari Ini?', { brand: true }),
     padded(gameBanner(), bannerStrip(), serviceGrid(),
@@ -253,7 +287,6 @@ type BrowseType = 'FOOD' | 'SHOP';
 /** One page for both lists: a Food / Shop switch and the search field share a single row, the category tiles and the
  * merchant list below always belong to the side that is switched on. */
 async function showJelajah(type: BrowseType = 'FOOD', category: MerchantCategory | null = null, startTerm = ''): Promise<void> {
-  resetCart();
   let term = startTerm;
   let sort: 'rating' | 'newest' | undefined;
   let token = 0;
@@ -313,35 +346,24 @@ async function showPromo(): Promise<void> {
 
 // ---- Merchant: branch + products + cart ------------------------------------------------------
 
-/** Leaving a store with items in the cart would silently throw them away, so ask first. */
-async function leaveStore(go: () => void): Promise<void> {
-  if (cart.size && !(await confirmDialog('Kosongkan Keranjang?', 'Ada ' + cartCount() + ' Item Di Keranjang. Keluar Dari Toko Ini Akan Mengosongkannya.', 'Keluar', true))) return;
-  go();
-}
-
 async function showMerchant(merchant: Merchant, branch?: Branch): Promise<void> {
   restoreStashedCart();
-  // Opening a different store (banner, promo) starts a fresh cart; coming back to the same store (checkout → Tambah Menu) keeps it.
-  if (currentMerchant && currentMerchant.id !== merchant.id) resetCart();
   const body = h('div', { class: 'ce-stack ce-mp-store-page' }, padded(skeleton(4)));
   const bar = h('div');
-  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-sticky' }, h('span', { class: 'ce-mp-back ce-mp-back-float' }, backButton(() => { void leaveStore(() => { void showJelajah(merchant.merchant_type); }); })), body, bar));
+  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-sticky' }, h('span', { class: 'ce-mp-back ce-mp-back-float' }, backButton(() => { void showJelajah(merchant.merchant_type); })), h('span', { class: 'ce-mp-cart-float' }, cartButton()), body, bar));
   try {
-    if (branch) { currentMerchant = merchant; await loadProducts(branch, body, bar); return; }
+    if (branch) { await loadProducts(merchant, branch, body, bar); return; }
     const { data } = await cachedGet<{ merchant: Merchant; branches: Branch[] }>('marketplace/merchants/' + merchant.id + '/branches');
     if (!data.branches.length) { mount(body, padded(h('h2', { class: 'ce-mp-bar-title' }, merchant.name), emptyState('pin', 'Belum Siap Menerima Order', 'Merchant Ini Belum Memiliki Cabang Yang Siap Menerima Order Marketplace.'))); return; }
-    currentMerchant = merchant;
-    if (data.branches.length === 1) { await loadProducts(data.branches[0]!, body, bar); return; }
-    const branchList = h('div', { class: 'ce-list' }, data.branches.map((item) => h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void loadProducts(item, body, bar); } },
+    if (data.branches.length === 1) { await loadProducts(merchant, data.branches[0]!, body, bar); return; }
+    const branchList = h('div', { class: 'ce-list' }, data.branches.map((item) => h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void loadProducts(merchant, item, body, bar); } },
       h('div', null, h('strong', null, item.name), h('small', null, item.address), hoursBadge(item)), icon('chevron', { size: 18 }))));
     mount(body, h('div', { class: 'ce-mp-body ce-stack ce-mp-branch-pick' }, h('h2', { class: 'ce-mp-bar-title' }, merchant.name), h('p', { class: 'ce-muted' }, 'Pilih Cabang:'), branchList));
   } catch (error) { mount(body, padded(errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.'))); }
 }
 
-async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement): Promise<void> {
-  // A cart that belongs to another branch of the same merchant cannot be ordered together with this one.
-  if (currentBranch && currentBranch.id !== branch.id) cart.clear();
-  currentBranch = branch;
+async function loadProducts(merchant: Merchant, branch: Branch, body: HTMLElement, bar: HTMLElement): Promise<void> {
+  useBasket(merchant, branch);
   mount(body, skeleton(4));
   try {
     const { data } = await cachedGet<{ merchant: Merchant; products: Product[] }>('marketplace/branches/' + branch.id + '/products', 20_000);
@@ -351,7 +373,7 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
     const categories = groupProducts(data.products, '').map((group) => group.category);
     const sections = h('div', { class: 'ce-stack ce-mp2-sections' });
     const chips = h('div', { class: 'ce-mp-cat-strip ce-mp2-tabs', role: 'group', 'aria-label': 'Kategori Produk' });
-    const refreshBar = (): void => { mount(bar, cartBar(() => void showCheckout(), () => void showKeranjang())); };
+    const refreshBar = (): void => { mount(bar, cartBar(() => void showCheckout(), () => void showKeranjang())); refreshCartBadges(); };
     const drawChips = (): void => mount(chips, [null, ...categories].map((category) => h('button', { type: 'button', class: 'ce-mp-chip', 'aria-pressed': String(activeCategory === category), onClick: () => { activeCategory = category; drawChips(); drawSections(); } }, h('span', null, category ?? 'Semua'))));
     const drawSections = (): void => {
       const groups = groupProducts(data.products, term).filter((group) => !activeCategory || group.category === activeCategory);
@@ -747,36 +769,55 @@ function driverChoiceCard(branchId: string, region: Field) {
   };
 }
 
-/** Keranjang (Cak Ed, 7 Des 2026): what the customer picked so far, before checkout. */
+/** The lines of one store with a quantity box each; `onChange` redraws the page that shows them. */
+function storeLines(store: StoreCart, onChange: () => void): HTMLElement {
+  return h('div', { class: 'ce-mp-lines' }, [...store.lines.entries()].map(([key, line]) => {
+    const detail = [line.sku?.label, ...line.chosenChoices.map((choice) => choice.name)].filter(Boolean).join(' · ');
+    return h('div', { class: 'ce-mp-line' },
+      h('div', { class: 'ce-mp-line-text' }, h('strong', null, line.product.name), detail ? h('small', null, detail) : null, h('strong', { class: 'ce-money' }, rupiah(line.unitPrice * line.quantity))),
+      quantityBox(line.quantity, (next) => { if (next <= 0) store.lines.delete(key); else line.quantity = next; onChange(); }));
+  }));
+}
+
+/** One card per store: its name, branch, "Tambah Menu" and its lines. */
+function storeCard(store: StoreCart, onChange: () => void): HTMLElement {
+  return h('section', { class: 'ce-mp-card' },
+    h('div', { class: 'ce-row-between' }, h('h2', null, store.merchant.name), h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); void showMerchant(store.merchant, store.branch); } }, 'Tambah Menu')),
+    h('small', { class: 'ce-hint' }, (store.merchant.merchant_type === 'FOOD' ? 'Ed Food' : 'Ed Shop') + ' · ' + store.branch.name),
+    storeLines(store, onChange));
+}
+
+/** Keranjang (Cak Ed, 7 Des 2026): what the customer picked from every store so far, before checkout. */
 function showKeranjang(): void {
-  if (!currentMerchant || !currentBranch || !cart.size) { void showBeranda(); return; }
-  const merchant = currentMerchant;
-  const branch = currentBranch;
-  const lines = h('div', { class: 'ce-mp-lines' });
+  restoreStashedCart();
+  const back = (): void => { if (currentMerchant && currentBranch) void showMerchant(currentMerchant, currentBranch); else void showBeranda(); };
+  const host = h('div', { class: 'ce-stack' });
   const subtotal = h('strong', { class: 'ce-money' }, '');
+  const footer = h('div', { class: 'ce-stack' });
   const draw = (): void => {
-    if (!cart.size) { void showMerchant(merchant, branch); return; }
+    const stores = filledStores();
+    if (!stores.length) {
+      mount(host, emptyState('l-shopping-cart', 'Keranjang Masih Kosong', 'Tambahkan Produk Dari Toko Mana Pun, Lalu Pesan Sekaligus.'));
+      mount(footer, button('Mulai Belanja', { variant: 'primary', icon: 'home', full: true, onClick: () => { void showBeranda(); } }));
+      return;
+    }
     subtotal.textContent = rupiah(cartSubtotal());
-    mount(lines, [...cart.entries()].map(([key, line]) => {
-      const detail = [line.sku?.label, ...line.chosenChoices.map((choice) => choice.name)].filter(Boolean).join(' · ');
-      return h('div', { class: 'ce-mp-line' },
-        h('div', { class: 'ce-mp-line-text' }, h('strong', null, line.product.name), detail ? h('small', null, detail) : null, h('strong', { class: 'ce-money' }, rupiah(line.unitPrice * line.quantity))),
-        quantityBox(line.quantity, (next) => { if (next <= 0) cart.delete(key); else line.quantity = next; draw(); }));
-    }));
-  };
-  mountPage(h('div', { class: 'ce-marketplace ce-mp' },
-    header('Keranjang', () => { void showMerchant(merchant, branch); }),
-    padded(lines, h('div', { class: 'ce-row-between' }, h('span', null, 'Subtotal Produk'), subtotal),
+    mount(host, stores.map((store) => storeCard(store, draw)));
+    mount(footer,
+      h('div', { class: 'ce-row-between' }, h('span', null, 'Subtotal Produk · ' + cartCount() + ' Item' + (stores.length > 1 ? ' · ' + stores.length + ' Toko' : '')), subtotal),
       button('Checkout', { variant: 'primary', icon: 'check', full: true, onClick: () => void showCheckout() }),
-      button('Tambah Menu', { variant: 'secondary', icon: 'plus', full: true, onClick: () => void showMerchant(merchant, branch) }))));
+      button('Tambah Dari Toko Lain', { variant: 'secondary', icon: 'plus', full: true, onClick: () => { void showBeranda(); } }));
+    refreshCartBadges();
+  };
+  mountPage(h('div', { class: 'ce-marketplace ce-mp' }, header('Keranjang', back, false), padded(host, footer)));
   draw();
 }
 
 async function showCheckout(): Promise<void> {
-  if (!currentMerchant || !currentBranch || !cart.size) { void showBeranda(); return; }
+  if (!filledStores().length) { void showBeranda(); return; }
   await restoreSession();
-  const merchant = currentMerchant;
-  const branch = currentBranch;
+  // The first store is the titik nol of the ongkir; the list of drivers and the regions follow it.
+  const branch = filledStores()[0]!.branch;
   const needsIdentity = !credentials.token;
   const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
@@ -796,20 +837,12 @@ async function showCheckout(): Promise<void> {
   let quoted = false;
   const driverCard = driverChoiceCard(branch.id, region);
 
-  // The cart lives on this page: each line keeps its own quantity box and the estimate follows every change.
-  const lines = h('div', { class: 'ce-mp-lines' });
+  // The cart lives on this page: each store keeps its own lines with a quantity box and the estimate follows every change.
+  const storeCards = h('div', { class: 'ce-stack' });
   const drawLines = (): void => {
-    mount(lines, [...cart.entries()].map(([key, line]) => {
-      const detail = [line.sku?.label, ...line.chosenChoices.map((choice) => choice.name)].filter(Boolean).join(' · ');
-      const total = h('strong', { class: 'ce-money' }, rupiah(line.unitPrice * line.quantity));
-      return h('div', { class: 'ce-mp-line' },
-        h('div', { class: 'ce-mp-line-text' }, h('strong', null, line.product.name), detail ? h('small', null, detail) : null, total),
-        quantityBox(line.quantity, (next) => {
-          if (next <= 0) cart.delete(key); else line.quantity = next;
-          if (!cart.size) { void showMerchant(merchant, branch); return; }
-          drawLines(); drawSummary(); void refreshQuote();
-        }));
-    }));
+    if (!filledStores().length) { void showBeranda(); return; }
+    mount(storeCards, filledStores().map((store) => storeCard(store, () => { drawLines(); drawSummary(); void refreshQuote(); })));
+    refreshCartBadges();
   };
   const drawSummary = (): void => {
     if (!quoted) {
@@ -828,13 +861,14 @@ async function showCheckout(): Promise<void> {
   async function refreshQuote(): Promise<void> {
     if (!region.value()) return;
     try {
-      const { data } = await post<Quote>('marketplace/quote', { merchant_branch_id: branch.id, items: cartItemsPayload(), destination_region: region.value() }, { anonymous: true });
+      const { data } = await post<CartQuote>('marketplace/cart-quote', { stores: storesPayload(), destination_region: region.value() }, { anonymous: true });
       quoted = true;
+      // The ongkir is shown by name only (Ongkos kirim, Tambah tempat · Toko), never as a formula.
       mount(quoteBox, keyValues([
-        ['Subtotal Produk', rupiah(data.product_subtotal)], ['Ongkos Kirim', rupiah(data.delivery_fee)],
-        ...(data.promo_discount > 0 ? [['Diskon' + (data.promo_name ? ' (' + data.promo_name + ')' : ''), '− ' + rupiah(data.promo_discount)] as const] : []),
+        ['Subtotal Produk', rupiah(data.product_subtotal)], ...data.ongkir.map((row) => [row.label, rupiah(row.amount)] as const),
+        ...(data.promo_discount > 0 ? [['Diskon Promo', '− ' + rupiah(data.promo_discount)] as const] : []),
         ['Total', rupiah(data.total_amount)],
-      ]), data.basis ? h('small', { class: 'ce-hint' }, 'Ongkir Dari ' + (data.basis.origin ? data.basis.origin.region + ' (' + (data.basis.origin.tariff_type === 'NO_LAMKOT' ? 'NO LAMKOT' : 'LAMKOT') + ')' : 'Outlet') + ' Ke ' + (data.basis.destination?.region ?? region.value()) + '.') : null);
+      ]), data.places === 1 && data.basis ? h('small', { class: 'ce-hint' }, 'Ongkir Dari ' + (data.basis.origin ? data.basis.origin.region + ' (' + (data.basis.origin.tariff_type === 'NO_LAMKOT' ? 'NO LAMKOT' : 'LAMKOT') + ')' : 'Outlet') + ' Ke ' + (data.basis.destination?.region ?? region.value()) + '.') : null);
       submitLabel.textContent = 'Buat Pesanan · ' + rupiah(data.total_amount);
     } catch (error) { quoted = false; mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
   }
@@ -843,9 +877,8 @@ async function showCheckout(): Promise<void> {
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
     summary,
     h('section', { class: 'ce-mp-card' }, h('h2', null, 'Alamat Pengantaran'), h('div', { class: 'ce-stack' }, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null, addressPicker({ label: 'Antar Ke Alamat Mana?', address, region }))),
-    h('section', { class: 'ce-mp-card' },
-      h('div', { class: 'ce-row-between' }, h('h2', null, merchant.name), h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); void showMerchant(merchant, branch); } }, 'Tambah Menu')),
-      h('small', { class: 'ce-hint' }, branch.name), lines),
+    storeCards,
+    h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); void showBeranda(); } }, '+ Tambah Dari Toko Lain'),
     driverCard.root,
     notes.root,
     h('section', { class: 'ce-mp-card' }, h('h2', null, 'Ringkasan Pembayaran'), quoteBox),
@@ -863,19 +896,19 @@ async function showCheckout(): Promise<void> {
     const wantedName = driverCard.result();
     void withBusy(submit, async () => {
       if (needsIdentity) await ensureCustomerSession(name, phone);
-      const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string; request_offer: 'SENT' | 'FALLBACK' | null }>('customer/orders', {
-        merchant_branch_id: branch.id, items: cartItemsPayload(),
+      const { data } = await post<CartOrderResult>('customer/cart-orders', {
+        stores: storesPayload(),
         destination: { address: address.value(), region_name: region.value(), ...(notes.value() ? { notes: notes.value() } : {}) },
         payment_method: 'CASH_COD',
         ...(wanted.driverId ? { requested_driver_id: wanted.driverId } : {}), ...(wanted.gender ? { requested_gender: wanted.gender } : {}),
       }, { idempotent: true });
-      if (stashedCart) { restoreStashedCart(); } else resetCart();
-      showSuccess(data, null, { name: wantedName, offer: data.request_offer });
+      if (stashedBaskets) { restoreStashedCart(); } else resetCart();
+      showSuccess({ ...data, total_amount: data.group.total_amount, delivery_fee: data.group.delivery_fee, promo_discount: data.group.promo_discount }, null, { name: wantedName, offer: data.request_offer });
     }, (error) => { toast(error.message, 'error'); });
   });
 
   mountPage(h('div', { class: 'ce-marketplace ce-mp' },
-    header('Checkout', () => { void showMerchant(merchant, branch); }),
+    header('Checkout', () => { if (currentMerchant && currentBranch) void showMerchant(currentMerchant, currentBranch); else void showBeranda(); }, false),
     padded(form)));
   drawLines();
   drawSummary();
@@ -993,7 +1026,7 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
 
 // ---- Success -----------------------------------------------------------------------------
 
-function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }, scheduledPickupAt: string | null = null, requested: RequestResult = { name: null, offer: null }): void {
+function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string; orders?: CartOrderResult['orders'] }, scheduledPickupAt: string | null = null, requested: RequestResult = { name: null, offer: null }): void {
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-mp-success' },
     padded(
       h('div', { class: 'ce-mp-success-mark', 'aria-hidden': 'true' }, icon('check', { size: 34 })),
@@ -1007,6 +1040,7 @@ function showSuccess(order: { order_code: string; total_amount: number; delivery
         ...(scheduledPickupAt ? [['Jadwal Jemput', dateTime(scheduledPickupAt)] as const] : []),
         ['Status', badge('Menunggu Admin', 'info', 'bell')],
       ])),
+      ...(order.orders && order.orders.length > 1 ? [card('Pesanan Per Toko', h('div', { class: 'ce-list' }, order.orders.map((row) => h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { window.location.href = row.portal_url; } }, h('div', null, h('strong', null, row.merchant_name), h('small', null, row.order_code + ' · ' + rupiah(row.total_amount))), icon('chevron', { size: 18 })))))] : []),
       button('Lihat Invoice', { variant: 'primary', icon: 'file', full: true, onClick: () => { window.location.href = order.portal_url; } }),
       button('Kembali Ke Beranda', { icon: 'package', full: true, onClick: () => { void showBeranda(); } }))));
 }

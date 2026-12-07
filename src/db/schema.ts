@@ -601,6 +601,10 @@ export const orders = pgTable('orders', {
   /** The Merchant's own prep state (Baru/Diproses/Siap Diambil) — separate from and never gating the main order
    * lifecycle `status` above, which Admin/Driver own. Null for non-Marketplace orders. */
   merchantPrepStatus: text('merchant_prep_status'),
+  /** Keranjang multi toko (Cak Ed, 7 Des 2026): one checkout of several stores makes one order per store, tied by this id; seq 0 is the main
+   * order (ongkir utama, offered to drivers), the others are Tambah Tempat orders that go to the same driver. Null for every other order. */
+  checkoutGroupId: uuid('checkout_group_id'),
+  checkoutSeq: integer('checkout_seq'),
   /** Snapshot of merchantFeeRules at order creation (Owner decision, 27 Sep 2026) — an internal ledger amount kept
    * from the Merchant's own take, never added to totalAmount (the Customer's bill never changes). Null for
    * non-Marketplace orders. Report-only for now (AC-MER-007): no payout/settlement engine reads this yet. */

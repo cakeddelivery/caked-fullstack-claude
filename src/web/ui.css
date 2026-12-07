@@ -1390,6 +1390,15 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp-back .ce-btn { width: 44px; padding: 0; color: inherit; border-radius: 12px; }
 .ce-mp-back .ce-icon { transform: rotate(180deg); }
 .ce-mp-hero .ce-mp-back .ce-btn { background: rgb(255 255 255 / 18%); }
+/* Ikon keranjang di header marketplace (Cak Ed, 7 Des 2026): ungu hanya aksen, lencana jumlah item semua toko. */
+.ce-mp-cart-btn { position: relative; flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--radius-md, 12px); background: rgba(255, 255, 255, .18); color: inherit; cursor: pointer; }
+.ce-mp-hero > .ce-mp-cart-btn { position: absolute; z-index: 2; top: var(--space-4); right: var(--space-4); }
+.ce-mp-bar .ce-mp-cart-btn { margin-left: auto; background: var(--surface-muted, #f1f1f4); color: var(--text-primary); }
+.ce-mp-cart-float { position: absolute; z-index: 2; top: var(--space-4); right: var(--space-4); color: var(--text-primary); }
+.ce-mp-cart-float .ce-mp-cart-btn { background: #fff; color: var(--text-primary); box-shadow: 0 1px 4px rgba(0, 0, 0, .15); }
+.ce-mp-cart-btn:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.ce-mp-cart-badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--brand-accent, #f59e0b); color: var(--brand-on-accent, #1c1c22); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px #fff; }
+.ce-mp-cart-badge[hidden] { display: none; }
 .ce-mp-back-float { position: absolute; z-index: 2; top: var(--space-4); left: var(--space-4); }
 .ce-mp-back-float .ce-btn { background: #fff; color: var(--text-primary); }
 .ce-mp-search { display: flex; align-items: center; gap: var(--space-2); height: 48px; margin-top: var(--space-3); padding: 0 var(--space-4); color: var(--text-tertiary); border-radius: 14px; background: #fff; }
