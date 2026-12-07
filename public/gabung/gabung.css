@@ -29,3 +29,4 @@ footer{padding:22px 0;color:#5d5d68;font-size:14px;border-top:1px solid #e7e7ec}
 .sticky-cta{display:none}
 @media(max-width:760px){.hero .wrap,.two{grid-template-columns:1fr}.hero{padding:28px 0}.section{padding:34px 0}
 .sticky-cta{display:block;position:fixed;left:0;right:0;bottom:0;padding:10px 16px;background:#fff;border-top:1px solid #e7e7ec;z-index:6}.sticky-cta .btn{width:100%}body{padding-bottom:72px}th,td{padding:10px;font-size:14px}}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pair .photo{aspect-ratio:3/4}
