@@ -32,6 +32,10 @@ jobs:
           sparse-checkout: scripts/ongkir-osrm
       - name: Hitung jarak jalan
         run: python3 scripts/ongkir-osrm/hitung.py "${{ inputs.lat || '-7.1186' }}" "${{ inputs.lng || '112.4166' }}"
+      - name: Cetak hasil ke log (untuk dibaca tanpa unduh artifact)
+        if: always()
+        run: |
+          echo '=====CSV====='; cat hasil-jarak-jalan.csv; echo '=====END====='
       - uses: actions/upload-artifact@v4
         if: always()
         with:
