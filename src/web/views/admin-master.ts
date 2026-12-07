@@ -418,7 +418,7 @@ async function renderAreaSettings(host: HTMLElement, canWrite: boolean): Promise
 async function renderAreas(host: HTMLElement, canWrite: boolean, reload: () => void): Promise<void> {
   const { data } = await get<Area[]>('admin/areas');
   function add(): void {
-    const code = field({ name: 'code', label: 'Kode Area', required: true, maxlength: 12, hint: 'Huruf Besar, Angka, - Atau _ (2–12 Karakter).' });
+    const code = field({ name: 'code', label: 'Kode Area', required: true, maxlength: 12, hint: 'Disarankan 3 Huruf Inisial Area, Contoh LMG. Link Pendaftaran Area Ini Otomatis: /gabung/driver/KODE Dan /gabung/merchant/KODE.' });
     const name = field({ name: 'name', label: 'Nama Area', required: true, maxlength: 80, capitalize: true });
     drawerForm({ title: 'Tambah Area', fields: [code, name], submitLabel: 'Tambah Area', successMessage: 'Area Ditambahkan.', onSubmit: async () => { await post('admin/areas', { code: code.value(), name: name.value() }, { idempotent: true }); reload(); } });
   }

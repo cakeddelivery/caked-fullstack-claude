@@ -15,7 +15,7 @@ type Area = { id: string; code: string; name: string; status: string };
 type Doc = { type: string; file_id: string; expires_on?: string | null };
 type ApplicationDetail = ApplicationRow & {
   email: string | null; nik: string; gender: string; birth_date: string; education: string | null; address_text: string; vehicle_year: number | null; sim_expires_on: string; stnk_expires_on: string;
-  bank_name: string | null; bank_account_number: string | null; platform_experience: string | null; platform_name: string | null;
+  bank_name: string | null; bank_account_number: string | null; platform_experience: string | null; platform_name: string | null; registration_area_code?: string | null;
   review_note: string | null; reviewed_at: string | null; driver_id: string | null; interview_location?: string | null; interview_invited_at?: string | null; interview_response_note?: string | null; interview_responded_at?: string | null; interview_reminder_sent_at?: string | null; documents: Doc[];
 };
 type DriverRow = { id: string; driver_code: string; full_name: string; username?: string | null; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
@@ -56,7 +56,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
         card('Data Diri', keyValues([
           ['Nama', detail.full_name], ['WhatsApp', detail.whatsapp_number], ['Email', detail.email ?? '—'], ['NIK', detail.nik],
           ['Jenis Kelamin', detail.gender === 'L' ? 'Laki-laki' : 'Perempuan'], ['Tanggal Lahir', dateOnly(detail.birth_date)], ['Pendidikan', detail.education ?? '—'],
-          ['Alamat', detail.address_text], ['Desa/Kelurahan', detail.region_name],
+          ['Alamat', detail.address_text], ['Desa/Kelurahan', detail.region_name], ['Link Pendaftaran Area', detail.registration_area_code ?? '—'],
           ['Pernah Gabung Delivery Lokal/Ojek Online', detail.platform_experience === 'YES' ? 'Pernah (' + (detail.platform_name ?? '—') + ')' : 'Tidak Pernah'],
         ])),
         card('Kendaraan Dan Rekening', keyValues([
