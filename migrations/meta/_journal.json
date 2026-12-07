@@ -771,6 +771,34 @@
       "when": 1795750579425,
       "tag": "0109_region_check_exempt",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1795836979425,
+      "tag": "0110_merchant_vat_pledge",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1795923379425,
+      "tag": "0111_product_size",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1796009779425,
+      "tag": "0112_item_size_ratio",
+      "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1796096179425,
+      "tag": "0113_registration_area_code",
+      "breakpoints": true
     }
   ]
 }

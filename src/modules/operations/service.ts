@@ -79,7 +79,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       const areaList = await db.select({ id: areas.id, code: areas.code, name: areas.name }).from(areas).where(and(isNull(areas.deletedAt), eq(areas.status, 'ACTIVE'))).orderBy(asc(areas.name));
       const rows = await db.select({
         id: drivers.id, code: drivers.driverCode, name: users.displayName, username: drivers.username, whatsapp: users.whatsappNumber, areaId: drivers.areaId, areaName: areas.name, bid: drivers.bidStatus, state: drivers.currentOperationalState,
-        balance: drivers.balanceAmount, staySince: drivers.staySince, lastOnlineAt: drivers.lastOnlineAt, latitude: driverLocations.latitude, longitude: driverLocations.longitude, accuracy: driverLocations.accuracyM, recordedAt: driverLocations.recordedAt,
+        balance: drivers.balanceAmount, staySince: drivers.staySince, gacorSince: drivers.gacorSince, lastOnlineAt: drivers.lastOnlineAt, latitude: driverLocations.latitude, longitude: driverLocations.longitude, accuracy: driverLocations.accuracyM, recordedAt: driverLocations.recordedAt,
       }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).innerJoin(areas, eq(areas.id, drivers.areaId)).leftJoin(driverLocations, eq(driverLocations.driverId, drivers.id))
         .where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.bidStatus, ['ON_BID', 'BREAK']),
           query.area_id ? eq(drivers.areaId, query.area_id) : undefined, query.q ? or(ilike(users.displayName, like(query.q)), ilike(drivers.driverCode, like(query.q))) : undefined));
@@ -105,6 +105,9 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       // Each area has its own queue: a driver waiting in one area does not delay another.
       const seen = new Map<string, number>();
       const position = new Map(waiting.map((row) => { const next = (seen.get(row.areaId) ?? 0) + 1; seen.set(row.areaId, next); return [row.id, next]; }));
+      // The Gacor drivers and the regular drivers each wait in their own queue (Cak Ed, 1 Dec 2026), matching the dispatch order: Gacor first, then STAY.
+      const groupSeen = new Map<string, number>();
+      const groupPosition = new Map(waiting.map((row) => { const key = row.areaId + (row.gacorSince ? ':G' : ':R'); const next = (groupSeen.get(key) ?? 0) + 1; groupSeen.set(key, next); return [row.id, next]; }));
 
       const minimum = await minOnBidBalance(db);
       const view = rows.map((row) => {
@@ -112,7 +115,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
         const age = row.recordedAt ? Math.max(0, Math.round((now.getTime() - row.recordedAt.getTime()) / 1000)) : null;
         return {
           id: row.id, driver_code: row.code, full_name: row.name, username: row.username ?? null, whatsapp_number: row.whatsapp, area_id: row.areaId, area_name: row.areaName, avatar_file_id: selfieOf.get(row.id) ?? null,
-          bid_status: row.bid, operational_state: row.state, queue_position: position.get(row.id) ?? null, low_balance: row.balance < minimum, stay_since: row.state === 'STAY' ? row.staySince : null,
+          bid_status: row.bid, operational_state: row.state, queue_position: position.get(row.id) ?? null, gacor: row.gacorSince !== null, group_position: groupPosition.get(row.id) ?? null, low_balance: row.balance < minimum, stay_since: row.state === 'STAY' ? row.staySince : null,
           stay_minutes: row.state === 'STAY' && row.staySince ? minutesSince(row.staySince, now) : null,
           break_since: row.bid === 'BREAK' ? breakSince.get(row.id) ?? null : null, break_minutes: row.bid === 'BREAK' && breakSince.get(row.id) ? minutesSince(breakSince.get(row.id)!, now) : null,
           orders: (ordersOf.get(row.id) ?? []).map((item) => ({

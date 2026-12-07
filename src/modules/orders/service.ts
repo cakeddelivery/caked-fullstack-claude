@@ -33,14 +33,16 @@ import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
 import { pushOrderProgress } from '../notifications/customer-push.js';
-import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned, queueOutletPriceRise } from '../notifications/triggers.js';
+import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned, queueOutletPriceRise, queueOutletSecondChange } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { distanceMeters } from '../../shared/geo.js';
+/** Pilih Di Peta: the pin may be at most this far from the driver's reported position (audit N24, 5 Des 2026). */
+const REGION_PIN_MAX_METERS = 1500;
 import { isSelfOrder } from '../rewards/service.js';
 import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAIR_THRESHOLD } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
-import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
-import { computeQuote, extraPlaceAmount, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
+import { combineGoodsSizes, computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
+import { computeQuote, extraPlaceAmount, outletChangeCharge, OUTLET_CHANGE_FEE, OUTLET_CHANGE_FREE, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
 import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
@@ -56,7 +58,7 @@ const PORTAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export * from './pickup-progress.js';
 export * from './cancel.js';
 import { TERMINAL, OUTLET_PENDING_ADDRESS, OUTLET_PRICE_LIMIT, OUTLET_SET_RADIUS_METERS, outletPending, outletAwaitingApproval, pickupNames, pickupLabels, pickupStops, pickedStops, nextProgressFor, chargesOpen, placeServiceAllowed, type PickupSnapshot, type PickupPlace, type PickupDetails } from './pickup-progress.js';
-import { cancelInTx } from './cancel.js';
+import { cancelInTx, closedShopFee } from './cancel.js';
 import { cancelPreview, cancelStage, isNoLamkotOrder, positionRegions } from './cancel-billing.js';
 import { closeDispatch, hasLiveOffer, startDispatch } from './dispatch.js';
 import { eligibleDrivers, genderLabel, listRequestableDrivers, type GenderCode } from './driver-request.js';
@@ -278,17 +280,20 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   const marketplaceServiceCode = (merchantType: string): 'ED_FOOD' | 'ED_SHOP' => (merchantType === 'FOOD' ? 'ED_FOOD' : 'ED_SHOP');
   const promoLineLabel = (promo: typeof merchantPromos.$inferSelect): string => (promo.discountType === 'FREE_ONGKIR' ? 'Gratis ongkir: ' + promo.name : 'Diskon ' + promo.name);
 
-  /** Ongkir Marketplace (Owner decision, 27 Sep 2026): dihitung murni dari region tujuan (pelanggan), bukan dari
-   * kombinasi rute asal-tujuan seperti order Driver Self-Input — order Marketplace cuma 1 jemput + 1 antar, tidak
-   * ada driver yang menilai SEARAH/SEJALAN/BEDA_ARAH secara manual saat checkout. tariff_type dipaksa LAMKOT karena
-   * computeQuote() lalu memakai destinationRate apa adanya (lihat quote.ts baris 86) tanpa menyentuh origin sama
-   * sekali; origin_region sengaja tidak dikirim supaya cabang manapun tidak pernah masuk ke jalur kombinasi NO_LAMKOT.
+  /** Ongkir Marketplace: the destination is the customer's region; the origin is the outlet's own region (Cak Ed, 1 Des 2026). A LAMKOT
+   * outlet and a LAMKOT destination price as the destination's LAMKOT rate (Owner, 27 Sep 2026); an outlet or a destination in a NO LAMKOT
+   * region follows the NO LAMKOT rule that applies to Driver orders (computeQuote: the NO LAMKOT side is the basis, two NO LAMKOT sides add
+   * up as Beda arah). The customer cannot judge a Rute, so Beda arah is the fixed Rute here.
    */
-  async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string) {
+  async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string, origin?: { region: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }) {
     const context = await loadPricingContext(store, merchantAreaId, marketplaceServiceCode(merchantType));
-    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+    // The outlet's own flag decides when its region has a rate of that type; if only the other type is in the master, that one is used instead of silently pricing from the destination.
+    const originInfo = origin ? rateInfo(context.rates, origin.region, origin.tariff_type) : null;
+    const originHint = originInfo ? (originInfo.selected ? origin!.tariff_type : undefined) : undefined;
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, ...(originHint ? { origin_tariff_type: originHint } : {}) } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
     return quote;
   }
+  const branchOrigin = (branch: { regionName: string | null; tariffType: string | null }) => (branch.regionName && (branch.tariffType === 'LAMKOT' || branch.tariffType === 'NO_LAMKOT') ? { region: branch.regionName, tariff_type: branch.tariffType as 'LAMKOT' | 'NO_LAMKOT' } : undefined);
 
   /** Ed Bike/Send/Car have no Merchant to carry an area, so the order takes the operating area itself — currently the
    * single active area (first by code). If a second active area is ever added, the request will need an explicit
@@ -336,15 +341,17 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (serviceCode !== 'ED_SEND') throw new AppError(422, 'ITEM_CHECK_NOT_ALLOWED', 'Validasi barang hanya untuk layanan Ed Send.');
     return computeItemSize(await loadItemSizeTiers(store), check);
   }
-  const sizeCharge = (size: ItemSizeResult | null): Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> => (size && size.charge > 0
-    ? { item_size_charge: size.charge, item_size_label: 'Charge ukuran/berat barang (' + (size.basis === 'SIDE' ? 'sisi terpanjang ' + size.longest_side_cm + ' cm' : size.basis === 'DIMENSION' ? 'volumetrik ' + size.volumetric_kg + ' kg' : 'berat aktual') + ')' }
+  type SizeInput = Pick<QuoteInput, 'item_size_charge' | 'item_size_label' | 'item_size_parts'>;
+  const sizeCharged = (size: ItemSizeResult | null): size is ItemSizeResult => Boolean(size && (size.charge > 0 || size.ratio_percent > 0));
+  const sizeCharge = (size: ItemSizeResult | null): SizeInput => (sizeCharged(size)
+    ? { item_size_charge: size.charge, item_size_parts: [{ amount: size.charge, ratio_percent: size.ratio_percent }], item_size_label: 'Charge ukuran/berat barang (' + (size.basis === 'SIDE' ? 'sisi terpanjang ' + size.longest_side_cm + ' cm' : size.basis === 'DIMENSION' ? 'volumetrik ' + size.volumetric_kg + ' kg' : 'berat aktual') + ')' }
     : {});
 
   /** Ed Send with several recipients: every recipient's Validasi Barang is charged, so the order carries the sum (Owner, 22 Okt 2026). */
-  const sizesCharge = (sizes: readonly (ItemSizeResult | null)[]): Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> => {
-    const charged = sizes.filter((size): size is ItemSizeResult => Boolean(size && size.charge > 0));
+  const sizesCharge = (sizes: readonly (ItemSizeResult | null)[]): SizeInput => {
+    const charged = sizes.filter(sizeCharged);
     if (charged.length <= 1) return sizeCharge(charged[0] ?? null);
-    return { item_size_charge: charged.reduce((sum, size) => sum + size.charge, 0), item_size_label: 'Charge ukuran/berat barang (' + charged.length + ' barang)' };
+    return { item_size_charge: charged.reduce((sum, size) => sum + size.charge, 0), item_size_parts: charged.map((size) => ({ amount: size.charge, ratio_percent: size.ratio_percent })), item_size_label: 'Charge ukuran/berat barang (' + charged.length + ' barang)' };
   };
 
   /** What the driver changes when the order reaches pickup (Owner, 5 Okt 2026). Everything is optional. */
@@ -412,7 +419,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const waitingMinutes = arrived ? Math.max(0, Math.floor((waitingEnd.getTime() - new Date(arrived.at).getTime()) / 60_000)) : 0;
 
     // A new Validasi Barang replaces the old one; without it the stored size charge stands.
-    let sizeInput: Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> = { item_size_charge: base.item_size_charge, item_size_label: base.item_size_label };
+    let sizeInput: SizeInput = { item_size_charge: base.item_size_charge, item_size_label: base.item_size_label, item_size_parts: base.item_size_parts };
     if (change.item_check && serviceCode !== 'ED_SEND') {
       // Ed Food and Ed Shop (Cak Ed, 23 Nov 2026): Validasi Barang is optional and only recorded, never charged.
       if (serviceCode !== 'ED_FOOD' && serviceCode !== 'ED_SHOP') throw new AppError(422, 'ITEM_CHECK_NOT_ALLOWED', 'Validasi barang hanya untuk layanan Ed Send, Ed Food, dan Ed Shop.');
@@ -427,9 +434,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const photoAssetId = await insertOrderImage(tx, uploadedItemCheck!, order.id, change.actorId);
       // A new Validasi Barang at pickup replaces the first recipient's; the other recipients keep theirs and their charge.
       await tx.delete(orderItemChecks).where(and(eq(orderItemChecks.orderId, order.id), eq(orderItemChecks.recipientIndex, 0)));
-      await tx.insert(orderItemChecks).values({ orderId: order.id, recipientIndex: 0, photoAssetId, sizeClass: change.item_check.size_class, lengthCm: String(change.item_check.length_cm), widthCm: String(change.item_check.width_cm), heightCm: String(change.item_check.height_cm), weightKg: String(change.item_check.weight_kg), volumetricKg: String(size.volumetric_kg), dimensionCharge: size.dimension_charge, weightCharge: size.weight_charge, chargeAmount: size.charge });
-      const stored = await tx.select({ charge: orderItemChecks.chargeAmount }).from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
-      if (stored.length > 1) sizeInput = { item_size_charge: stored.reduce((sum, row) => sum + row.charge, 0), item_size_label: 'Charge ukuran/berat barang (' + stored.length + ' barang)' };
+      await tx.insert(orderItemChecks).values({ orderId: order.id, recipientIndex: 0, photoAssetId, sizeClass: change.item_check.size_class, lengthCm: String(change.item_check.length_cm), widthCm: String(change.item_check.width_cm), heightCm: String(change.item_check.height_cm), weightKg: String(change.item_check.weight_kg), volumetricKg: String(size.volumetric_kg), dimensionCharge: size.dimension_charge, weightCharge: size.weight_charge, chargeAmount: size.charge, ratioPercent: String(size.ratio_percent) });
+      const stored = await tx.select({ charge: orderItemChecks.chargeAmount, ratio: orderItemChecks.ratioPercent }).from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
+      if (stored.length > 1) sizeInput = { item_size_charge: stored.reduce((sum, row) => sum + row.charge, 0), item_size_parts: stored.map((row) => ({ amount: row.charge, ratio_percent: Number(row.ratio) })), item_size_label: 'Charge ukuran/berat barang (' + stored.length + ' barang)' };
     }
 
     // Purchases per outlet: a pickup submission replaces them; otherwise the stored rows stand.
@@ -679,8 +686,17 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    * ongkir. An added place may also be removed. The driver may do this before the place is picked up; after the order is completed only
    * Ops Admin and HRD (orders.correct) may, within the correction window.
    */
-  async function changePlace(tx: Transaction, order: typeof orders.$inferSelect, input: PlaceChangeCall, uploaded: Awaited<ReturnType<typeof uploadOrderImage>> | null, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date, setting?: OutletSetting) {
+  async function changePlace(tx: Transaction, order: typeof orders.$inferSelect, rawInput: PlaceChangeCall, uploaded: Awaited<ReturnType<typeof uploadOrderImage>> | null, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date, setting?: OutletSetting) {
     if (order.status === 'CANCELLED' || order.status === 'FAILED') throw new AppError(422, 'ORDER_INVALID_STATE', 'Order yang dibatalkan tidak dapat diubah tempatnya.', { current_status: order.status });
+    // Cak Ed, 1 Des 2026: the new outlet is taken from the master when the driver picked one; its name, address and region then come from there. Without one it is a new outlet.
+    let input = rawInput;
+    let masterId: string | null = null;
+    if (rawInput.outlet_id) {
+      const [known] = await tx.select().from(outlets).where(and(eq(outlets.id, rawInput.outlet_id), eq(outlets.areaId, order.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
+      if (!known) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'outlet_id', code: 'invalid_enum_value' }]);
+      masterId = known.id;
+      input = { ...rawInput, outlet_name: known.name, address: known.address === '-' ? (rawInput.address ?? known.address) : known.address, ...(known.regionName ?? rawInput.region_name ? { region_name: (known.regionName ?? rawInput.region_name)! } : {}) };
+    }
     if (by.type === 'DRIVER' && (TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai. Perubahan outlet atau alamat hanya oleh Admin OPS atau HRD.', { current_status: order.status });
     const serviceCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
     type Place = { outlet_id?: string | null; outlet_name?: string | null; address?: string | null; region_name?: string | null; service_code?: string | null; outlet_pending?: boolean; history?: unknown[] } & Record<string, unknown>;
@@ -723,7 +739,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     } else {
       const next: Place = isSetting && setting
         ? { ...place, outlet_id: setting.outlet_id, outlet_name: setting.outlet_name, address: setting.address, region_name: setting.region_name, latitude: setting.latitude, longitude: setting.longitude, outlet_set_at: now.toISOString(), history: [...(place.history ?? []), record] }
-        : { ...place, outlet_id: null, ...(input.outlet_name !== undefined || outletPlace ? { outlet_name: input.outlet_name ?? null } : {}), address: input.address!, ...(input.region_name ? { region_name: input.region_name } : {}), history: [...(place.history ?? []), record] };
+        : { ...place, outlet_id: masterId, ...(input.outlet_name !== undefined || outletPlace ? { outlet_name: input.outlet_name ?? null } : {}), address: input.address!, ...(input.region_name ? { region_name: input.region_name } : {}), history: [...(place.history ?? []), record] };
       delete next.outlet_pending;
       if (input.place_index === 0) { Object.assign(holder, next); delete (holder as Place).outlet_pending; }
       else holder.additional = holder.additional!.map((item, at) => (at === input.place_index - 1 ? next : item));
@@ -737,7 +753,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const gone = rows.filter((row) => names.some((name) => row.name === name || row.name.endsWith(' — ' + name))).map((row) => row.id);
       if (gone.length) await tx.delete(orderItems).where(inArray(orderItems.id, gone));
     }
-    const changed = { ...order, pickupSnapshot: { ...pickup, route_plan: plan }, destinationSnapshot: destination };
+    // Ganti Outlet: the first two changes on an order are free, every later one is billed per place (Cak Ed, 1 Des 2026).
+    const outletChanged = !isSetting && !input.remove && outletPlace;
+    const priorChanges = ((order.pricingSnapshot as { inputs?: { outlet_change_count?: number } } | null)?.inputs?.outlet_change_count) ?? 0;
+    const changeCount = outletChanged ? priorChanges + 1 : priorChanges;
+    const pricingBefore = (order.pricingSnapshot ?? {}) as { inputs?: Record<string, unknown> } & Record<string, unknown>;
+    const changed = { ...order, pickupSnapshot: { ...pickup, route_plan: plan }, destinationSnapshot: destination, ...(outletChanged ? { pricingSnapshot: { ...pricingBefore, inputs: { ...(pricingBefore.inputs ?? {}), outlet_change_count: changeCount } } } : {}) };
     await tx.update(orders).set({ pickupSnapshot: changed.pickupSnapshot, destinationSnapshot: destination, updatedAt: now }).where(eq(orders.id, order.id));
     const priced = await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, ...(Object.keys(regions).length ? { regions } : {}) }, by, requestId, now);
     const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
@@ -762,6 +783,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // N19 (audit 28 Nov): a driver's own region choice re-prices the order, so a changed region is marked "Perlu Dicek" with the price difference.
     if (by.type === 'DRIVER' && !isSetting && !input.remove && input.region_name && input.region_name !== before.region_name) await raiseFraudFlag(tx, { kind: 'PICKUP_REGION_CHANGED', requestId, actorId: by.userId, entityType: 'order', entityId: order.id, driverId: order.assignedDriverId, details: { order_code: order.orderCode, target: input.target, place_index: input.place_index, before: before.region_name, after: input.region_name, total_before: order.totalAmount, total_after: after?.totalAmount ?? null } });
     await tx.insert(orderEvents).values({ orderId: order.id, eventType, fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { note: (input.remove ? 'Hapus Tempat' : isSetting ? 'Tetapkan Outlet' : 'Ganti Tempat') + ' (' + PLACE_CHANGE_LABEL[input.reason] + '): ' + (before.outlet_name ?? before.address ?? '-') + (input.remove ? '' : ' → ' + (shown.outlet_name ?? shown.address ?? '-')), target: input.target, place_index: input.place_index, reason: input.reason, reason_label: PLACE_CHANGE_LABEL[input.reason], asset_id: evidence, before, after: input.remove ? null : shown, total_before: order.totalAmount, total_after: after?.totalAmount ?? null, ...(outletDelta !== null ? { outlet_set: true, delivery_fee_delta: outletDelta, outlet_id: setting?.outlet_id ?? null } : {}) } });
+    // Right after the second change the customer is told what a third change and a cancellation cost, so they can choose to go on or cancel.
+    if (outletChanged && changeCount === OUTLET_CHANGE_FREE && by.type === 'DRIVER') {
+      await queueOutletSecondChange(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order.id, orderCode: order.orderCode, customerName: order.customerNameSnapshot, customerWhatsapp: order.customerWhatsappSnapshot }, { outlet: shown.outlet_name ?? 'outlet baru', changeFee: OUTLET_CHANGE_FEE, cancelFee: closedShopFee(2) });
+    }
     await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: eventType, entityType: 'order', entityId: order.id, before: { ...before, total_amount: order.totalAmount }, after: { reason: input.reason, remove: Boolean(input.remove), outlet_name: shown.outlet_name, address: shown.address, region_name: input.region_name ?? (isSetting ? shown.region_name : null), total_amount: after?.totalAmount ?? null } });
     return { order_id: order.id, total_amount: after?.totalAmount ?? order.totalAmount, delivery_fee: after?.deliveryFeeAmount ?? order.deliveryFeeAmount, route: priced.view };
   }
@@ -934,7 +959,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         loadItemSizeTiers(db),
       ]);
       const context = await loadPricingContext(db, driver.areaId, services[0]?.code ?? 'ED_SEND');
-      const sizeTiers = rawTiers.map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount }));
+      const sizeTiers = rawTiers.map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount, ratio_percent: tier.ratioPercent ?? 0 }));
       return {
         item_size_tiers: sizeTiers,
         services, regions, cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
@@ -1121,7 +1146,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           const checkSize = sizes[recipientIndex];
           if (!check || !checkSize) continue;
           const photoAssetId = await insertOrderImage(tx, uploadedItemChecks[recipientIndex]!, order!.id, actor.user.id);
-          await tx.insert(orderItemChecks).values({ orderId: order!.id, recipientIndex, photoAssetId, sizeClass: check.size_class, lengthCm: String(check.length_cm), widthCm: String(check.width_cm), heightCm: String(check.height_cm), weightKg: String(check.weight_kg), volumetricKg: String(checkSize.volumetric_kg), dimensionCharge: checkSize.dimension_charge, weightCharge: checkSize.weight_charge, chargeAmount: checkSize.charge });
+          await tx.insert(orderItemChecks).values({ orderId: order!.id, recipientIndex, photoAssetId, sizeClass: check.size_class, lengthCm: String(check.length_cm), widthCm: String(check.width_cm), heightCm: String(check.height_cm), weightKg: String(check.weight_kg), volumetricKg: String(checkSize.volumetric_kg), dimensionCharge: checkSize.dimension_charge, weightCharge: checkSize.weight_charge, chargeAmount: checkSize.charge, ratioPercent: String(checkSize.ratio_percent) });
         }
         const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...purchases.map((row) => ({ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Pembelian: ' + row.name, amount: row.amount })), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
@@ -1162,17 +1187,19 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { branch, merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
       const productLines = await priceMerchantItems(db, branch.id, input.items);
       const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
-      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region);
+      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region, branchOrigin(branch));
       const best = await findBestPromo(db, branch.id, productLines, quote.deliveryFee);
       const promoDiscount = best?.discount ?? 0;
       const lines = [...quote.lines, ...productLines, ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(best!.promo), amount: promoDiscount }] : [])];
-      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, promo_discount: promoDiscount, promo_name: best?.promo.name ?? null, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount, lines };
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, promo_discount: promoDiscount, promo_name: best?.promo.name ?? null, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount, lines,
+        // The regions the ongkir was priced from, so the customer and Admin can see that the outlet's region is the origin.
+        basis: { origin: (quote.snapshot.rates as { origin?: { region: string; tariff_type: string } | null }).origin ?? null, destination: (quote.snapshot.rates as { destination?: { region: string; tariff_type: string } | null }).destination ?? null } };
     },
 
     /** Drivers ON BID the customer can pick for this order, free ones first; a driver still on the road comes with the minutes to wait. Public like the quote: it needs no identity and shows only nicknames. */
     async marketplaceDrivers(input: MarketplaceDriversRequest) {
-      const { merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
-      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region);
+      const { branch, merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
+      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region, branchOrigin(branch));
       // The list is public and each build reads 60 days of orders, so one build per area, region and gender is shared for 20 seconds (audit 15 Nov, S6).
       const key = [merchant.areaId, quote.commissionAmount, regionKey(input.destination_region), input.gender ?? ''].join('|');
       return requestableDriversCache.getOrLoad(key, () => listRequestableDrivers(db, { areaId: merchant.areaId, commissionAmount: quote.commissionAmount, gender: input.gender }));
@@ -1191,7 +1218,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (!isWithinHours(opensAt, closesAt)) throw new AppError(422, 'BRANCH_CLOSED', 'Cabang ini sedang di luar jam operasional.', { opens_at: opensAt, closes_at: closesAt });
         const productLines = await priceMerchantItems(tx, branch.id, input.items);
         const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
-        const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name);
+        const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name, branchOrigin(branch));
         const best = await findBestPromo(tx, branch.id, productLines, quote.deliveryFee);
         const promoDiscount = best?.discount ?? 0;
         const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
@@ -1215,7 +1242,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           orderCode, serviceTypeId: service!.id, customerId, areaId: merchant.areaId, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
           merchantBranchId: branch.id, merchantPrepStatus: 'NEW', merchantFeeAmount, requestedDriverId: requested.driverId, requestedGender: requested.gender,
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
-          pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name },
+          pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name,
+            // Ukuran dan berat dari Merchant (Shop): Driver tinggal ambil dan antar, tanpa Validasi Barang (Cak Ed, 1 Des 2026).
+            ...(merchant.merchantType === 'SHOP' && productLines.some((line) => line.product.lengthCm || line.product.weightGram) ? (() => { const goods = productLines.map((line) => ({ name: line.product.name, quantity: line.quantity, length_cm: line.product.lengthCm, width_cm: line.product.widthCm, height_cm: line.product.heightCm, weight_gram: line.product.weightGram })); return { goods_size: goods, goods_total: combineGoodsSizes(goods) }; })() : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
           notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, promoDiscountAmount: promoDiscount, rewardDiscountAmount: rewardDiscount, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,
@@ -1436,7 +1465,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const [corrected] = await db.select({ at: orderEvents.occurredAt, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.corrected_completed'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
       const [confirmedAt] = corrected ? await db.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.correction_confirmed'), gte(orderEvents.occurredAt, corrected.at))).limit(1) : [];
       const correction = corrected ? { at: corrected.at, ...(corrected.metadata as Record<string, unknown>), confirmed_at: confirmedAt?.at ?? null } : null;
-      const cancelInfo = { cancel_requested_at: cancelAsked?.at ?? null, cancel_stage: cancelStage(order.status), cancel_no_lamkot: isNoLamkotOrder(order), cancel_regions: await positionRegions(db, order) };
+      const outletChanges = ((order.pricingSnapshot as { inputs?: { outlet_change_count?: number } } | null)?.inputs?.outlet_change_count) ?? 0;
+      const cancelInfo = { outlet_changes: outletChanges, outlet_change_free: OUTLET_CHANGE_FREE, outlet_change_fee: OUTLET_CHANGE_FEE, outlet_change_charge: outletChangeCharge(outletChanges), cancel_fee_two_places: closedShopFee(2), cancel_requested_at: cancelAsked?.at ?? null, cancel_stage: cancelStage(order.status), cancel_no_lamkot: isNoLamkotOrder(order), cancel_regions: await positionRegions(db, order) };
       const progressWait = isPartner || (TERMINAL as readonly string[]).includes(order.status) ? 0 : await progressWaitSeconds(db, order, nextProgressFor(order));
       const withSplit = { ...base, ...cancelInfo, progress_wait_seconds: progressWait, correction, boncengan_split: split, customer_rating: rated ? { score: rated.score, review: rated.review } : null };
       if (!isPartner) return withSplit;
@@ -1757,6 +1787,20 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return result;
     },
 
+    /**
+     * Hubungi Pelanggan (Cak Ed, 1 Des 2026): the words the driver sends the customer on WhatsApp when the second outlet is closed too, from the template
+     * DRIVER_OUTLET_CONTACT (Owner edits it in Pesan Otomatis). The driver opens it from their own WhatsApp; nothing is sent from the server.
+     */
+    async outletContact(principal: Principal, orderId: string) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const order = await ownOrder(db, orderId, driver.id);
+      const pickup = order.pickupSnapshot as { outlet_name?: string | null; additional?: { outlet_name?: string | null }[]; address?: string };
+      const current = [pickup, ...(pickup.additional ?? [])].map((place) => place.outlet_name).filter(Boolean).pop() ?? 'outlet ini';
+      const money = (value: number) => 'Rp' + value.toLocaleString('id-ID');
+      const text = await renderMessage(db, 'DRIVER_OUTLET_CONTACT', { nama: order.customerNameSnapshot, kode_order: order.orderCode, outlet: current, biaya_ganti: money(OUTLET_CHANGE_FEE), biaya_batal: money(closedShopFee(2)), usaha: await businessName(db) });
+      return { whatsapp: order.customerWhatsappSnapshot, text };
+    },
+
     /** The same change by Ops Admin or HRD, also after the order is completed (within the correction window). */
     async adminChangePlace(principal: Principal, orderId: string, input: PlaceChangeInput, requestId: string) {
       const uploaded = await uploadOrderImage(input.photo, 'photo');
@@ -1866,7 +1910,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // A different region asks the driver to confirm (Cak Ed, 30 Nov 2026, 20.06 WIB: a confirmation, not a block); the confirmed step
         // carries on and stays marked Berbeda for Admin.
         // The choice is the order's region, a region read from the position, or the region at the pin the driver placed (Pilih Di Peta).
-        const atPin = regionCheck?.result === 'BERBEDA' && input.region_choice && input.region_point
+        // Audit N24: the pin must lie near the driver's own reported position, so a pin cannot be dropped in a dearer region far away.
+        const pinNearDriver = !input.region_point || input.latitude === undefined || input.longitude === undefined
+          || distanceMeters({ lat: input.region_point.latitude, lng: input.region_point.longitude }, { lat: input.latitude, lng: input.longitude }) <= REGION_PIN_MAX_METERS;
+        const atPin = regionCheck?.result === 'BERBEDA' && input.region_choice && input.region_point && pinNearDriver
           ? (await locate(tx, input.region_point.latitude, input.region_point.longitude)).regions.map((item) => item.region_name) : [];
         const choice = regionCheck?.result === 'BERBEDA' && input.region_choice
           ? [...regionCheck.order_regions, ...regionCheck.found, ...atPin].find((name) => regionKey(name) === regionKey(input.region_choice!)) : undefined;

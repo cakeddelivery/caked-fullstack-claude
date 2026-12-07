@@ -72,7 +72,7 @@ export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initia
     const picker = field({ name: 'month', label: 'Bulan', options: recentMonths(), value: month });
     picker.input.addEventListener('change', () => { month = picker.value(); void draw(); });
     mount(content, h('div', { class: 'ce-stack' }, picker.root,
-      h('p', { class: 'ce-hint' }, (data.is_current ? 'Peringkat sementara ' : 'Hasil akhir ') + data.month_label + '. Yang dihitung: order selesai dan ongkir bagian Anda. Driver Training belum ikut.'),
+      h('p', { class: 'ce-hint' }, (data.is_current ? 'Peringkat sementara ' : 'Hasil akhir ') + data.month_label + '. Yang dihitung: order selesai dan ongkir bagian Anda. Driver Training dan driver Gacor tidak ikut klasemen.'),
       button('Pratinjau PDF', { icon: 'file', onClick: () => openKlasemenPreview(data) }),
       data.categories.map((category) => card(category.label + (category.prize > 0 ? ' · Hadiah ' + rupiah(category.prize) : ''), klasemenTable(category)))));
   }

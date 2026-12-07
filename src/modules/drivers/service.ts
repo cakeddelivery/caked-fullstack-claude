@@ -91,7 +91,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
           birthDate: input.birth_date, education: input.education ?? null, addressText: input.address_text, regionName: input.region_name,
           vehicleBrandModel: input.vehicle_brand_model, plateNumber: input.plate_number, vehicleYear: input.vehicle_year ?? null,
           simExpiresOn: input.sim_expires_on, stnkExpiresOn: input.stnk_expires_on, bankName: input.bank_name ?? null, bankAccountNumber: input.bank_account_number ?? null,
-          platformExperience: input.platform_experience, platformName: input.platform_name ?? null,
+          platformExperience: input.platform_experience, platformName: input.platform_name ?? null, registrationAreaCode: input.area_code ?? null,
           selfieAssetId: selfie, simAssetId: sim, stnkAssetId: stnk, vehiclePhotoAssetId: vehicle, ktpAssetId: ktp,
           consentAcceptedAt: new Date(),
         }).returning({ id: driverApplications.id, status: driverApplications.status, submittedAt: driverApplications.submittedAt });
@@ -126,7 +126,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
         full_name: row.fullName, whatsapp_number: row.whatsappNumber, email: row.email, nik: row.nik, gender: row.gender, birth_date: row.birthDate, education: row.education,
         address_text: row.addressText, region_name: row.regionName, vehicle_brand_model: row.vehicleBrandModel, plate_number: row.plateNumber, vehicle_year: row.vehicleYear,
         sim_expires_on: row.simExpiresOn, stnk_expires_on: row.stnkExpiresOn, bank_name: row.bankName, bank_account_number: maskAccount(row.bankAccountNumber),
-        platform_experience: row.platformExperience, platform_name: row.platformName,
+        platform_experience: row.platformExperience, platform_name: row.platformName, registration_area_code: row.registrationAreaCode,
         documents: [
           { type: 'SELFIE', file_id: row.selfieAssetId }, { type: 'SIM', file_id: row.simAssetId }, { type: 'STNK', file_id: row.stnkAssetId },
           { type: 'VEHICLE_PHOTO', file_id: row.vehiclePhotoAssetId }, ...(row.ktpAssetId ? [{ type: 'KTP', file_id: row.ktpAssetId }] : []),
@@ -329,6 +329,9 @@ export function createDriverService(db: Database, storage: FileStorage) {
         // artwork and the payment proof are gated to catalog.manage (Admin review) or the owning Merchant.
         const [owner] = await db.select({ userId: merchants.ownerId }).from(merchants).where(eq(merchants.id, asset.ownerId));
         allowed = has('catalog.manage') || owner?.userId === userId;
+      } else if (asset.ownerType === 'MERCHANT_VAT_PROOF') {
+        // Tax proof attached to a merchant application; only Admin review (catalog.manage) opens it.
+        allowed = has('catalog.manage');
       } else if (asset.ownerType === 'ANNOUNCEMENT') {
         // A broadcast picture is meant for every driver, so any driver account may read it (plus its Admin authors).
         const [ownDriver] = await db.select({ id: drivers.id }).from(drivers).where(and(eq(drivers.userId, userId), isNull(drivers.deletedAt)));

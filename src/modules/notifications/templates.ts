@@ -172,6 +172,16 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'outlet', 'dari', 'menjadi', 'keterangan', 'link', 'usaha'] as const,
     body: 'Halo {nama}, driver sudah menemukan outlet {outlet} untuk pesanan {kode_order}. Karena lokasi outlet, ongkir berubah dari {dari} menjadi {menjadi}. {keterangan}\nLihat invoice terbaru di:\n{link}\n— {usaha}',
   },
+  ORDER_OUTLET_SECOND_CHANGE: {
+    label: 'Driver sudah dua kali ganti outlet: edukasi biaya ganti outlet ketiga dan biaya batal (ke pelanggan, berisi link invoice)',
+    placeholders: ['nama', 'kode_order', 'outlet', 'biaya_ganti', 'biaya_batal', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, driver sudah dua kali mengganti outlet untuk pesanan {kode_order} dan kini menuju {outlet}. Bila outlet ini juga tutup atau kehabisan dan Anda memilih lanjut ke outlet ketiga dan seterusnya, ada biaya {biaya_ganti} per tempat yang ditanggung pelanggan. Bila Anda memilih membatalkan pesanan, berlaku biaya pembatalan {biaya_batal}. Silakan balas driver kami atau buka invoice:\n{link}\n— {usaha}',
+  },
+  DRIVER_OUTLET_CONTACT: {
+    label: 'Kata-kata tombol Hubungi Pelanggan di detail order saat outlet kedua tutup (dibuka driver lewat WhatsApp pribadinya)',
+    placeholders: ['nama', 'kode_order', 'outlet', 'biaya_ganti', 'biaya_batal', 'usaha'] as const,
+    body: 'Halo {nama}, saya driver {usaha} untuk pesanan {kode_order}. Outlet {outlet} juga belum bisa melayani. Pilihan Anda: (1) lanjut ke outlet lain, mulai outlet ketiga ada biaya {biaya_ganti} per tempat, atau (2) batalkan pesanan dengan biaya pembatalan {biaya_batal}. Mohon konfirmasi pilihan Anda ya.',
+  },
   ADMIN_OUTLET_APPROVAL: {
     label: 'Outlet pilihan driver menaikkan ongkir di atas batas, menunggu persetujuan (ke Ops Admin, HRD, Owner)',
     placeholders: ['kode_order', 'outlet', 'region', 'selisih', 'link', 'usaha'] as const,
