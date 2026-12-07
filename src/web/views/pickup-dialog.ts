@@ -34,7 +34,7 @@ export type PickupOrder = {
 /** Panjang, Lebar and Tinggi in Validasi Barang are asked only for the Dus Karton and Besi/Pipa/Kayu satuan (Cak Ed, 23 Nov and 1 Des 2026). */
 const needsDimensions = (unit: string): boolean => /dus\s*karton|besi|pipa|kayu/i.test(unit);
 /** Satuan "Hewan" on Ed Send asks which pet it is (Cak Ed, 29 Nov 2026). The choice is kept as the start of the item description. */
-const PET_OPTIONS = ['Ayam', 'Kucing', 'Kelinci', 'Kura-kura', 'Ular', 'Bunglon'];
+const DEFAULT_PETS = ['Ayam', 'Kucing', 'Kelinci', 'Kura-kura', 'Ular', 'Bunglon'];
 const isHewan = (unit: string): boolean => unit.trim().toLowerCase() === 'hewan';
 const PET_PREFIX = /^Hewan: ([^.]+)\.\s*/;
 const SERVICE_NAME: Record<string, string> = { ED_FOOD: 'Ed Food', ED_SHOP: 'Ed Shop', ED_SEND: 'Ed Send' };
@@ -110,6 +110,9 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
   const unitField = field({ name: 'order_unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
   const savedPet = PET_PREFIX.exec(order.item_description ?? '')?.[1] ?? null;
+  // The pet list is master data (Pengaturan > Satuan, keluarga Jenis Hewan); the built-in six only fill in when it is empty (Owner, 1 Des 2026).
+  const masterPets = (order.units ?? []).filter((unit) => unit.service_family === 'HEWAN').map((unit) => unit.name);
+  const PET_OPTIONS = masterPets.length ? masterPets : DEFAULT_PETS;
   const petField = field({ name: 'pet_kind', label: 'Jenis Hewan', options: PET_OPTIONS.map((pet) => ({ value: pet, label: pet })), value: savedPet && PET_OPTIONS.includes(savedPet) ? savedPet : PET_OPTIONS[0]! });
   const description = field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, required: !editing, value: (order.item_description ?? '').replace(PET_PREFIX, '') });
   const syncPet = (): void => { petField.root.style.display = isSend && isHewan(unitField.value()) ? '' : 'none'; };
