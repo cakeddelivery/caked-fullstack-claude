@@ -128,6 +128,22 @@ describe.skipIf(!databaseUrl)('Revisi 22 Nov tahap 3: Ganti Outlet', () => {
     expect(words.whatsapp).toMatch(/^\+?\d+$/);
   });
 
+  it('classifies an outlet by the service of the first order that uses it, so it leaves the other service list', async () => {
+    const created = await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Lalapan Belum Kelas', address: 'Jl. Kelas 1', region_name: 'Lamongan Kota' });
+    const outlet = created.json().data as { id: string; service_family: string | null };
+    expect(outlet.service_family).toBeNull();
+    const hits = async (service: string) => ((await call('GET', '/driver/outlets?q=Lalapan%20Belum&service=' + service, driver.token)).json().data as { id: string }[]).map((row) => row.id);
+    expect(await hits('ED_FOOD')).toContain(outlet.id);
+    expect(await hits('ED_SHOP')).toContain(outlet.id);
+    const response = await call('POST', '/driver/orders', driver.token, withDriverParties({
+      service_code: 'ED_FOOD', customer_name: 'Bu Rina', customer_whatsapp: uniquePhone(), pickup: { outlet_id: outlet.id },
+      destination: { address: 'Perumahan Deltasari Blok A1', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
+    }), idem());
+    expect(response.statusCode, response.body).toBe(201);
+    expect(await hits('ED_FOOD')).toContain(outlet.id);
+    expect(await hits('ED_SHOP')).not.toContain(outlet.id);
+  });
+
   it('asks before saving an outlet whose name is 80% like one in the master, stamps the driver and logs every change', async () => {
     const first = await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Geprek Sai Babat', address: 'Jl. Raya Babat 1' });
     expect(first.statusCode, first.body).toBe(200);

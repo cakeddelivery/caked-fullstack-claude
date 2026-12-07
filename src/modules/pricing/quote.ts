@@ -41,6 +41,8 @@ export type QuoteInput = {
   item_size_label?: string | undefined;
   /** Ganti Outlet (Cak Ed, 1 Des 2026): how many times a driver replaced an outlet on this order; the first two are free, every later one is billed. */
   outlet_change_count?: number | undefined;
+  /** One entry per Validasi Barang (starting amount + share of the ongkir): the charge is the sum of max(amount, share x ongkir). Without it item_size_charge is a plain Rp amount. */
+  item_size_parts?: { amount: number; ratio_percent: number }[] | undefined;
 };
 
 export type Rate = { id: string; regionKey: string; regionName: string; tariffType: TariffType; amount: number };
@@ -70,6 +72,10 @@ export type Quote = {
 
 /** Legacy rounding: any positive amount goes up to the next thousand rupiah. */
 export const ceilToThousand = (value: number): number => (value > 0 ? Math.ceil(value / 1000) * 1000 : 0);
+
+/** The charge of one Validasi Barang once the ongkir is known: the larger of the starting amount and the share of the ongkir, rounded up to Rp1.000 (Cak Ed, 1 Des 2026). */
+export const effectiveSizeCharge = (part: { amount: number; ratio_percent: number }, ongkir: number): number =>
+  Math.max(part.amount, part.ratio_percent > 0 ? ceilToThousand((ongkir * part.ratio_percent) / 100) : 0);
 
 const NIGHT_THRESHOLD_FALLBACK = 20_000;
 /** Owner, 1 Nov 2026: Biaya jumlah order and Biaya luar operasional start at Rp5.000, however small the ongkir is. */
@@ -281,7 +287,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const parkingAmount = Math.max(0, Math.round(input.parking_amount ?? 0));
   if (parkingAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'PARKING', label: 'Parkir', amount: parkingAmount });
 
-  const itemSizeAmount = Math.max(0, input.item_size_charge ?? 0);
+  const itemSizeAmount = input.item_size_parts?.length
+    ? input.item_size_parts.reduce((sum, part) => sum + effectiveSizeCharge(part, chargeBase), 0)
+    : Math.max(0, input.item_size_charge ?? 0);
   if (itemSizeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'ITEM_SIZE', label: input.item_size_label ?? 'Charge ukuran/berat barang', amount: itemSizeAmount });
 
   const outletChangeAmount = outletChangeCharge(input.outlet_change_count ?? 0);

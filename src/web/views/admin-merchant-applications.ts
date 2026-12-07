@@ -6,7 +6,7 @@ import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/regio
 
 type Application = {
   id: string; status: string; owner_name: string; whatsapp_number: string; email: string; outlet_name: string; merchant_type: 'FOOD' | 'SHOP'; address_text: string;
-  region_name: string; contact_reference: string | null; submitted_at: string; reviewed_at: string | null; review_note: string | null; merchant_id: string | null; vat_registered?: boolean; vat_proof_file_id?: string | null;
+  region_name: string; contact_reference: string | null; submitted_at: string; reviewed_at: string | null; review_note: string | null; merchant_id: string | null; registration_area_code?: string | null; vat_registered?: boolean; vat_proof_file_id?: string | null;
   claim_outlet?: { id: string; name: string; address: string; whatsapp_number: string | null; owner_whatsapp: string | null } | null;
 };
 type Area = { id: string; name: string; status: string };
@@ -20,7 +20,7 @@ function review(row: Application, onDecided: () => void): void {
   const parts: (HTMLElement | null)[] = [
     h('div', null, badge(status.label, status.tone)),
     card('Pemilik', keyValues([['Nama', row.owner_name], ['WhatsApp', row.whatsapp_number], ['Email Google', row.email]])),
-    card('Outlet', keyValues([['Nama Outlet', row.outlet_name], ['Jenis', TYPE_LABEL[row.merchant_type]], ['Alamat', row.address_text], ['Desa/Kelurahan', row.region_name], ['Kontak Outlet', row.contact_reference ?? '—'], ['Masuk', dateTime(row.submitted_at)]])),
+    card('Outlet', keyValues([['Nama Outlet', row.outlet_name], ['Jenis', TYPE_LABEL[row.merchant_type]], ['Alamat', row.address_text], ['Desa/Kelurahan', row.region_name], ['Kontak Outlet', row.contact_reference ?? '—'], ['Link Pendaftaran Area', row.registration_area_code ?? '—'], ['Masuk', dateTime(row.submitted_at)]])),
   ];
   const vat = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-hint' }, 'Pendaftar Berjanji Tidak Menaikkan Harga Jual Kecuali Outlet Ber-PPN. Tolak Atau Batalkan Bila Diketahui Menaikkan Harga.'));
   if (row.vat_registered && row.vat_proof_file_id) {

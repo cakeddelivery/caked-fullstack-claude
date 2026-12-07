@@ -183,6 +183,10 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
     expect(created.statusCode).toBe(201);
     expect((await call('POST', '/admin/master/units', owner.token, { service_family: 'FOOD', name: '  ' + name.toLowerCase() + '  ' }, idem())).json().error.code).toBe('UNIT_NAME_TAKEN');
     expect((await call('POST', '/admin/master/units', owner.token, { service_family: 'BIKE', name }, idem())).statusCode).toBe(201);
+    // The pet list for Ed Send is master data: the six starting pets are seeded and an admin can add more (1 Des 2026).
+    const pets = (await call('GET', '/admin/master/units', owner.token)).json().data.filter((u: { service_family: string }) => u.service_family === 'HEWAN').map((u: { name: string }) => u.name);
+    expect(pets).toEqual(expect.arrayContaining(['Ayam', 'Kucing', 'Kelinci', 'Kura-kura', 'Ular', 'Bunglon']));
+    expect((await call('POST', '/admin/master/units', owner.token, { service_family: 'HEWAN', name: 'Hamster ' + Date.now().toString(36) }, idem())).statusCode).toBe(201);
     expect((await call('POST', '/admin/master/units', plainOwner.token, { service_family: 'BIKE', name: 'Butuh Elevasi ' + Date.now().toString(36) }, idem())).statusCode).toBe(403);
     const updated = await call('PATCH', '/admin/master/units/' + created.json().data.id, owner.token, { status: 'INACTIVE' });
     expect(updated.statusCode).toBe(200);

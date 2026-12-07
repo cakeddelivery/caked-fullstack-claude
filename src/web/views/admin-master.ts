@@ -14,9 +14,9 @@ type Tariff = { id: string; area_id: string; region_name: string; tariff_type: '
 type Service = { id: string; code: string; name: string; service_family: string; fare_ratio: number; minimum_fare: number; same_direction_surcharge: number; status: string; commission_percent: number | null };
 type Charge = { id: string; code: string; name: string; calculation: 'RATIO' | 'FIXED'; ratio_percent: number | null; minimum_amount: number; fixed_amount: number | null; threshold_amount: number | null; status: string };
 type Unit = { id: string; service_family: string; name: string; sort_order: number; status: string };
-type SizeTier = { id: string; kind: 'DIMENSION' | 'WEIGHT' | 'SIDE'; min_value: number; max_value: number; amount: number; status: string };
+type SizeTier = { id: string; kind: 'DIMENSION' | 'WEIGHT' | 'SIDE'; min_value: number; max_value: number; amount: number; ratio_percent?: number; status: string };
 type QuantityTier = { id: string; service_code: string; unit: string | null; min_qty: number; max_qty: number | null; ratio_percent: number; kind: 'ORDER' | 'ITEM'; amount_per_item: number; status: string };
-const FAMILY_LABEL: Record<string, string> = { FOOD: 'Food', SHOP: 'Shop', DELIVERY: 'Send', BIKE: 'Bike', CAR: 'Car' };
+const FAMILY_LABEL: Record<string, string> = { FOOD: 'Food', SHOP: 'Shop', DELIVERY: 'Send', BIKE: 'Bike', CAR: 'Car', HEWAN: 'Jenis Hewan (Send)' };
 type Settings = {
   operating_hours: { opens_at: string; closes_at: string; night_starts_at: string; night_ends_at: string } | null;
   geofence: { name: string; latitude: number; longitude: number; radius_m: number; enforced: boolean } | null;
@@ -214,7 +214,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
 
   function addUnit(): void {
     const family = field({ name: 'service_family', label: 'Keluarga Layanan', required: true, options: Object.entries(FAMILY_LABEL).map(([value, label]) => ({ value, label })) });
-    const name = field({ name: 'name', label: 'Nama Satuan', required: true, maxlength: 40, hint: 'Contoh: Porsi, Pcs, Box, Karton.', capitalize: true });
+    const name = field({ name: 'name', label: 'Nama Satuan', required: true, maxlength: 40, hint: 'Contoh: Porsi, Pcs, Box, Karton. Untuk keluarga Jenis Hewan: nama hewan yang dipilih driver saat satuan Hewan (Send).', capitalize: true });
     const sortOrder = field({ name: 'sort_order', label: 'Urutan Tampil', type: 'number', min: 0, value: '0' });
     drawerForm({ title: 'Tambah Satuan', fields: [family, name, sortOrder], submitLabel: 'Tambah', successMessage: 'Satuan Ditambahkan.',
       onSubmit: async () => { await post('admin/master/units', { service_family: family.value(), name: name.value(), sort_order: Number(sortOrder.value()) || 0 }, { idempotent: true }); reload(); } });
@@ -294,17 +294,19 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
     const kind = field({ name: 'kind', label: 'Jenis', required: true, buttons: true, options: [{ value: 'DIMENSION', label: 'Dimensi' }, { value: 'WEIGHT', label: 'Berat' }, { value: 'SIDE', label: 'Panjang Sisi (Cm)' }], value: 'DIMENSION', hint: 'Panjang Sisi: Dipakai Bila Panjang, Lebar, Atau Tinggi Barang Mencapai Angka "Dari" Terendah Di Tingkatan Ini (Mis. 121 Cm); Isi Dari–Sampai Dalam Cm. Dibandingkan Dengan Charge Dimensi Dan Berat, Yang Terbesar Berlaku.' });
     const min = field({ name: 'min_value', label: 'Dari (Kg Atau Cm, Termasuk)', type: 'number', required: true, min: 0, value: '10' });
     const max = field({ name: 'max_value', label: 'Sampai (Kg Atau Cm, Tidak Termasuk)', type: 'number', required: true, min: 0, value: '20', hint: 'Tingkatan Tertinggi Juga Menerima Nilai Persis Di Batas Atasnya; Di Atas Itu Order Ed Send Ditolak.' });
-    const amount = field({ name: 'amount', label: 'Charge (Rp)', type: 'number', required: true, min: 0, value: '5000' });
-    drawerForm({ title: 'Tambah Tingkatan Validasi Barang', fields: [kind, min, max, amount], submitLabel: 'Tambah', successMessage: 'Tingkatan Ditambahkan.',
-      onSubmit: async () => { await post('admin/master/item-size-tiers', { kind: kind.value(), min_value: num(min.value()), max_value: num(max.value()), amount: Number(amount.value()) }, { idempotent: true }); reload(); } });
+    const amount = field({ name: 'amount', label: 'Charge Mulai (Rp)', type: 'number', required: true, min: 0, value: '5000' });
+    const ratio = field({ name: 'ratio_percent', label: 'Rasio (% Dari Ongkir)', type: 'number', min: 0, value: '0', hint: 'Opsi: Charge Juga Bisa Berupa Persen Dari Ongkir; Yang Berlaku Adalah Yang Lebih Besar Antara Charge Mulai (Rp) Dan Persen × Ongkir (Dibulatkan Ke Atas Rp1.000). Isi 0 Bila Tidak Dipakai.' });
+    drawerForm({ title: 'Tambah Tingkatan Validasi Barang', fields: [kind, min, max, amount, ratio], submitLabel: 'Tambah', successMessage: 'Tingkatan Ditambahkan.',
+      onSubmit: async () => { await post('admin/master/item-size-tiers', { kind: kind.value(), min_value: num(min.value()), max_value: num(max.value()), amount: Number(amount.value()), ratio_percent: Number(ratio.value() || 0) }, { idempotent: true }); reload(); } });
   }
   function editSizeTier(row: SizeTier): void {
     const min = field({ name: 'min_value', label: 'Dari (Kg Atau Cm, Termasuk)', type: 'number', required: true, min: 0, value: String(row.min_value) });
     const max = field({ name: 'max_value', label: 'Sampai (Kg Atau Cm, Tidak Termasuk)', type: 'number', required: true, min: 0, value: String(row.max_value) });
-    const amount = field({ name: 'amount', label: 'Charge (Rp)', type: 'number', required: true, min: 0, value: String(row.amount) });
+    const amount = field({ name: 'amount', label: 'Charge Mulai (Rp)', type: 'number', required: true, min: 0, value: String(row.amount) });
+    const ratio = field({ name: 'ratio_percent', label: 'Rasio (% Dari Ongkir)', type: 'number', min: 0, value: String(row.ratio_percent ?? 0), hint: 'Opsi: Charge Juga Bisa Berupa Persen Dari Ongkir; Yang Berlaku Adalah Yang Lebih Besar Antara Charge Mulai (Rp) Dan Persen × Ongkir (Dibulatkan Ke Atas Rp1.000). Isi 0 Bila Tidak Dipakai.' });
     const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
-    drawerForm({ title: 'Ubah Tingkatan · ' + (row.kind === 'DIMENSION' ? 'Dimensi' : row.kind === 'SIDE' ? 'Panjang Sisi' : 'Berat'), fields: [min, max, amount, status], submitLabel: 'Simpan', successMessage: 'Tingkatan Diperbarui.',
-      onSubmit: async () => { await patch('admin/master/item-size-tiers/' + row.id, { min_value: num(min.value()), max_value: num(max.value()), amount: Number(amount.value()), status: status.value() }); reload(); } });
+    drawerForm({ title: 'Ubah Tingkatan · ' + (row.kind === 'DIMENSION' ? 'Dimensi' : row.kind === 'SIDE' ? 'Panjang Sisi' : 'Berat'), fields: [min, max, amount, ratio, status], submitLabel: 'Simpan', successMessage: 'Tingkatan Diperbarui.',
+      onSubmit: async () => { await patch('admin/master/item-size-tiers/' + row.id, { min_value: num(min.value()), max_value: num(max.value()), amount: Number(amount.value()), ratio_percent: Number(ratio.value() || 0), status: status.value() }); reload(); } });
   }
 
   const itemTiers = tiers.filter((row) => row.kind === 'ITEM');
@@ -320,7 +322,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
           h('strong', null, row.name),
           String(row.sort_order),
           badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
-          h('div', { class: 'ce-actions' }, ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editUnit(row) })] : []), button('Detail', { size: 'sm', icon: 'eye', onClick: () => openUnitDetail(row) })),
+          h('div', { class: 'ce-actions' }, ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editUnit(row) })] : []), ...(row.service_family === 'HEWAN' ? [] : [button('Detail', { size: 'sm', icon: 'eye', onClick: () => openUnitDetail(row) })])),
         ]))), { action: addButton('Tambah Satuan', addUnit) }),
     // Every quantity tier in one list, with its satuan, so a tier for one satuan shows up right after it is added (Owner, 2 Nov 2026).
     card('Tingkatan Jumlah Order', h('div', { class: 'ce-stack' },
@@ -349,13 +351,14 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
           ]))
         : h('p', { class: 'ce-muted' }, 'Belum Ada Aturan Biaya Jumlah Item.')), { action: addButton('Tambah Aturan', addItemTier) }),
     card('Validasi Barang Ed Send (Dimensi Dan Berat)', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Driver Mengisi Panjang, Lebar, Tinggi, Dan Berat Di "Validasi Barang". Charge Diambil Dari Tingkatan Di Bawah; Bila Dimensi Dan Berat Sama-sama Kena, Yang Terbesar Berlaku. Nilai Di Atas Batas Tertinggi Ditolak. Tambahan: Bila Salah Satu Sisi (Panjang/Lebar/Tinggi) Mencapai Angka "Dari" Terendah Tingkatan Panjang Sisi (Mis. 121 Cm), Charge Dari Tingkatan "Panjang Sisi" (Cm) Menurut Sisi Terpanjang Ikut Dibandingkan Dan Yang Terbesar Dari Ketiganya Berlaku; Sebelum Tabel Ini Diisi, Aturan Dimensi/Berat Berjalan Seperti Biasa.'),
+      h('p', { class: 'ce-muted' }, 'Driver Mengisi Panjang, Lebar, Tinggi, Dan Berat Di "Validasi Barang". Charge Diambil Dari Tingkatan Di Bawah (Charge Mulai Rp, Atau Persen Dari Ongkir Bila Lebih Besar); Bila Dimensi Dan Berat Sama-sama Kena, Yang Terbesar Berlaku. Nilai Di Atas Batas Tertinggi Ditolak. Tambahan: Bila Salah Satu Sisi (Panjang/Lebar/Tinggi) Mencapai Angka "Dari" Terendah Tingkatan Panjang Sisi (Mis. 121 Cm), Charge Dari Tingkatan "Panjang Sisi" (Cm) Menurut Sisi Terpanjang Ikut Dibandingkan Dan Yang Terbesar Dari Ketiganya Berlaku; Sebelum Tabel Ini Diisi, Aturan Dimensi/Berat Berjalan Seperti Biasa.'),
       sizeTiers.length
-        ? dataTable([{ label: 'Jenis', title: true }, { label: 'Dari–sampai (Kg / Cm)' }, { label: 'Charge', num: true }, { label: 'Status' }, ...writeColumn],
+        ? dataTable([{ label: 'Jenis', title: true }, { label: 'Dari–sampai (Kg / Cm)' }, { label: 'Charge Mulai', num: true }, { label: '% Ongkir', num: true }, { label: 'Status' }, ...writeColumn],
           sizeTiers.map((row) => [
             SIZE_KIND_LABEL[row.kind],
             row.min_value + '–' + row.max_value,
             rupiah(row.amount),
+            (row.ratio_percent ?? 0) > 0 ? row.ratio_percent + '%' : '-',
             badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
             ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editSizeTier(row) })] : []),
           ]))
@@ -415,7 +418,7 @@ async function renderAreaSettings(host: HTMLElement, canWrite: boolean): Promise
 async function renderAreas(host: HTMLElement, canWrite: boolean, reload: () => void): Promise<void> {
   const { data } = await get<Area[]>('admin/areas');
   function add(): void {
-    const code = field({ name: 'code', label: 'Kode Area', required: true, maxlength: 12, hint: 'Huruf Besar, Angka, - Atau _ (2–12 Karakter).' });
+    const code = field({ name: 'code', label: 'Kode Area', required: true, maxlength: 12, hint: 'Disarankan 3 Huruf Inisial Area, Contoh LMG. Link Pendaftaran Area Ini Otomatis: /gabung/driver/KODE Dan /gabung/merchant/KODE.' });
     const name = field({ name: 'name', label: 'Nama Area', required: true, maxlength: 80, capitalize: true });
     drawerForm({ title: 'Tambah Area', fields: [code, name], submitLabel: 'Tambah Area', successMessage: 'Area Ditambahkan.', onSubmit: async () => { await post('admin/areas', { code: code.value(), name: name.value() }, { idempotent: true }); reload(); } });
   }
