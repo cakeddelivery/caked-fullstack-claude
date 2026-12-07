@@ -1064,6 +1064,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (input.pickup.outlet_id) {
           [outlet] = await tx.select().from(outlets).where(and(eq(outlets.id, input.pickup.outlet_id), eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
           if (!outlet) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'pickup.outlet_id', code: 'invalid_enum_value' }]);
+          // An outlet not classified yet takes the service of the first order that uses it (Cak Ed, 7 Des 2026); Admin can correct it in Daftar Outlet.
+          const learned = input.service_code === 'ED_FOOD' ? 'FOOD' : input.service_code === 'ED_SHOP' ? 'SHOP' : null;
+          if (learned && !outlet.serviceFamily) await tx.update(outlets).set({ serviceFamily: learned, updatedAt: new Date() }).where(eq(outlets.id, outlet.id));
         }
         const pickupAddress = input.pickup.outlet_pending ? OUTLET_PENDING_ADDRESS : input.pickup.address ?? outlet?.address ?? '';
         const pickupRegion = input.pickup.region_name ?? outlet?.regionName ?? undefined;
