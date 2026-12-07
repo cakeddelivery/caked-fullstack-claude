@@ -474,7 +474,7 @@ export const serviceUnits = pgTable('service_units', {
   ...timestamps(),
 }, (t) => [
   uniqueIndex('service_units_family_name_unique').on(t.serviceFamily, t.nameNormalized).where(sql`${t.deletedAt} is null`),
-  check('service_units_family_valid', sql`${t.serviceFamily} in ('FOOD', 'SHOP', 'DELIVERY', 'BIKE', 'CAR')`),
+  check('service_units_family_valid', sql`${t.serviceFamily} in ('FOOD', 'SHOP', 'DELIVERY', 'BIKE', 'CAR', 'HEWAN')`),
   check('service_units_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
 ]);
 

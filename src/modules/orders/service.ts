@@ -490,6 +490,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       parts = mixedCodes.map((code) => {
         const rows = purchaseRows.filter((row) => (row.serviceCode ?? serviceCode) === code);
         const storedQuantity = placeServices.reduce((sum, placeCode, index) => sum + (placeCode === code ? (placeQuantities[index] ?? 0) : 0), 0);
+        // A Send place inside a Food or Shop order takes its jumlah barang and satuan from the pickup form (Cak Ed, 7 Des 2026).
+        if (quantitiesKnown && code === 'ED_SEND') return { service_code: code, service_name: loaded.names[code] ?? code, order_count: change.order_count ?? base.order_count ?? storedQuantity, order_unit: unitNow ?? base.order_unit ?? null, item_count: 0 };
         if (quantitiesKnown) return { service_code: code, service_name: loaded.names[code] ?? code, order_count: code === 'ED_SHOP' && goods ? goods.count : storedQuantity, order_unit: (code === 'ED_SHOP' && goods ? goods.unit : rows[0]?.unit) ?? unitNow ?? base.order_unit ?? null, item_count: code === 'ED_SHOP' ? (change.item_count ?? base.item_count ?? 0) : 0 };
         // Ed Send has no purchase rows: its quantity is the order's own jumlah barang and satuan (total dus over all points).
         if (code === 'ED_SEND') return { service_code: code, service_name: loaded.names[code] ?? code, order_count: change.order_count ?? base.order_count ?? 0, order_unit: unitNow ?? base.order_unit ?? null, item_count: 0 };
