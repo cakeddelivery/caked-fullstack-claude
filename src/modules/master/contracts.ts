@@ -59,10 +59,10 @@ export const unitUpdateSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');
 
-export const itemSizeTierCreateSchema = z.object({ kind: z.enum(['DIMENSION', 'WEIGHT', 'SIDE']), min_value: z.number().min(0).max(1000), max_value: z.number().min(0).max(1000), amount: z.number().int().min(0).max(10_000_000) }).strict()
+export const itemSizeTierCreateSchema = z.object({ kind: z.enum(['DIMENSION', 'WEIGHT', 'SIDE']), min_value: z.number().min(0).max(1000), max_value: z.number().min(0).max(1000), amount: z.number().int().min(0).max(10_000_000), ratio_percent: z.number().min(0).max(100).optional() }).strict()
   .refine((v) => v.max_value > v.min_value, { message: 'Batas atas harus lebih besar dari batas bawah.', path: ['max_value'] });
 export const itemSizeTierUpdateSchema = z
-  .object({ min_value: z.number().min(0).max(1000).optional(), max_value: z.number().min(0).max(1000).optional(), amount: z.number().int().min(0).max(10_000_000).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })
+  .object({ min_value: z.number().min(0).max(1000).optional(), max_value: z.number().min(0).max(1000).optional(), amount: z.number().int().min(0).max(10_000_000).optional(), ratio_percent: z.number().min(0).max(100).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');
 

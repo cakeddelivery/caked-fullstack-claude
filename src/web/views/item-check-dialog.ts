@@ -4,9 +4,10 @@ import { frameToDataUrl } from '../ui/files.js';
 import { rupiah } from '../ui/format.js';
 
 export type SizeClass = 'KECIL' | 'SEDANG' | 'BESAR';
-export type SizeTier = { kind: 'DIMENSION' | 'WEIGHT' | 'SIDE'; min_value: number; max_value: number; amount: number };
+export type SizeTier = { kind: 'DIMENSION' | 'WEIGHT' | 'SIDE'; min_value: number; max_value: number; amount: number; ratio_percent?: number };
 export type ItemCheck = { photo: string; size_class: SizeClass; length_cm: number; width_cm: number; height_cm: number; weight_kg: number };
-export type ItemSizeHint = { volumetric_kg: number; dimension_charge: number; weight_charge: number; side_charge: number; charge: number; basis: 'DIMENSION' | 'WEIGHT' | 'SIDE' | 'NONE'; longest_side_cm: number; error: string | null };
+/** `charge` is the starting amount, or the real charge once the ongkir is given; `ratio_percent` is the share of the ongkir some tier of this item also charges (0 = none). */
+export type ItemSizeHint = { volumetric_kg: number; dimension_charge: number; weight_charge: number; side_charge: number; charge: number; ratio_percent: number; basis: 'DIMENSION' | 'WEIGHT' | 'SIDE' | 'NONE'; longest_side_cm: number; error: string | null };
 
 const VOLUMETRIC_DIVISOR = 6000;
 const SIZE_CLASSES: { value: SizeClass; label: string; hint: string }[] = [
@@ -16,30 +17,33 @@ const SIZE_CLASSES: { value: SizeClass; label: string; hint: string }[] = [
 ];
 
 /** Mirrors computeItemSize in src/modules/pricing/item-size.ts: the server recomputes and is the only source of the real charge. */
-export function itemSizeHint(tiers: readonly SizeTier[], values: { length_cm: number; width_cm: number; height_cm: number; weight_kg: number }): ItemSizeHint {
+export function itemSizeHint(tiers: readonly SizeTier[], values: { length_cm: number; width_cm: number; height_cm: number; weight_kg: number }, ongkir = 0): ItemSizeHint {
   const volumetric = Math.round(((values.length_cm * values.width_cm * values.height_cm) / VOLUMETRIC_DIVISOR) * 100) / 100;
-  const find = (kind: SizeTier['kind'], value: number, clampToTop = false): { amount: number; error: string | null } => {
+  // A tier charges the larger of its Rp amount and its share of the ongkir, rounded up to Rp1.000 (Cak Ed, 1 Des 2026).
+  const worth = (amount: number, ratio: number): number => Math.max(amount, ratio > 0 ? Math.ceil((ongkir * ratio) / 100 / 1000) * 1000 : 0);
+  const find = (kind: SizeTier['kind'], value: number, clampToTop = false): { amount: number; ratio: number; error: string | null } => {
     const own = tiers.filter((tier) => tier.kind === kind);
-    if (!own.length) return { amount: 0, error: null };
+    if (!own.length) return { amount: 0, ratio: 0, error: null };
     const ceiling = Math.max(...own.map((tier) => tier.max_value));
-    if (value > ceiling && clampToTop) return { amount: Math.max(...own.filter((tier) => tier.max_value === ceiling).map((tier) => tier.amount)), error: null };
-    if (value > ceiling) return { amount: 0, error: (kind === 'SIDE' ? 'Sisi Terpanjang ' + value + ' cm' : kind === 'DIMENSION' ? 'Berat Volumetrik ' + volumetric + ' kg' : 'Berat ' + value + ' kg') + ' Melebihi Batas ' + ceiling + (kind === 'SIDE' ? ' cm' : '') + ' Untuk Ed Send. Hubungi Admin.' };
+    if (value > ceiling && clampToTop) { const top = own.filter((tier) => tier.max_value === ceiling); return { amount: Math.max(...top.map((tier) => worth(tier.amount, tier.ratio_percent ?? 0))), ratio: Math.max(...top.map((tier) => tier.ratio_percent ?? 0)), error: null }; }
+    if (value > ceiling) return { amount: 0, ratio: 0, error: (kind === 'SIDE' ? 'Sisi Terpanjang ' + value + ' cm' : kind === 'DIMENSION' ? 'Berat Volumetrik ' + volumetric + ' kg' : 'Berat ' + value + ' kg') + ' Melebihi Batas ' + ceiling + (kind === 'SIDE' ? ' cm' : '') + ' Untuk Ed Send. Hubungi Admin.' };
     const tier = own.find((row) => value >= row.min_value && (value < row.max_value || (value === ceiling && row.max_value === ceiling)));
-    return { amount: tier?.amount ?? 0, error: null };
+    return { amount: worth(tier?.amount ?? 0, tier?.ratio_percent ?? 0), ratio: tier?.ratio_percent ?? 0, error: null };
   };
   const longest = Math.max(values.length_cm, values.width_cm, values.height_cm);
   const sideFrom = Math.min(...tiers.filter((tier) => tier.kind === 'SIDE').map((tier) => tier.min_value));
   const sideApplies = longest >= sideFrom;
-  const side = sideApplies ? find('SIDE', longest) : { amount: 0, error: null };
+  const side = sideApplies ? find('SIDE', longest) : { amount: 0, ratio: 0, error: null };
   const dimension = find('DIMENSION', volumetric, sideApplies);
   const weight = find('WEIGHT', values.weight_kg);
   const charge = Math.max(dimension.amount, weight.amount, side.amount);
-  const basis = charge === 0 ? 'NONE' : side.amount >= dimension.amount && side.amount >= weight.amount ? 'SIDE' : dimension.amount >= weight.amount ? 'DIMENSION' : 'WEIGHT';
-  return { volumetric_kg: volumetric, dimension_charge: dimension.amount, weight_charge: weight.amount, side_charge: side.amount, charge, basis, longest_side_cm: longest, error: side.error ?? dimension.error ?? weight.error };
+  const ratio = Math.max(dimension.ratio, weight.ratio, side.ratio);
+  const basis = charge === 0 && ratio === 0 ? 'NONE' : side.amount >= dimension.amount && side.amount >= weight.amount ? 'SIDE' : dimension.amount >= weight.amount ? 'DIMENSION' : 'WEIGHT';
+  return { volumetric_kg: volumetric, dimension_charge: dimension.amount, weight_charge: weight.amount, side_charge: side.amount, charge, ratio_percent: ratio, basis, longest_side_cm: longest, error: side.error ?? dimension.error ?? weight.error };
 }
 
 /** Ed Send "Validasi Barang": camera-only photo beside the motorbike, size class, dimensions and weight. */
-export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initial: ItemCheck | null; /** Any satuan other than Dus Karton: Panjang, Lebar and Tinggi are hidden and only the weight counts (Cak Ed, 23 Nov 2026). */ hideDimensions?: boolean; onSaved: (check: ItemCheck, hint: ItemSizeHint) => void }): void {
+export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initial: ItemCheck | null; /** Any satuan other than Dus Karton: Panjang, Lebar and Tinggi are hidden and only the weight counts (Cak Ed, 23 Nov 2026). */ hideDimensions?: boolean; /** The ongkir of the order when it is known, so the charge shown already counts the share of the ongkir. */ ongkir?: number; onSaved: (check: ItemCheck, hint: ItemSizeHint) => void }): void {
   let photo = options.initial?.photo ?? '';
   let sizeClass: SizeClass | '' = options.initial?.size_class ?? '';
   let stream: MediaStream | null = null;
@@ -79,13 +83,14 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
     const values = numbers();
     const complete = (flat || (values.length_cm > 0 && values.width_cm > 0 && values.height_cm > 0)) && values.weight_kg > 0;
     if (!complete) { mount(result, flat ? 'Isi Berat Untuk Melihat Charge.' : 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
-    const hint = itemSizeHint(options.tiers, values);
+    const hint = itemSizeHint(options.tiers, values, options.ongkir ?? 0);
     result.className = 'ce-inline-notice' + (hint.error ? ' ce-inline-notice-danger' : '');
     const sideShown = hint.side_charge > 0 || hint.basis === 'SIDE' || options.tiers.some((tier) => tier.kind === 'SIDE' && hint.longest_side_cm >= tier.min_value);
     mount(result, hint.error ?? [
       flat ? null : h('div', null, 'Dimensi: ' + values.length_cm + '×' + values.width_cm + '×' + values.height_cm + ' ÷ 6000 = ' + hint.volumetric_kg + ' kg → ' + rupiah(hint.dimension_charge)),
       h('div', null, 'Berat: ' + values.weight_kg + ' kg → ' + rupiah(hint.weight_charge)),
       sideShown ? h('div', null, 'Sisi Terpanjang ' + hint.longest_side_cm + ' Cm → ' + rupiah(hint.side_charge)) : null,
+      hint.ratio_percent > 0 && !options.ongkir ? h('div', null, 'Termasuk Opsi ' + hint.ratio_percent + '% Dari Ongkir, Dihitung Saat Ongkir Diketahui.') : null,
       h('strong', null, 'Charge Berlaku (Yang Terbesar): ' + rupiah(hint.charge) + (hint.basis === 'NONE' ? '' : hint.basis === 'SIDE' ? ' · Dari Panjang Sisi' : hint.basis === 'DIMENSION' ? ' · Dari Dimensi' : ' · Dari Berat')),
     ]);
     save.disabled = Boolean(hint.error) || !photo || !sizeClass;
@@ -136,7 +141,7 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   save.addEventListener('click', () => {
     const values = numbers();
     if (!photo || !sizeClass) return;
-    const hint = itemSizeHint(options.tiers, values);
+    const hint = itemSizeHint(options.tiers, values, options.ongkir ?? 0);
     if (hint.error) return;
     options.onSaved({ photo, size_class: sizeClass, ...values }, hint);
     dialog.close();

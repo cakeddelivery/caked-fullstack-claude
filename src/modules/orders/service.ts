@@ -39,7 +39,7 @@ import { distanceMeters } from '../../shared/geo.js';
 import { isSelfOrder } from '../rewards/service.js';
 import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAIR_THRESHOLD } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
-import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
+import { combineGoodsSizes, computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, extraPlaceAmount, outletChangeCharge, OUTLET_CHANGE_FEE, OUTLET_CHANGE_FREE, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
 import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
@@ -285,7 +285,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    */
   async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string, origin?: { region: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }) {
     const context = await loadPricingContext(store, merchantAreaId, marketplaceServiceCode(merchantType));
-    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, origin_tariff_type: origin.tariff_type } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+    // The outlet's own flag decides when its region has a rate of that type; if only the other type is in the master, that one is used instead of silently pricing from the destination.
+    const originInfo = origin ? rateInfo(context.rates, origin.region, origin.tariff_type) : null;
+    const originHint = originInfo ? (originInfo.selected ? origin!.tariff_type : undefined) : undefined;
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, ...(originHint ? { origin_tariff_type: originHint } : {}) } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
     return quote;
   }
   const branchOrigin = (branch: { regionName: string | null; tariffType: string | null }) => (branch.regionName && (branch.tariffType === 'LAMKOT' || branch.tariffType === 'NO_LAMKOT') ? { region: branch.regionName, tariff_type: branch.tariffType as 'LAMKOT' | 'NO_LAMKOT' } : undefined);
@@ -336,15 +339,17 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (serviceCode !== 'ED_SEND') throw new AppError(422, 'ITEM_CHECK_NOT_ALLOWED', 'Validasi barang hanya untuk layanan Ed Send.');
     return computeItemSize(await loadItemSizeTiers(store), check);
   }
-  const sizeCharge = (size: ItemSizeResult | null): Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> => (size && size.charge > 0
-    ? { item_size_charge: size.charge, item_size_label: 'Charge ukuran/berat barang (' + (size.basis === 'SIDE' ? 'sisi terpanjang ' + size.longest_side_cm + ' cm' : size.basis === 'DIMENSION' ? 'volumetrik ' + size.volumetric_kg + ' kg' : 'berat aktual') + ')' }
+  type SizeInput = Pick<QuoteInput, 'item_size_charge' | 'item_size_label' | 'item_size_parts'>;
+  const sizeCharged = (size: ItemSizeResult | null): size is ItemSizeResult => Boolean(size && (size.charge > 0 || size.ratio_percent > 0));
+  const sizeCharge = (size: ItemSizeResult | null): SizeInput => (sizeCharged(size)
+    ? { item_size_charge: size.charge, item_size_parts: [{ amount: size.charge, ratio_percent: size.ratio_percent }], item_size_label: 'Charge ukuran/berat barang (' + (size.basis === 'SIDE' ? 'sisi terpanjang ' + size.longest_side_cm + ' cm' : size.basis === 'DIMENSION' ? 'volumetrik ' + size.volumetric_kg + ' kg' : 'berat aktual') + ')' }
     : {});
 
   /** Ed Send with several recipients: every recipient's Validasi Barang is charged, so the order carries the sum (Owner, 22 Okt 2026). */
-  const sizesCharge = (sizes: readonly (ItemSizeResult | null)[]): Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> => {
-    const charged = sizes.filter((size): size is ItemSizeResult => Boolean(size && size.charge > 0));
+  const sizesCharge = (sizes: readonly (ItemSizeResult | null)[]): SizeInput => {
+    const charged = sizes.filter(sizeCharged);
     if (charged.length <= 1) return sizeCharge(charged[0] ?? null);
-    return { item_size_charge: charged.reduce((sum, size) => sum + size.charge, 0), item_size_label: 'Charge ukuran/berat barang (' + charged.length + ' barang)' };
+    return { item_size_charge: charged.reduce((sum, size) => sum + size.charge, 0), item_size_parts: charged.map((size) => ({ amount: size.charge, ratio_percent: size.ratio_percent })), item_size_label: 'Charge ukuran/berat barang (' + charged.length + ' barang)' };
   };
 
   /** What the driver changes when the order reaches pickup (Owner, 5 Okt 2026). Everything is optional. */
@@ -412,7 +417,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const waitingMinutes = arrived ? Math.max(0, Math.floor((waitingEnd.getTime() - new Date(arrived.at).getTime()) / 60_000)) : 0;
 
     // A new Validasi Barang replaces the old one; without it the stored size charge stands.
-    let sizeInput: Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> = { item_size_charge: base.item_size_charge, item_size_label: base.item_size_label };
+    let sizeInput: SizeInput = { item_size_charge: base.item_size_charge, item_size_label: base.item_size_label, item_size_parts: base.item_size_parts };
     if (change.item_check && serviceCode !== 'ED_SEND') {
       // Ed Food and Ed Shop (Cak Ed, 23 Nov 2026): Validasi Barang is optional and only recorded, never charged.
       if (serviceCode !== 'ED_FOOD' && serviceCode !== 'ED_SHOP') throw new AppError(422, 'ITEM_CHECK_NOT_ALLOWED', 'Validasi barang hanya untuk layanan Ed Send, Ed Food, dan Ed Shop.');
@@ -427,9 +432,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const photoAssetId = await insertOrderImage(tx, uploadedItemCheck!, order.id, change.actorId);
       // A new Validasi Barang at pickup replaces the first recipient's; the other recipients keep theirs and their charge.
       await tx.delete(orderItemChecks).where(and(eq(orderItemChecks.orderId, order.id), eq(orderItemChecks.recipientIndex, 0)));
-      await tx.insert(orderItemChecks).values({ orderId: order.id, recipientIndex: 0, photoAssetId, sizeClass: change.item_check.size_class, lengthCm: String(change.item_check.length_cm), widthCm: String(change.item_check.width_cm), heightCm: String(change.item_check.height_cm), weightKg: String(change.item_check.weight_kg), volumetricKg: String(size.volumetric_kg), dimensionCharge: size.dimension_charge, weightCharge: size.weight_charge, chargeAmount: size.charge });
-      const stored = await tx.select({ charge: orderItemChecks.chargeAmount }).from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
-      if (stored.length > 1) sizeInput = { item_size_charge: stored.reduce((sum, row) => sum + row.charge, 0), item_size_label: 'Charge ukuran/berat barang (' + stored.length + ' barang)' };
+      await tx.insert(orderItemChecks).values({ orderId: order.id, recipientIndex: 0, photoAssetId, sizeClass: change.item_check.size_class, lengthCm: String(change.item_check.length_cm), widthCm: String(change.item_check.width_cm), heightCm: String(change.item_check.height_cm), weightKg: String(change.item_check.weight_kg), volumetricKg: String(size.volumetric_kg), dimensionCharge: size.dimension_charge, weightCharge: size.weight_charge, chargeAmount: size.charge, ratioPercent: String(size.ratio_percent) });
+      const stored = await tx.select({ charge: orderItemChecks.chargeAmount, ratio: orderItemChecks.ratioPercent }).from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
+      if (stored.length > 1) sizeInput = { item_size_charge: stored.reduce((sum, row) => sum + row.charge, 0), item_size_parts: stored.map((row) => ({ amount: row.charge, ratio_percent: Number(row.ratio) })), item_size_label: 'Charge ukuran/berat barang (' + stored.length + ' barang)' };
     }
 
     // Purchases per outlet: a pickup submission replaces them; otherwise the stored rows stand.
@@ -952,7 +957,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         loadItemSizeTiers(db),
       ]);
       const context = await loadPricingContext(db, driver.areaId, services[0]?.code ?? 'ED_SEND');
-      const sizeTiers = rawTiers.map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount }));
+      const sizeTiers = rawTiers.map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount, ratio_percent: tier.ratioPercent ?? 0 }));
       return {
         item_size_tiers: sizeTiers,
         services, regions, cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
@@ -1142,7 +1147,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           const checkSize = sizes[recipientIndex];
           if (!check || !checkSize) continue;
           const photoAssetId = await insertOrderImage(tx, uploadedItemChecks[recipientIndex]!, order!.id, actor.user.id);
-          await tx.insert(orderItemChecks).values({ orderId: order!.id, recipientIndex, photoAssetId, sizeClass: check.size_class, lengthCm: String(check.length_cm), widthCm: String(check.width_cm), heightCm: String(check.height_cm), weightKg: String(check.weight_kg), volumetricKg: String(checkSize.volumetric_kg), dimensionCharge: checkSize.dimension_charge, weightCharge: checkSize.weight_charge, chargeAmount: checkSize.charge });
+          await tx.insert(orderItemChecks).values({ orderId: order!.id, recipientIndex, photoAssetId, sizeClass: check.size_class, lengthCm: String(check.length_cm), widthCm: String(check.width_cm), heightCm: String(check.height_cm), weightKg: String(check.weight_kg), volumetricKg: String(checkSize.volumetric_kg), dimensionCharge: checkSize.dimension_charge, weightCharge: checkSize.weight_charge, chargeAmount: checkSize.charge, ratioPercent: String(checkSize.ratio_percent) });
         }
         const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...purchases.map((row) => ({ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Pembelian: ' + row.name, amount: row.amount })), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
@@ -1187,7 +1192,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const best = await findBestPromo(db, branch.id, productLines, quote.deliveryFee);
       const promoDiscount = best?.discount ?? 0;
       const lines = [...quote.lines, ...productLines, ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(best!.promo), amount: promoDiscount }] : [])];
-      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, promo_discount: promoDiscount, promo_name: best?.promo.name ?? null, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount, lines };
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, promo_discount: promoDiscount, promo_name: best?.promo.name ?? null, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount, lines,
+        // The regions the ongkir was priced from, so the customer and Admin can see that the outlet's region is the origin.
+        basis: { origin: (quote.snapshot.rates as { origin?: { region: string; tariff_type: string } | null }).origin ?? null, destination: (quote.snapshot.rates as { destination?: { region: string; tariff_type: string } | null }).destination ?? null } };
     },
 
     /** Drivers ON BID the customer can pick for this order, free ones first; a driver still on the road comes with the minutes to wait. Public like the quote: it needs no identity and shows only nicknames. */
@@ -1238,7 +1245,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
           pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name,
             // Ukuran dan berat dari Merchant (Shop): Driver tinggal ambil dan antar, tanpa Validasi Barang (Cak Ed, 1 Des 2026).
-            ...(merchant.merchantType === 'SHOP' && productLines.some((line) => line.product.lengthCm || line.product.weightGram) ? { goods_size: productLines.map((line) => ({ name: line.product.name, quantity: line.quantity, length_cm: line.product.lengthCm, width_cm: line.product.widthCm, height_cm: line.product.heightCm, weight_gram: line.product.weightGram })) } : {}) },
+            ...(merchant.merchantType === 'SHOP' && productLines.some((line) => line.product.lengthCm || line.product.weightGram) ? (() => { const goods = productLines.map((line) => ({ name: line.product.name, quantity: line.quantity, length_cm: line.product.lengthCm, width_cm: line.product.widthCm, height_cm: line.product.heightCm, weight_gram: line.product.weightGram })); return { goods_size: goods, goods_total: combineGoodsSizes(goods) }; })() : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
           notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, promoDiscountAmount: promoDiscount, rewardDiscountAmount: rewardDiscount, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,
