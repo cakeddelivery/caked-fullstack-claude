@@ -169,6 +169,12 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const showSend = isSend && (editing || shown.some((index) => places[index]!.service === 'ED_SEND'));
   // Validasi Barang: required for Ed Send, optional for Ed Food and Ed Shop, hidden for Bike and Car (Cak Ed, 23 Nov 2026).
   const showCheck = showSend;
+  // A Send place inside a Food or Shop order has no purchase rows, so its Jumlah Barang and Satuan (Send master data) are asked in a section of their own (Cak Ed, 7 Des 2026).
+  const sendStop = !isSend && !isMarketplace && shown.some((index) => places[index]!.service === 'ED_SEND');
+  const sendUnits = (order.units ?? []).filter((unit) => unit.service_family === UNIT_GROUP.ED_SEND).map((unit) => unit.name);
+  const sendCount = field({ name: 'send_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: '' });
+  sendCount.input.setAttribute('placeholder', '0');
+  const sendUnit = field({ name: 'send_unit', label: 'Satuan', options: (sendUnits.length ? sendUnits : ['Pcs']).map((unit) => ({ value: unit, label: unit })), value: (sendUnits.length ? sendUnits : ['Pcs'])[0]! });
   // Ed Food and Ed Shop have no Rincian Order: the purchase rows per outlet or shop already say it all (Cak Ed, 23 Nov 2026).
   const noRincian = !isSend && (code === 'ED_FOOD' || code === 'ED_SHOP');
   const placeBlocks = shown.map((index) => {
@@ -249,6 +255,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian Per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), totalRow))) : null,
       showGoods ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, goodsCount.root), goodsUnit.root)) : null,
+      sendStop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Barang Ed Send'), h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, sendCount.root), sendUnit.root)) : null,
       editing || isSend ? null : nota.root,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
       hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' },
@@ -276,6 +283,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       target.input.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
       target.input.focus({ preventScroll: true });
     };
+    sendCount.setError(null);
+    if (!editing && sendStop && !(Number(sendCount.input.value) >= 1)) return missing(sendCount, 'Jumlah Barang Wajib Diisi (Minimal 1).');
     goodsCount.setError(null);
     if (!editing && showGoods && !(Number(goodsCount.input.value) >= 1)) return missing(goodsCount, 'Jumlah Barang Wajib Diisi (Minimal 1).');
     // Rincian Order is mandatory on every service (Cak Ed, 23 Nov 2026): each empty column is named and focused.
@@ -302,6 +311,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       // Jumlah Item is the Shop places' count: typed rows replace their saved values, places not shown keep theirs.
       ...(isShop ? { item_count: shopItemCount() } : {}),
       ...(showSend ? { order_unit: unitField.value() } : {}),
+      ...(sendStop && Number(sendCount.input.value) >= 1 ? { order_count: Number(sendCount.input.value), order_unit: sendUnit.value() } : {}),
       ...(editing && (hasPlaces || pureSend) ? { purchases_replace: true } : {}),
       ...(showGoods && Number(goodsCount.input.value) >= 1 ? { goods: { count: Number(goodsCount.input.value), unit: goodsUnit.value() } } : {}),
       ...(!isMarketplace && !(isSend && !showSend) && !noRincian && description.value().trim() ? { item_description: (isSend && isHewan(unitField.value()) ? 'Hewan: ' + petField.value() + '. ' : '') + description.value().trim() } : {}),
