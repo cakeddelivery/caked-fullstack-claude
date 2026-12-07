@@ -1204,7 +1204,9 @@ button.ce-alert:hover { filter: brightness(.97); }
 /* Gacor driver: gold ring and a small crown on the photo's corner. */
 .ce-map-pin.is-gacor .ce-map-pin-photo { border-color: #f0a91f; box-shadow: 0 0 0 2px #fff3c4; }
 .ce-map-pin.is-gacor .ce-map-pin-name { color: #8a5a00; font-weight: 800; }
-.ce-map-pin-crown { position: absolute; top: -13px; left: -9px; transform: rotate(-20deg); line-height: 0; pointer-events: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 35%)); }
+/* The Gacor emblem (gold wreath) sits beside the photo, outside the pin's box, so MapLibre's centre anchor stays on the photo. */
+.ce-map-pin-emblem { position: absolute; top: 50%; left: 100%; transform: translateY(-50%); margin-left: 2px; line-height: 0; pointer-events: none; filter: drop-shadow(0 1px 1px rgb(0 0 0 / 30%)); }
+.maplibregl-marker.ce-map-pin { position: absolute; top: 0; left: 0; }
 /* Cek Ongkir (Owner, 6 Okt 2026): form left, result table right on desktop; on phones the result sits above the bottom navigation. */
 .ce-shipping-split { display: grid; gap: var(--space-4); align-items: start; }
 @media (min-width: 1024px) {
@@ -2598,6 +2600,6 @@ html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(
 
 /* Live STAY queue split in Gacor and Reguler groups (Cak Ed, 1 Dec 2026). */
 .ce-queue-group { display: grid; gap: var(--space-2); }
-.ce-queue-group-title { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-small); font-weight: 800; }
+.ce-queue-group-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--text-small); font-weight: 800; }
 .ce-queue-group.is-gacor .ce-queue-group-title { color: #8a5a00; }
 .ce-queue-group-empty { margin: 0; font-size: var(--text-small); }

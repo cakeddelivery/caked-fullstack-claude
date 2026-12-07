@@ -100,18 +100,6 @@ export function gacorBadge(height: number): HTMLElement {
   return h('span', { class: 'ce-gacor-badge' }, svg);
 }
 
-/** A small gold crown for crowded places such as the live map pin (just the crown, no wreath or text). */
-export function gacorCrownMark(width: number): HTMLElement {
-  counter += 1;
-  const id = String(counter);
-  const body = crown(40, 50, 80, 0).replace(/#GOLDD/g, '#gb-gd' + id).replace(/#GOLD/g, '#gb-g' + id);
-  const template = document.createElement('template');
-  template.innerHTML = '<svg xmlns="' + NS + '" viewBox="0 0 80 52" width="' + f(width) + '" height="' + f((width * 52) / 80) + '" role="img" aria-label="Driver Gacor" class="ce-gacor-svg">'
-    + '<defs><linearGradient id="gb-g' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffdc6b"/><stop offset=".55" stop-color="#f0a91f"/><stop offset="1" stop-color="#c47c08"/></linearGradient>'
-    + '<linearGradient id="gb-gd' + id + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f5b93a"/><stop offset="1" stop-color="#b87208"/></linearGradient></defs>' + body + '</svg>';
-  return h('span', { class: 'ce-gacor-badge' }, template.content.firstElementChild as SVGSVGElement);
-}
-
 /** Customer screens: the driver's photo (or initials) inside the wreath, the crown worn on the photo, GACOR where the two stems meet. */
 export function gacorPhotoBadge(size: number, photoUrl: string | null, initials: string): HTMLElement {
   const wreath = leaves(100, 100, 74, 'L', 9, 25) + leaves(100, 100, 74, 'R', 9, 25);
