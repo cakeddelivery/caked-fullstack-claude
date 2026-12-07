@@ -126,7 +126,16 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     expect(made.statusCode).toBe(200);
     const { id, invoice_code: code } = made.json().data as { id: string; invoice_code: string };
     expect(code).toMatch(/^RSINU\d{6}\d{4}-Driver-PMI LAMONGAN$/);
-    expect((await create(driver.token, 'RSINU', lamongan)).statusCode).toBe(409); // masih ada order berjalan
+    // Satu driver boleh punya beberapa order Mitra berjalan; parkir diisi kapan saja dan ikut tersimpan.
+    const second = await create(driver.token, 'RSINU', lamongan);
+    expect(second.statusCode).toBe(200);
+    const secondId = (second.json().data as { id: string }).id;
+    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + secondId + '/parking', { parking_amount: 3_000 })).statusCode).toBe(200);
+    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + secondId + '/parking', { parking_amount: 60_000 })).statusCode).toBe(400);
+    const running = (await app.inject({ url: '/api/v1/driver/partner-form', headers: authHeader(driver.token) })).json().data.open_orders as { id: string; parking_amount: number }[];
+    expect(running.map((row) => row.id)).toEqual(expect.arrayContaining([id, secondId]));
+    expect(running.find((row) => row.id === secondId)!.parking_amount).toBe(3_000);
+    await db.update(partnerOrders).set({ status: 'CANCELLED' }).where(eq(partnerOrders.id, secondId));
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps })).statusCode).toBe(422); // tanpa foto
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(1) })).statusCode).toBe(200);
     // Empat langkah tetap: ambil sampel, tiba di PMI (tunggu mulai), OTW Mitra (tunggu berakhir), selesaikan pesanan.

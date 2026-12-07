@@ -252,8 +252,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         if (!service) throw new AppError(404, 'NOT_FOUND', 'Tujuan tidak ditemukan.');
         const now = new Date();
         const today = businessDate(now);
-        const [open] = await tx.select({ id: partnerOrders.id }).from(partnerOrders).where(and(eq(partnerOrders.driverId, driver.id), eq(partnerOrders.status, 'ON_PROGRESS'), isNull(partnerOrders.deletedAt))).limit(1);
-        if (open) throw new AppError(409, 'PARTNER_ORDER_OPEN', 'Masih ada order mitra yang berjalan. Selesaikan dulu.');
+        // A driver may work several Mitra orders at once (Cak Ed, 7 Des 2026); each order keeps its own progress.
         if (service.oncePerDay) {
           const [same] = await tx.select({ id: partnerOrders.id }).from(partnerOrders).where(and(eq(partnerOrders.driverId, driver.id), eq(partnerOrders.serviceId, service.id), eq(partnerOrders.businessDate, today), inArray(partnerOrders.status, ['ON_PROGRESS', 'COMPLETED']), isNull(partnerOrders.deletedAt))).limit(1);
           if (same) throw new AppError(409, 'PARTNER_VISIT_DONE', 'Kunjungan ini sudah dilaporkan hari ini.');
@@ -270,6 +269,21 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         await tx.insert(partnerOrderStops).values(stopLabels(service.name, service.stops, hasFixedStops(partner.kind, service.stopMode)).map((label, index) => ({ orderId: order!.id, seq: index + 1, label })));
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.created', entityType: 'partner_order', entityId: order!.id, after: { invoice_code: code, service: service.name } });
         return { id: order!.id, invoice_code: code };
+      });
+    },
+
+    /** Parkir can be filled any time while the order runs (like the regular order); the last step keeps whatever was saved. */
+    async setParking(principal: Principal, orderId: string, amount: number, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const [order] = await tx.select().from(partnerOrders).where(and(eq(partnerOrders.id, orderId), eq(partnerOrders.driverId, driver.id), isNull(partnerOrders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
+        if (order.status !== 'ON_PROGRESS') throw new AppError(409, 'ORDER_INVALID_STATE', 'Order sudah berada pada status akhir.');
+        const [partner] = await tx.select({ allowParking: partners.allowParking }).from(partners).where(eq(partners.id, order.partnerId));
+        if (!partner?.allowParking) throw new AppError(422, 'VALIDATION_ERROR', 'Mitra ini tidak memakai parkir.');
+        await tx.update(partnerOrders).set({ parkingAmount: amount, updatedAt: new Date() }).where(eq(partnerOrders.id, order.id));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.parking_set', entityType: 'partner_order', entityId: order.id, before: { parking_amount: order.parkingAmount }, after: { parking_amount: amount } });
+        return { id: order.id, parking_amount: amount };
       });
     },
 
@@ -301,7 +315,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         const waitSeconds = Math.ceil(minStopGapSeconds() - (now.getTime() - lastReport.getTime()) / 1000);
         if (waitSeconds > 0) throw new AppError(429, 'STOP_TOO_FAST', 'Tunggu ' + Math.ceil(waitSeconds / 60) + ' menit lagi sebelum melaporkan tempat berikutnya.', { retry_after_seconds: waitSeconds });
         const isLast = next.seq === stops.length;
-        if (input.parking_amount && !(partner?.allowParking && isLast)) throw new AppError(422, 'VALIDATION_ERROR', 'Parkir hanya diisi di tempat terakhir dan hanya untuk mitra yang memakai parkir.');
+        if (input.parking_amount && !partner?.allowParking) throw new AppError(422, 'VALIDATION_ERROR', 'Mitra ini tidak memakai parkir.');
         let photoId: string | null = null;
         if (uploaded) { const [asset] = await tx.insert(fileAssets).values({ ...uploaded, ownerType: 'ORDER', ownerId: order.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id }); photoId = asset!.id; }
         await tx.update(partnerOrderStops).set({ result: input.result ?? null, reportedAt: now, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, photoAssetId: photoId, note: input.note ?? null }).where(eq(partnerOrderStops.id, next.id));
@@ -322,7 +336,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         let waiting = order.waitingCharge;
         let waitingEnded = order.waitingEndedAt;
         if (order.waitingStartedAt && !order.waitingEndedAt) { waitingEnded = now; waiting = waitingCharge((now.getTime() - order.waitingStartedAt.getTime()) / 60_000); }
-        const parking = input.parking_amount ?? 0;
+        const parking = input.parking_amount ?? order.parkingAmount;
         const final = { ...order, waitingCharge: waiting, parkingAmount: parking };
         const done = await tx.select({ total: sql<number>`count(*)::int` }).from(partnerOrders).where(and(eq(partnerOrders.driverId, driver.id), eq(partnerOrders.serviceId, order.serviceId), eq(partnerOrders.status, 'COMPLETED'), sql`left(${partnerOrders.businessDate}, 7) = ${monthKey(order.startedAt)}`));
         const [service] = await tx.select({ free: partnerServices.commissionFreeMonthly }).from(partnerServices).where(eq(partnerServices.id, order.serviceId));
