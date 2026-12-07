@@ -27,6 +27,10 @@ describe('Game Balap: aturan skor', () => {
     expect(cheat.flags).toContain('SKOR_TIDAK_COCOK');
     expect(judgeRun({ score: 50_000, distance: 50_000, coins: 0, level: 167, duration_ms: 5000 }, 5000, 0).flags).toContain('JARAK_TIDAK_WAJAR');
   });
+  it('menandai larian yang dibuka lebih dari 30 menit (audit N22)', () => {
+    const long = judgeRun({ score: 1100, distance: 1000, coins: 10, level: 4, duration_ms: 60_000 }, 31 * 60_000, 0);
+    expect(long.flags).toContain('LARIAN_TERLALU_LAMA');
+  });
   it('memendekkan nama di ranking', () => { expect(shortName('Bayu Setiawan Putra')).toBe('Bayu S.'); expect(shortName('  ')).toBe('Pemain'); });
 });
 
@@ -87,6 +91,22 @@ describe.skipIf(!databaseUrl)('Game Balap: API pelanggan dan Owner', () => {
     expect((await call('GET', '/customer/game/state', token)).json().data.best_score).toBe(0);
     expect((await call('POST', `/admin/game/runs/${run.run_id}/restore`, owner.token, { reason: 'Sudah dicek, aman' })).statusCode).toBe(200);
     expect((await call('GET', '/customer/game/state', token)).json().data.best_score).toBe(120);
+  });
+
+  it('tutup bulan: larian bertanda curiga tidak menang hadiah (audit N22)', async () => {
+    const month = '2026-03';
+    await db.delete(gamePrizes).where(eq(gamePrizes.month, month));
+    await db.delete(gameRuns).where(eq(gameRuns.month, month));
+    const names = [['Bertanda', 9000, true], ['Bersih Satu', 5000, false], ['Bersih Dua', 4000, false], ['Bersih Tiga', 3000, false]] as const;
+    const made = [];
+    for (const [name, score, flagged] of names) {
+      const c = await createCustomer(db, { name });
+      made.push(c);
+      await db.insert(gameRuns).values({ customerId: c.customerId, month, status: 'FINISHED', startedAt: new Date(), finishedAt: new Date(), score, distance: score, coins: 0, level: 1, durationMs: 1000, flagged, flagReason: flagged ? 'LARIAN_TERLALU_LAMA' : null });
+    }
+    expect((await createGameService(db).closeMonth(month, 'test-flag-close', null)).created).toBe(3);
+    const prizes = await db.select().from(gamePrizes).where(eq(gamePrizes.month, month));
+    expect(prizes.map((p) => p.customerId)).not.toContain(made[0]!.customerId);
   });
 
   it('tutup bulan: tiga terbaik dapat voucher, ulang tutup tidak menggandakan, hadiah bisa dibatalkan Owner', async () => {

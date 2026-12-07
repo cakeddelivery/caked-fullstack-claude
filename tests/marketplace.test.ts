@@ -9,7 +9,7 @@ import { merchantCategories, merchants, notificationOutbox, orders, rewardRules,
 import { regionKey } from '../src/modules/master/region.js';
 import { LOYALTY_CODE } from '../src/modules/rewards/service.js';
 import { jakartaDayOfWeek } from '../src/shared/time.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, customerTokenForOrder, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const DRIVER_PROGRESS_CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
 
@@ -283,6 +283,7 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     const guest = reusableGuest;
     const fromTugu = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: tuguBranchId, items: [{ product_id: tuguProduct.json().data.id as string, quantity: 1 }], destination_region: 'Lamongan Kota' });
     expect(fromTugu.statusCode, JSON.stringify(fromTugu.json())).toBe(200);
+    expect(fromTugu.json().data.basis.origin).toMatchObject({ region: 'Tugu Mantup', tariff_type: 'NO_LAMKOT' });
     // A NO LAMKOT origin must not fall back to the flat LAMKOT price of the destination (8.000).
     expect(fromTugu.json().data.delivery_fee).toBeGreaterThan(8000);
     expect(fromTugu.json().data.delivery_fee % 1000).toBe(0);
@@ -306,6 +307,7 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     }, idem());
     expect(order.statusCode).toBe(201);
     const [row] = await resources.db.select().from(orders).where(eq(orders.id, order.json().data.id as string));
+    expect((row!.pickupSnapshot as { goods_total?: unknown }).goods_total).toEqual({ weight_kg: 6, volumetric_kg: 8, longest_side_cm: 40, incomplete: false });
     expect((row!.pickupSnapshot as { goods_size?: unknown }).goods_size).toEqual([{ name: 'Kardus Besar', quantity: 2, length_cm: 40, width_cm: 30, height_cm: 20, weight_gram: 3000 }]);
   });
 
@@ -421,9 +423,11 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     const afterComplete = await call('GET', '/public/orders/' + portalToken, null);
     expect(afterComplete.json().data.merchant.rating).toEqual({ can_rate: true, score: null, review: null });
 
-    const rate = await call('POST', '/public/orders/' + portalToken + '/rating/merchant', null, { score: 5, review: 'Enak dan cepat' });
+        const ownerToken = await customerTokenForOrder(resources.db, orderId);
+    expect((await call('POST', '/public/orders/' + portalToken + '/rating/merchant', null, { score: 5 })).json().error.code).toBe('CUSTOMER_LOGIN_REQUIRED');
+    const rate = await call('POST', '/public/orders/' + portalToken + '/rating/merchant', ownerToken, { score: 5, review: 'Enak dan cepat' });
     expect(rate.statusCode).toBe(200);
-    expect((await call('POST', '/public/orders/' + portalToken + '/rating/merchant', null, { score: 4 })).json().error.code).toBe('RATING_ALREADY_SUBMITTED');
+    expect((await call('POST', '/public/orders/' + portalToken + '/rating/merchant', ownerToken, { score: 4 })).json().error.code).toBe('RATING_ALREADY_SUBMITTED');
 
     const merchantProfile = await call('GET', '/merchant/profile', merchant.token);
     expect(merchantProfile.json().data.rating_summary).toMatchObject({ average: 5, count: expect.any(Number) });

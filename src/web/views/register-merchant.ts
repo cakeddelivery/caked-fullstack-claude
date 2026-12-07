@@ -194,6 +194,8 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     body.vat_registered = text.vat_registered.value() === 'YES';
     if (body.vat_registered) body.vat_proof = vatProof.value();
     body.no_markup_pledge = true;
+    const area = new URLSearchParams(window.location.search).get('area');
+    if (area) body.area_code = area;
     body.consent = true;
     if (claimOutletId) body.claim_outlet_id = claimOutletId;
     body.category_id = category ? category.value() : undefined;

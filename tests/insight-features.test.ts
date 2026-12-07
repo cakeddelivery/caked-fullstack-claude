@@ -8,7 +8,7 @@ import { createDatabase } from '../src/db/client.js';
 import { driverBalanceEntries, notificationOutbox, orderPortalLinks, orders, rewardRules, rewards, setupCharges, supportRequests } from '../src/db/schema.js';
 import { assessDriver } from '../src/modules/insights/driver-risk.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
+import { authHeader, createActor, createArea, createCustomer, createDriver, customerTokenForOrder, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
@@ -174,16 +174,22 @@ describe.skipIf(!databaseUrl)('Insight features: risk board, SLA, reward statist
       const order = await place();
       const other = await place();
       const token = tokenOf(order.portal_url);
-      expect((await call('POST', '/public/orders/' + token + '/support', null, { category: 'DRIVER', message: 'x' })).statusCode).toBe(400);
-      const created = await call('POST', '/public/orders/' + token + '/support', null, { category: 'KETERLAMBATAN', message: 'Pesanan saya belum sampai juga.' });
+      const own = await customerTokenForOrder(db, order.id);
+      const otherOwn = await customerTokenForOrder(db, other.id);
+      // Cak Ed, 1 Des 2026: the link alone cannot open Bantuan; the signed-in customer with this invoice's number can.
+      expect((await call('GET', '/public/orders/' + token + '/support', null)).json().error.code).toBe('CUSTOMER_LOGIN_REQUIRED');
+      expect((await call('POST', '/public/orders/' + token + '/support', null, { category: 'LAINNYA', message: 'Tanpa login seharusnya ditolak.' })).statusCode).toBe(401);
+      expect((await call('POST', '/public/orders/' + token + '/support', otherOwn, { category: 'LAINNYA', message: 'Nomor lain seharusnya ditolak.' })).json().error.code).toBe('CUSTOMER_MISMATCH');
+      expect((await call('POST', '/public/orders/' + token + '/support', own, { category: 'DRIVER', message: 'x' })).statusCode).toBe(400);
+      const created = await call('POST', '/public/orders/' + token + '/support', own, { category: 'KETERLAMBATAN', message: 'Pesanan saya belum sampai juga.' });
       expect(created.statusCode).toBe(200);
       const request = created.json().data as { id: string; request_code: string; status: string };
       expect(request).toMatchObject({ status: 'OPEN', request_code: expect.stringMatching(/^CS-\d{6}-\d{4}$/) });
 
       // The customer sees only their own order's requests.
-      expect((await call('GET', '/public/orders/' + token + '/support', null)).json().data.requests).toHaveLength(1);
-      expect((await call('GET', '/public/orders/' + tokenOf(other.portal_url) + '/support', null)).json().data.requests).toHaveLength(0);
-      expect((await call('POST', '/public/orders/' + tokenOf(other.portal_url) + '/support/' + request.id + '/messages', null, { body: 'Coba menyusup ke keluhan lain.' })).statusCode).toBe(404);
+      expect((await call('GET', '/public/orders/' + token + '/support', own)).json().data.requests).toHaveLength(1);
+      expect((await call('GET', '/public/orders/' + tokenOf(other.portal_url) + '/support', otherOwn)).json().data.requests).toHaveLength(0);
+      expect((await call('POST', '/public/orders/' + tokenOf(other.portal_url) + '/support/' + request.id + '/messages', otherOwn, { body: 'Coba menyusup ke keluhan lain.' })).statusCode).toBe(404);
 
       // Admin sees it, with the driver named for the complaint count.
       expect((await call('GET', '/admin/support-requests', driver.token)).statusCode).toBe(403);
@@ -200,7 +206,7 @@ describe.skipIf(!databaseUrl)('Insight features: risk board, SLA, reward statist
       const afterReply = (await call('GET', '/admin/support-requests/' + request.id, ops.token)).json().data;
       expect(afterReply).toMatchObject({ status: 'IN_PROGRESS', awaiting_reply: false });
       expect(afterReply.messages.map((entry: { from: string }) => entry.from)).toEqual(['CUSTOMER', 'ADMIN']);
-      const customerSide = (await call('GET', '/public/orders/' + token + '/support', null)).json().data.requests[0];
+      const customerSide = (await call('GET', '/public/orders/' + token + '/support', own)).json().data.requests[0];
       expect(customerSide.messages[1]).toMatchObject({ from: 'ADMIN', body: 'Mohon maaf atas keterlambatannya.' });
 
       // The customer is told about the reply (WhatsApp, since no push subscription) and the admin about the new request.
@@ -212,22 +218,23 @@ describe.skipIf(!databaseUrl)('Insight features: risk board, SLA, reward statist
       expect((await call('POST', '/admin/support-requests/' + request.id + '/status', ops.token, { status: 'RESOLVED' })).statusCode).toBe(400);
       expect((await call('POST', '/admin/support-requests/' + request.id + '/status', ops.token, { status: 'RESOLVED', note: 'Driver sudah tiba, order selesai.' })).statusCode).toBe(200);
       expect((await call('POST', '/admin/support-requests/' + request.id + '/messages', ops.token, { body: 'Satu pesan lagi.' })).statusCode).toBe(422);
-      const closed = (await call('GET', '/public/orders/' + token + '/support', null)).json().data.requests[0];
+      const closed = (await call('GET', '/public/orders/' + token + '/support', own)).json().data.requests[0];
       expect(closed).toMatchObject({ status: 'RESOLVED', resolution_note: 'Driver sudah tiba, order selesai.', can_reply: true });
-      const reopened = await call('POST', '/public/orders/' + token + '/support/' + request.id + '/messages', null, { body: 'Ternyata barangnya masih kurang satu.' });
+      const reopened = await call('POST', '/public/orders/' + token + '/support/' + request.id + '/messages', own, { body: 'Ternyata barangnya masih kurang satu.' });
       expect(reopened.json().data).toMatchObject({ ok: true, reopened: true });
       expect((await call('GET', '/admin/support-requests/' + request.id, ops.token)).json().data).toMatchObject({ status: 'OPEN', awaiting_reply: true });
       await db.update(supportRequests).set({ status: 'RESOLVED', resolvedAt: minutesAgo(8 * 24 * 60) }).where(eq(supportRequests.id, request.id));
-      expect((await call('POST', '/public/orders/' + token + '/support/' + request.id + '/messages', null, { body: 'Sudah terlalu lama sejak selesai.' })).statusCode).toBe(422);
+      expect((await call('POST', '/public/orders/' + token + '/support/' + request.id + '/messages', own, { body: 'Sudah terlalu lama sejak selesai.' })).statusCode).toBe(422);
     });
 
     it('keeps an old invoice link working when admin replies, since a link made before sealing cannot be recovered for the message', async () => {
       const order = await place();
       const token = tokenOf(order.portal_url);
+      const own = await customerTokenForOrder(db, order.id);
       await db.update(orderPortalLinks).set({ tokenSealed: null }).where(eq(orderPortalLinks.orderId, order.id));
-      const request = (await call('POST', '/public/orders/' + token + '/support', null, { category: 'LAINNYA', message: 'Tolong dicek pesanan saya ya.' })).json().data as { id: string };
+      const request = (await call('POST', '/public/orders/' + token + '/support', own, { category: 'LAINNYA', message: 'Tolong dicek pesanan saya ya.' })).json().data as { id: string };
       expect((await call('POST', '/admin/support-requests/' + request.id + '/messages', ops.token, { body: 'Sudah kami cek, mohon ditunggu.' })).statusCode).toBe(200);
-      const customerSide = await call('GET', '/public/orders/' + token + '/support', null);
+      const customerSide = await call('GET', '/public/orders/' + token + '/support', own);
       expect(customerSide.statusCode).toBe(200);
       expect(customerSide.json().data.requests[0].messages).toHaveLength(2);
       const queued = await db.select().from(notificationOutbox).where(eq(notificationOutbox.entityId, request.id));
@@ -237,8 +244,9 @@ describe.skipIf(!databaseUrl)('Insight features: risk board, SLA, reward statist
     it('caps unresolved requests per order, counts the open ones for the dashboard, and shows complaints on the risk board', async () => {
       const order = await place();
       const token = tokenOf(order.portal_url);
-      for (let index = 0; index < 3; index += 1) expect((await call('POST', '/public/orders/' + token + '/support', null, { category: 'BARANG', message: 'Barang kurang nomor ' + index })).statusCode).toBe(200);
-      const fourth = await call('POST', '/public/orders/' + token + '/support', null, { category: 'BARANG', message: 'Keluhan keempat yang ditolak.' });
+      const own = await customerTokenForOrder(db, order.id);
+      for (let index = 0; index < 3; index += 1) expect((await call('POST', '/public/orders/' + token + '/support', own, { category: 'BARANG', message: 'Barang kurang nomor ' + index })).statusCode).toBe(200);
+      const fourth = await call('POST', '/public/orders/' + token + '/support', own, { category: 'BARANG', message: 'Keluhan keempat yang ditolak.' });
       expect(fourth.statusCode).toBe(429);
       expect(fourth.json().error.code).toBe('SUPPORT_LIMIT');
       const overview = (await call('GET', '/admin/dashboard?days=7', ops.token));
@@ -252,8 +260,9 @@ describe.skipIf(!databaseUrl)('Insight features: risk board, SLA, reward statist
 
     it('refuses a revoked or unknown invoice link', async () => {
       const unknown = 'A'.repeat(43);
-      expect((await call('GET', '/public/orders/' + unknown + '/support', null)).statusCode).toBe(404);
-      expect((await call('POST', '/public/orders/' + unknown + '/support', null, { category: 'LAINNYA', message: 'Halo, ada yang bisa membantu?' })).statusCode).toBe(404);
+      const strangerToken = (await createCustomer(db)).token;
+      expect((await call('GET', '/public/orders/' + unknown + '/support', strangerToken)).statusCode).toBe(404);
+      expect((await call('POST', '/public/orders/' + unknown + '/support', strangerToken, { category: 'LAINNYA', message: 'Halo, ada yang bisa membantu?' })).statusCode).toBe(404);
     });
   });
 });

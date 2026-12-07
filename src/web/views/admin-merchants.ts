@@ -36,12 +36,14 @@ function editOutlet(outlet: MerchantOutlet, onSaved: () => void): void {
   const close = field({ name: 'close_time', label: 'Jam Tutup (WIB)', options: halfHourOptions(outlet.close_time ?? ''), placeholder: 'Belum Diisi', value: outlet.close_time ?? '', hint: 'Pilih Jam Dan Menit; 24:00 Untuk Tengah Malam.' });
   const wa = field({ name: 'whatsapp_number', label: 'WhatsApp Outlet (Menerima Pesanan Driver)', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.whatsapp_number ?? '' });
   const owner = field({ name: 'owner_whatsapp', label: 'WhatsApp Penanggung Jawab / Pemilik', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.owner_whatsapp ?? '' });
+  // Cak Ed, 7 Des 2026: the outlet's service decides where drivers find it (Food outlets do not show under Shop). Unclassified shows under both.
+  const family = field({ name: 'service_family', label: 'Layanan Outlet', buttons: true, options: [{ value: 'FOOD', label: 'Ed Food' }, { value: 'SHOP', label: 'Ed Shop' }], value: outlet.service_family && FAMILY[outlet.service_family] ? outlet.service_family : '', hint: outlet.service_family ? 'Menentukan Di Layanan Mana Driver Menemukan Outlet Ini.' : 'Belum Dikategorikan: Outlet Muncul Di Ed Food Dan Ed Shop. Pilih Salah Satu.' });
   const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: outlet.status });
   formDialog({
-    title: 'Ubah ' + outlet.name, fields: [name, address, region, outletPointField({ outletId: outlet.id, region, latitude, longitude }), latitude, longitude, open, close, wa, owner, status], submitLabel: 'Simpan', successMessage: 'Data Outlet Disimpan.', variant: 'drawer',
+    title: 'Ubah ' + outlet.name, fields: [name, address, region, outletPointField({ outletId: outlet.id, region, latitude, longitude }), latitude, longitude, family, open, close, wa, owner, status], submitLabel: 'Simpan', successMessage: 'Data Outlet Disimpan.', variant: 'drawer',
     onSubmit: async () => {
       const hours = open.value().trim() || close.value().trim() ? { open_time: open.value().trim(), close_time: close.value().trim() } : { open_time: null, close_time: null };
-      await patch('admin/outlets/' + outlet.id, { name: name.value().trim(), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), ...(latitude.value().trim() && longitude.value().trim() ? { latitude: Number(latitude.value()), longitude: Number(longitude.value()) } : {}), ...hours, whatsapp_number: wa.value().trim() || null, owner_whatsapp: owner.value().trim() || null, status: status.value() });
+      await patch('admin/outlets/' + outlet.id, { ...(family.value() ? { service_family: family.value() } : {}), name: name.value().trim(), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), ...(latitude.value().trim() && longitude.value().trim() ? { latitude: Number(latitude.value()), longitude: Number(longitude.value()) } : {}), ...hours, whatsapp_number: wa.value().trim() || null, owner_whatsapp: owner.value().trim() || null, status: status.value() });
       onSaved();
     },
   });

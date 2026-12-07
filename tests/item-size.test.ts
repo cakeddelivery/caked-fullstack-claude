@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { effectiveSizeCharge } from '../src/modules/pricing/quote.js';
 import { computeItemSize, type SizeTier } from '../src/modules/pricing/item-size.js';
 
 const tiers: SizeTier[] = (['DIMENSION', 'WEIGHT'] as const).flatMap((kind) => [
@@ -72,6 +73,21 @@ describe('Ed Send item size charge (Owner tiers, 28 Sep 2026)', () => {
       expect(computeItemSize(from121, { length_cm: 150, width_cm: 30, height_cm: 20, weight_kg: 5 })).toMatchObject({ charge: 5000, side_charge: 5000, basis: 'SIDE' });
       expect(computeItemSize(from121, { length_cm: 121, width_cm: 5, height_cm: 5, weight_kg: 1 })).toMatchObject({ charge: 5000, side_charge: 5000 });
       expect(computeItemSize(from121, { length_cm: 120, width_cm: 5, height_cm: 5, weight_kg: 1 })).toMatchObject({ charge: 0, side_charge: 0, basis: 'NONE' });
+    });
+  });
+
+  describe('ratio of ongkir (Owner, 1 Dec 2026)', () => {
+    const ratioTiers: SizeTier[] = [{ kind: 'WEIGHT', minValue: 10, maxValue: 20, amount: 5000, ratioPercent: 25 }];
+    it('reports the ratio of the tier that applies', () => {
+      const r = computeItemSize(ratioTiers, { length_cm: 10, width_cm: 10, height_cm: 10, weight_kg: 12 });
+      expect(r).toMatchObject({ charge: 5000, ratio_percent: 25, basis: 'WEIGHT' });
+    });
+    it('takes the larger of the fixed charge and the percentage of ongkir', () => {
+      const part = { amount: 5000, ratio_percent: 25 };
+      expect(effectiveSizeCharge(part, 10000)).toBe(5000);
+      expect(effectiveSizeCharge(part, 40000)).toBe(10000);
+      expect(effectiveSizeCharge(part, 30500)).toBe(8000);
+      expect(effectiveSizeCharge({ amount: 5000, ratio_percent: 0 }, 99000)).toBe(5000);
     });
   });
 });

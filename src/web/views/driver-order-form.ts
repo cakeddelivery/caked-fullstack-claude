@@ -530,7 +530,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       if (!check) return;
       const hint = slot.hint ?? itemSizeHint(form.item_size_tiers, check);
       mount(slot.summary, h('div', null, 'Barang Tervalidasi: ' + check.size_class.toLowerCase() + ' · ' + check.length_cm + '×' + check.width_cm + '×' + check.height_cm + ' cm · ' + check.weight_kg + ' kg'),
-        h('strong', null, 'Charge Ukuran/Berat: ' + rupiah(hint.charge)),
+        h('strong', null, 'Charge Ukuran/Berat: ' + rupiah(hint.charge) + (hint.ratio_percent > 0 ? ' Atau ' + hint.ratio_percent + '% Ongkir (Yang Lebih Besar)' : '')),
         button('Hapus Validasi', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { slot.check = null; slot.hint = null; drawCheckSlot(slot); scheduleQuote(); } }));
     }
     const mainCheck = makeCheckSlot();
