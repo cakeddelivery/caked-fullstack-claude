@@ -1,6 +1,6 @@
 import { getObjectUrl } from './api.js';
 import { h, mount } from './dom.js';
-import { gacorCrownMark } from './gacor-badge.js';
+import { gacorBadge } from './gacor-badge.js';
 /**
  * Live Tracking map: MapLibre GL JS with the vector style from the configured server (OpenFreeMap by default).
  * The library is served from /vendor (never a CDN) and only loaded when the Live Tracking page opens.
@@ -220,9 +220,14 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
         markers.set(pin.id, marker);
       }
       const element = marker.getElement();
-      element.className = 'ce-map-pin ce-map-pin-' + pin.kind + (pin.gacor ? ' is-gacor' : '') + (pin.stale ? ' is-stale' : '');
+      // Add and remove only our own classes: MapLibre put 'maplibregl-marker' (position: absolute, top/left 0) on this element, and overwriting
+      // className dropped it, so the pin sat in normal flow and was shifted by a fixed number of pixels, which looked like drifting when zooming.
+      element.classList.remove('ce-map-pin-stay', 'ce-map-pin-progress', 'ce-map-pin-break');
+      element.classList.add('ce-map-pin', 'ce-map-pin-' + pin.kind);
+      element.classList.toggle('is-gacor', Boolean(pin.gacor));
+      element.classList.toggle('is-stale', pin.stale);
       // Photo and queue number are one unit (the number sits on the photo's corner); the driver's name follows (Owner, 6 Okt 2026).
-      element.replaceChildren(h('span', { class: 'ce-map-pin-stack' }, pinPhoto(pin), h('span', { class: 'ce-map-pin-queue' }, pin.text), pin.gacor ? h('span', { class: 'ce-map-pin-crown' }, gacorCrownMark(22)) : null), h('span', { class: 'ce-map-pin-name' }, pin.name ?? pin.title));
+      element.replaceChildren(h('span', { class: 'ce-map-pin-stack' }, pinPhoto(pin), h('span', { class: 'ce-map-pin-queue' }, pin.text), pin.gacor ? h('span', { class: 'ce-map-pin-emblem' }, gacorBadge(34)) : null), h('span', { class: 'ce-map-pin-name' }, pin.name ?? pin.title));
       element.setAttribute('aria-label', pin.title + (pin.gacor ? ' (Gacor)' : '') + '. ' + pin.detail);
       marker.setLngLat([pin.longitude, pin.latitude]);
       const card = document.createElement('div'); card.className = 'ce-map-popup';
