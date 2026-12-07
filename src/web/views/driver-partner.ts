@@ -149,18 +149,15 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     });
   }
 
-  /** Parkir column like the regular order: filled any time while the order runs, kept for the final total. */
+  /** Parkir column like the regular order: always shown, default Tidak Ada, then Rp2.000 or Rp3.000 (Cak Ed, 7 Des 2026). Saved as soon as it is chosen. */
   function parkingCard(order: OpenOrder): HTMLElement {
-    const parking = field({ name: 'parking', label: 'Parkir (Rp)', type: 'number', inputmode: 'numeric', min: '0', max: '50000', value: String(order.parking_amount || 0), hint: 'Isi Jika Ada Parkir. Tidak Dihitung Setoran.' });
-    const save = button('Simpan Parkir', { variant: 'secondary', full: true });
-    save.addEventListener('click', () => {
-      const amount = Number(parking.value()) || 0;
-      if (amount < 0 || amount > 50000) { toast('Parkir Maksimal Rp50.000.', 'error'); return; }
-      void withBusy(save, async () => {
-        try { await post('driver/partner-orders/' + order.id + '/parking', { parking_amount: amount }); toast('Parkir Tersimpan.', 'success'); await load(); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal Menyimpan Parkir.', 'error'); }
-      });
+    const amounts = [0, 2000, 3000];
+    if (!amounts.includes(order.parking_amount)) amounts.push(order.parking_amount);
+    const parking = field({ name: 'parking', label: 'Parkir', buttons: true, options: amounts.map((amount) => ({ value: String(amount), label: amount === 0 ? 'Tidak Ada' : rupiah(amount) })), value: String(order.parking_amount || 0), hint: 'Tidak Dihitung Setoran.' });
+    parking.input.addEventListener('change', () => {
+      void post('driver/partner-orders/' + order.id + '/parking', { parking_amount: Number(parking.value()) || 0 }).then(() => { toast('Parkir Tersimpan.', 'success'); return load(); }).catch((error: unknown) => { toast(error instanceof Error ? error.message : 'Gagal Menyimpan Parkir.', 'error'); });
     });
-    return card('Parkir', h('div', { class: 'ce-stack' }, parking.root, save));
+    return card('Parkir', parking.root);
   }
 
   function progressView(order: OpenOrder, back: HTMLElement): HTMLElement {
@@ -190,8 +187,8 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
       h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.invoice_code), badge('Berjalan', 'warning', 'progress')),
       h('span', { class: 'ce-hint' }, order.partner_name + ' · ' + order.service_name),
       card('Progress', h('div', { class: 'ce-stack' }, steps, ...blocks)),
-      order.allow_parking ? parkingCard(order) : null,
-      card('Rincian', keyValues([['Ongkir Driver', rupiah(order.driver_fee)], ...(order.out_of_hours_charge > 0 ? [['Charge Luar Operasional', rupiah(order.out_of_hours_charge)] as const] : []), ...(order.allow_waiting ? [['Charge Tunggu', rupiah(order.waiting_charge)] as const] : []), ...(order.allow_parking ? [['Parkir', rupiah(order.parking_amount)] as const] : [])])),
+      parkingCard(order),
+      card('Rincian', keyValues([['Ongkir Driver', rupiah(order.driver_fee)], ...(order.out_of_hours_charge > 0 ? [['Charge Luar Operasional', rupiah(order.out_of_hours_charge)] as const] : []), ...(order.allow_waiting ? [['Charge Tunggu', rupiah(order.waiting_charge)] as const] : []), ['Parkir', order.parking_amount > 0 ? rupiah(order.parking_amount) : 'Tidak Ada'] as const])),
       action);
   }
 
