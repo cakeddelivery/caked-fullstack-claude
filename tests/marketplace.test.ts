@@ -283,6 +283,7 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     const guest = reusableGuest;
     const fromTugu = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: tuguBranchId, items: [{ product_id: tuguProduct.json().data.id as string, quantity: 1 }], destination_region: 'Lamongan Kota' });
     expect(fromTugu.statusCode, JSON.stringify(fromTugu.json())).toBe(200);
+    expect(fromTugu.json().data.basis.origin).toMatchObject({ region: 'Tugu Mantup', tariff_type: 'NO_LAMKOT' });
     // A NO LAMKOT origin must not fall back to the flat LAMKOT price of the destination (8.000).
     expect(fromTugu.json().data.delivery_fee).toBeGreaterThan(8000);
     expect(fromTugu.json().data.delivery_fee % 1000).toBe(0);
@@ -306,6 +307,7 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     }, idem());
     expect(order.statusCode).toBe(201);
     const [row] = await resources.db.select().from(orders).where(eq(orders.id, order.json().data.id as string));
+    expect((row!.pickupSnapshot as { goods_total?: unknown }).goods_total).toEqual({ weight_kg: 6, volumetric_kg: 8, longest_side_cm: 40, incomplete: false });
     expect((row!.pickupSnapshot as { goods_size?: unknown }).goods_size).toEqual([{ name: 'Kardus Besar', quantity: 2, length_cm: 40, width_cm: 30, height_cm: 20, weight_gram: 3000 }]);
   });
 
