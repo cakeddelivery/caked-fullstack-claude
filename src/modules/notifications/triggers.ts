@@ -95,6 +95,20 @@ export async function queueOutletPriceRise(store: Store, context: { tokenSecret:
   });
 }
 
+/** Ganti Outlet (Cak Ed, 1 Des 2026): after the driver's second outlet change the customer learns what a third change and a cancellation cost. */
+export async function queueOutletSecondChange(store: Store, context: { tokenSecret: string; baseUrl: string }, order: { id: string; orderCode: string; customerName: string; customerWhatsapp: string }, info: { outlet: string; changeFee: number; cancelFee: number }): Promise<void> {
+  if (!(await customerNotificationsOn(store))) return;
+  const url = await portalUrlFor(store, context, order.id);
+  if (!url) return;
+  const money = (value: number) => 'Rp' + value.toLocaleString('id-ID');
+  const body = await renderMessage(store, 'ORDER_OUTLET_SECOND_CHANGE', { nama: order.customerName, kode_order: order.orderCode, outlet: info.outlet, biaya_ganti: money(info.changeFee), biaya_batal: money(info.cancelFee), link: url, usaha: await businessName(store) });
+  await notify(store, { type: 'ORDER', id: order.id, phone: order.customerWhatsapp }, {
+    kind: 'ORDER_OUTLET_SECOND_CHANGE', dedupeKey: 'outlet-second:' + order.id, whatsappBody: body,
+    pushTitle: 'Outlet Diganti Dua Kali', pushBody: 'Pesanan ' + order.orderCode + ': ganti outlet ketiga dan seterusnya ' + money(info.changeFee) + ' per tempat; batal ' + money(info.cancelFee) + '. Ketuk untuk lihat invoice.', pushUrl: url,
+    entityType: 'order', entityId: order.id, ttlHours: 24,
+  });
+}
+
 /** Admin-portal address for deep links in admin messages (same host the admin signs in on; falls back to the main origin). */
 /** The address sent to admins for a top-up or claim: a page whose link preview shows the proof of transfer, then forwards to that submission (see app.ts, /keuangan/top-up/:id). */
 export function proofLink(kind: 'top-up' | 'klaim', id: string): string { return adminBase() + '/keuangan/' + kind + '/' + id; }

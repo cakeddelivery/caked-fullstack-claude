@@ -23,10 +23,10 @@ const templateLabel = (code: string): string => (MESSAGE_TEMPLATES as Record<str
 
 const fromTemplates: Entry[] = Object.keys(MESSAGE_TEMPLATES)
   // INVOICE_SHARE is the manual "Kirim via WhatsApp" button: it opens the sender's own WhatsApp and never uses the quota.
-  .filter((code) => code !== 'INVOICE_SHARE')
+  .filter((code) => code !== 'INVOICE_SHARE' && code !== 'DRIVER_OUTLET_CONTACT')
   .map((code): Entry => {
     const group: WhatsappGroup = code.startsWith(ADMIN_PREFIX) ? 'Admin Dan Owner'
-      : code === 'ORDER_ASSIGNED' || code === 'ORDER_OUTLET_PRICE_RISE' || code === 'SUPPORT_REPLY' ? 'Pelanggan'
+      : code === 'ORDER_ASSIGNED' || code === 'ORDER_OUTLET_PRICE_RISE' || code === 'ORDER_OUTLET_SECOND_CHANGE' || code === 'SUPPORT_REPLY' ? 'Pelanggan'
         : code.startsWith('DRIVER_INTERVIEW') || code === 'DRIVER_APPROVED' ? 'Pendaftar Driver' : 'Driver';
     return { kind: code, label: templateLabel(code), group, ...(code === 'DEPOSIT_APPROVED' || code === 'DEPOSIT_REJECTED' || code === 'CLAIM_PAID' || code === 'CLAIM_REJECTED' || code === 'REFUND_APPROVED' || code === 'REFUND_REJECTED' ? { keepOn: true as const } : {}) };
   });

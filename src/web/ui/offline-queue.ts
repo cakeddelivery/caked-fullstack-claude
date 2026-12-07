@@ -11,7 +11,7 @@ export type { QueuedKind } from './offline-logic.js';
  * a dead socket. Nothing here is the official record: the server write only happens once `flush()` succeeds, exactly like
  * an online submit, and the server still decides price, commission, balance and validity.
  */
-export type ResolveOutlet = { slot: 'pickup' | number; body: { name: string; address: string; region_name?: string } };
+export type ResolveOutlet = { slot: 'pickup' | number; body: { name: string; address: string; region_name?: string; service_code?: string } };
 export type QueuedAction = {
   id: string; kind: QueuedKind; method: 'POST' | 'PATCH'; path: string; body: unknown;
   idempotencyKey: string; ownerId?: string; label: string; queuedAt: number; status: 'pending' | 'conflict'; error?: string;
