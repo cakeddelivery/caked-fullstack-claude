@@ -15,7 +15,7 @@ import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
   areas, cancelReasons, customers, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
-  orderItems, outlets, products, ratings, regionBoundaries, serviceUnits, users,
+  orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -40,9 +40,10 @@ import { isSelfOrder } from '../rewards/service.js';
 import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAIR_THRESHOLD } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
 import { combineGoodsSizes, computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
-import { computeQuote, extraPlaceAmount, outletChangeCharge, OUTLET_CHANGE_FEE, OUTLET_CHANGE_FREE, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
+import { computeQuote, extraPlaceAmount, outletChangeCharge, OUTLET_CHANGE_FEE, OUTLET_CHANGE_FREE, rateInfo, type PricingRules, type QuoteInput, type QuotePart, type Rate, type RouteType } from '../pricing/quote.js';
 import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
+import { autoRoute, regionPoint } from './auto-route.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
 import { OUTLET_CHANGE_REASONS, type OutletSetInput, type PlaceChangeInput, type RoutePlanInput } from './contracts.js';
 import { orderFilterSql, type OrderFilter } from './list-filter.js';
@@ -283,15 +284,48 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    * region follows the NO LAMKOT rule that applies to Driver orders (computeQuote: the NO LAMKOT side is the basis, two NO LAMKOT sides add
    * up as Beda arah). The customer cannot judge a Rute, so Beda arah is the fixed Rute here.
    */
-  async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string, origin?: { region: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }) {
+  async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string, origin?: { region: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }, route: RouteType = 'BEDA_ARAH') {
     const context = await loadPricingContext(store, merchantAreaId, marketplaceServiceCode(merchantType));
     // The outlet's own flag decides when its region has a rate of that type; if only the other type is in the master, that one is used instead of silently pricing from the destination.
     const originInfo = origin ? rateInfo(context.rates, origin.region, origin.tariff_type) : null;
     const originHint = originInfo ? (originInfo.selected ? origin!.tariff_type : undefined) : undefined;
-    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, ...(originHint ? { origin_tariff_type: originHint } : {}) } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route, destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, ...(originHint ? { origin_tariff_type: originHint } : {}) } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
     return quote;
   }
   const branchOrigin = (branch: { regionName: string | null; tariffType: string | null }) => (branch.regionName && (branch.tariffType === 'LAMKOT' || branch.tariffType === 'NO_LAMKOT') ? { region: branch.regionName, tariff_type: branch.tariffType as 'LAMKOT' | 'NO_LAMKOT' } : undefined);
+
+  /**
+   * The Rute the system decides for a cart of several stores (autoRoute): positions are the branch's own coordinates, or a point inside its region's map
+   * shape; the titik nol is the area's geofence centre. A place without a position gets Beda arah, as does everything when the area has no titik nol.
+   */
+  async function cartRouting(store: Store, areaId: string, loaded: { branch: { latitude: string | null; longitude: string | null; regionName: string | null } }[], destinationRegion: string, rates: readonly Rate[]) {
+    const [fence] = await store.select({ lat: geofenceConfigs.latitude, lng: geofenceConfigs.longitude }).from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, areaId), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt)));
+    const origin: [number, number] | null = fence ? [Number(fence.lng), Number(fence.lat)] : null;
+    const regions = [...loaded.map((entry) => entry.branch.regionName), destinationRegion].filter((name): name is string => Boolean(name));
+    const shapes = regions.length ? await store.select({ key: regionBoundaries.regionKey, geometry: regionBoundaries.geometry }).from(regionBoundaries).where(and(eq(regionBoundaries.areaId, areaId), inArray(regionBoundaries.regionKey, regions.map(regionKey)), ne(regionBoundaries.status, 'REJECTED'), isNull(regionBoundaries.deletedAt))) : [];
+    const shapeOf = (region: string | null): [number, number] | null => { const found = region ? shapes.find((row) => row.key === regionKey(region)) : undefined; return found ? regionPoint(found.geometry) : null; };
+    const points: Record<string, [number, number] | null> = { P0: null, D0: shapeOf(destinationRegion) };
+    const names: Record<string, string | null> = { P0: loaded[0]!.branch.regionName, D0: destinationRegion };
+    loaded.forEach((entry, index) => {
+      const key = index === 0 ? 'P0' : 'X' + index;
+      names[key] = entry.branch.regionName;
+      points[key] = entry.branch.latitude && entry.branch.longitude ? [Number(entry.branch.longitude), Number(entry.branch.latitude)] : shapeOf(entry.branch.regionName);
+    });
+    const order = ['P0', ...loaded.slice(1).map((_entry, index) => 'X' + (index + 1)), 'D0'];
+    const isNoLamkot = (key: string): boolean => { const name = names[key]; if (!name) return false; try { return rateInfo(rates, name, undefined).isNoLamkot; } catch { return false; } };
+    const tariffOf = (key: string): number => { try { return rateInfo(rates, names[key]!, undefined).noLamkot?.amount ?? 0; } catch { return 0; } };
+    // Order LAMKOT dengan tempat NO LAMKOT: the highest NO LAMKOT place is the ongkir utama, the others are measured against it.
+    const mixed = !isNoLamkot('P0') && order.slice(1).some((key) => key !== 'D0' && isNoLamkot(key));
+    const baseKey = mixed ? order.slice(1).filter(isNoLamkot).sort((left, right) => tariffOf(right) - tariffOf(left))[0] ?? null : null;
+    const routeAt = (key: string): RouteType => {
+      const index = order.indexOf(key);
+      const against = baseKey && key !== baseKey ? baseKey : [...order.slice(0, index)].reverse().find(isNoLamkot);
+      return against ? autoRoute(origin, points[against] ?? null, points[key] ?? null) : 'BEDA_ARAH';
+    };
+    // The route of the main order: the first store against the destination when both are NO LAMKOT.
+    const mainRoute = (baseRegion: string | null): RouteType => (baseRegion || !isNoLamkot('P0') || !isNoLamkot('D0') ? 'BEDA_ARAH' : autoRoute(origin, points['P0'] ?? null, points['D0'] ?? null));
+    return { routeAt, mainRoute };
+  }
 
   /**
    * Keranjang multi toko (Cak Ed, 7 Des 2026). The first store is the titik nol and carries the ongkir utama; every other store is a Tambah Tempat priced
@@ -310,10 +344,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (loaded.some((entry) => entry.merchant.areaId !== first.merchant.areaId)) throw new AppError(422, 'CART_AREA_MISMATCH', 'Toko di keranjang harus berada di area layanan yang sama.');
     const context = await loadPricingContext(store, first.merchant.areaId, marketplaceServiceCode(first.merchant.merchantType));
     const placesOn = Boolean(context.rules.charges.EXTRA_STOP?.active);
+    // Rute (Cak Ed, 7 Des 2026): decided by the system like on Driver orders, from the titik nol of the area and the places' positions (autoRoute).
+    const routing = loaded.length > 1 ? await cartRouting(store, first.merchant.areaId, loaded, destinationRegion, context.rates) : null;
     const places = loaded.length > 1
-      ? await placesPricing(store, { service_code: context.rules.service.code, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 0, stops: [{ region: first.branch.regionName, extra: false }, ...loaded.slice(1).map((entry) => ({ region: entry.branch.regionName, extra: true })), { region: destinationRegion, extra: false }], quantities: [], rates: context.rates, rules: context.rules })
+      ? await placesPricing(store, { service_code: context.rules.service.code, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', routeAt: routing!.routeAt, order_count: 0, stops: [{ region: first.branch.regionName, extra: false }, ...loaded.slice(1).map((entry) => ({ region: entry.branch.regionName, extra: true })), { region: destinationRegion, extra: false }], quantities: [], rates: context.rates, rules: context.rules })
       : null;
-    const mainQuote = await marketplaceComputeQuote(store, first.merchant.areaId, first.merchant.merchantType, places?.base_region ?? destinationRegion, branchOrigin(first.branch));
+    const mainQuote = await marketplaceComputeQuote(store, first.merchant.areaId, first.merchant.merchantType, places?.base_region ?? destinationRegion, branchOrigin(first.branch), routing ? routing.mainRoute(places?.base_region ?? null) : 'BEDA_ARAH');
     const destinationPlace = placesOn ? places?.main_stop_amount ?? 0 : 0;
     const entries = [];
     for (const [index, entry] of loaded.entries()) {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { orders, setupCharges } from '../src/db/schema.js';
+import { geofenceConfigs, merchantBranches, orders, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
 
@@ -29,11 +29,15 @@ describe.skipIf(!databaseUrl)('Marketplace: keranjang multi toko (Cak Ed, 7 Des 
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 7000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3027));
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Admin Keranjang');
-    for (const [index, type] of (['FOOD', 'FOOD', 'SHOP'] as const).entries()) {
+    await resources.db.insert(setupCharges).values([
+      { areaId, regionName: 'Babat Uji', regionKey: regionKey('Babat Uji'), tariffType: 'NO_LAMKOT', amount: 20000 },
+      { areaId, regionName: 'Sukodadi Uji', regionKey: regionKey('Sukodadi Uji'), tariffType: 'NO_LAMKOT', amount: 12000 },
+    ]);
+    for (const [index, type] of (['FOOD', 'FOOD', 'SHOP', 'FOOD', 'FOOD'] as const).entries()) {
       const owner = await createActor(resources.db, 'MERCHANT', 'Pemilik Keranjang ' + index);
       await call('POST', '/merchant/profile', owner.token, { name: 'Toko Keranjang ' + index + ' ' + Date.now(), merchant_type: type, area_id: areaId, address: 'Jl. Keranjang No. ' + index });
       const branchId = (await call('GET', '/merchant/branches', owner.token)).json().data[0].id as string;
-      await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+      await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', ops.token, { region_name: ['Lamongan Kota', 'Lamongan Kota', 'Lamongan Kota', 'Babat Uji', 'Sukodadi Uji'][index], tariff_type: index < 3 ? 'LAMKOT' : 'NO_LAMKOT' });
       const productId = (await call('POST', '/merchant/products', owner.token, { branch_id: branchId, name: 'Produk ' + index, price: 10000 * (index + 1) })).json().data.id as string;
       stores.push({ branchId, productId, token: owner.token });
     }
@@ -93,5 +97,31 @@ describe.skipIf(!databaseUrl)('Marketplace: keranjang multi toko (Cak Ed, 7 Des 
     expect(checkout.statusCode).toBe(201);
     const [row] = await resources.db.select().from(orders).where(eq(orders.id, checkout.json().data.id));
     expect(row).toMatchObject({ checkoutGroupId: null, checkoutSeq: null, deliveryFeeAmount: 7000 });
+  });
+
+  it('prices NO LAMKOT stores by the Rute the system decides (Beda arah when the map has no positions) and checks out the same amount it quoted', async () => {
+    const mixed = [stores[0]!, stores[3]!, stores[4]!].map((store) => ({ merchant_branch_id: store.branchId, items: [{ product_id: store.productId, quantity: 1 }] }));
+    const quote = await call('POST', '/marketplace/cart-quote', null, { stores: mixed, destination_region: 'Lamongan Kota' });
+    expect(quote.statusCode).toBe(200);
+    const data = quote.json().data;
+    expect(data.delivery_fee).toBeGreaterThan(7000);
+    expect(JSON.stringify(data.ongkir)).not.toMatch(/%|×/);
+
+    const guest = await guestToken();
+    const checkout = await call('POST', '/customer/cart-orders', guest, { stores: mixed, destination: { address: 'Perumahan Melati Blok B2', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD' }, idem());
+    expect(checkout.statusCode).toBe(201);
+    expect(checkout.json().data.group.total_amount).toBe(data.total_amount);
+    expect(checkout.json().data.group.delivery_fee).toBe(data.delivery_fee);
+  });
+
+  it('prices a place that lies on the way to another as Sejalan once the system knows the positions', async () => {
+    const mixed = [stores[0]!, stores[3]!, stores[4]!].map((store) => ({ merchant_branch_id: store.branchId, items: [{ product_id: store.productId, quantity: 1 }] }));
+    const before = (await call('POST', '/marketplace/cart-quote', null, { stores: mixed, destination_region: 'Lamongan Kota' })).json().data;
+    // Titik nol, then Sukodadi 11 km and Babat 22 km further east on the same line.
+    await resources.db.insert(geofenceConfigs).values({ areaId, name: 'Titik Nol Uji', latitude: '-7.120000', longitude: '112.330000', radiusM: 5000 });
+    await resources.db.update(merchantBranches).set({ latitude: '-7.120000', longitude: '112.530000' }).where(eq(merchantBranches.id, stores[3]!.branchId));
+    await resources.db.update(merchantBranches).set({ latitude: '-7.120000', longitude: '112.430000' }).where(eq(merchantBranches.id, stores[4]!.branchId));
+    const after = (await call('POST', '/marketplace/cart-quote', null, { stores: mixed, destination_region: 'Lamongan Kota' })).json().data;
+    expect(after.delivery_fee).toBeLessThan(before.delivery_fee);
   });
 });
