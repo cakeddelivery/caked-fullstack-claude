@@ -29,6 +29,7 @@ export const applicationSchema = z
     bank_account_number: z.string().trim().regex(/^\d{5,30}$/).optional(),
     platform_experience: z.enum(['YES', 'NO']),
     platform_name: text(120, 2).optional(),
+    area_code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,12}$/).optional(),
     selfie_photo: photo,
     sim_photo: photo,
     stnk_photo: photo,
