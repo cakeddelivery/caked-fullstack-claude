@@ -23,10 +23,10 @@ jobs:
     runs-on: [self-hosted, linux, caked]
     timeout-minutes: 20
     steps:
-      - name: Cek ruang disk (harus sisa >= 15%)
+      - name: Cek ruang disk (harus sisa >= 10%)
         run: |
           used=$(df --output=pcent / | tail -1 | tr -dc 0-9); echo "disk terpakai ${used}%"
-          [ "$used" -le 85 ] || { echo "Disk terlalu penuh, dibatalkan"; exit 1; }
+          [ "$used" -le 90 ] || { echo "Disk terlalu penuh, dibatalkan"; exit 1; }
       - uses: actions/checkout@v4
         with:
           sparse-checkout: scripts/ongkir-osrm
