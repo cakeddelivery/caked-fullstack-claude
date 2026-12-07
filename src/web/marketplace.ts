@@ -24,7 +24,7 @@ type OptionGroup = { id: string; name: string; selection_type: 'SINGLE' | 'MULTI
 type Product = { id: string; name: string; category: string | null; price: number; description: string | null; option_groups: OptionGroup[]; photo_urls: string[]; variants: Variants | null; from_price: number | null };
 type CartLine = { product: Product; quantity: number; chosenChoices: OptionChoice[]; unitPrice: number; sku: { key: string; label: string } | null };
 type QuoteLine = { kind: string; label: string; amount: number };
-type Quote = { delivery_fee: number; product_subtotal: number; promo_discount: number; promo_name: string | null; total_amount: number; lines: QuoteLine[] };
+type Quote = { basis?: { origin: { region: string; tariff_type: string } | null; destination: { region: string; tariff_type: string } | null }; delivery_fee: number; product_subtotal: number; promo_discount: number; promo_name: string | null; total_amount: number; lines: QuoteLine[] };
 type Banner = { id: string; image_url: string; merchant: Merchant };
 
 const root = document.getElementById('app');
@@ -834,7 +834,7 @@ async function showCheckout(): Promise<void> {
         ['Subtotal Produk', rupiah(data.product_subtotal)], ['Ongkos Kirim', rupiah(data.delivery_fee)],
         ...(data.promo_discount > 0 ? [['Diskon' + (data.promo_name ? ' (' + data.promo_name + ')' : ''), '− ' + rupiah(data.promo_discount)] as const] : []),
         ['Total', rupiah(data.total_amount)],
-      ]));
+      ]), data.basis ? h('small', { class: 'ce-hint' }, 'Ongkir Dari ' + (data.basis.origin ? data.basis.origin.region + ' (' + (data.basis.origin.tariff_type === 'NO_LAMKOT' ? 'NO LAMKOT' : 'LAMKOT') + ')' : 'Outlet') + ' Ke ' + (data.basis.destination?.region ?? region.value()) + '.') : null);
       submitLabel.textContent = 'Buat Pesanan · ' + rupiah(data.total_amount);
     } catch (error) { quoted = false; mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
   }

@@ -283,6 +283,7 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     const guest = reusableGuest;
     const fromTugu = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: tuguBranchId, items: [{ product_id: tuguProduct.json().data.id as string, quantity: 1 }], destination_region: 'Lamongan Kota' });
     expect(fromTugu.statusCode, JSON.stringify(fromTugu.json())).toBe(200);
+    expect(fromTugu.json().data.basis.origin).toMatchObject({ region: 'Tugu Mantup', tariff_type: 'NO_LAMKOT' });
     // A NO LAMKOT origin must not fall back to the flat LAMKOT price of the destination (8.000).
     expect(fromTugu.json().data.delivery_fee).toBeGreaterThan(8000);
     expect(fromTugu.json().data.delivery_fee % 1000).toBe(0);

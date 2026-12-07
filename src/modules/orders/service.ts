@@ -1187,7 +1187,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const best = await findBestPromo(db, branch.id, productLines, quote.deliveryFee);
       const promoDiscount = best?.discount ?? 0;
       const lines = [...quote.lines, ...productLines, ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(best!.promo), amount: promoDiscount }] : [])];
-      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, promo_discount: promoDiscount, promo_name: best?.promo.name ?? null, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount, lines };
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, promo_discount: promoDiscount, promo_name: best?.promo.name ?? null, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount, lines,
+        // The regions the ongkir was priced from, so the customer and Admin can see that the outlet's region is the origin.
+        basis: { origin: (quote.snapshot.rates as { origin?: { region: string; tariff_type: string } | null }).origin ?? null, destination: (quote.snapshot.rates as { destination?: { region: string; tariff_type: string } | null }).destination ?? null } };
     },
 
     /** Drivers ON BID the customer can pick for this order, free ones first; a driver still on the road comes with the minutes to wait. Public like the quote: it needs no identity and shows only nicknames. */
