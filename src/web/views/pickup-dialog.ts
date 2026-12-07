@@ -31,8 +31,8 @@ export type PickupOrder = {
   item_count?: number;
 };
 
-/** Panjang, Lebar and Tinggi in Validasi Barang are asked only for the Dus Karton satuan (Cak Ed, 23 Nov 2026). */
-const isDusKarton = (unit: string): boolean => /dus\s*karton/i.test(unit);
+/** Panjang, Lebar and Tinggi in Validasi Barang are asked only for the Dus Karton and Besi/Pipa/Kayu satuan (Cak Ed, 23 Nov and 1 Des 2026). */
+const needsDimensions = (unit: string): boolean => /dus\s*karton|besi|pipa|kayu/i.test(unit);
 /** Satuan "Hewan" on Ed Send asks which pet it is (Cak Ed, 29 Nov 2026). The choice is kept as the start of the item description. */
 const PET_OPTIONS = ['Ayam', 'Kucing', 'Kelinci', 'Kura-kura', 'Ular', 'Bunglon'];
 const isHewan = (unit: string): boolean => unit.trim().toLowerCase() === 'hewan';
@@ -132,7 +132,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   let check: ItemCheck | null = null;
   const checkSummary = h('small', { class: 'ce-hint' }, 'Belum Divalidasi.');
   const checkButton = button('Validasi Barang', { variant: 'secondary', icon: 'camera', full: true, onClick: () => {
-    openItemCheckDialog({ tiers: options.tiers, initial: check, hideDimensions: !isDusKarton(isSend ? unitField.value() : rows[0]?.unit.value ?? ''), onSaved: (saved) => {
+    openItemCheckDialog({ tiers: options.tiers, initial: check, hideDimensions: !needsDimensions(isSend ? unitField.value() : rows[0]?.unit.value ?? ''), ongkir: order.lines.filter((line) => line.kind === 'DELIVERY_FEE').reduce((sum, line) => sum + line.amount, 0), onSaved: (saved) => {
       check = saved;
       checkSummary.textContent = 'Tervalidasi: ' + saved.size_class.toLowerCase() + ' · ' + saved.length_cm + '×' + saved.width_cm + '×' + saved.height_cm + ' cm · ' + saved.weight_kg + ' kg';
       // Gemini's suggestion, shown for comparison only. The measured size above is what gets charged.

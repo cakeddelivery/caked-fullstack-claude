@@ -2601,3 +2601,5 @@ html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(
 .ce-queue-group-title { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--text-small); font-weight: 800; }
 .ce-queue-group.is-gacor .ce-queue-group-title { color: #8a5a00; }
 .ce-queue-group-empty { margin: 0; font-size: var(--text-small); }
+
+.ce-mp2-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }

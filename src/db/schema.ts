@@ -513,12 +513,15 @@ export const itemSizeTiers = pgTable('item_size_tiers', {
   minValue: numeric('min_value', { precision: 8, scale: 2 }).notNull(),
   maxValue: numeric('max_value', { precision: 8, scale: 2 }).notNull(),
   amount: integer('amount').notNull(),
+  /** Percent of the ongkir; the tier charges the larger of `amount` and this share (rounded up to Rp1.000). 0 = fixed amount only (Cak Ed, 1 Des 2026). */
+  ratioPercent: numeric('ratio_percent', { precision: 5, scale: 2 }).notNull().default('0'),
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
 }, (t) => [
   index('item_size_tiers_kind_index').on(t.kind, t.status),
   check('item_size_tiers_kind_valid', sql`${t.kind} in ('DIMENSION', 'WEIGHT', 'SIDE')`),
   check('item_size_tiers_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('item_size_tiers_ratio_valid', sql`${t.ratioPercent} between 0 and 100`),
   check('item_size_tiers_range_valid', sql`${t.minValue} >= 0 and ${t.maxValue} > ${t.minValue} and ${t.amount} >= 0`),
 ]);
 
@@ -1530,6 +1533,8 @@ export const orderItemChecks = pgTable('order_item_checks', {
   dimensionCharge: integer('dimension_charge').notNull(),
   weightCharge: integer('weight_charge').notNull(),
   chargeAmount: integer('charge_amount').notNull(),
+  /** The share of the ongkir this check may also charge (largest ratio of the tiers it fell in); the final charge is max(chargeAmount, ratio x ongkir). */
+  ratioPercent: numeric('ratio_percent', { precision: 5, scale: 2 }).notNull().default('0'),
   /** Ed Send with several recipients: the Validasi Barang of recipient N (0 is the first recipient). */
   recipientIndex: integer('recipient_index').notNull().default(0),
   createdAt: time('created_at').notNull().defaultNow(),
