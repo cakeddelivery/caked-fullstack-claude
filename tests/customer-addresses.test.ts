@@ -41,4 +41,15 @@ describe.skipIf(!databaseUrl)('Customer saved addresses: three slots per custome
     expect((await call('PUT', '/customer/addresses/4', token, body)).statusCode).toBe(400);
     expect((await call('PUT', '/customer/addresses/1', token, { ...body, label: 'GUDANG' })).statusCode).toBe(400);
   });
+
+  it('keeps the map point of an address and returns it; a save without a point clears it; half a point is rejected', async () => {
+    const token = await guest();
+    const body = { label: 'RUMAH', address: 'Jl. Sunan Giri No. 3', region_name: 'Tumenggungan' };
+    expect((await call('PUT', '/customer/addresses/1', token, { ...body, latitude: -7.1194, longitude: 112.4094 })).statusCode).toBe(200);
+    expect((await call('GET', '/customer/addresses', token)).json().data[0]).toMatchObject({ slot: 1, latitude: -7.1194, longitude: 112.4094 });
+    expect((await call('PUT', '/customer/addresses/1', token, { ...body, latitude: -7.1194 })).statusCode).toBe(400);
+    expect((await call('PUT', '/customer/addresses/1', token, { ...body, latitude: 95, longitude: 112.4 })).statusCode).toBe(400);
+    expect((await call('PUT', '/customer/addresses/1', token, body)).statusCode).toBe(200);
+    expect((await call('GET', '/customer/addresses', token)).json().data[0]).toMatchObject({ latitude: null, longitude: null });
+  });
 });

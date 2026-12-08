@@ -558,7 +558,8 @@ function openProductSheet(product: Product, onAdded: () => void): void {
 
 // ---- Saved addresses: up to three slots per customer (Rumah, Kantor, Sekolah, Lainnya) ----------------------------
 
-type SavedAddress = { slot: number; label: string; address: string; region_name: string };
+type SavedAddress = { slot: number; label: string; address: string; region_name: string; latitude: number | null; longitude: number | null };
+const SEARCH_HINT = 'Ketik Nama Tempat Atau Alamat Di Atas Lalu Pilih Dari Daftar: Pin Di Peta Pindah Otomatis, Dan Bisa Digeser.';
 const ADDRESS_LABELS = [['RUMAH', 'Rumah'], ['KANTOR', 'Kantor'], ['SEKOLAH', 'Sekolah'], ['LAINNYA', 'Lainnya']] as const;
 const addressLabelText = (value: string): string => ADDRESS_LABELS.find(([code]) => code === value)?.[1] ?? value;
 
@@ -575,10 +576,11 @@ function loadSavedAddresses(force = false): Promise<SavedAddress[]> {
  * see the fields. */
 function addressPicker(options: { label: string; address: Field; region: Field; manualFirst?: boolean }): HTMLElement {
   const { address, region } = options;
+  const locator = regionLocator(region, { address, mineHint: SEARCH_HINT });
   const chips = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': options.label, hidden: true });
   const head = h('div', { class: 'ce-row-between', hidden: true }, h('strong', { class: 'ce-mp-picker-label' }, options.label), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showProfil(); } }, 'Kelola'));
   const summary = h('div', { class: 'ce-mp-conf', role: 'status', hidden: true });
-  const fields = h('div', { class: 'ce-stack' }, address.root, regionLocator(region).root);
+  const fields = h('div', { class: 'ce-stack' }, address.root, locator.root);
   let rows: SavedAddress[] = [];
   let current = -1; // -1 = the customer types the address
   const fire = (): void => { address.input.dispatchEvent(new Event('input', { bubbles: true })); region.input.dispatchEvent(new Event('change', { bubbles: true })); };
@@ -588,12 +590,15 @@ function addressPicker(options: { label: string; address: Field; region: Field; 
     const wasSaved = current >= 0;
     current = index;
     const row = rows[index];
+    const hasPoint = Boolean(row && row.latitude !== null && row.longitude !== null);
     if (row) {
       address.input.value = row.address; region.input.value = row.region_name; fire();
-      mount(summary, icon('check', { size: 16 }), h('div', null, h('strong', null, row.address), h('small', null, addressLabelText(row.label) + ' · Wilayah ' + row.region_name)));
-    } else if (wasSaved) { address.input.value = ''; region.input.value = ''; fire(); }
+      // Saved addresses always bring their map point; an old one without a point asks for it right here.
+      if (hasPoint) locator.setPoint({ latitude: row.latitude!, longitude: row.longitude! }, false); else locator.clear();
+      mount(summary, icon('check', { size: 16 }), h('div', null, h('strong', null, row.address), h('small', null, addressLabelText(row.label) + ' · Wilayah ' + row.region_name + (hasPoint ? '' : ' · Titik Di Peta Belum Ada'))));
+    } else { locator.clear(); if (wasSaved) { address.input.value = ''; region.input.value = ''; fire(); } }
     summary.hidden = !row;
-    fields.hidden = Boolean(row);
+    fields.hidden = Boolean(row) && hasPoint;
     draw();
   };
   void loadSavedAddresses().then((found) => {
@@ -609,6 +614,7 @@ function openAddressDialog(slot: number, current: SavedAddress | undefined, onDo
   const label = field({ name: 'label', label: 'Label Alamat', required: true, buttons: true, options: ADDRESS_LABELS.map(([value, text]) => ({ value, label: text })) });
   const address = addressSuggestions(field({ name: 'address', label: 'Alamat Lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }));
   const region = field({ name: 'region', label: 'Wilayah', required: true, maxlength: 120, placeholder: 'Ketik Nama Wilayah…', capitalize: true });
+  const locator = regionLocator(region, { address, mineHint: SEARCH_HINT });
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(region, () => regionOptions);
   attachRegionSuggestion(address, region, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
@@ -616,17 +622,20 @@ function openAddressDialog(slot: number, current: SavedAddress | undefined, onDo
   if (current) {
     label.input.value = current.label; address.input.value = current.address; region.input.value = current.region_name;
     label.input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (current.latitude !== null && current.longitude !== null) locator.setPoint({ latitude: current.latitude, longitude: current.longitude }, false);
   }
   const save = button('Simpan Alamat', { variant: 'primary', icon: 'check', full: true });
   const remove = current ? button('Hapus Alamat', { variant: 'ghost', full: true }) : null;
-  const dialog = openDialog({ title: 'Alamat ' + slot, variant: 'sheet', body: [label.root, address.root, region.root], footer: h('div', { class: 'ce-stack ce-mp-dialog-actions' }, save, remove) });
+  const dialog = openDialog({ title: 'Alamat ' + slot, variant: 'sheet', body: [label.root, address.root, locator.root], footer: h('div', { class: 'ce-stack ce-mp-dialog-actions' }, save, remove) });
   save.addEventListener('click', () => {
     const parts = [label, address, region];
     for (const part of parts) part.setError(null);
     const missing = parts.filter((part) => part.value() === '');
     if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); missing[0]!.input.focus(); return; }
+    const at = locator.point();
+    if (!at) { address.setError('Pilih Tempat Dari Daftar, Lokasi Saya, Atau Geser Pin Di Peta Agar Titik Alamat Tersimpan.'); address.input.focus(); return; }
     void withBusy(save, async () => {
-      await put('customer/addresses/' + slot, { label: label.value(), address: address.value(), region_name: region.value() });
+      await put('customer/addresses/' + slot, { label: label.value(), address: address.value(), region_name: region.value(), latitude: at.latitude, longitude: at.longitude });
       toast('Alamat Disimpan.', 'success');
       dialog.close();
       onDone();
@@ -650,7 +659,7 @@ function addressCard(): HTMLElement {
     mount(list, [1, 2, 3].map((slot) => {
       const row = rows.find((item) => item.slot === slot);
       return h('div', { class: 'ce-mp-slot' },
-        h('div', { class: 'ce-mp-slot-text' }, h('strong', null, row ? addressLabelText(row.label) : 'Alamat ' + slot), h('small', null, row ? row.address + ' · ' + row.region_name : 'Belum Diisi')),
+        h('div', { class: 'ce-mp-slot-text' }, h('strong', null, row ? addressLabelText(row.label) : 'Alamat ' + slot), h('small', null, row ? row.address + ' · ' + row.region_name + (row.latitude === null ? ' · Titik Di Peta Belum Ada, Ketuk Ubah' : '') : 'Belum Diisi')),
         button(row ? 'Ubah' : 'Isi', { size: 'sm', onClick: () => { openAddressDialog(slot, row, () => { void draw(); }); } }));
     }));
   };
@@ -923,6 +932,12 @@ const SERVICE_ORDER = {
   CAR: { code: 'ED_CAR', label: 'Ed Car', intro: 'Booking Mobil, Bisa Dijadwalkan.' },
 } as const;
 
+/** The map point behind an address (searched place, saved address or pin), as order coordinates; nothing when there is none. */
+function pointOf(region: Field): { latitude?: number; longitude?: number } {
+  const at = regionLocator(region).point();
+  return at ? { latitude: Number(at.latitude.toFixed(6)), longitude: Number(at.longitude.toFixed(6)) } : {};
+}
+
 async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void> {
   const service = SERVICE_ORDER[kind];
   await restoreSession(); // a returning Customer has no token yet on a fresh page load; without this the form would ask for name and number again
@@ -977,8 +992,8 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
       } }, text)));
       mount(routeHost, roleSwitch, role === 'sender'
         ? [section('Barang Diambil Di', addressPicker({ label: 'Alamat Saya (Pengirim)', address: pickupAddress, region: pickupRegion })),
-          section('Dikirim Ke Penerima', destAddress.root, regionLocator(region).root, recipientName.root, recipientPhone.root)]
-        : [section('Barang Diambil Di', pickupAddress.root, regionLocator(pickupRegion).root, senderName.root, senderPhone.root),
+          section('Dikirim Ke Penerima', destAddress.root, regionLocator(region, { address: destAddress, mineHint: SEARCH_HINT }).root, recipientName.root, recipientPhone.root)]
+        : [section('Barang Diambil Di', pickupAddress.root, regionLocator(pickupRegion, { address: pickupAddress, mineHint: SEARCH_HINT }).root, senderName.root, senderPhone.root),
           section('Dikirim Ke Alamat Saya', addressPicker({ label: 'Alamat Saya (Penerima)', address: destAddress, region }))]);
       return;
     }
@@ -1007,8 +1022,8 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
       if (needsIdentity) await ensureCustomerSession(name, phone);
       const { data } = await post<{ order_code: string; total_amount: number; delivery_fee: number; portal_url: string; scheduled_pickup_at: string | null }>('customer/service-orders', {
         service_code: service.code,
-        pickup: { address: pickupAddress.value(), region_name: pickupRegion.value(), ...(kind === 'SEND' && role === 'receiver' && (senderName.value() || senderPhone.value()) ? { notes: ('Pengirim: ' + senderName.value() + ' ' + senderPhone.value()).trim().slice(0, 300) } : {}) },
-        destination: { address: destAddress.value(), region_name: region.value() },
+        pickup: { address: pickupAddress.value(), region_name: pickupRegion.value(), ...pointOf(pickupRegion), ...(kind === 'SEND' && role === 'receiver' && (senderName.value() || senderPhone.value()) ? { notes: ('Pengirim: ' + senderName.value() + ' ' + senderPhone.value()).trim().slice(0, 300) } : {}) },
+        destination: { address: destAddress.value(), region_name: region.value(), ...pointOf(region) },
         ...(kind === 'SEND' ? { ...(role === 'sender' && recipientName.value() ? { recipient: { name: recipientName.value(), whatsapp: recipientPhone.value() } } : {}), item_description: itemDescription.value() } : {}),
         ...(kind === 'CAR' ? { passenger_count: Number(passengers.value()) || undefined, ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
         ...(notes.value() ? { notes: notes.value() } : {}),

@@ -262,8 +262,8 @@ const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 3_600_000;
 export const serviceOrderSchema = z.object({
   service_code: z.enum(CUSTOMER_SERVICE_CODES),
   customer_name: text(120).optional(), customer_whatsapp: phone.optional(),
-  pickup: z.object({ address: text(500, 5), region_name: text(120, 2).optional(), notes: text(300).optional() }).strict(),
-  destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
+  pickup: z.object({ address: text(500, 5), region_name: text(120, 2).optional(), notes: text(300).optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional() }).strict(),
+  destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional() }).strict(),
   recipient: z.object({ name: text(120, 2), whatsapp: phone }).strict().optional(),
   item_description: text(1000, 3).optional(),
   passenger_count: z.number().int().min(1).max(6).optional(),
