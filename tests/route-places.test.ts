@@ -36,11 +36,14 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
   const square = (lng: number, lat: number) => ({ type: 'Polygon' as const, coordinates: [[[lng, lat], [lng + 0.02, lat], [lng + 0.02, lat + 0.02], [lng, lat + 0.02], [lng, lat]]] });
   // OSRM stand-in: road distance = straight-line distance, so the simpang equals the geometric offset.
   const metres = (a: [number, number], b: [number, number]): number => Math.hypot((a[0] - b[0]) * 111_195 * Math.cos(-7.1 * Math.PI / 180), (a[1] - b[1]) * 111_195);
+  const seen: string[] = [];
   const fetcher = (async (url: string | URL | Request) => {
     const text = String(url);
     const points = text.split('/driving/')[1]!.split('?')[0]!.split(';').map((pair) => pair.split(',').map(Number) as [number, number]);
     if (text.includes('/table/')) return new Response(JSON.stringify({ code: 'Ok', distances: points.map((a) => points.map((b) => metres(a, b))), sources: points.map(() => ({ distance: 3 })) }), { status: 200 });
-    return new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: metres(points[0]!, points[1]!), duration: 600, geometry: { coordinates: points } }] }), { status: 200 });
+    seen.push(text);
+    const legs = points.slice(1).map((point, index) => ({ distance: metres(points[index]!, point), duration: 600 }));
+    return new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: legs.reduce((sum, leg) => sum + leg.distance, 0), duration: 600 * legs.length, legs, geometry: { coordinates: points } }] }), { status: 200 });
   }) as unknown as typeof fetch;
   const REGIONS: [string, number, number, 'LAMKOT' | 'NO_LAMKOT', number][] = [
     ['Kota Plc Uji', 112.90, -7.10, 'LAMKOT', 7000],
@@ -87,6 +90,17 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
     expect(data.extra_stops).toBe(3);
     expect(data.extra_stop_amount).toBe(data.places.filter((row: { final_destination: boolean }) => !row.final_destination).reduce((sum: number, row: { amount: number }) => sum + row.amount, 0));
     expect(data.geometry).not.toBeNull();
+    // Jalur digambar lewat semua tempat: titik nol, tempat-tempat menurut urutan di jalan, lalu C.
+    expect(data.waypoints.length).toBe(5);
+    expect(data.waypoints[0].key).toBe('P0');
+    expect(data.waypoints[4].key).toBe(data.final_destination.key);
+    expect(data.legs).toHaveLength(4);
+    // Layanan motor menghindari tol (exclude=motorway) dan memakai server motor; ED_CAR tidak mengecualikan apa pun.
+    expect(data.avoid).toBe('motorway');
+    expect(data.exclude_applied).toBe(true);
+    expect(seen.some((url) => url.includes('/route/v1/') && url.includes('exclude=motorway'))).toBe(true);
+    const car = await call('/admin/route-places/analyze', { service_code: 'ED_CAR', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc' }] });
+    expect(car.json().data.avoid).toBeNull();
   });
   it('koreksi HRD menggantikan saran Rute dan mengubah nominal', async () => {
     const body = (route?: string) => ({ service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc', ...(route ? { route } : {}) }] });

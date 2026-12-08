@@ -10,7 +10,7 @@ import { locate } from '../regionmap/service.js';
 import { loadPricingContext } from './context.js';
 import { ceilToThousand, rateInfo, routePairAmount, type PricingRules, type Rate, type RouteType, type TariffType } from './quote.js';
 import { detectMany, osrmUrlFor, resolvePoint, type DetectPoint, type RouteDetection } from './route-detect.js';
-import { fetchRouteLeg, loadRouteFareConfig } from './route-fare.js';
+import { excludeFor, fetchRoutePath, loadRouteFareConfig, type RoutePath } from './route-fare.js';
 
 /**
  * Aturan baku banyak tempat (Cak Ed, 8 Des 2026). The tujuan with the highest NO LAMKOT ongkir is always the final destination (C), however
@@ -107,7 +107,7 @@ export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, au
     const detections = new Map<string, RouteDetection>();
     const vias = places.filter((item) => base && item.key !== base.key && item.tariff !== null && base.tariff !== null);
     if (base && origin.point && base.point && vias.length > 0 && vias.every((item) => item.point)) {
-      const found = await detectMany({ origin: origin.point, to: base.point, vias: vias.map((item) => item.point!), osrmUrl: osrmUrlFor(config, input.service_code) }, fetcher);
+      const found = await detectMany({ origin: origin.point, to: base.point, vias: vias.map((item) => item.point!), osrmUrl: osrmUrlFor(config, input.service_code), exclude: excludeFor(input.service_code) }, fetcher);
       vias.forEach((item, index) => { const detection = found[index]; if (detection) detections.set(item.key, detection); });
     }
     const rows = priceExtras({ places, base, detections, rules: context.rules });
@@ -117,8 +117,19 @@ export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, au
     const quoteExtras = extraRows;
     let geometry: [number, number][] | null = null;
     let leg: { distance_km: number; duration_minutes: number } | null = null;
+    let waypoints: { key: string; label: string; region: string }[] = [];
+    let legs: { from: string; to: string; distance_km: number; duration_minutes: number }[] = [];
+    let excludeApplied: boolean | null = null;
     if (origin.point && base?.point) {
-      try { const found = await fetchRouteLeg(osrmUrlFor(config, input.service_code), origin.point, base.point, fetcher); geometry = found.geometry; leg = { distance_km: found.distance_km, duration_minutes: found.duration_minutes }; } catch { geometry = null; }
+      // The road is drawn in visiting order: titik nol, the other places by how far along the road they lie, then C.
+      const order = vias.filter((item) => item.point).sort((a, b) => (detections.get(a.key)?.distance_km.origin_via ?? 0) - (detections.get(b.key)?.distance_km.origin_via ?? 0));
+      const stops = [{ key: origin.key, label: origin.label, region: origin.region, point: origin.point }, ...order.map((item) => ({ key: item.key, label: item.label, region: item.region, point: item.point! })), { key: base.key, label: base.label, region: base.region, point: base.point }];
+      try {
+        const path: RoutePath = await fetchRoutePath(osrmUrlFor(config, input.service_code), stops.map((stop) => stop.point), excludeFor(input.service_code), fetcher);
+        geometry = path.geometry; leg = { distance_km: path.distance_km, duration_minutes: path.duration_minutes }; excludeApplied = path.exclude_applied;
+        waypoints = stops.map((stop) => ({ key: stop.key, label: stop.label, region: stop.region }));
+        legs = path.legs.map((item, index) => ({ from: stops[index]?.label ?? '', to: stops[index + 1]?.label ?? '', ...item }));
+      } catch { geometry = null; }
     }
     return {
       data: {
@@ -127,7 +138,7 @@ export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, au
         base_region: orderTariff === 'LAMKOT' && base && base.key !== places[0]!.key ? base.region : null,
         final_destination: base ? { key: base.key, region: base.region, tariff: base.tariff } : null,
         extra_stops: quoteExtras.length, extra_stop_amount: quoteExtras.reduce((sum, row) => sum + row.amount, 0),
-        places: rows, geometry, leg,
+        places: rows, geometry, leg, waypoints, legs, exclude_applied: excludeApplied, avoid: excludeFor(input.service_code) ?? null,
       },
       meta: { request_id: request.id },
     };

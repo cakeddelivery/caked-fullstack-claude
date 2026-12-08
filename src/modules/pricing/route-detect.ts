@@ -8,7 +8,7 @@ import type { Principal } from '../auth/service.js';
 import { regionKey } from '../master/region.js';
 import { isGeometry, pointInside } from '../regionmap/geo.js';
 import { authorize } from '../rbac/policy.js';
-import { loadRouteFareConfig, osrmUrlFor, type LatLng } from './route-fare.js';
+import { excludeFor, loadRouteFareConfig, osrmGet, osrmUrlFor, type LatLng } from './route-fare.js';
 import type { RouteType } from './quote.js';
 
 /**
@@ -79,17 +79,16 @@ export function classifyRoute(offsetMeters: number, angleDegrees: number): { rou
 type TableResult = { meters: number[][]; snap_m: number[] };
 
 /** One OSRM /table call for the three points: road metres between each pair plus how far each point was moved onto a road. */
-export async function fetchRouteTable(osrmUrl: string, points: readonly LatLng[], fetcher: typeof fetch = fetch): Promise<TableResult> {
+export async function fetchRouteTable(osrmUrl: string, points: readonly LatLng[], fetcher: typeof fetch = fetch, exclude?: string | undefined): Promise<TableResult> {
   const path = points.map((point) => point.longitude + ',' + point.latitude).join(';');
   const url = osrmUrl.replace(/\/+$/, '') + '/table/v1/driving/' + path + '?annotations=distance';
-  const response = await fetcher(url, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'cak-ed-rute/1.0' } });
-  const body = (await response.json()) as { code?: string; distances?: (number | null)[][]; sources?: { distance?: number }[] };
+  const { response, body } = await osrmGet(url, exclude, fetcher);
   if (!response.ok || body.code !== 'Ok' || !body.distances) throw new Error(body.code ?? String(response.status));
   const meters = body.distances.map((row) => row.map((value) => (typeof value === 'number' ? value : Number.NaN)));
   return { meters, snap_m: (body.sources ?? []).map((source) => source.distance ?? 0) };
 }
 
-export type DetectInput = { origin: DetectPoint; via: DetectPoint; to: DetectPoint; osrmUrl: string };
+export type DetectInput = { origin: DetectPoint; via: DetectPoint; to: DetectPoint; osrmUrl: string; exclude?: string | undefined };
 
 const km = (meters: number | undefined): number | null => (meters === undefined || !Number.isFinite(meters) ? null : Math.round(meters / 10) / 100);
 
@@ -102,7 +101,7 @@ export async function detectRoute(input: DetectInput, fetcher: typeof fetch = fe
   let offset = 0;
   let distance: RouteDetection['distance_km'] = { origin_via: null, via_to: null, origin_to: null };
   try {
-    const table = await fetchRouteTable(input.osrmUrl, [origin, via, to], fetcher);
+    const table = await fetchRouteTable(input.osrmUrl, [origin, via, to], fetcher, input.exclude);
     const originVia = table.meters[0]?.[1]; const viaTo = table.meters[1]?.[2]; const originTo = table.meters[0]?.[2];
     if (originVia === undefined || viaTo === undefined || originTo === undefined || [originVia, viaTo, originTo].some((value) => !Number.isFinite(value))) throw new Error('NoRoute');
     offset = Math.max(0, Math.round((originVia + viaTo - originTo) / 2));
@@ -126,11 +125,11 @@ export async function detectRoute(input: DetectInput, fetcher: typeof fetch = fe
  * added place is judged against the route 0→C, whatever the number of places). Points without a usable road answer fall back one by one to the
  * straight-line estimate, marked as such.
  */
-export async function detectMany(input: { origin: DetectPoint; to: DetectPoint; vias: readonly DetectPoint[]; osrmUrl: string }, fetcher: typeof fetch = fetch): Promise<RouteDetection[]> {
+export async function detectMany(input: { origin: DetectPoint; to: DetectPoint; vias: readonly DetectPoint[]; osrmUrl: string; exclude?: string | undefined }, fetcher: typeof fetch = fetch): Promise<RouteDetection[]> {
   const { origin, to, vias } = input;
   if (vias.length === 0) return [];
   let table: TableResult | null = null;
-  try { table = await fetchRouteTable(input.osrmUrl, [origin, to, ...vias], fetcher); } catch { table = null; }
+  try { table = await fetchRouteTable(input.osrmUrl, [origin, to, ...vias], fetcher, input.exclude); } catch { table = null; }
   return vias.map((via, index) => {
     const angle = bearingAngle(origin, via, to);
     const reasons: string[] = [];
@@ -183,7 +182,7 @@ export function registerRouteDetectRoutes(app: FastifyInstance, db: Database, au
     const input = detectSchema.parse(request.body);
     const [origin, via, to] = await Promise.all([resolvePoint(db, input.origin), resolvePoint(db, input.via), resolvePoint(db, input.to)]);
     const config = await loadRouteFareConfig(db);
-    const detection = await detectRoute({ origin, via, to, osrmUrl: osrmUrlFor(config, input.service_code) }, fetcher);
+    const detection = await detectRoute({ origin, via, to, osrmUrl: osrmUrlFor(config, input.service_code), exclude: excludeFor(input.service_code) }, fetcher);
     return { data: { ...detection, points: { origin, via, to }, rules: ROUTE_RULES, service_code: input.service_code }, meta: { request_id: request.id } };
   });
 }
