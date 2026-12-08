@@ -1,4 +1,5 @@
 import { ApiError, post } from '../ui/api.js';
+import { numberStepper } from '../ui/number-stepper.js';
 import { button, field, type Field, openDialog, toast, withBusy } from '../ui/components.js';
 import { cameraField } from '../ui/camera-field.js';
 import { h } from '../ui/dom.js';
@@ -59,12 +60,13 @@ function parkingPicker(initial = 0): { root: HTMLElement; amount: () => number }
   const known = FIXED_PARKING.has(String(initial));
   const choice = field({ name: 'parking', label: 'Parkir', buttons: true, options: PARKING_OPTIONS, value: known ? String(initial) : 'custom' });
   const customTab = choice.root.querySelector('[data-value="custom"]') as HTMLElement;
-  const amountInput = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50000', step: '1000', placeholder: 'Rp', 'aria-label': 'Nominal Parkir Lain (Rp)', class: 'ce-tab ce-tab-input' }) as HTMLInputElement;
-  if (!known && initial > 0) { amountInput.value = String(initial); customTab.replaceWith(amountInput); }
+  const amountInput = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50000', step: '1000', placeholder: 'Rp', 'aria-label': 'Nominal Parkir Lain (Rp)' }) as HTMLInputElement;
+  const amountBox = numberStepper(amountInput, { money: true, tab: true });
+  if (!known && initial > 0) { amountInput.value = String(initial); customTab.replaceWith(amountBox); }
   choice.input.addEventListener('change', () => {
     const picked = choice.value() === 'custom';
-    if (picked && customTab.isConnected) { customTab.replaceWith(amountInput); amountInput.focus(); }
-    else if (!picked && amountInput.isConnected) amountInput.replaceWith(customTab);
+    if (picked && customTab.isConnected) { customTab.replaceWith(amountBox); amountInput.focus(); }
+    else if (!picked && amountBox.isConnected) amountBox.replaceWith(customTab);
   });
   return { root: choice.root, amount: () => (choice.value() === 'custom' ? Number(amountInput.value) || 0 : Number(choice.value()) || 0) };
 }
@@ -126,7 +128,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // Ed Send Total Pembayaran: what the driver pays the sender first, paid back by the receiver (Cak Ed, 29 Nov 2026). It is saved as a purchase row.
   type SendPay = { index: number; name: string; amount: HTMLInputElement };
   const sendPays: SendPay[] = [];
-  const payField = (input: HTMLInputElement): HTMLElement => h('div', { class: 'ce-field' }, h('label', null, 'Total Pembayaran'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), input),
+  const payField = (input: HTMLInputElement): HTMLElement => h('div', { class: 'ce-field' }, h('label', null, 'Total Pembayaran'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), numberStepper(input, { money: true })),
     h('small', { class: 'ce-hint' }, 'Isi Bila Anda Membayar Dulu Ke Pengirim; Penerima Yang Menggantinya. Kosongkan Bila Tidak Ada.'));
 
   // Validasi Barang for Ed Send: the same camera check the form used to show, now done at pickup.
@@ -218,9 +220,9 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Subtotal Pesanan'), h('strong', null, rupiah(fixedTotal))),
         h('small', { class: 'ce-hint' }, 'Isi Baris Di Bawah Hanya Bila Pelanggan Menambah Pesanan Di Tempat Ini.')) : null,
       h('div', { class: 'ce-purchase-line' },
-        h('div', { class: 'ce-field' }, h('label', null, countLabel), qty),
+        h('div', { class: 'ce-field' }, h('label', null, countLabel), numberStepper(qty)),
         h('div', { class: 'ce-field' }, h('label', null, 'Satuan'), unit),
-        h('div', { class: 'ce-field' }, h('label', null, 'Total Pembelian'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), amount))),
+        h('div', { class: 'ce-field' }, h('label', null, 'Total Pembelian'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), numberStepper(amount, { money: true })))),
       h('div', { class: 'ce-purchase-parking' }, parking.root));
   });
   refreshTotal();

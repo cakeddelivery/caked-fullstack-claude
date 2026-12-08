@@ -1,4 +1,5 @@
 import { UNIT_GROUP } from './order-meta.js';
+import { numberStepper } from '../ui/number-stepper.js';
 import { suggestTariffTypeForAddresses } from '../ui/tariff-suggest.js';
 import type { AppContext } from '../session.js';
 import { localOrderDraft, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
@@ -59,25 +60,11 @@ const MAX_STOPS = 10;
 /** Compares WhatsApp numbers regardless of how they are typed: 0812…, 62812…, +62812…. */
 const phoneDigits = (value: string): string => { const digits = value.replace(/\D/g, ''); return digits.startsWith('0') ? '62' + digits.slice(1) : digits; };
 
-/** A number field flanked by −/+ buttons. Never goes negative; `step` sets the increment (e.g. 1000 for prices). */
+/** A number field with the shared − / + pill (see ui/number-stepper.ts). Money steps by Rp500, counts by 1. */
 function stepperField(options: { name: string; label: string; value: number; step?: number; max?: number; money?: boolean; hint?: string }): Field {
-  const step = options.step ?? 1;
-  const base = field({ name: options.name, label: options.label, type: 'number', min: 0, ...(options.max === undefined ? {} : { max: options.max }), inputmode: 'numeric', value: String(options.value), ...(options.hint === undefined ? {} : { hint: options.hint }) });
-  const clamp = (value: number) => Math.max(0, Math.min(options.max ?? Number.MAX_SAFE_INTEGER, value));
-  const setValue = (value: number) => { base.input.value = String(clamp(value)); base.input.dispatchEvent(new Event('input', { bubbles: true })); base.input.dispatchEvent(new Event('change', { bubbles: true })); };
-  const minus = button('−', { onClick: () => setValue((Number(base.input.value) || 0) - step) });
-  const plus = button('+', { onClick: () => setValue((Number(base.input.value) || 0) + step) });
-  base.input.addEventListener('input', () => {
-    const n = Number(base.input.value);
-    if (Number.isFinite(n) && n < 0) base.input.value = '0';
-    // The starting 0 must not stay in front of what the driver types ("055000"): strip leading zeros, keep a lone 0.
-    else if (/^0\d/.test(base.input.value)) base.input.value = base.input.value.replace(/^0+(?=\d)/, '');
-  });
-  base.input.addEventListener('focus', () => { if (base.input.value === '0') (base.input as HTMLInputElement).select(); });
-  const prefix = options.money ? h('span', { class: 'ce-stepper-prefix' }, 'Rp') : null;
-  const trailing = Array.from(base.root.children).slice(2);
-  const root = h('div', { class: 'ce-field' }, base.root.children[0]!, h('div', { class: 'ce-stepper' }, minus, prefix, base.input, plus), ...trailing);
-  return { ...base, root };
+  const base = field({ name: options.name, label: options.label, type: 'number', min: 0, ...(options.max === undefined ? {} : { max: options.max }), inputmode: 'numeric', value: String(options.value), money: options.money === true, ...(options.hint === undefined ? {} : { hint: options.hint }) });
+  base.input.addEventListener('input', () => { const n = Number(base.input.value); if (Number.isFinite(n) && n < 0) base.input.value = '0'; });
+  return base;
 }
 
 type Suggestion<T> = { label: string; detail?: string; data: T };
@@ -275,12 +262,13 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const parkingChoice = field({ name: 'parking', label: 'Parkir', buttons: true, options: PARKING_OPTIONS, value: '0' });
     // "Nominal lain" is a tab; while it is picked, the tab itself becomes the amount input. Any other tab puts it back.
     const customTab = parkingChoice.root.querySelector('[data-value="custom"]') as HTMLElement;
-    const parkingInput = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50000', step: '1000', placeholder: 'Rp', 'aria-label': 'Nominal Parkir Lain (Rp)', class: 'ce-tab ce-tab-input' }) as HTMLInputElement;
+    const parkingInput = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50000', step: '1000', placeholder: 'Rp', 'aria-label': 'Nominal Parkir Lain (Rp)' }) as HTMLInputElement;
+    const parkingBox = numberStepper(parkingInput, { money: true, tab: true });
     parkingInput.addEventListener('input', () => { if (!parserWriting) draftGuard.edit('parking_amount'); scheduleQuote(); });
     parkingChoice.input.addEventListener('change', () => {
       const picked = parkingChoice.value() === 'custom';
-      if (picked && customTab.isConnected) { customTab.replaceWith(parkingInput); parkingInput.focus(); }
-      else if (!picked && parkingInput.isConnected) parkingInput.replaceWith(customTab);
+      if (picked && customTab.isConnected) { customTab.replaceWith(parkingBox); parkingInput.focus(); }
+      else if (!picked && parkingBox.isConnected) parkingBox.replaceWith(customTab);
       scheduleQuote();
     });
     const recipientName = f.recipient_name;

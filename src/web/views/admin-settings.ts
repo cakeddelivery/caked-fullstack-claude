@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { numberStepper } from '../ui/number-stepper.js';
 import { del, get, post, put } from '../ui/api.js';
 import { badge, button, card, confirmDialog, errorState, field, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
@@ -90,7 +91,7 @@ async function progressGapsTab(host: HTMLElement, canWrite: boolean): Promise<vo
     const input = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: String(data.max_seconds), step: '1', value: String(service.gaps[step]), 'aria-label': 'Jeda Sebelum ' + PROGRESS_STEPS_LABEL[step] + ' ' + service.name + ' (Detik)' }) as HTMLInputElement;
     if (!canWrite) input.setAttribute('disabled', '');
     inputs.push({ code: service.code, step, input });
-    return h('td', null, h('span', { class: 'ce-field ce-gap-cell' }, input));
+    return h('td', null, h('span', { class: 'ce-field ce-gap-cell' }, numberStepper(input)));
   };
   const table = h('div', { class: 'ce-table-wrap ce-gap-wrap' }, h('table', { class: 'ce-table ce-gap-table' },
     h('thead', null, h('tr', null, h('th', null, 'Layanan', h('small', null, 'Dalam Detik')), ...GAP_STEPS.map((step) => h('th', null, h('small', null, 'Jeda Sebelum'), h('span', null, PROGRESS_STEPS_LABEL[step]))))),
