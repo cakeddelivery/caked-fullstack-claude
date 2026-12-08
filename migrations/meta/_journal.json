@@ -827,6 +827,13 @@
       "when": 1796356380425,
       "tag": "0117_alamat_pelanggan_titik",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1796356381425,
+      "tag": "0118_places_usage",
+      "breakpoints": true
     }
   ]
 }
