@@ -6,6 +6,7 @@ import { button, card, dataTable, field, pageHead } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rainDetector } from '../ui/rain-detector.js';
 import { routeFareTrial } from '../ui/route-fare-trial.js';
+import { routeDetectTrial } from '../ui/route-detect-trial.js';
 import { lineLabel, rupiah } from '../ui/format.js';
 import { type AppContext } from '../session.js';
 
@@ -141,7 +142,8 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     h('div', { class: 'ce-shipping-split' },
       h('div', { class: 'ce-shipping-form-col' }, form),
       h('aside', { class: 'ce-shipping-result-col' }, result)),
-    routeFareTrial({ service: () => service.value(), origin: () => origin.value(), destination: () => destination.value() })));
+    routeFareTrial({ service: () => service.value(), origin: () => origin.value(), destination: () => destination.value() }),
+    routeDetectTrial({ service: () => service.value() })));
   mount(result, h('p', { class: 'ce-muted' }, 'Isi Region Tujuan Untuk Melihat Ongkir Dan Charge.'));
   fillUnits();
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regions = data; }, () => undefined);
