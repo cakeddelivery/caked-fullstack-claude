@@ -197,6 +197,18 @@ function timeline(view: View): HTMLElement {
   }));
 }
 
+/** Cak Ed, 1 Des 2026: rating, Bantuan and the reward claim only work for the customer signed in with the WhatsApp number of this invoice,
+ * so a driver cannot rate himself from the link. Runs `action` with the session; on 401 it asks for the WhatsApp-code login and retries once. */
+async function asInvoiceCustomer(title: string, intro: string, action: () => Promise<void>): Promise<void> {
+  if (!credentials.token) await restoreSession();
+  try { await action(); } catch (error) {
+    if ((error as ApiError).code !== 'CUSTOMER_LOGIN_REQUIRED' && (error as ApiError).status !== 401) throw error;
+    await new Promise<void>((resolve, reject) => {
+      openCustomerLogin({ title, intro, onSignedIn: () => { action().then(() => resolve(), reject); } });
+    });
+  }
+}
+
 /** A promo, not a settings panel — kept always open and visually distinct (brand-accent card, big icon) instead of
  * a plain collapsible list, so it actually draws the eye toward claiming/working toward free shipping. */
 function rewardCard(view: View): HTMLElement | null {
@@ -266,7 +278,7 @@ function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boo
   const draw = () => mount(stars, [1, 2, 3, 4, 5].map((value) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(score === value), 'aria-label': value + ' bintang', class: 'ce-star' + (value <= score ? ' is-on' : ''), onClick: () => { score = value; submit.disabled = false; draw(); drawReasons(); } }, icon('star', { size: 28, filled: value <= score }))));
   draw();
   submit.addEventListener('click', () => {
-    void withBusy(submit, async () => { await post(api(editing ? endpoint + '/edit' : endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}), ...(reason && score <= 3 ? { reason } : {}) }, { anonymous: true }); toast('Terima Kasih Atas Penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
+    void withBusy(submit, async () => { await asInvoiceCustomer('Masuk Untuk Menilai', 'Untuk Memberi Penilaian, Masuk Dulu Dengan Kode WhatsApp Ke Nomor Pelanggan Invoice Ini.', async () => { await post(api(editing ? endpoint + '/edit' : endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}), ...(reason && score <= 3 ? { reason } : {}) }); }); toast('Terima Kasih Atas Penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
   });
   return card(title, [stars, reasons, review, editing ? h('small', { class: 'ce-hint' }, 'Penilaian Hanya Bisa Diubah Satu Kali.') : null, submit], { collapsible: true, open: true });
 }
@@ -485,23 +497,34 @@ supportSend.addEventListener('click', () => {
   const message = supportText.value.trim();
   if (message.length < 5) { toast('Tulis Keluhan Minimal 5 Karakter.', 'error'); return; }
   void withBusy(supportSend, async () => {
-    await post(api('/support'), { category: supportCategory.value, target: supportTarget.value, message }, { anonymous: true });
+    await asInvoiceCustomer('Masuk Untuk Bantuan', SUPPORT_LOGIN_INTRO, async () => { await post(api('/support'), { category: supportCategory.value, target: supportTarget.value, message }); });
     supportText.value = '';
     toast('Keluhan Terkirim. Kami Akan Membalas Di Sini Dan Lewat WhatsApp.', 'success');
     await loadSupport();
   }, (error: ApiError) => toast(error.message, 'error'));
 });
 
+const SUPPORT_LOGIN_INTRO = 'Untuk Menghubungi Kami Dari Invoice Ini, Masuk Dulu Dengan Kode WhatsApp Ke Nomor Pelanggan Invoice Ini.';
+
 async function loadSupport(): Promise<void> {
   try {
-    const { data } = await get<{ requests: SupportRequest[] }>(api('/support'), { anonymous: true });
+    if (!credentials.token) await restoreSession();
+    let data: { requests: SupportRequest[] };
+    try { data = (await get<{ requests: SupportRequest[] }>(api('/support'))).data; } catch (error) {
+      // Not signed in as this invoice's customer: the list stays closed until the sign-in, the form above still works (it asks for the sign-in when sending).
+      if ((error as ApiError).code === 'CUSTOMER_LOGIN_REQUIRED' || (error as ApiError).status === 401) {
+        mount(supportList, h('div', { class: 'ce-inline-notice' }, 'Masuk Dengan Kode WhatsApp Untuk Melihat Riwayat Keluhan.', button('Masuk', { size: 'sm', onClick: () => { openCustomerLogin({ title: 'Masuk Untuk Bantuan', intro: SUPPORT_LOGIN_INTRO, onSignedIn: () => { void loadSupport(); } }); } })));
+        return;
+      }
+      throw error;
+    }
     mount(supportList, data.requests.length ? data.requests.map((request) => {
       const status = SUPPORT_STATUS[request.status];
       const reply = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: request.status === 'RESOLVED' ? 'Masih Ada Masalah? Balas Di Sini Untuk Membukanya Lagi' : 'Tulis Balasan', 'aria-label': 'Balasan Untuk ' + request.request_code });
       const send = button('Kirim Balasan', { size: 'sm', icon: 'chat' });
       send.addEventListener('click', () => {
         if (reply.value.trim().length < 5) { toast('Tulis Balasan Minimal 5 Karakter.', 'error'); return; }
-        void withBusy(send, async () => { await post(api('/support/' + request.id + '/messages'), { body: reply.value.trim() }, { anonymous: true }); reply.value = ''; toast('Balasan Terkirim.', 'success'); await loadSupport(); }, (error: ApiError) => toast(error.message, 'error'));
+        void withBusy(send, async () => { await asInvoiceCustomer('Masuk Untuk Bantuan', SUPPORT_LOGIN_INTRO, async () => { await post(api('/support/' + request.id + '/messages'), { body: reply.value.trim() }); }); reply.value = ''; toast('Balasan Terkirim.', 'success'); await loadSupport(); }, (error: ApiError) => toast(error.message, 'error'));
       });
       return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-stack' },
         h('div', { class: 'ce-row-between' }, h('strong', null, request.request_code + ' · ' + request.category_label), badge(status.label, status.tone)),

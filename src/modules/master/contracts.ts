@@ -53,7 +53,7 @@ export const geofenceSchema = z
   .object({ name: text(80, 2), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), radius_m: z.number().int().min(50).max(100_000), enforced: z.boolean() })
   .strict();
 
-export const unitCreateSchema = z.object({ service_family: z.enum(['FOOD', 'SHOP', 'DELIVERY', 'BIKE', 'CAR']), name: text(40, 1), sort_order: z.number().int().min(0).max(1000).default(0) }).strict();
+export const unitCreateSchema = z.object({ service_family: z.enum(['FOOD', 'SHOP', 'DELIVERY', 'BIKE', 'CAR', 'HEWAN']), name: text(40, 1), sort_order: z.number().int().min(0).max(1000).default(0) }).strict();
 export const unitUpdateSchema = z
   .object({ name: text(40, 1).optional(), sort_order: z.number().int().min(0).max(1000).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })
   .strict()

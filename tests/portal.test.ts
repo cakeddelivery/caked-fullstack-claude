@@ -7,7 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { drivers, notificationOutbox, orderPortalLinks, orders, ratings, rewardRedemptions, rewardRules, rewards, setupCharges, appSettings } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
+import { authHeader, createArea, createCustomer, createDriver, customerTokenForOrder, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
@@ -209,25 +209,34 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
   it('accepts one rating per completed order and keeps it on the driver profile', async () => {
     const order = await create(uniquePhone());
     const path = '/public/orders/' + tokenOf(order.portal_url) + '/rating';
-    const early = await call('POST', path, null, { score: 5 });
+    const own = await customerTokenForOrder(resources.db, order.id);
+    const early = await call('POST', path, own, { score: 5 });
     expect(early.statusCode).toBe(422);
     expect((await view(order.portal_url)).json().data.rating.can_rate).toBe(false);
     await complete(order.id);
     expect((await view(order.portal_url)).json().data.rating).toMatchObject({ can_rate: true, score: null, review: null, can_edit: false });
-    expect((await call('POST', path, null, { score: 0 })).statusCode).toBe(400);
-    expect((await call('POST', path, null, { score: 6 })).statusCode).toBe(400);
-    expect((await call('POST', path, null, { score: 4, extra: 'x' })).statusCode).toBe(400);
-    const ok = await call('POST', path, null, { score: 4, review: 'Cepat dan ramah' });
+    // Cak Ed, 1 Des 2026: the link alone cannot rate; only the signed-in customer with this invoice's number can.
+    const noLogin = await call('POST', path, null, { score: 5 });
+    expect(noLogin.statusCode).toBe(401);
+    expect(noLogin.json().error.code).toBe('CUSTOMER_LOGIN_REQUIRED');
+    const stranger = await createCustomer(resources.db);
+    expect((await call('POST', path, stranger.token, { score: 5 })).json().error.code).toBe('CUSTOMER_MISMATCH');
+    expect((await call('POST', path + '/edit', null, { score: 5 })).statusCode).toBe(401);
+    expect((await call('POST', path + '/merchant', stranger.token, { score: 5 })).statusCode).toBe(403);
+    expect((await call('POST', path, own, { score: 0 })).statusCode).toBe(400);
+    expect((await call('POST', path, own, { score: 6 })).statusCode).toBe(400);
+    expect((await call('POST', path, own, { score: 4, extra: 'x' })).statusCode).toBe(400);
+    const ok = await call('POST', path, own, { score: 4, review: 'Cepat dan ramah' });
     expect(ok.statusCode).toBe(200);
-    const twice = await call('POST', path, null, { score: 1 });
+    const twice = await call('POST', path, own, { score: 1 });
     expect(twice.statusCode).toBe(409);
     expect(twice.json().error.code).toBe('RATING_ALREADY_SUBMITTED');
     expect((await view(order.portal_url)).json().data.rating).toMatchObject({ can_rate: false, score: 4, review: 'Cepat dan ramah', can_edit: true, edited: false });
     // Poin 22 (Cak Ed, 22 Nov 2026): one change within 7 days; the first answer stays as history for Admin and Owner.
-    const changed = await call('POST', path + '/edit', null, { score: 2, review: 'Ternyata Telat', reason: 'DRIVER_LAMBAT' });
+    const changed = await call('POST', path + '/edit', own, { score: 2, review: 'Ternyata Telat', reason: 'DRIVER_LAMBAT' });
     expect(changed.statusCode, changed.body).toBe(200);
     expect((await view(order.portal_url)).json().data.rating).toMatchObject({ score: 2, review: 'Ternyata Telat', can_edit: false, edited: true });
-    const again = await call('POST', path + '/edit', null, { score: 5 });
+    const again = await call('POST', path + '/edit', own, { score: 5 });
     expect(again.statusCode).toBe(409);
     expect(again.json().error.code).toBe('RATING_ALREADY_EDITED');
     const [stored] = await resources.db.select().from(ratings).where(eq(ratings.orderId, order.id));
@@ -236,9 +245,10 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
     const old = await create(uniquePhone());
     await complete(old.id);
     const oldPath = '/public/orders/' + tokenOf(old.portal_url) + '/rating';
-    expect((await call('POST', oldPath, null, { score: 5 })).statusCode).toBe(200);
+    const oldOwn = await customerTokenForOrder(resources.db, old.id);
+    expect((await call('POST', oldPath, oldOwn, { score: 5 })).statusCode).toBe(200);
     await resources.db.update(orders).set({ completedAt: new Date(Date.now() - 8 * 86_400_000) }).where(eq(orders.id, old.id));
-    expect((await call('POST', oldPath + '/edit', null, { score: 3 })).json().error.code).toBe('RATING_EDIT_CLOSED');
+    expect((await call('POST', oldPath + '/edit', oldOwn, { score: 3 })).json().error.code).toBe('RATING_EDIT_CLOSED');
     // The driver sees the rating in the order detail, without the customer's name (Cak Ed, 16 Nov 2026).
     expect((await call('GET', '/driver/orders/' + order.id, driver.token)).json().data.customer_rating).toEqual({ score: 2, review: 'Ternyata Telat' });
     // The public list photo only serves ON BID verified drivers that have a selfie; this one has none.
@@ -253,7 +263,7 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
   it('never lets a cancelled order collect a rating', async () => {
     const order = await create(uniquePhone());
     await call('POST', '/driver/orders/' + order.id + '/cancel', driver.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });
-    expect((await call('POST', '/public/orders/' + tokenOf(order.portal_url) + '/rating', null, { score: 5 })).statusCode).toBe(422);
+    expect((await call('POST', '/public/orders/' + tokenOf(order.portal_url) + '/rating', await customerTokenForOrder(resources.db, order.id), { score: 5 })).statusCode).toBe(422);
     const data = (await view(order.portal_url)).json().data;
     expect(data).toMatchObject({ status: 'CANCELLED', cancellation: { fee: 0 } });
   });

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { merchantBranches, merchantCategories, merchants, roles, userRoles, users } from '../src/db/schema.js';
+import { areas, merchantBranches, merchantCategories, merchants, roles, userRoles, users } from '../src/db/schema.js';
 import { authHeader, createActor, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniqueNik, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -85,13 +85,26 @@ describe.skipIf(!databaseUrl)('Merchant registration and registration identity r
     expect((await app.inject({ url: '/api/v1/files/' + row.vat_proof_file_id, headers: authHeader(finance.token) })).statusCode).toBe(404);
   });
 
-  it('serves the education landing pages before the registration forms', async () => {
+  it('serves one landing link per Area and remembers the Area on the application', async () => {
+    const code = 'T' + tag().slice(0, 2).toUpperCase().replace(/[^A-Z]/g, 'X');
+    await resources.db.insert(areas).values({ code, name: 'Kota Uji ' + code });
     for (const kind of ['driver', 'merchant']) {
-      const page = await app.inject({ url: '/gabung/' + kind });
+      const page = await app.inject({ url: '/gabung/' + kind + '/' + code.toLowerCase() });
       expect(page.statusCode).toBe(200);
-      expect(page.body).toContain('href="/daftar/' + kind + '"');
+      expect(page.body).toContain('href="/daftar/' + kind + '?area=' + code + '"');
+      expect(page.body).toContain('Kota Uji ' + code);
+      expect(page.body).not.toContain('Lamongan Kota');
+      expect(page.body).not.toContain('{{AREA}}');
+      const plain = await app.inject({ url: '/gabung/' + kind });
+      expect(plain.statusCode).toBe(302);
+      expect(plain.headers.location).toMatch(new RegExp('^/gabung/' + kind + '/[A-Za-z0-9_-]+$'));
     }
+    expect((await app.inject({ url: '/gabung/driver/ZZZZ' })).statusCode).toBe(404);
     expect((await app.inject({ url: '/gabung/lain' })).statusCode).toBe(400);
+    const body = merchantBody({ area_code: code.toLowerCase() });
+    expect((await submitMerchant(body)).statusCode).toBe(201);
+    const list = await app.inject({ url: '/api/v1/admin/merchant-applications?status=PENDING', headers: authHeader(ops.token) });
+    expect(list.json().data.find((row: { outlet_name: string }) => row.outlet_name === body.outlet_name).registration_area_code).toBe(code);
   });
 
   it('refuses a WhatsApp number or email already used by a Driver, and lets a Driver register with different data', async () => {

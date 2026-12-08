@@ -264,6 +264,8 @@ export const driverApplications = pgTable('driver_applications', {
   bankAccountNumber: text('bank_account_number'),
   platformExperience: text('platform_experience'),
   platformName: text('platform_name'),
+  /** Area code of the landing link the applicant came from (/gabung/<jenis>/<KODE>), kept as source info for the reviewing Admin. */
+  registrationAreaCode: text('registration_area_code'),
   selfieAssetId: uuid('selfie_asset_id').notNull().references(() => fileAssets.id),
   simAssetId: uuid('sim_asset_id').notNull().references(() => fileAssets.id),
   stnkAssetId: uuid('stnk_asset_id').notNull().references(() => fileAssets.id),
@@ -472,7 +474,7 @@ export const serviceUnits = pgTable('service_units', {
   ...timestamps(),
 }, (t) => [
   uniqueIndex('service_units_family_name_unique').on(t.serviceFamily, t.nameNormalized).where(sql`${t.deletedAt} is null`),
-  check('service_units_family_valid', sql`${t.serviceFamily} in ('FOOD', 'SHOP', 'DELIVERY', 'BIKE', 'CAR')`),
+  check('service_units_family_valid', sql`${t.serviceFamily} in ('FOOD', 'SHOP', 'DELIVERY', 'BIKE', 'CAR', 'HEWAN')`),
   check('service_units_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
 ]);
 
@@ -1992,6 +1994,7 @@ export const merchantApplications = pgTable('merchant_applications', {
   noMarkupAcceptedAt: time('no_markup_accepted_at'),
   vatRegistered: boolean('vat_registered').notNull().default(false),
   vatProofAssetId: uuid('vat_proof_asset_id').references(() => fileAssets.id),
+  registrationAreaCode: text('registration_area_code'),
 }, (t) => [
   uniqueIndex('merchant_applications_pending_claim').on(t.claimOutletId).where(sql`${t.status} = 'PENDING' and ${t.claimOutletId} is not null`),
   index('merchant_applications_status_index').on(t.status, t.submittedAt),

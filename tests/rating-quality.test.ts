@@ -10,7 +10,7 @@ import { regionKey } from '../src/modules/master/region.js';
 import { refreshDriverQuality } from '../src/modules/ratings/quality.js';
 import { judgeDuration } from '../src/modules/ratings/duration.js';
 import { qualityScore, RATING_CUSTOMER_CAP, RATING_OFFICIAL_MIN, summarize, type RatingRow } from '../src/modules/ratings/quality.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, customerTokenForOrder, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const NOW = new Date('2026-11-16T00:00:00Z');
@@ -100,7 +100,8 @@ describe.skipIf(!databaseUrl)('Penilaian pelanggan: alasan, sembunyikan, dan hit
     destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
   }), idem())).json().data as { id: string; portal_url: string };
   const finish = async (orderId: string) => { for (const step of CHAIN) await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step }); };
-  const done = async () => { const order = await create(uniquePhone()); await finish(order.id); return '/public/orders/' + order.portal_url.replace('/portal/', '') + '/rating'; };
+  const owners = new Map<string, string>();
+  const done = async () => { const order = await create(uniquePhone()); await finish(order.id); const path = '/public/orders/' + order.portal_url.replace('/portal/', '') + '/rating'; owners.set(path, await customerTokenForOrder(resources.db, order.id)); return path; };
   const summary = async () => { const [found] = await resources.db.select().from(drivers).where(eq(drivers.id, driver.driverId)); return found!.ratingSummary as { average: number; count: number; is_new: boolean }; };
 
   beforeAll(async () => {
@@ -116,10 +117,10 @@ describe.skipIf(!databaseUrl)('Penilaian pelanggan: alasan, sembunyikan, dan hit
 
   it('menyimpan alasan, menolak alasan untuk bintang 4 ke atas dan menolak alasan asing', async () => {
     const high = await done();
-    expect((await call('POST', high, null, { score: 5, reason: 'DRIVER_KASAR' })).statusCode).toBe(422);
-    expect((await call('POST', high, null, { score: 2, reason: 'TIDAK_ADA' })).statusCode).toBe(400);
+    expect((await call('POST', high, owners.get(high)!, { score: 5, reason: 'DRIVER_KASAR' })).statusCode).toBe(422);
+    expect((await call('POST', high, owners.get(high)!, { score: 2, reason: 'TIDAK_ADA' })).statusCode).toBe(400);
     const low = await done();
-    expect((await call('POST', low, null, { score: 2, reason: 'MERCHANT_LAMA' })).statusCode).toBe(200);
+    expect((await call('POST', low, owners.get(low)!, { score: 2, reason: 'MERCHANT_LAMA' })).statusCode).toBe(200);
     const [saved] = await resources.db.select().from(ratings).where(eq(ratings.subjectId, driver.driverId));
     expect(saved!.reasonCode).toBe('MERCHANT_LAMA');
     // Reason outside the driver's control: the 2 stars do not count against the driver.
@@ -128,7 +129,7 @@ describe.skipIf(!databaseUrl)('Penilaian pelanggan: alasan, sembunyikan, dan hit
 
   it('admin menyembunyikan penilaian lalu rating driver dihitung ulang, dan hanya yang berwenang', async () => {
     const path = await done();
-    expect((await call('POST', path, null, { score: 1, reason: 'DRIVER_KASAR' })).statusCode).toBe(200);
+    expect((await call('POST', path, owners.get(path)!, { score: 1, reason: 'DRIVER_KASAR' })).statusCode).toBe(200);
     const before = await summary();
     expect(before.count).toBe(1);
     const reviews = (await call('GET', '/admin/ratings/reviews?driver_id=' + driver.driverId, ops.token)).json().data as { id: string; reason_code: string | null; visibility: string }[];
@@ -148,10 +149,11 @@ describe.skipIf(!databaseUrl)('Penilaian pelanggan: alasan, sembunyikan, dan hit
     const order = await create(uniquePhone());
     await finish(order.id);
     const token = order.portal_url.replace('/portal/', '');
-    await call('POST', '/public/orders/' + token + '/support', null, { category: 'LAINNYA', target: 'ADMIN', message: 'Admin lambat membalas pertanyaan saya.' });
+    const own = await customerTokenForOrder(resources.db, order.id);
+    await call('POST', '/public/orders/' + token + '/support', own, { category: 'LAINNYA', target: 'ADMIN', message: 'Admin lambat membalas pertanyaan saya.' });
     await refreshDriverQuality(resources.db, [driver.driverId]);
     const before = await qualityOf();
-    const created = await call('POST', '/public/orders/' + token + '/support', null, { category: 'DRIVER', target: 'DRIVER', message: 'Driver kurang sopan kepada saya.' });
+    const created = await call('POST', '/public/orders/' + token + '/support', own, { category: 'DRIVER', target: 'DRIVER', message: 'Driver kurang sopan kepada saya.' });
     expect(created.statusCode).toBe(200);
     const id = created.json().data.id as string;
     expect(await qualityOf()).toBeLessThan(before);

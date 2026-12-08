@@ -12,6 +12,8 @@ export const COIN_SCORE = 10;
 export const METERS_PER_LEVEL = 300;
 /** The fastest the game ever runs is about 97 m/s; anything clearly above that cannot come from the game itself. */
 export const MAX_METERS_PER_SECOND = 100;
+/** A run left open longer than this is flagged (audit N22), so it cannot win a prize without Admin review. */
+export const MAX_RUN_MS = 30 * 60_000;
 
 export type GameConfig = {
   prizes: [number, number, number]; points_per_order: number; bonus_every: number; bonus_points: number; starter_points: number;
@@ -39,7 +41,7 @@ export type FinishInput = z.infer<typeof finishSchema>;
 
 export const FLAG_LABEL: Record<string, string> = {
   SKOR_TIDAK_COCOK: 'Skor tidak cocok dengan jarak dan koin', JARAK_TIDAK_WAJAR: 'Jarak terlalu jauh untuk durasi bermain', KOIN_TIDAK_WAJAR: 'Jumlah koin terlalu banyak',
-  LEVEL_TIDAK_COCOK: 'Level tidak cocok dengan jarak', DURASI_TIDAK_WAJAR: 'Durasi lebih panjang dari waktu sebenarnya',
+  LEVEL_TIDAK_COCOK: 'Level tidak cocok dengan jarak', DURASI_TIDAK_WAJAR: 'Durasi lebih panjang dari waktu sebenarnya', LARIAN_TERLALU_LAMA: 'Larian dibuka lebih dari 30 menit sebelum skor dikirim',
 };
 
 /**
@@ -55,6 +57,7 @@ export function judgeRun(input: FinishInput, serverMs: number, goldLevel: number
   if (input.coins > input.distance / 20 + 5) flags.push('KOIN_TIDAK_WAJAR');
   if (input.level !== levelOfDistance(input.distance)) flags.push('LEVEL_TIDAK_COCOK');
   if (input.duration_ms > serverMs + 3000) flags.push('DURASI_TIDAK_WAJAR');
+  if (serverMs > MAX_RUN_MS) flags.push('LARIAN_TERLALU_LAMA');
   return { score: expected, flags };
 }
 
