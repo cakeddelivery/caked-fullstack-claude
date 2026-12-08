@@ -1,13 +1,4 @@
-import { afterAll, beforeAll, describe('Searah dibatasi belokan 20% (Cak Ed, 8 Des 2026)', () => {
-  it('sudut sempit tetap Beda arah bila belokan lebih dari 20% jarak 0 ke C', () => {
-    expect(classifyRoute(5500, 38, 25000)).toMatchObject({ route: 'BEDA_ARAH', rule: 'BEDA_ARAH_BELOK_JAUH' });
-    expect(classifyRoute(1244, 29.4, 25000)).toMatchObject({ route: 'SEARAH' });
-    expect(classifyRoute(5000, 30, 25000)).toMatchObject({ route: 'SEARAH' });
-    expect(classifyRoute(80, 80, 25000)).toMatchObject({ route: 'SEJALAN' });
-  });
-});
-
-describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +10,15 @@ import { regionKey } from '../src/modules/master/region.js';
 import { ROUTE_FARE_KEY } from '../src/modules/pricing/route-fare.js';
 import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 import { bearingAngle, classifyRoute, detectRoute, osrmUrlFor, straightOffsetMeters } from '../src/modules/pricing/route-detect.js';
+
+describe('Searah dibatasi belokan 20% (Cak Ed, 8 Des 2026)', () => {
+  it('sudut sempit tetap Beda arah bila belokan lebih dari 20% jarak 0 ke C', () => {
+    expect(classifyRoute(5500, 38, 25000)).toMatchObject({ route: 'BEDA_ARAH', rule: 'BEDA_ARAH_BELOK_JAUH' });
+    expect(classifyRoute(1244, 29.4, 25000)).toMatchObject({ route: 'SEARAH' });
+    expect(classifyRoute(5000, 30, 25000)).toMatchObject({ route: 'SEARAH' });
+    expect(classifyRoute(80, 80, 25000)).toMatchObject({ route: 'SEJALAN' });
+  });
+});
 
 const o = { latitude: -7.1, longitude: 112.4 };
 // ~111 m per 0.001 derajat lintang
