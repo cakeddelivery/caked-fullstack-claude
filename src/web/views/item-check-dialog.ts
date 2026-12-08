@@ -42,6 +42,9 @@ export function itemSizeHint(tiers: readonly SizeTier[], values: { length_cm: nu
   return { volumetric_kg: volumetric, dimension_charge: dimension.amount, weight_charge: weight.amount, side_charge: side.amount, charge, ratio_percent: ratio, basis, longest_side_cm: longest, error: side.error ?? dimension.error ?? weight.error };
 }
 
+/** Panjang, Lebar and Tinggi in Validasi Barang are asked only for the Dus Karton and Besi/Pipa/Kayu satuan (Cak Ed, 23 Nov, 1 Des and 8 Des 2026). */
+export const needsDimensions = (unit: string): boolean => /dus\s*karton|besi|pipa|kayu/i.test(unit);
+
 /** Ed Send "Validasi Barang": camera-only photo beside the motorbike, size class, dimensions and weight. */
 export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initial: ItemCheck | null; /** Any satuan other than Dus Karton: Panjang, Lebar and Tinggi are hidden and only the weight counts (Cak Ed, 23 Nov 2026). */ hideDimensions?: boolean; /** The ongkir of the order when it is known, so the charge shown already counts the share of the ongkir. */ ongkir?: number; onSaved: (check: ItemCheck, hint: ItemSizeHint) => void }): void {
   let photo = options.initial?.photo ?? '';
