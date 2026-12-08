@@ -22,7 +22,7 @@ import { regionQuick } from '../ui/region-quick.js';
 import { switchOnBid } from './driver-bid.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { addClearButton } from '../ui/clear-button.js';
-import { itemSizeHint, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
+import { itemSizeHint, needsDimensions, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
 import { shareLinkRow } from './order-share.js';
 
 type Family = 'MARKETPLACE' | 'DELIVERY' | 'RIDE';
@@ -520,7 +520,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     function makeCheckSlot(): CheckSlot {
       const slot: CheckSlot = { check: null, hint: null, summary: h('div', { class: 'ce-inline-notice', role: 'status', hidden: true }), block: h('div', { class: 'ce-stack' }) };
       mount(slot.block, button('Validasi Barang', { icon: 'camera', full: true, onClick: () => {
-        openItemCheckDialog({ tiers: form.item_size_tiers, initial: slot.check, onSaved: (check, hint) => { slot.check = check; slot.hint = hint; drawCheckSlot(slot); scheduleQuote(); } });
+        openItemCheckDialog({ tiers: form.item_size_tiers, initial: slot.check, hideDimensions: !needsDimensions(f.order_unit.value()), onSaved: (check, hint) => { slot.check = check; slot.hint = hint; drawCheckSlot(slot); scheduleQuote(); } });
       } }), slot.summary);
       return slot;
     }
