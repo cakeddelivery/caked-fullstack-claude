@@ -86,6 +86,8 @@ export function priceExtras(input: { places: readonly Resolved[]; base: Resolved
   });
 }
 
+const hostName = (value: string): string => { try { return new URL(value).host; } catch { return value; } };
+
 /** The titik nol of an area (the centre of its geofence), or null when the area has none. */
 export async function areaTitikNol(db: Database, areaId: string): Promise<DetectPoint | null> {
   const [fence] = await db.select({ lat: geofenceConfigs.latitude, lng: geofenceConfigs.longitude }).from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, areaId), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt)));
@@ -132,6 +134,7 @@ export async function analyzePlaces(db: Database, input: AnalyzeInput, fetcher: 
     let waypoints: { key: string; label: string; region: string }[] = [];
     let legs: { from: string; to: string; distance_km: number; duration_minutes: number }[] = [];
     let excludeApplied: boolean | null = null;
+    let routeError: string | null = null;
     if (zero && base?.point) {
       // The road is drawn in visiting order: titik nol, the other places by how far along the road they lie, then C.
       // Every place with a point is on the line, LAMKOT places too (they are only priced differently); order by distance from the titik nol.
@@ -143,7 +146,7 @@ export async function analyzePlaces(db: Database, input: AnalyzeInput, fetcher: 
         geometry = path.geometry; leg = { distance_km: path.distance_km, duration_minutes: path.duration_minutes }; excludeApplied = path.exclude_applied;
         waypoints = stops.map((stop) => ({ key: stop.key, label: stop.label, region: stop.region }));
         legs = path.legs.map((item, index) => ({ from: stops[index]?.label ?? '', to: stops[index + 1]?.label ?? '', ...item }));
-      } catch { geometry = null; }
+      } catch (error) { geometry = null; routeError = error instanceof Error ? error.message : 'Rute jalan belum bisa dihitung.'; }
     }
     return {
         zero: areaZero ? 'AREA' : 'ASAL', tariff_type: orderTariff, origin: { region: origin.region, region_source: origin.region_source, tariff_type: origin.tariff_type, tariff: origin.tariff },
@@ -151,7 +154,7 @@ export async function analyzePlaces(db: Database, input: AnalyzeInput, fetcher: 
         base_region: orderTariff === 'LAMKOT' && base && base.key !== places[0]!.key ? base.region : null,
         final_destination: base ? { key: base.key, region: base.region, tariff: base.tariff } : null,
         extra_stops: quoteExtras.length, extra_stop_amount: quoteExtras.reduce((sum, row) => sum + row.amount, 0),
-        places: rows, geometry, leg, waypoints, legs, exclude_applied: excludeApplied, avoid: excludeFor(input.service_code) ?? null,
+        places: rows, geometry, route_error: routeError, osrm_host: hostName(osrmUrlFor(config, input.service_code)), leg, waypoints, legs, exclude_applied: excludeApplied, avoid: excludeFor(input.service_code) ?? null,
       };
 }
 

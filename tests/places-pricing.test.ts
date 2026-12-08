@@ -85,29 +85,29 @@ describe('Tambah tempat dalam 25 meter (Owner, 8 Nov 2026)', () => {
 });
 
 describe('Order campuran LAMKOT + NO LAMKOT (Cak Ed, 22 Nov 2026)', () => {
-  it('the first added NO LAMKOT place becomes the ongkir utama and the LAMKOT destination costs Rp4.000', async () => {
+  it('the first added NO LAMKOT place becomes the ongkir utama and the LAMKOT destination is not a charge (Cak Ed, 8 Des 2026)', async () => {
     const { priceRoutePlan, normalizePlan, stopKeys, applyAmounts } = await import('../src/modules/orders/route-plan.js');
     const pickup = { region_name: 'Lamongan', additional: [{ outlet_name: 'Rocket', region_name: 'Babat' }] };
     const destination = { region_name: 'Lamongan' };
     const plan = normalizePlan(undefined, stopKeys(pickup, destination));
     const view = priceRoutePlan({ pickup, destination, plan, orderTariff: 'LAMKOT', orderRoute: 'BEDA_ARAH', rates, rules: rules() });
     expect(view.base_region).toBe('Babat');
-    expect(view.amounts).toEqual({ P1: 0, D0: 4000 });
-    expect(view.total).toBe(4000);
-    expect(view.lamkot_count).toBe(1);
+    expect(view.amounts).toEqual({ P1: 0 });
+    expect(view.total).toBe(0);
+    expect(view.lamkot_count).toBe(0);
     const saved = applyAmounts(pickup, destination, plan, view.amounts, view.base_region);
-    expect(saved.destination).toMatchObject({ base_region: 'Babat', stop_amount: 4000 });
+    expect(saved.destination).toMatchObject({ base_region: 'Babat' });
     // The quote takes the NO LAMKOT region as its basis: 20.000 x 0,5 = 10.000, plus the LAMKOT destination as one place.
-    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan', origin_region: 'Lamongan', base_region: 'Babat', order_count: 0, extra_stops: 1, extra_stop_amount: 4000, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false }, rates, rules());
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan', origin_region: 'Lamongan', base_region: 'Babat', order_count: 0, extra_stops: 0, extra_stop_amount: 0, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false }, rates, rules());
     expect(quote.deliveryFee).toBe(10000);
-    expect(quote.deliveryFee + quote.additionalCharge).toBe(14000);
+    expect(quote.deliveryFee + quote.additionalCharge).toBe(10000);
     // A second LAMKOT place adds another Rp4.000. With two NO LAMKOT places the highest (Paciran 30.000) is the ongkir utama and the
     // smaller one (Babat) is charged by its Rute against it: Beda arah = 20.000 x 0,5, Searah = 50% x 20.000, Sejalan = Tambahan Sejalan.
     const more = { ...pickup, additional: [...pickup.additional, { outlet_name: 'Toko', region_name: 'Lamongan' }, { outlet_name: 'Jauh', region_name: 'Paciran' }] };
     const priceWith = (route: 'BEDA_ARAH' | 'SEARAH' | 'SEJALAN') => priceRoutePlan({ pickup: more, destination, plan: { ...normalizePlan(undefined, stopKeys(more, destination)), links: { 'P1>P3': route } }, orderTariff: 'LAMKOT', orderRoute: 'BEDA_ARAH', rates, rules: rules() });
     const second = priceWith('BEDA_ARAH');
     expect(second.base_region).toBe('Paciran');
-    expect(second.amounts).toEqual({ P1: 10000, P2: 4000, P3: 0, D0: 4000 });
+    expect(second.amounts).toEqual({ P1: 10000, P2: 4000, P3: 0 });
     expect(priceWith('SEARAH').amounts.P1).toBe(10000);
     expect(priceWith('SEJALAN').amounts.P1).toBe(4000);
   });
@@ -130,7 +130,8 @@ describe('Order campuran LAMKOT + NO LAMKOT (Cak Ed, 22 Nov 2026)', () => {
       stops: [{ region: 'Lamongan', extra: false }, { region: 'Babat', extra: true }, { region: 'Paciran', extra: true }, { region: 'Lamongan', extra: false }],
       quantities: [],
     });
-    expect(pricing).toMatchObject({ base_region: 'Paciran', main_stop_amount: 4000, stop_amounts: [10000, 0], extra_stops: 3, extra_stop_amount: 14000 });
+    expect(pricing).toMatchObject({ base_region: 'Paciran', stop_amounts: [10000, 0], extra_stops: 2, extra_stop_amount: 10000 });
+    expect(pricing.main_stop_amount).toBeUndefined();
   });
 
   it('a fully LAMKOT order and the plan without NO LAMKOT places clear the promotion', async () => {

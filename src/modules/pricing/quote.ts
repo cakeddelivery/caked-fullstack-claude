@@ -159,7 +159,8 @@ export function mixedPlaces(input: { orderTariff: TariffType; stops: readonly { 
   for (const stop of counted) {
     if (stop.key === base.key) continue;
     const amount = tariff(stop.region);
-    if (amount === null) { amounts[stop.key] = fixed; continue; }
+    // Cak Ed, 8 Des 2026: the order's own destination in a LAMKOT region is not a charge; every other LAMKOT place costs the master Tambah Tempat.
+    if (amount === null) { if (stop.key !== 'D0') amounts[stop.key] = fixed; continue; }
     const route = input.routeFor(stop.key);
     routes[stop.key] = route;
     amounts[stop.key] = ceilToThousand(Math.max(0, routePairAmount(route, baseAmount, amount, input.rules.service) - ceilToThousand(baseAmount * input.rules.service.fareRatio)));
