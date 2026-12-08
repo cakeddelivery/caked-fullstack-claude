@@ -302,6 +302,10 @@ export const shippingCheckSchema = z.object({
   rain: z.boolean().default(false),
   round_trip: z.boolean().default(false),
   item_check: itemCheckQuote.optional(),
+  // Cek Ongkir banyak tempat (Cak Ed, 8 Des 2026): the places' charges come from route-places analysis; base_region = tujuan terakhir on a LAMKOT order.
+  base_region: text(120, 2).optional(),
+  extra_stops: z.number().int().min(0).max(200).default(0),
+  extra_stop_amount: z.number().int().min(0).max(100_000_000).default(0),
 }).strict();
 export type ShippingCheckRequest = z.infer<typeof shippingCheckSchema>;
 export const adminOrderSchema = z.object({

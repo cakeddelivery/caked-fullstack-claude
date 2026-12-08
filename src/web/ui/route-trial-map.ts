@@ -7,22 +7,22 @@ export type PointKey = 'origin' | 'via' | 'to';
 export const POINT_LABEL: Record<PointKey, string> = { origin: 'Asal (0)', via: 'Tempat B (Opsional)', to: 'Tujuan (C)' };
 const POINT_LETTER: Record<PointKey, string> = { origin: '0', via: 'B', to: 'C' };
 
-type LngLat = [number, number];
-type RMarker = { setLngLat(position: LngLat): RMarker; addTo(map: RMap): RMarker; remove(): void; getLngLat(): { lng: number; lat: number }; on(event: string, handler: () => void): void };
-type RMap = {
+export type LngLat = [number, number];
+export type RMarker = { setLngLat(position: LngLat): RMarker; addTo(map: RMap): RMarker; remove(): void; getLngLat(): { lng: number; lat: number }; on(event: string, handler: () => void): void };
+export type RMap = {
   on(event: string, handler: (payload: { lngLat: { lng: number; lat: number } }) => void): void;
   addSource(id: string, source: unknown): void; addLayer(layer: unknown): void;
   getSource(id: string): { setData(data: unknown): void } | undefined;
   fitBounds(bounds: [LngLat, LngLat], options: unknown): void; addControl(control: unknown, position?: string): void;
 };
-type RLibrary = { Map: new (options: unknown) => RMap; Marker: new (options: unknown) => RMarker; NavigationControl: new (options?: unknown) => unknown };
+export type RLibrary = { Map: new (options: unknown) => RMap; Marker: new (options: unknown) => RMarker; NavigationControl: new (options?: unknown) => unknown };
 
 const FINISH_FLAG_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 3v18" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M7 4h12v9H7z" fill="#fff"/><path d="M7 4h4v3H7zM15 4h4v3h-4zM11 7h4v3h-4zM7 10h4v3H7zM15 10h4v3h-4z" fill="#51159b"/></svg>';
 
 /** Marker look per point: 0 a pulsing purple circle with a white dot in the middle, B a floating violet diamond, C a bouncing purple circle with a finish flag (each animated by CSS on the inner span, never on the marker root MapLibre positions). */
-function markerElement(key: PointKey): HTMLElement {
+export function markerElement(key: PointKey, text?: string): HTMLElement {
   const inner = h('span', { class: 'ce-route-pin-shape' });
-  if (key === 'via') inner.append(h('b', null, POINT_LETTER.via));
+  if (key === 'via') inner.append(h('b', null, text ?? POINT_LETTER.via));
   else if (key === 'to') inner.innerHTML = FINISH_FLAG_SVG; // constant markup, no user input
   else inner.append(h('i', { class: 'ce-route-pin-dot' }));
   return h('div', { class: 'ce-route-pin ce-route-pin-' + key, title: POINT_LABEL[key] }, h('span', { class: 'ce-route-pin-ring' }), inner);

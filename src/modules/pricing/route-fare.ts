@@ -54,6 +54,11 @@ export function routeDeliveryFee(baseFare: number, service: { fareRatio: number;
   return ceilToThousand(Math.max(service.minimumFare, baseFare * service.fareRatio));
 }
 
+/** The OSRM server of a service: the car server for Ed Car, the motor server for every other service (each falls back to `osrm_url`). */
+export function osrmUrlFor(config: Pick<RouteFareConfig, 'osrm_url' | 'osrm_car_url' | 'osrm_motor_url'>, serviceCode: string): string {
+  return (serviceCode === 'ED_CAR' ? config.osrm_car_url : config.osrm_motor_url) || config.osrm_url;
+}
+
 function hostOf(value: string): string {
   try { return new URL(value).host; } catch { return value; }
 }
@@ -124,7 +129,7 @@ export function registerRouteFareRoutes(app: FastifyInstance, db: Database, auth
     await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
     const input = testSchema.parse(request.body);
     const config = await loadRouteFareConfig(db);
-    const leg = await fetchRouteLeg(config.osrm_car_url ?? config.osrm_url, input.from, input.to, fetcher);
+    const leg = await fetchRouteLeg(osrmUrlFor(config, input.service_code), input.from, input.to, fetcher);
     const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
     if (!area) throw new AppError(422, 'AREA_NOT_READY', 'Belum ada area layanan yang aktif.');
     const context = await loadPricingContext(db, area.id, input.service_code);
