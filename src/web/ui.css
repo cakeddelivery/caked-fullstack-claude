@@ -2639,3 +2639,9 @@ html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(
 .ce-mp2-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .ce-ship-inline { margin-top: var(--space-3); }
 .ce-ship-inline select { min-height: 36px; padding: var(--space-1) var(--space-2); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; }
+
+/* Cek Ongkir on phones (Cak Ed, 8 Dec 2026): descriptions and helper texts are hidden so the page needs little scrolling; warnings, HRD notes and the weather reading stay. */
+@media (max-width: 719px) {
+  .ce-shipcheck .ce-page-head .ce-muted, .ce-shipcheck .ce-hint:not(.ce-ship-keep) { display: none; }
+  .ce-shipcheck .ce-card-body, .ce-shipcheck .ce-stack { gap: var(--space-2); }
+}
