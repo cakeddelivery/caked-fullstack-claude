@@ -135,12 +135,14 @@ export async function analyzePlaces(db: Database, input: AnalyzeInput, fetcher: 
     let legs: { from: string; to: string; distance_km: number; duration_minutes: number }[] = [];
     let excludeApplied: boolean | null = null;
     let routeError: string | null = null;
-    if (zero && base?.point) {
+    // Without any NO LAMKOT place (a LAMKOT-only order) the road still goes through every place to the Tujuan.
+    const end = base ?? places[0] ?? null;
+    if (zero && end?.point) {
       // The road is drawn in visiting order: titik nol, the other places by how far along the road they lie, then C.
       // Every place with a point is on the line, LAMKOT places too (they are only priced differently); order by distance from the titik nol.
       const away = (item: Resolved): number => Math.hypot((item.point!.longitude - zero.longitude) * Math.cos(zero.latitude * Math.PI / 180), item.point!.latitude - zero.latitude);
-      const order = places.filter((item) => item.point && item.key !== base.key).sort((a, b) => away(a) - away(b));
-      const stops = [{ key: origin.key, label: areaZero ? 'Titik Nol Area' : origin.label, region: areaZero ? 'Titik Nol Area' : origin.region, point: zero }, ...order.map((item) => ({ key: item.key, label: item.label, region: item.region, point: item.point! })), { key: base.key, label: base.label, region: base.region, point: base.point }];
+      const order = places.filter((item) => item.point && item.key !== end.key).sort((a, b) => away(a) - away(b));
+      const stops = [{ key: origin.key, label: areaZero ? 'Titik Nol Area' : origin.label, region: areaZero ? 'Titik Nol Area' : origin.region, point: zero }, ...order.map((item) => ({ key: item.key, label: item.label, region: item.region, point: item.point! })), { key: end.key, label: end.label, region: end.region, point: end.point }];
       try {
         const path: RoutePath = await fetchRoutePath(osrmUrlFor(config, input.service_code), stops.map((stop) => stop.point), excludeFor(input.service_code), fetcher);
         geometry = path.geometry; leg = { distance_km: path.distance_km, duration_minutes: path.duration_minutes }; excludeApplied = path.exclude_applied;

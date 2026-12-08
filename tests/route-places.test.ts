@@ -142,6 +142,13 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
     expect(places.find((row) => row.key === 'X2')!.amount).toBeGreaterThan(0);
     expect(res.json().data.extra_stops).toBe(1);
   });
+  it('order yang seluruhnya LAMKOT tetap menggambar jalur lewat semua tempat', async () => {
+    const res = await call('/admin/route-places/analyze', { service_code: 'ED_SEND', origin: { region_name: 'Kota Plc Uji' }, destination: { region_name: 'Kota Plc Uji' }, extras: [{ region_name: 'Kota Plc Uji' }] });
+    expect(res.statusCode).toBe(200);
+    const data = res.json().data;
+    expect(data.geometry).not.toBeNull();
+    expect(data.waypoints.map((item: { key: string }) => item.key)).toEqual(['P0', 'X1', 'D0']);
+  });
   it('koreksi HRD menggantikan saran Rute dan mengubah nominal', async () => {
     const body = (route?: string) => ({ service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc', ...(route ? { route } : {}) }] });
     const auto = (await call('/admin/route-places/analyze', body())).json().data.places[1];
