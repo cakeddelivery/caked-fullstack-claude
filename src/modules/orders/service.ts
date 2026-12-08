@@ -1495,8 +1495,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId, areaId: area.id, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
-          pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null },
-          destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
+          pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null, ...(input.pickup.latitude !== undefined && input.pickup.longitude !== undefined ? { latitude: input.pickup.latitude, longitude: input.pickup.longitude } : {}) },
+          destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.destination.latitude !== undefined && input.destination.longitude !== undefined ? { latitude: input.destination.latitude, longitude: input.destination.longitude } : {}), ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
           itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
           deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: 0, rewardDiscountAmount: rewardDiscount, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,
@@ -1589,7 +1589,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: area.id, source: 'ADMIN_INPUT', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' && input.payment_proof ? 'SUBMITTED' : 'PENDING',
           customerNameSnapshot: input.customer_name, customerWhatsappSnapshot: input.customer_whatsapp,
-          pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null },
+          pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null, },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...point, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
           itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
           deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: purchase, totalAmount,

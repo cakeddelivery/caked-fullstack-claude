@@ -67,11 +67,12 @@ export function addressSuggestions(item: Field): Field {
     // The events let forms recalculate; they must not restart the search or wipe the coordinates just stored.
     picking = true;
     input.value = place.label;
+    // Coordinates first: listeners of the events below (the map pin of region-locator) read them.
+    input.dataset.lat = String(place.latitude);
+    input.dataset.lng = String(place.longitude);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
     picking = false;
-    input.dataset.lat = String(place.latitude);
-    input.dataset.lng = String(place.longitude);
     close();
   }
 

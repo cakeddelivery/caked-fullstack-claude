@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { loadLibrary } from './live-map.js';
 
 export type LatLng = { latitude: number; longitude: number };
-export type LocationPickerField = Field & { input: HTMLInputElement; value: () => string; current: () => LatLng | null };
+export type LocationPickerField = Field & { input: HTMLInputElement; value: () => string; current: () => LatLng | null; /** Moves the map (and the pin under it) to a point, e.g. a searched place; the customer can still drag the map afterwards. */ setPoint: (point: LatLng) => void };
 
 // Lamongan is the default view when the phone gives no location (Owner, 5 Okt 2026: the pin starts at the phone's location).
 const FALLBACK_CENTER: LatLng = { latitude: -7.1194, longitude: 112.4094 };
@@ -70,11 +70,11 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
     try {
       if (!options.styleUrl) throw new Error('no style');
       const library = await loadLibrary();
-      const center = FALLBACK_CENTER;
-      const created = new library.Map({ container: mapHost, style: options.styleUrl, center: [center.longitude, center.latitude], zoom: 14, attributionControl: { compact: true, customAttribution: options.attribution ?? undefined } }) as unknown as PickerMap;
+      const center = current ?? FALLBACK_CENTER;
+      const created = new library.Map({ container: mapHost, style: options.styleUrl, center: [center.longitude, center.latitude], zoom: current ? 16 : 14, attributionControl: { compact: true, customAttribution: options.attribution ?? undefined } }) as unknown as PickerMap;
       map = created;
       created.on('moveend', () => { const point = created.getCenter(); setCurrent({ latitude: point.lat, longitude: point.lng }); latBox.value = String(point.lat); lngBox.value = String(point.lng); });
-      useMyLocation();
+      if (!current) useMyLocation(); // a searched place or saved address already set the pin
     } catch {
       numbers.hidden = options.simple === true;
       status.textContent = options.simple ? 'Peta Belum Tersedia. Pilih Region Dari Daftar.' : 'Peta Belum Tersedia. Isi Koordinat Outlet, Atau Pakai Lokasi Saya.';
@@ -95,6 +95,7 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
     root, input: hidden, name: 'pin',
     value: () => hidden.value,
     current: () => current,
+    setPoint: (point: LatLng) => { moveTo(point); },
     setError(message) { errorNode.textContent = message ?? ''; },
   } as LocationPickerField;
 }

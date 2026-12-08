@@ -43,6 +43,17 @@ describe.skipIf(!databaseUrl)('Customer service orders: Ed Bike, Ed Send, Ed Car
     rmSync(storageDir, { recursive: true, force: true });
   });
 
+  it('stores the map points of pickup and destination in the order snapshots, and rejects out-of-range points', async () => {
+    const withPoints = bike({ pickup: { address: 'Jl. Jemput No. 1 Lamongan', latitude: -7.1194, longitude: 112.4094 }, destination: { address: 'Jl. Tujuan No. 9 Lamongan', region_name: regionName, latitude: -7.15, longitude: 112.45 } });
+    const created = await call('POST', '/customer/service-orders', guest, withPoints, idem());
+    expect(created.statusCode).toBe(201);
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, created.json().data.id));
+    expect(stored!.pickupSnapshot).toMatchObject({ latitude: -7.1194, longitude: 112.4094 });
+    expect(stored!.destinationSnapshot).toMatchObject({ latitude: -7.15, longitude: 112.45 });
+    const bad = bike({ destination: { address: 'Jl. Tujuan No. 9 Lamongan', region_name: regionName, latitude: 123, longitude: 112.45 } });
+    expect((await call('POST', '/customer/service-orders', guest, bad, idem())).statusCode).toBe(400);
+  });
+
   it('lists Desa/Kelurahan with their tariff types, LAMKOT regions first regardless of alphabet', async () => {
     const [area] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(asc(areas.code)).limit(1);
     const stamp = String(Date.now());
