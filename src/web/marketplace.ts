@@ -973,11 +973,16 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   async function refreshQuote(): Promise<void> {
     if (!region.value()) return;
     try {
-      const { data } = await post<{ delivery_fee: number; additional_charge: number; total_amount: number }>('marketplace/service-quote', { service_code: service.code, destination_region: region.value() }, { anonymous: true });
-      mount(quoteBox, keyValues([['Ongkos', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [['Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ['Total', rupiah(data.total_amount)]]));
+      const from = regionLocator(pickupRegion).point(); const to = regionLocator(region).point();
+      const { data } = await post<{ delivery_fee: number; additional_charge: number; total_amount: number; basis?: 'ROUTE' | 'REGION'; distance_km?: number }>('marketplace/service-quote', {
+        service_code: service.code, destination_region: region.value(),
+        ...(pickupRegion.value() ? { pickup_region_name: pickupRegion.value() } : {}),
+        ...(from && to ? { pickup_point: { latitude: Number(from.latitude.toFixed(6)), longitude: Number(from.longitude.toFixed(6)) }, destination_point: { latitude: Number(to.latitude.toFixed(6)), longitude: Number(to.longitude.toFixed(6)) } } : {}),
+      }, { anonymous: true });
+      mount(quoteBox, keyValues([...(data.basis === 'ROUTE' && data.distance_km ? [['Jarak Rute', data.distance_km.toLocaleString('id-ID') + ' km'] as const] : []), ['Ongkos', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [['Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ['Total', rupiah(data.total_amount)]]));
     } catch (error) { mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
   }
-  region.input.addEventListener('change', () => { void refreshQuote(); });
+  for (const part of [region, pickupRegion]) { part.input.addEventListener('change', () => { void refreshQuote(); }); part.input.addEventListener('pointchange', () => { void refreshQuote(); }); }
 
   const routeHost = h('div', { class: 'ce-stack' });
   const section = (title: string, ...children: Child[]) => h('section', { class: 'ce-mp-card' }, h('h2', null, title), ...children);

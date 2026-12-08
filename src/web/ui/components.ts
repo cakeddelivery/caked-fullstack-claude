@@ -2,6 +2,7 @@ import { ApiError } from './api.js';
 import { applyValues, clearDraft, collectValues, isDirty, loadDraft, saveDraft } from './drafts.js';
 import { h, type Child } from './dom.js';
 import { icon, type IconName } from './icons.js';
+import { looksLikeMoney, numberStepper } from './number-stepper.js';
 
 export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'brand';
 
@@ -200,6 +201,9 @@ export type FieldOptions = {
   buttons?: boolean;
   /** Capitalizes the first letter of every word on blur, so free-text entries stay consistent without the user having to do it themselves. */
   capitalize?: boolean;
+  /** Number fields only: force Rp500 steps (true) or steps of 1 (false); by default decided from the label. `stepper: false` keeps a plain box. */
+  money?: boolean;
+  stepper?: boolean;
 };
 
 /** Applies title-case on blur only (not on every keystroke) so the cursor never jumps mid-typing. */
@@ -227,6 +231,13 @@ function withRevealToggle(input: Field['input'], options: FieldOptions): HTMLEle
     toggle.replaceChildren(icon(show ? 'eye-off' : 'eye', { size: 20 }));
   });
   return h('div', { class: 'ce-password-wrap' }, input, toggle);
+}
+
+/** Number boxes get the − / + pill (Cak Ed, 8 Des 2026); coordinates, which need decimals, keep a plain box. */
+function withNumberStepper(node: HTMLElement, input: Field['input'], options: FieldOptions): HTMLElement {
+  if (!(input instanceof HTMLInputElement) || input.type !== 'number' || options.stepper === false) return node;
+  if (/^(lat|lng|lon)/i.test(options.name) || /latitude|longitude|lintang|bujur/i.test(options.label)) return node;
+  return numberStepper(input, { money: options.money ?? looksLikeMoney(options.label) });
 }
 
 export function field(options: FieldOptions): Field {
@@ -273,7 +284,7 @@ export function field(options: FieldOptions): Field {
     'div',
     { class: 'ce-field' },
     h('label', { for: id }, options.label, options.required ? h('span', { class: 'ce-required' }, ' *') : null),
-    buttonGroup ?? withRevealToggle(input, options),
+    buttonGroup ?? withNumberStepper(withRevealToggle(input, options), input, options),
     buttonGroup ? input : null,
     options.hint ? h('small', { id: hintId, class: 'ce-hint' }, options.hint) : null,
     error,

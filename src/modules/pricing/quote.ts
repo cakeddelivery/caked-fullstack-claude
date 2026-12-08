@@ -26,6 +26,10 @@ export type QuoteInput = {
    * and the main destination is charged as a LAMKOT place inside extra_stop_amount.
    */
   base_region?: string | undefined;
+  /** Ongkir rute (Cak Ed, 8 Des 2026, marketplace): the base fare from the OSRM road distance (titik nol, asal, tujuan), already rounded up to Rp1.000 and never under the minimum. It replaces the region tariff; the service Pengali and every charge still apply. */
+  route_base?: number | undefined;
+  /** What the route fare was computed from (distances per leg), kept in the snapshot for the invoice and audit. */
+  route_info?: Record<string, unknown> | undefined;
   extra_stops: number;
   /** Sum of the charge for every extra place (LAMKOT: master fixed amount; NO LAMKOT: that region's ongkir). Falls back to count × fixed. */
   extra_stop_amount?: number | undefined;
@@ -196,7 +200,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const origin = rateInfo(rates, input.origin_region ?? '', input.tariff_type === 'NO_LAMKOT' ? 'NO_LAMKOT' : input.origin_tariff_type);
   const destinationRate = destination.selected?.amount ?? 0;
   const originRate = origin.selected?.amount ?? 0;
-  if (destinationRate <= 0) throw new AppError(422, 'REGION_NOT_PRICED', 'Region tujuan tidak memiliki tarif aktif.', { region: input.destination_region });
+  if (destinationRate <= 0 && input.route_base === undefined) throw new AppError(422, 'REGION_NOT_PRICED', 'Region tujuan tidak memiliki tarif aktif.', { region: input.destination_region });
   if ((input.tariff_type === 'NO_LAMKOT' || origin.isNoLamkot) && originRate <= 0) throw new AppError(422, 'ORIGIN_REGION_REQUIRED', 'Region asal wajib dipilih untuk tarif NO LAMKOT.');
   if (input.tariff_type === 'NO_LAMKOT' && !origin.noLamkot) throw new AppError(422, 'ORIGIN_REGION_REQUIRED', 'Region asal harus memiliki tarif NO LAMKOT.', { region: input.origin_region ?? null });
 
@@ -218,6 +222,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     ratio = rules.service.fareRatio;
   }
 
+  if (input.route_base !== undefined) { base = input.route_base; ratio = rules.service.fareRatio; }
   const regularFee = ceilToThousand(Math.max(rules.service.minimumFare, base * ratio));
   const multiplier = input.ongkir_multiplier && input.ongkir_multiplier > 1 ? input.ongkir_multiplier : 1;
   const deliveryFee = multiplier > 1 ? ceilToThousand(regularFee * multiplier) : regularFee;
