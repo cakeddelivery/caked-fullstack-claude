@@ -54,6 +54,10 @@ export function routeDeliveryFee(baseFare: number, service: { fareRatio: number;
   return ceilToThousand(Math.max(service.minimumFare, baseFare * service.fareRatio));
 }
 
+function hostOf(value: string): string {
+  try { return new URL(value).host; } catch { return value; }
+}
+
 /** One OSRM /route call (shortest driving route A to B). Failures become a plain 424 message, never a hang. */
 export async function fetchRouteLeg(osrmUrl: string, from: LatLng, to: LatLng, fetcher: typeof fetch = fetch): Promise<RouteLeg> {
   const url = osrmUrl.replace(/\/+$/, '') + '/route/v1/driving/' + from.longitude + ',' + from.latitude + ';' + to.longitude + ',' + to.latitude + '?overview=full&geometries=geojson';
@@ -67,7 +71,7 @@ export async function fetchRouteLeg(osrmUrl: string, from: LatLng, to: LatLng, f
     const geometry = line.filter((_, index) => index % step === 0 || index === line.length - 1).map(([lng, lat]) => [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] as [number, number]);
     return { distance_km: Math.round(leg.distance / 10) / 100, duration_minutes: Math.round(leg.duration / 6) / 10, geometry };
   } catch (error) {
-    throw new AppError(424, 'ROUTE_UNAVAILABLE', 'Rute jalan belum bisa dihitung. Server OSRM tidak terjangkau atau tidak menemukan jalan antar dua titik itu.', { reason: error instanceof Error ? error.message : 'unknown' });
+    throw new AppError(424, 'ROUTE_UNAVAILABLE', 'Rute jalan belum bisa dihitung. Server OSRM (' + hostOf(osrmUrl) + ') tidak terjangkau atau tidak menemukan jalan antar dua titik itu. Cek Alamat Server OSRM di Pengaturan Tarif Rute.', { reason: error instanceof Error ? error.message : 'unknown' });
   }
 }
 
@@ -120,7 +124,7 @@ export function registerRouteFareRoutes(app: FastifyInstance, db: Database, auth
     await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
     const input = testSchema.parse(request.body);
     const config = await loadRouteFareConfig(db);
-    const leg = await fetchRouteLeg(config.osrm_url, input.from, input.to, fetcher);
+    const leg = await fetchRouteLeg(config.osrm_car_url ?? config.osrm_url, input.from, input.to, fetcher);
     const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
     if (!area) throw new AppError(422, 'AREA_NOT_READY', 'Belum ada area layanan yang aktif.');
     const context = await loadPricingContext(db, area.id, input.service_code);

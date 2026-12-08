@@ -17,9 +17,14 @@ type RMap = {
 };
 type RLibrary = { Map: new (options: unknown) => RMap; Marker: new (options: unknown) => RMarker; NavigationControl: new (options?: unknown) => unknown };
 
-/** Marker look per point: 0 a pulsing purple dot, B a floating amber diamond, C a bouncing green teardrop (each animated by CSS on the inner span, never on the marker root MapLibre positions). */
+const FINISH_FLAG_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 3v18" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M7 4h12v9H7z" fill="#fff"/><path d="M7 4h4v3H7zM15 4h4v3h-4zM11 7h4v3h-4zM7 10h4v3H7zM15 10h4v3h-4z" fill="#51159b"/></svg>';
+
+/** Marker look per point: 0 a pulsing purple circle with a white dot in the middle, B a floating violet diamond, C a bouncing purple circle with a finish flag (each animated by CSS on the inner span, never on the marker root MapLibre positions). */
 function markerElement(key: PointKey): HTMLElement {
-  const inner = h('span', { class: 'ce-route-pin-shape' }, h('b', null, POINT_LETTER[key]));
+  const inner = h('span', { class: 'ce-route-pin-shape' });
+  if (key === 'via') inner.append(h('b', null, POINT_LETTER.via));
+  else if (key === 'to') inner.innerHTML = FINISH_FLAG_SVG; // constant markup, no user input
+  else inner.append(h('i', { class: 'ce-route-pin-dot' }));
   return h('div', { class: 'ce-route-pin ce-route-pin-' + key, title: POINT_LABEL[key] }, h('span', { class: 'ce-route-pin-ring' }), inner);
 }
 
