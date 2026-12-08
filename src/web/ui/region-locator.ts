@@ -65,14 +65,17 @@ export function regionLocator(region: Field, options: { mineHint?: string; addre
     onMap.hidden = true;
     void get<MapConfig | null>('public/map-config', { anonymous: true }).then(({ data }) => {
       picker = locationPicker({ label: 'Geser Peta Sampai Pin Tepat Di Lokasi', hint: 'Wilayah Terisi Otomatis Dari Titik Pin.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null,
-        onChange: (next) => { point = next; if (Date.now() < quietUntil) return; window.clearTimeout(timer); if (next) timer = window.setTimeout(() => { void lookup(next); }, 500); } });
+        onChange: (next) => { point = next; announce(); if (Date.now() < quietUntil) return; window.clearTimeout(timer); if (next) timer = window.setTimeout(() => { void lookup(next); }, 500); } });
       mount(mapHost, picker.root);
       if (initial) picker.setPoint(initial);
     }, () => { say('Peta Tidak Bisa Dimuat. Pilih Wilayah Sendiri Di Bawah.'); showManual(); });
   }
   const onMap = button('Pilih Di Peta', { size: 'sm', icon: 'pin', onClick: () => { openMap(); } });
+  /** Tells the form the point moved (it re-prices the ongkir rute); the region field's own change event only fires when the region itself changes. */
+  function announce(): void { region.input.dispatchEvent(new CustomEvent('pointchange')); }
   function setPoint(at: LatLng, doLookup = true): void {
     point = at;
+    announce();
     quietUntil = doLookup ? 0 : Date.now() + 2000;
     if (picker) picker.setPoint(at); else openMap(at);
     if (doLookup) void lookup(at);
@@ -94,7 +97,7 @@ export function regionLocator(region: Field, options: { mineHint?: string; addre
     options.mineHint ? h('small', { class: 'ce-hint' }, options.mineHint) : null,
     mapHost, status, region.root);
   sync();
-  const locator = { root, point: () => point, showManual, setPoint, clear: () => { point = null; } };
+  const locator = { root, point: () => point, showManual, setPoint, clear: () => { point = null; announce(); } };
   made.set(region, locator);
   return locator;
 }
