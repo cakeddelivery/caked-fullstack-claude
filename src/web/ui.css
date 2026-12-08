@@ -1281,24 +1281,23 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-route-map { width: 100%; height: 420px; background: var(--surface-section); }
 @media (max-width: 640px) { .ce-route-map { height: 340px; } }
 .ce-route-toggles { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.ce-route-toggle.is-active { background: var(--brand-accent); color: var(--brand-on-accent); border-color: transparent; }
+.ce-route-toggle.is-active { background: #51159b; color: #fff; border-color: transparent; }
 .ce-route-chips { display: grid; gap: var(--space-1); font-size: var(--text-caption); }
 .ce-route-chip b { font-weight: 700; }
 .ce-route-pin { position: relative; width: 34px; height: 34px; cursor: grab; }
-.ce-route-pin-to { height: 40px; }
 .ce-route-pin-ring { position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%; opacity: 0; animation: ce-route-pulse 1.8s ease-out infinite; }
 .ce-route-pin-shape { position: absolute; left: 0; top: 0; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 15px; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); border: 3px solid #fff; }
 .ce-route-pin-origin .ce-route-pin-ring { background: #51159b; }
 .ce-route-pin-origin .ce-route-pin-shape { background: #51159b; border-radius: 50%; }
-.ce-route-pin-via .ce-route-pin-ring { background: #d97706; border-radius: 6px; }
-.ce-route-pin-via .ce-route-pin-shape { background: #d97706; border-radius: 6px; transform: rotate(45deg); animation: ce-route-float 1.6s ease-in-out infinite; }
+.ce-route-pin-via .ce-route-pin-ring { background: #8b5cf6; border-radius: 6px; }
+.ce-route-pin-via .ce-route-pin-shape { background: #8b5cf6; border-radius: 6px; transform: rotate(45deg); animation: ce-route-float 1.6s ease-in-out infinite; }
 .ce-route-pin-via .ce-route-pin-shape b { transform: rotate(-45deg); }
-.ce-route-pin-to .ce-route-pin-ring { background: #15803d; top: 6px; }
-.ce-route-pin-to .ce-route-pin-shape { background: #15803d; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); animation: ce-route-bounce 1.2s ease-in-out infinite; }
-.ce-route-pin-to .ce-route-pin-shape b { transform: rotate(45deg); }
+.ce-route-pin-to .ce-route-pin-ring { background: #51159b; }
+.ce-route-pin-to .ce-route-pin-shape { background: #51159b; border-radius: 50%; animation: ce-route-bounce 1.2s ease-in-out infinite; }
+.ce-route-pin-dot { display: block; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
 @keyframes ce-route-pulse { 0% { transform: scale(.6); opacity: .55; } 100% { transform: scale(2); opacity: 0; } }
 @keyframes ce-route-float { 0%, 100% { transform: translateY(0) rotate(45deg); } 50% { transform: translateY(-5px) rotate(45deg); } }
-@keyframes ce-route-bounce { 0%, 100% { transform: translateY(0) rotate(-45deg); } 50% { transform: translateY(-7px) rotate(-45deg); } }
+@keyframes ce-route-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
 
 /* ---- Store page (Owner, 5 Okt 2026): Facebook-like top, grid or list products, one-box quantity, floating cart. ---- */
 .ce-store { display: grid; gap: var(--space-2); }
