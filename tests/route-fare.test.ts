@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { appSettings, setupCharges } from '../src/db/schema.js';
+import { appSettings, regionBoundaries, setupCharges } from '../src/db/schema.js';
+import type { Geometry } from '../src/modules/regionmap/geo.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { loadPricingContext } from '../src/modules/pricing/context.js';
-import { regionTariffFee, ROUTE_FARE_KEY, routeBaseFare, routeDeliveryFee } from '../src/modules/pricing/route-fare.js';
+import { pointRegion, regionTariffFee, ROUTE_FARE_KEY, routeBaseFare, routeDeliveryFee } from '../src/modules/pricing/route-fare.js';
 import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 describe('Ongkir Rute OSRM: rumus', () => {
@@ -37,7 +38,7 @@ describe.skipIf(!databaseUrl)('Ongkir Rute OSRM: layar uji Cek Ongkir', () => {
   const fetcher = (async (url: string | URL | Request) => {
     calls.push(String(url));
     if (osrmDown) throw new Error('jaringan putus');
-    return new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: 12_345, duration: 1_500 }] }), { status: 200 });
+    return new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: 12_345, duration: 1_500, geometry: { coordinates: [[112.4166, -7.1186], [112.45, -7.15], [112.5, -7.2]] } }] }), { status: 200 });
   }) as unknown as typeof fetch;
   const call = (method: 'GET' | 'POST' | 'PUT', url: string, token: string, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...idem(), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
@@ -54,6 +55,7 @@ describe.skipIf(!databaseUrl)('Ongkir Rute OSRM: layar uji Cek Ongkir', () => {
   });
   afterAll(async () => {
     await resources.db.delete(appSettings).where(eq(appSettings.key, ROUTE_FARE_KEY));
+    await resources.db.delete(regionBoundaries).where(eq(regionBoundaries.areaId, areaId));
     await app?.close();
     rmSync(storageDir, { recursive: true, force: true });
   });
@@ -69,6 +71,9 @@ describe.skipIf(!databaseUrl)('Ongkir Rute OSRM: layar uji Cek Ongkir', () => {
     expect(data.base_fare % 1000).toBe(0);
     expect(data.base_fare).toBe(25000); // 12,35 km x 1.950 = 24.082 naik ke 25.000
     expect(calls.at(-1)).toContain('112.4166,-7.1186;112.5,-7.2');
+    expect(calls.at(-1)).toContain('geometries=geojson');
+    expect(data.geometry).toEqual([[112.4166, -7.1186], [112.45, -7.15], [112.5, -7.2]]);
+    expect(data.origin.match).toBe('NONE'); // no Peta Region boundary at these points in the test database
   });
 
   it('membandingkan dengan tarif region NO LAMKOT dua region', async () => {
@@ -78,6 +83,19 @@ describe.skipIf(!databaseUrl)('Ongkir Rute OSRM: layar uji Cek Ongkir', () => {
     expect(both.fee).toBeGreaterThanOrEqual(20000);
     expect(both.fee! % 1000).toBe(0);
     expect(regionTariffFee(context, 'Kota Rute', 'Tidak Ada Rute').fee).toBeNull();
+  });
+
+  it('mengenali region tiap titik dari Peta Region beserta tarif Master Ongkir', async () => {
+    const square = (lng: number, lat: number): Geometry => ({ type: 'Polygon', coordinates: [[[lng - 0.01, lat - 0.01], [lng + 0.01, lat - 0.01], [lng + 0.01, lat + 0.01], [lng - 0.01, lat + 0.01], [lng - 0.01, lat - 0.01]]] });
+    const boundary = (name: string, lng: number, lat: number) => ({ areaId, regionKey: regionKey(name), regionName: name, geometry: square(lng, lat), minLng: lng - 0.01, minLat: lat - 0.01, maxLng: lng + 0.01, maxLat: lat + 0.01, status: 'ACTIVE', source: 'MANUAL', matchType: 'MANUAL', confidence: 100 });
+    await resources.db.insert(regionBoundaries).values([boundary('Kota Rute', 10, 50), boundary('Desa Jauh Rute', 10.1, 50)]);
+    const context = await loadPricingContext(resources.db, areaId, 'ED_FOOD');
+    const from = await pointRegion(resources.db, context, { latitude: 50, longitude: 10 });
+    const to = await pointRegion(resources.db, context, { latitude: 50, longitude: 10.1 });
+    expect(from).toMatchObject({ region_name: 'Kota Rute', match: 'INSIDE', tariffs: { NO_LAMKOT: 7000, LAMKOT: null } });
+    expect(to).toMatchObject({ region_name: 'Desa Jauh Rute', tariffs: { NO_LAMKOT: 20000 } });
+    expect((await pointRegion(resources.db, context, { latitude: 51, longitude: 11 })).match).toBe('NONE');
+    expect(regionTariffFee(context, from.region_name!, to.region_name!).fee).toBeGreaterThanOrEqual(20000);
   });
 
   it('pengaturan tarif per km disimpan dan dipakai berikutnya', async () => {

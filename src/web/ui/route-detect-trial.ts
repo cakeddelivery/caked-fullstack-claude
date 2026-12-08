@@ -3,12 +3,12 @@ import { button, card, dataTable, field } from './components.js';
 import { h, mount } from './dom.js';
 import { attachRegionCombobox, type RegionOption } from './region-combobox.js';
 
-type Detection = {
+export type Detection = {
   route: 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH'; rule: string; basis: 'JALAN' | 'ESTIMASI_GARIS_LURUS'; offset_m: number; angle_deg: number;
   distance_km: { origin_via: number | null; via_to: number | null; origin_to: number | null }; needs_review: boolean; reasons: string[];
 };
-const ROUTE_LABEL: Record<Detection['route'], string> = { SEARAH: 'Searah', SEJALAN: 'Sejalan', BEDA_ARAH: 'Beda Arah' };
-const RULE_LABEL: Record<string, string> = {
+export const ROUTE_LABEL: Record<Detection['route'], string> = { SEARAH: 'Searah', SEJALAN: 'Sejalan', BEDA_ARAH: 'Beda Arah' };
+export const RULE_LABEL: Record<string, string> = {
   TEPI_JALAN: 'B Tepat Di Tepi Jalur (Simpang 20 m Atau Kurang)', BELOK_DEKAT: 'B Perlu Belok Sedikit (Simpang 20 Sampai 100 m)',
   SEARAH_SUDUT: 'Simpang Lebih Dari 100 m, Sudut 45° Atau Kurang', BEDA_ARAH_SUDUT: 'Simpang Lebih Dari 100 m, Sudut Lebih Dari 45°',
 };
