@@ -1529,7 +1529,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const window = serviceWindow(context.hours, new Date());
       const quote = computeQuote({
         tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: input.origin_region,
-        order_count: input.order_count, item_count: input.item_count, order_unit: input.order_unit, extra_stops: 0, waiting_minutes: 0, rain: input.rain, round_trip: input.round_trip, parking_amount: 0, ...window, ...sizeCharge(size),
+        order_count: input.order_count, item_count: input.item_count, order_unit: input.order_unit, extra_stops: input.extra_stops, extra_stop_amount: input.extra_stop_amount, ...(input.base_region ? { base_region: input.base_region } : {}), waiting_minutes: 0, rain: input.rain, round_trip: input.round_trip, parking_amount: 0, ...window, ...sizeCharge(size),
       }, context.rates, context.rules);
       return {
         delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge,

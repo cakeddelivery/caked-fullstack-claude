@@ -54,6 +54,55 @@ export function routeDeliveryFee(baseFare: number, service: { fareRatio: number;
   return ceilToThousand(Math.max(service.minimumFare, baseFare * service.fareRatio));
 }
 
+/** The OSRM server of a service: the car server for Ed Car, the motor server for every other service (each falls back to `osrm_url`). */
+export function osrmUrlFor(config: Pick<RouteFareConfig, 'osrm_url' | 'osrm_car_url' | 'osrm_motor_url'>, serviceCode: string): string {
+  return (serviceCode === 'ED_CAR' ? config.osrm_car_url : config.osrm_motor_url) || config.osrm_url;
+}
+
+/** Road classes a service must not use: motor services avoid toll roads (motorway); the car may use everything. */
+export function excludeFor(serviceCode: string): string | undefined {
+  return serviceCode === 'ED_CAR' ? undefined : 'motorway';
+}
+
+type OsrmBody = { code?: string; routes?: { distance: number; duration: number; legs?: { distance: number; duration: number }[]; geometry?: { coordinates?: [number, number][] } }[]; distances?: (number | null)[][]; sources?: { distance?: number }[] };
+
+/** Sends an OSRM GET with the `exclude` option; a server that rejects it (no such class) is retried once without it and the answer says so. */
+export async function osrmGet(url: string, exclude: string | undefined, fetcher: typeof fetch): Promise<{ body: OsrmBody; response: Response; excludeApplied: boolean }> {
+  const call = async (target: string) => {
+    const response = await fetcher(target, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'cak-ed-ongkir/1.0' } });
+    return { response, body: (await response.json()) as OsrmBody };
+  };
+  if (exclude) {
+    try {
+      const first = await call(url + (url.includes('?') ? '&' : '?') + 'exclude=' + exclude);
+      if (first.response.ok && first.body?.code === 'Ok') return { ...first, excludeApplied: true };
+    } catch { /* fall through to the plain call */ }
+  }
+  return { ...(await call(url)), excludeApplied: false };
+}
+
+export type RoutePath = { distance_km: number; duration_minutes: number; geometry: [number, number][]; legs: { distance_km: number; duration_minutes: number }[]; exclude_applied: boolean };
+
+/** One OSRM /route call through several waypoints in order (0, B..., C): the whole road line plus each leg. */
+export async function fetchRoutePath(osrmUrl: string, points: readonly LatLng[], exclude: string | undefined, fetcher: typeof fetch = fetch): Promise<RoutePath> {
+  const path = points.map((point) => point.longitude + ',' + point.latitude).join(';');
+  const url = osrmUrl.replace(/\/+$/, '') + '/route/v1/driving/' + path + '?overview=full&geometries=geojson';
+  try {
+    const { body, response, excludeApplied } = await osrmGet(url, exclude, fetcher);
+    const route = body.routes?.[0];
+    if (!response.ok || body.code !== 'Ok' || !route) throw new Error(body.code ?? String(response.status));
+    const line = route.geometry?.coordinates ?? [];
+    const step = Math.max(1, Math.ceil(line.length / 2400));
+    const geometry = line.filter((_, index) => index % step === 0 || index === line.length - 1).map(([lng, lat]) => [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] as [number, number]);
+    return {
+      distance_km: Math.round(route.distance / 10) / 100, duration_minutes: Math.round(route.duration / 6) / 10, geometry, exclude_applied: excludeApplied,
+      legs: (route.legs ?? []).map((leg) => ({ distance_km: Math.round(leg.distance / 10) / 100, duration_minutes: Math.round(leg.duration / 6) / 10 })),
+    };
+  } catch (error) {
+    throw new AppError(424, 'ROUTE_UNAVAILABLE', 'Rute jalan belum bisa dihitung. Server OSRM (' + hostOf(osrmUrl) + ') tidak terjangkau atau tidak menemukan jalan antar titik itu. Cek Alamat Server OSRM di Pengaturan Tarif Rute.', { reason: error instanceof Error ? error.message : 'unknown' });
+  }
+}
+
 function hostOf(value: string): string {
   try { return new URL(value).host; } catch { return value; }
 }
@@ -124,7 +173,7 @@ export function registerRouteFareRoutes(app: FastifyInstance, db: Database, auth
     await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
     const input = testSchema.parse(request.body);
     const config = await loadRouteFareConfig(db);
-    const leg = await fetchRouteLeg(config.osrm_car_url ?? config.osrm_url, input.from, input.to, fetcher);
+    const leg = await fetchRouteLeg(osrmUrlFor(config, input.service_code), input.from, input.to, fetcher);
     const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
     if (!area) throw new AppError(422, 'AREA_NOT_READY', 'Belum ada area layanan yang aktif.');
     const context = await loadPricingContext(db, area.id, input.service_code);

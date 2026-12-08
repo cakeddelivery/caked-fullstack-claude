@@ -36,6 +36,7 @@ import { registerItemAssessRoutes, registerParserRoutes } from './modules/orders
 import { registerSoundSettings } from './modules/settings/sounds.js';
 import { registerRouteFareRoutes } from './modules/pricing/route-fare.js';
 import { registerRouteDetectRoutes } from './modules/pricing/route-detect.js';
+import { registerRoutePlacesRoutes } from './modules/pricing/route-places.js';
 import { registerProgressGapSettings } from './modules/settings/progress-gaps.js';
 import { registerMinBalanceSettings } from './modules/finance/min-balance.js';
 import { registerCustomerNotificationSwitch } from './modules/notifications/customer-switch.js';
@@ -398,6 +399,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerSoundSettings(app, resources.db, authenticate);
   registerRouteFareRoutes(app, resources.db, authenticate, options.routeFetcher);
   registerRouteDetectRoutes(app, resources.db, authenticate, options.routeFetcher);
+  registerRoutePlacesRoutes(app, resources.db, authenticate, options.routeFetcher);
   registerProgressGapSettings(app, resources.db, config.progressGapSeconds ?? 0, authenticate);
   registerCustomerNotificationSwitch(app, resources.db, authenticate);
   registerWhatsappSwitches(app, resources.db, authenticate);

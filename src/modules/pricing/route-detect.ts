@@ -8,7 +8,7 @@ import type { Principal } from '../auth/service.js';
 import { regionKey } from '../master/region.js';
 import { isGeometry, pointInside } from '../regionmap/geo.js';
 import { authorize } from '../rbac/policy.js';
-import { loadRouteFareConfig, type LatLng, type RouteFareConfig } from './route-fare.js';
+import { excludeFor, loadRouteFareConfig, osrmGet, osrmUrlFor, type LatLng } from './route-fare.js';
 import type { RouteType } from './quote.js';
 
 /**
@@ -22,6 +22,7 @@ import type { RouteType } from './quote.js';
  *   - simpang <= 100 m: Sejalan, belok (the length is shown to HRD).
  *   - beyond 100 m: Searah when the bearing 0→B is within 45 degrees of 0→C, otherwise Beda arah.
  */
+export { osrmUrlFor };
 export const ROUTE_RULES = { edge_m: 20, turn_m: 100, searah_deg: 45, far_from_road_m: 100, min_bearing_m: 20 } as const;
 
 export type PointSource = 'POINT' | 'REGION';
@@ -78,17 +79,16 @@ export function classifyRoute(offsetMeters: number, angleDegrees: number): { rou
 type TableResult = { meters: number[][]; snap_m: number[] };
 
 /** One OSRM /table call for the three points: road metres between each pair plus how far each point was moved onto a road. */
-export async function fetchRouteTable(osrmUrl: string, points: readonly LatLng[], fetcher: typeof fetch = fetch): Promise<TableResult> {
+export async function fetchRouteTable(osrmUrl: string, points: readonly LatLng[], fetcher: typeof fetch = fetch, exclude?: string | undefined): Promise<TableResult> {
   const path = points.map((point) => point.longitude + ',' + point.latitude).join(';');
   const url = osrmUrl.replace(/\/+$/, '') + '/table/v1/driving/' + path + '?annotations=distance';
-  const response = await fetcher(url, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'cak-ed-rute/1.0' } });
-  const body = (await response.json()) as { code?: string; distances?: (number | null)[][]; sources?: { distance?: number }[] };
+  const { response, body } = await osrmGet(url, exclude, fetcher);
   if (!response.ok || body.code !== 'Ok' || !body.distances) throw new Error(body.code ?? String(response.status));
   const meters = body.distances.map((row) => row.map((value) => (typeof value === 'number' ? value : Number.NaN)));
   return { meters, snap_m: (body.sources ?? []).map((source) => source.distance ?? 0) };
 }
 
-export type DetectInput = { origin: DetectPoint; via: DetectPoint; to: DetectPoint; osrmUrl: string };
+export type DetectInput = { origin: DetectPoint; via: DetectPoint; to: DetectPoint; osrmUrl: string; exclude?: string | undefined };
 
 const km = (meters: number | undefined): number | null => (meters === undefined || !Number.isFinite(meters) ? null : Math.round(meters / 10) / 100);
 
@@ -101,7 +101,7 @@ export async function detectRoute(input: DetectInput, fetcher: typeof fetch = fe
   let offset = 0;
   let distance: RouteDetection['distance_km'] = { origin_via: null, via_to: null, origin_to: null };
   try {
-    const table = await fetchRouteTable(input.osrmUrl, [origin, via, to], fetcher);
+    const table = await fetchRouteTable(input.osrmUrl, [origin, via, to], fetcher, input.exclude);
     const originVia = table.meters[0]?.[1]; const viaTo = table.meters[1]?.[2]; const originTo = table.meters[0]?.[2];
     if (originVia === undefined || viaTo === undefined || originTo === undefined || [originVia, viaTo, originTo].some((value) => !Number.isFinite(value))) throw new Error('NoRoute');
     offset = Math.max(0, Math.round((originVia + viaTo - originTo) / 2));
@@ -120,9 +120,41 @@ export async function detectRoute(input: DetectInput, fetcher: typeof fetch = fe
   return { route, rule, basis, offset_m: offset, angle_deg: angle, distance_km: distance, needs_review: reasons.length > 0, reasons };
 }
 
-/** The OSRM server of a service: the car server for Ed Car, the motor server for every other service (each falls back to `osrm_url`). */
-export function osrmUrlFor(config: Pick<RouteFareConfig, 'osrm_url' | 'osrm_car_url' | 'osrm_motor_url'>, serviceCode: string): string {
-  return (serviceCode === 'ED_CAR' ? config.osrm_car_url : config.osrm_motor_url) || config.osrm_url;
+/**
+ * Rute of many places against one titik nol (0) and one final destination (C) with a single OSRM /table call (Cak Ed, 8 Des 2026: every
+ * added place is judged against the route 0→C, whatever the number of places). Points without a usable road answer fall back one by one to the
+ * straight-line estimate, marked as such.
+ */
+export async function detectMany(input: { origin: DetectPoint; to: DetectPoint; vias: readonly DetectPoint[]; osrmUrl: string; exclude?: string | undefined }, fetcher: typeof fetch = fetch): Promise<RouteDetection[]> {
+  const { origin, to, vias } = input;
+  if (vias.length === 0) return [];
+  let table: TableResult | null = null;
+  try { table = await fetchRouteTable(input.osrmUrl, [origin, to, ...vias], fetcher, input.exclude); } catch { table = null; }
+  return vias.map((via, index) => {
+    const angle = bearingAngle(origin, via, to);
+    const reasons: string[] = [];
+    let basis: RouteDetection['basis'] = 'JALAN';
+    let offset = 0;
+    let distance: RouteDetection['distance_km'] = { origin_via: null, via_to: null, origin_to: null };
+    const at = index + 2;
+    const originVia = table?.meters[0]?.[at]; const viaTo = table?.meters[at]?.[1]; const originTo = table?.meters[0]?.[1];
+    if (table && originVia !== undefined && viaTo !== undefined && originTo !== undefined && [originVia, viaTo, originTo].every((value) => Number.isFinite(value))) {
+      offset = Math.max(0, Math.round((originVia + viaTo - originTo) / 2));
+      distance = { origin_via: km(originVia), via_to: km(viaTo), origin_to: km(originTo) };
+      for (const [label, snap] of [['0', table.snap_m[0]], ['C', table.snap_m[1]], ['tempat ini', table.snap_m[at]]] as const) {
+        if ((snap ?? 0) > ROUTE_RULES.far_from_road_m) reasons.push('Titik ' + label + ' berjarak ' + Math.round(snap ?? 0) + ' m dari jalan terdekat.');
+      }
+    } else {
+      basis = 'ESTIMASI_GARIS_LURUS';
+      offset = Math.round(straightOffsetMeters(origin, via, to));
+      reasons.push('Server rute tidak terjangkau atau tidak menemukan jalan; memakai garis lurus sebagai perkiraan.');
+    }
+    for (const [label, point] of [['0', origin], ['C', to], ['tempat ini', via]] as const) {
+      if (point.source === 'REGION') reasons.push('Titik ' + label + ' diambil dari tengah region' + (point.region_name ? ' ' + point.region_name : '') + ', bukan dari alamat pasti.');
+    }
+    const { route, rule } = classifyRoute(offset, angle);
+    return { route, rule, basis, offset_m: offset, angle_deg: angle, distance_km: distance, needs_review: reasons.length > 0, reasons };
+  });
 }
 
 const place = z.object({
@@ -150,7 +182,7 @@ export function registerRouteDetectRoutes(app: FastifyInstance, db: Database, au
     const input = detectSchema.parse(request.body);
     const [origin, via, to] = await Promise.all([resolvePoint(db, input.origin), resolvePoint(db, input.via), resolvePoint(db, input.to)]);
     const config = await loadRouteFareConfig(db);
-    const detection = await detectRoute({ origin, via, to, osrmUrl: osrmUrlFor(config, input.service_code) }, fetcher);
+    const detection = await detectRoute({ origin, via, to, osrmUrl: osrmUrlFor(config, input.service_code), exclude: excludeFor(input.service_code) }, fetcher);
     return { data: { ...detection, points: { origin, via, to }, rules: ROUTE_RULES, service_code: input.service_code }, meta: { request_id: request.id } };
   });
 }
