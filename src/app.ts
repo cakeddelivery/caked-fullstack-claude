@@ -81,6 +81,7 @@ import { registerPayrollRoutes } from './modules/hr/payroll.js';
 import { registerMasterRoutes } from './modules/master/routes.js';
 import { registerRegionMapRoutes } from './modules/regionmap/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
+import { registerRouteSuggestRoutes } from './modules/orders/route-suggest.js';
 import { registerCustomerAddressRoutes } from './modules/customer-addresses/routes.js';
 import { registerPortalRoutes } from './modules/portal/routes.js';
 import { registerInsightReportRoutes } from './modules/reports/insights.js';
@@ -412,6 +413,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerLeaveRoutes(app, resources.db, storage, authenticate);
   registerRefundRoutes(app, resources.db, storage, authenticate);
   registerOrderRoutes(app, resources.db, storage, config, authenticate);
+  registerRouteSuggestRoutes(app, resources.db, authenticate, options.routeFetcher);
   registerCustomerAddressRoutes(app, resources.db, authenticate);
   registerPortalRoutes(app, resources.db, config, storage, authenticate);
   registerSupportRoutes(app, resources.db, config, authenticate);

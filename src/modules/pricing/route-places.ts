@@ -84,15 +84,16 @@ export function priceExtras(input: { places: readonly Resolved[]; base: Resolved
   });
 }
 
-export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, authenticate: (request: FastifyRequest) => Promise<Principal>, fetcher?: typeof fetch) {
-  /** Read-only: regions, Rute and nominal of every place of a Cek Ongkir. Nothing is saved. */
-  app.post('/api/v1/admin/route-places/analyze', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
-    const principal = await authenticate(request);
-    await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
-    const input = analyzeSchema.parse(request.body);
-    const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
-    if (!area) throw new AppError(422, 'AREA_NOT_READY', 'Belum ada area layanan yang aktif.');
-    const context = await loadPricingContext(db, area.id, input.service_code);
+async function firstAreaId(db: Database): Promise<string> {
+  const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
+  if (!area) throw new AppError(422, 'AREA_NOT_READY', 'Belum ada area layanan yang aktif.');
+  return area.id;
+}
+
+/** The whole analysis of Cek Ongkir; the driver order flow reuses it for the Rute the system suggests (options.areaId = the order's area). */
+export async function analyzePlaces(db: Database, input: AnalyzeInput, fetcher: typeof fetch | undefined, options: { areaId?: string } = {}) {
+    const areaId = options.areaId ?? await firstAreaId(db);
+    const context = await loadPricingContext(db, areaId, input.service_code);
     const config = await loadRouteFareConfig(db);
     const origin = await resolvePlace(db, input.origin, 'P0', 'Titik Nol', context.rates);
     const places: Resolved[] = [];
@@ -132,15 +133,21 @@ export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, au
       } catch { geometry = null; }
     }
     return {
-      data: {
         tariff_type: orderTariff, origin: { region: origin.region, region_source: origin.region_source, tariff_type: origin.tariff_type, tariff: origin.tariff },
         destination_region: quoteDestination.region,
         base_region: orderTariff === 'LAMKOT' && base && base.key !== places[0]!.key ? base.region : null,
         final_destination: base ? { key: base.key, region: base.region, tariff: base.tariff } : null,
         extra_stops: quoteExtras.length, extra_stop_amount: quoteExtras.reduce((sum, row) => sum + row.amount, 0),
         places: rows, geometry, leg, waypoints, legs, exclude_applied: excludeApplied, avoid: excludeFor(input.service_code) ?? null,
-      },
-      meta: { request_id: request.id },
-    };
+      };
+}
+
+export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, authenticate: (request: FastifyRequest) => Promise<Principal>, fetcher?: typeof fetch) {
+  /** Read-only: regions, Rute and nominal of every place of a Cek Ongkir. Nothing is saved. */
+  app.post('/api/v1/admin/route-places/analyze', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
+    const principal = await authenticate(request);
+    await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+    const data = await analyzePlaces(db, analyzeSchema.parse(request.body), fetcher);
+    return { data, meta: { request_id: request.id } };
   });
 }

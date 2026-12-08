@@ -9,7 +9,7 @@ import { areas, regionBoundaries, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { extraByRoute } from '../src/modules/pricing/route-places.js';
 import type { PricingRules } from '../src/modules/pricing/quote.js';
-import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const rules = (ratio: number, surcharge: number): PricingRules => ({
   service: { id: 's', code: 'ED_SEND', name: 'Ed Send', fareRatio: ratio, minimumFare: 7000, sameDirectionSurcharge: surcharge, active: true },
@@ -101,6 +101,18 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
     expect(seen.some((url) => url.includes('/route/v1/') && url.includes('exclude=motorway'))).toBe(true);
     const car = await call('/admin/route-places/analyze', { service_code: 'ED_CAR', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc' }] });
     expect(car.json().data.avoid).toBeNull();
+  });
+  it('driver mendapat saran Rute dari region saja', async () => {
+    const [firstArea] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
+    const driver = await createDriver(resources.db, firstArea!.id);
+    const res = await app.inject({ method: 'POST', url: '/api/v1/driver/orders/route-suggest', headers: { ...authHeader(driver.token), ...idem(), 'content-type': 'application/json' }, payload: JSON.stringify({ service_code: 'ED_SEND', origin_region: 'Desa Nol Plc', destination_region: 'Desa Ujung Plc', extra_regions: ['Desa Jalan Plc', 'Desa Tegak Plc'] }) });
+    expect(res.statusCode).toBe(200);
+    const extras = Object.fromEntries(res.json().data.extras.map((row: { region: string }) => [row.region, row]));
+    expect(extras['Desa Jalan Plc'].route).toBe('SEJALAN');
+    expect(extras['Desa Tegak Plc'].route).toBe('BEDA_ARAH');
+    expect(extras['Desa Ujung Plc']?.final_destination ?? true).toBe(true);
+    const denied = await call('/driver/orders/route-suggest', { service_code: 'ED_SEND', origin_region: 'Desa Nol Plc', destination_region: 'Desa Ujung Plc' });
+    expect(denied.statusCode).toBeGreaterThanOrEqual(400);
   });
   it('koreksi HRD menggantikan saran Rute dan mengubah nominal', async () => {
     const body = (route?: string) => ({ service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc', ...(route ? { route } : {}) }] });
