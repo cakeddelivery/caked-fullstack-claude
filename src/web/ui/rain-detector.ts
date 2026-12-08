@@ -19,7 +19,7 @@ const decimal = (value: number): string => String(value).replace('.', ',');
 export function rainDetector(options: { pickupRegion: () => string; destinationRegion: () => string; point?: () => { latitude: number; longitude: number } | null; onChange: () => void; /** false: the reading is shown as information only and never moves the switch (Cek Ongkir). Default true. */ auto?: boolean }): RainDetector {
   const rain = field({ name: 'rain', label: 'Charge Hujan', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
   const reason = field({ name: 'rain_reason', label: 'Alasan Menyalakan Charge Hujan', required: true, multiline: true, maxlength: 300, capitalize: true, hint: 'Data Cuaca Tidak Mencatat Hujan; Alasan Disimpan Di Riwayat Order.' });
-  const status = h('small', { class: 'ce-hint', 'aria-live': 'polite' }, 'Isi Region Untuk Cek Cuaca Otomatis.');
+  const status = h('small', { class: 'ce-hint ce-ship-keep', 'aria-live': 'polite' }, 'Isi Region Untuk Cek Cuaca Otomatis.');
   reason.root.hidden = true;
   let reading: Reading | null = null;
   let touched = false;

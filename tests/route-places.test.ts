@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { areas, regionBoundaries, setupCharges } from '../src/db/schema.js';
+import { areas, geofenceConfigs, regionBoundaries, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { extraByRoute } from '../src/modules/pricing/route-places.js';
 import type { PricingRules } from '../src/modules/pricing/quote.js';
-import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const rules = (ratio: number, surcharge: number): PricingRules => ({
   service: { id: 's', code: 'ED_SEND', name: 'Ed Send', fareRatio: ratio, minimumFare: 7000, sameDirectionSurcharge: surcharge, active: true },
@@ -101,6 +101,38 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
     expect(seen.some((url) => url.includes('/route/v1/') && url.includes('exclude=motorway'))).toBe(true);
     const car = await call('/admin/route-places/analyze', { service_code: 'ED_CAR', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc' }] });
     expect(car.json().data.avoid).toBeNull();
+  });
+  it('driver mendapat saran Rute dari region saja', async () => {
+    const [firstArea] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
+    const driver = await createDriver(resources.db, firstArea!.id);
+    const res = await app.inject({ method: 'POST', url: '/api/v1/driver/orders/route-suggest', headers: { ...authHeader(driver.token), ...idem(), 'content-type': 'application/json' }, payload: JSON.stringify({ service_code: 'ED_SEND', origin_region: 'Desa Nol Plc', destination_region: 'Desa Ujung Plc', extra_regions: ['Desa Jalan Plc', 'Desa Tegak Plc'] }) });
+    expect(res.statusCode).toBe(200);
+    const extras = Object.fromEntries(res.json().data.extras.map((row: { region: string }) => [row.region, row]));
+    expect(extras['Desa Jalan Plc'].route).toBe('SEJALAN');
+    expect(extras['Desa Tegak Plc'].route).toBe('BEDA_ARAH');
+    expect(extras['Desa Ujung Plc']?.final_destination ?? true).toBe(true);
+    const denied = await call('/driver/orders/route-suggest', { service_code: 'ED_SEND', origin_region: 'Desa Nol Plc', destination_region: 'Desa Ujung Plc' });
+    expect(denied.statusCode).toBeGreaterThanOrEqual(400);
+  });
+  it('titik nol area dipakai sebagai 0 bila asal NO LAMKOT', async () => {
+    const [firstArea] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
+    const [fence] = await resources.db.insert(geofenceConfigs).values({ areaId: firstArea!.id, name: 'Titik Nol Uji', latitude: '-7.100000', longitude: '112.990000', radiusM: 5000 }).returning();
+    try {
+      const body = { service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Jalan Plc' }] };
+      const data = (await call('/admin/route-places/analyze', body)).json().data;
+      expect(data.zero).toBe('AREA');
+      expect(data.waypoints[0].label).toBe('Titik Nol Area');
+      const lamkot = (await call('/admin/route-places/analyze', { ...body, origin: { region_name: 'Kota Plc Uji' } })).json().data;
+      expect(lamkot.zero).toBe('ASAL');
+    } finally { await resources.db.delete(geofenceConfigs).where(eq(geofenceConfigs.id, fence!.id)); }
+  });
+  it('tempat LAMKOT juga ikut digambar di jalur', async () => {
+    const res = await call('/admin/route-places/analyze', { service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Kota Plc Uji' }, { region_name: 'Desa Tegak Plc' }] });
+    expect(res.statusCode).toBe(200);
+    const keys = res.json().data.waypoints.map((item: { key: string }) => item.key);
+    expect(keys).toContain('X1');
+    expect(keys).toContain('X2');
+    expect(res.json().data.legs).toHaveLength(keys.length - 1);
   });
   it('koreksi HRD menggantikan saran Rute dan mengubah nominal', async () => {
     const body = (route?: string) => ({ service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc', ...(route ? { route } : {}) }] });

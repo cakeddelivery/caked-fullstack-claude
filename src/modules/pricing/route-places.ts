@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { areas } from '../../db/schema.js';
+import { areas, geofenceConfigs } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
@@ -84,15 +84,22 @@ export function priceExtras(input: { places: readonly Resolved[]; base: Resolved
   });
 }
 
-export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, authenticate: (request: FastifyRequest) => Promise<Principal>, fetcher?: typeof fetch) {
-  /** Read-only: regions, Rute and nominal of every place of a Cek Ongkir. Nothing is saved. */
-  app.post('/api/v1/admin/route-places/analyze', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
-    const principal = await authenticate(request);
-    await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
-    const input = analyzeSchema.parse(request.body);
-    const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
-    if (!area) throw new AppError(422, 'AREA_NOT_READY', 'Belum ada area layanan yang aktif.');
-    const context = await loadPricingContext(db, area.id, input.service_code);
+/** The titik nol of an area (the centre of its geofence), or null when the area has none. */
+export async function areaTitikNol(db: Database, areaId: string): Promise<DetectPoint | null> {
+  const [fence] = await db.select({ lat: geofenceConfigs.latitude, lng: geofenceConfigs.longitude }).from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, areaId), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt)));
+  return fence ? { latitude: Number(fence.lat), longitude: Number(fence.lng), source: 'POINT' } : null;
+}
+
+async function firstAreaId(db: Database): Promise<string> {
+  const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
+  if (!area) throw new AppError(422, 'AREA_NOT_READY', 'Belum ada area layanan yang aktif.');
+  return area.id;
+}
+
+/** The whole analysis of Cek Ongkir; the driver order flow reuses it for the Rute the system suggests (options.areaId = the order's area). */
+export async function analyzePlaces(db: Database, input: AnalyzeInput, fetcher: typeof fetch | undefined, options: { areaId?: string } = {}) {
+    const areaId = options.areaId ?? await firstAreaId(db);
+    const context = await loadPricingContext(db, areaId, input.service_code);
     const config = await loadRouteFareConfig(db);
     const origin = await resolvePlace(db, input.origin, 'P0', 'Titik Nol', context.rates);
     const places: Resolved[] = [];
@@ -103,11 +110,14 @@ export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, au
     let base: Resolved | null = null;
     for (const item of places) if (item.tariff !== null && (base === null || item.tariff > (base.tariff ?? 0))) base = item;
     const orderTariff: TariffType = origin.tariff_type === 'NO_LAMKOT' && base ? 'NO_LAMKOT' : 'LAMKOT';
+    // Cak Ed, 8 Des 2026: in the area the titik nol is still the 0 of every Rute even when the pickup, the destination and all added places are NO LAMKOT.
+    const areaZero = origin.tariff_type === 'NO_LAMKOT' ? await areaTitikNol(db, areaId) : null;
+    const zero: DetectPoint | null = areaZero ?? origin.point;
 
     const detections = new Map<string, RouteDetection>();
     const vias = places.filter((item) => base && item.key !== base.key && item.tariff !== null && base.tariff !== null);
-    if (base && origin.point && base.point && vias.length > 0 && vias.every((item) => item.point)) {
-      const found = await detectMany({ origin: origin.point, to: base.point, vias: vias.map((item) => item.point!), osrmUrl: osrmUrlFor(config, input.service_code), exclude: excludeFor(input.service_code) }, fetcher);
+    if (base && zero && base.point && vias.length > 0 && vias.every((item) => item.point)) {
+      const found = await detectMany({ origin: zero, to: base.point, vias: vias.map((item) => item.point!), osrmUrl: osrmUrlFor(config, input.service_code), exclude: excludeFor(input.service_code) }, fetcher);
       vias.forEach((item, index) => { const detection = found[index]; if (detection) detections.set(item.key, detection); });
     }
     const rows = priceExtras({ places, base, detections, rules: context.rules });
@@ -120,10 +130,12 @@ export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, au
     let waypoints: { key: string; label: string; region: string }[] = [];
     let legs: { from: string; to: string; distance_km: number; duration_minutes: number }[] = [];
     let excludeApplied: boolean | null = null;
-    if (origin.point && base?.point) {
+    if (zero && base?.point) {
       // The road is drawn in visiting order: titik nol, the other places by how far along the road they lie, then C.
-      const order = vias.filter((item) => item.point).sort((a, b) => (detections.get(a.key)?.distance_km.origin_via ?? 0) - (detections.get(b.key)?.distance_km.origin_via ?? 0));
-      const stops = [{ key: origin.key, label: origin.label, region: origin.region, point: origin.point }, ...order.map((item) => ({ key: item.key, label: item.label, region: item.region, point: item.point! })), { key: base.key, label: base.label, region: base.region, point: base.point }];
+      // Every place with a point is on the line, LAMKOT places too (they are only priced differently); order by distance from the titik nol.
+      const away = (item: Resolved): number => Math.hypot((item.point!.longitude - zero.longitude) * Math.cos(zero.latitude * Math.PI / 180), item.point!.latitude - zero.latitude);
+      const order = places.filter((item) => item.point && item.key !== base.key).sort((a, b) => away(a) - away(b));
+      const stops = [{ key: origin.key, label: areaZero ? 'Titik Nol Area' : origin.label, region: areaZero ? 'Titik Nol Area' : origin.region, point: zero }, ...order.map((item) => ({ key: item.key, label: item.label, region: item.region, point: item.point! })), { key: base.key, label: base.label, region: base.region, point: base.point }];
       try {
         const path: RoutePath = await fetchRoutePath(osrmUrlFor(config, input.service_code), stops.map((stop) => stop.point), excludeFor(input.service_code), fetcher);
         geometry = path.geometry; leg = { distance_km: path.distance_km, duration_minutes: path.duration_minutes }; excludeApplied = path.exclude_applied;
@@ -132,15 +144,21 @@ export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, au
       } catch { geometry = null; }
     }
     return {
-      data: {
-        tariff_type: orderTariff, origin: { region: origin.region, region_source: origin.region_source, tariff_type: origin.tariff_type, tariff: origin.tariff },
+        zero: areaZero ? 'AREA' : 'ASAL', tariff_type: orderTariff, origin: { region: origin.region, region_source: origin.region_source, tariff_type: origin.tariff_type, tariff: origin.tariff },
         destination_region: quoteDestination.region,
         base_region: orderTariff === 'LAMKOT' && base && base.key !== places[0]!.key ? base.region : null,
         final_destination: base ? { key: base.key, region: base.region, tariff: base.tariff } : null,
         extra_stops: quoteExtras.length, extra_stop_amount: quoteExtras.reduce((sum, row) => sum + row.amount, 0),
         places: rows, geometry, leg, waypoints, legs, exclude_applied: excludeApplied, avoid: excludeFor(input.service_code) ?? null,
-      },
-      meta: { request_id: request.id },
-    };
+      };
+}
+
+export function registerRoutePlacesRoutes(app: FastifyInstance, db: Database, authenticate: (request: FastifyRequest) => Promise<Principal>, fetcher?: typeof fetch) {
+  /** Read-only: regions, Rute and nominal of every place of a Cek Ongkir. Nothing is saved. */
+  app.post('/api/v1/admin/route-places/analyze', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
+    const principal = await authenticate(request);
+    await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+    const data = await analyzePlaces(db, analyzeSchema.parse(request.body), fetcher);
+    return { data, meta: { request_id: request.id } };
   });
 }
