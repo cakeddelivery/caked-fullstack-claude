@@ -95,7 +95,7 @@ describe.skipIf(!databaseUrl)('Rute otomatis: layar uji', () => {
     await prepareDatabase(resources.db);
     const areaId = await createArea(resources.db, 'ZRDT');
     for (const [name, lng] of [['Desa Nol Uji', 112.0], ['Desa Bee Uji', 112.1], ['Desa Cee Uji', 112.2]] as const) {
-      await resources.db.insert(regionBoundaries).values({ areaId, regionKey: regionKey(name), regionName: name, geometry: square(lng, -7.1), minLng: lng, minLat: -7.1, maxLng: lng + 0.02, maxLat: -7.08, status: 'ACTIVE', source: 'MANUAL', matchType: 'MANUAL', confidence: 100 });
+      await resources.db.insert(regionBoundaries).values({ areaId, regionKey: regionKey(name), regionName: name, geometry: square(lng, -7.1) as never, minLng: lng, minLat: -7.1, maxLng: lng + 0.02, maxLat: -7.08, status: 'ACTIVE', source: 'MANUAL', matchType: 'MANUAL', confidence: 100 });
     }
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3321), { routeFetcher: fetcher });
     owner = await createActor(resources.db, 'OWNER', 'Owner Deteksi', { type: 'GLOBAL' }, { elevated: true });
