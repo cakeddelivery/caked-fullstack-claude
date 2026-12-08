@@ -102,6 +102,14 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
     const car = await call('/admin/route-places/analyze', { service_code: 'ED_CAR', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc' }] });
     expect(car.json().data.avoid).toBeNull();
   });
+  it('tempat LAMKOT juga ikut digambar di jalur', async () => {
+    const res = await call('/admin/route-places/analyze', { service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Kota Plc Uji' }, { region_name: 'Desa Tegak Plc' }] });
+    expect(res.statusCode).toBe(200);
+    const keys = res.json().data.waypoints.map((item: { key: string }) => item.key);
+    expect(keys).toContain('X1');
+    expect(keys).toContain('X2');
+    expect(res.json().data.legs).toHaveLength(keys.length - 1);
+  });
   it('koreksi HRD menggantikan saran Rute dan mengubah nominal', async () => {
     const body = (route?: string) => ({ service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc', ...(route ? { route } : {}) }] });
     const auto = (await call('/admin/route-places/analyze', body())).json().data.places[1];
