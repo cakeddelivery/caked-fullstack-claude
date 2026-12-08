@@ -51,7 +51,7 @@ export function routeDeliveryFee(baseFare: number, service: { fareRatio: number;
   return ceilToThousand(Math.max(service.minimumFare, baseFare * service.fareRatio));
 }
 
-/** One OSRM /route call (shortest driving route A to B). Failures become a plain 502 message, never a hang. */
+/** One OSRM /route call (shortest driving route A to B). Failures become a plain 424 message, never a hang. */
 export async function fetchRouteLeg(osrmUrl: string, from: LatLng, to: LatLng, fetcher: typeof fetch = fetch): Promise<RouteLeg> {
   const url = osrmUrl.replace(/\/+$/, '') + '/route/v1/driving/' + from.longitude + ',' + from.latitude + ';' + to.longitude + ',' + to.latitude + '?overview=false';
   try {
@@ -61,7 +61,7 @@ export async function fetchRouteLeg(osrmUrl: string, from: LatLng, to: LatLng, f
     if (!response.ok || body.code !== 'Ok' || !leg) throw new Error(body.code ?? String(response.status));
     return { distance_km: Math.round(leg.distance / 10) / 100, duration_minutes: Math.round(leg.duration / 6) / 10 };
   } catch (error) {
-    throw new AppError(502, 'ROUTE_UNAVAILABLE', 'Rute jalan belum bisa dihitung. Server OSRM tidak terjangkau atau tidak menemukan jalan antar dua titik itu.', { reason: error instanceof Error ? error.message : 'unknown' });
+    throw new AppError(424, 'ROUTE_UNAVAILABLE', 'Rute jalan belum bisa dihitung. Server OSRM tidak terjangkau atau tidak menemukan jalan antar dua titik itu.', { reason: error instanceof Error ? error.message : 'unknown' });
   }
 }
 

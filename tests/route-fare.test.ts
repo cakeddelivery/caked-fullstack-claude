@@ -93,7 +93,7 @@ describe.skipIf(!databaseUrl)('Ongkir Rute OSRM: layar uji Cek Ongkir', () => {
   it('server OSRM mati: pesan jelas, bukan error server', async () => {
     osrmDown = true;
     const res = await call('POST', '/admin/route-fare/test', owner.token, body);
-    expect(res.statusCode).toBe(502);
+    expect(res.statusCode).toBe(424);
     expect(res.json().error.code).toBe('ROUTE_UNAVAILABLE');
     osrmDown = false;
   });
