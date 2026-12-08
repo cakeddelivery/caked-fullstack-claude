@@ -17,7 +17,11 @@ import { serviceWindow } from './window.js';
  * tarif region yang ada (79% region selisih <= 10%). Tahap ini hanya layar uji di Cek Ongkir; order nyata tetap memakai tarif region.
  */
 export const ROUTE_FARE_KEY = 'ongkir_route';
+<<<<<<< HEAD
 export type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string; osrm_car_url?: string | undefined; osrm_motor_url?: string | undefined };
+=======
+export type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string };
+>>>>>>> origin/main
 export const DEFAULT_ROUTE_FARE: RouteFareConfig = { per_km: 1950, minimum: 7000, osrm_url: 'https://router.project-osrm.org' };
 export type LatLng = { latitude: number; longitude: number };
 export type RouteLeg = { distance_km: number; duration_minutes: number };
@@ -26,8 +30,11 @@ const configSchema = z.object({
   per_km: z.number().int().min(100).max(20_000),
   minimum: z.number().int().min(0).max(100_000).refine((value) => value % 1000 === 0, 'Minimum kelipatan Rp1.000.'),
   osrm_url: z.string().trim().url().max(200).refine((value) => /^https?:\/\//.test(value), 'Alamat harus http atau https.'),
+<<<<<<< HEAD
   osrm_car_url: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().trim().url().max(200).refine((value) => /^https?:\/\//.test(value), 'Alamat harus http atau https.').optional()),
   osrm_motor_url: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().trim().url().max(200).refine((value) => /^https?:\/\//.test(value), 'Alamat harus http atau https.').optional()),
+=======
+>>>>>>> origin/main
 }).strict();
 const point = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
 const testSchema = z.object({
@@ -90,8 +97,13 @@ export function registerRouteFareRoutes(app: FastifyInstance, db: Database, auth
   app.put('/api/v1/admin/settings/route-fare', async (request) => {
     const principal = await authenticate(request);
     const actor = await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage');
+<<<<<<< HEAD
     const before = await loadRouteFareConfig(db);
     const input = configSchema.parse({ ...before, ...(request.body as object) });
+=======
+    const input = configSchema.parse(request.body);
+    const before = await loadRouteFareConfig(db);
+>>>>>>> origin/main
     await db.transaction(async (tx) => {
       await tx.insert(appSettings).values({ key: ROUTE_FARE_KEY, value: input, updatedBy: actor.user.id })
         .onConflictDoUpdate({ target: appSettings.key, set: { value: input, updatedBy: actor.user.id, updatedAt: new Date() } });

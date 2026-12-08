@@ -39,6 +39,7 @@ export const merchantApplicationSchema = z.object({
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
   consent: z.literal(true),
+  area_code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,12}$/).optional(),
   /** Pledge not to raise selling prices above the in-store price unless the outlet charges PPN (Cak Ed, 1 Des 2026). */
   no_markup_pledge: z.literal(true),
   vat_registered: z.boolean().default(false),
@@ -79,7 +80,7 @@ const lockKeys = (tx: Transaction, keys: string[]) => Promise.all([...keys].sort
 const shape = (row: typeof merchantApplications.$inferSelect) => ({
   id: row.id, status: row.status, owner_name: row.ownerName, whatsapp_number: row.whatsappNumber, email: row.email, outlet_name: row.outletName, merchant_type: row.merchantType,
   address_text: row.addressText, region_name: row.regionName, contact_reference: row.contactReference, submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, merchant_id: row.merchantId,
-  vat_registered: row.vatRegistered, vat_proof_file_id: row.vatProofAssetId, no_markup_accepted_at: row.noMarkupAcceptedAt,
+  registration_area_code: row.registrationAreaCode, vat_registered: row.vatRegistered, vat_proof_file_id: row.vatProofAssetId, no_markup_accepted_at: row.noMarkupAcceptedAt,
   claim_outlet_id: row.claimOutletId, category_id: row.categoryId, logo_asset_id: row.logoAssetId, front_photo_asset_id: row.frontPhotoAssetId, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude),
 });
 
@@ -119,7 +120,7 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
         // The PPN proof is a tax document, so it is PRIVATE (only Admin review reads it), unlike the logo and the front photo.
         const vatProofAssetId = uploadedVat ? (await tx.insert(fileAssets).values({ ...uploadedVat, ownerType: 'MERCHANT_VAT_PROOF', ownerId: null, uploadedBy: null, visibility: 'PRIVATE' }).returning({ id: fileAssets.id }))[0]!.id : null;
         const [created] = await tx.insert(merchantApplications).values({
-          noMarkupAcceptedAt: new Date(), vatRegistered: input.vat_registered, vatProofAssetId,
+          registrationAreaCode: input.area_code ?? null, noMarkupAcceptedAt: new Date(), vatRegistered: input.vat_registered, vatProofAssetId,
           ownerName: input.owner_name, whatsappNumber: input.whatsapp_number, email: input.email, outletName: input.outlet_name, outletNameNormalized: outletNormalized,
           merchantType: input.merchant_type, addressText: input.address_text, regionName: input.region_name, contactReference: input.contact_reference ?? null, consentAcceptedAt: new Date(),
           categoryId: category.id, logoAssetId, frontPhotoAssetId, claimOutletId: input.claim_outlet_id ?? null,

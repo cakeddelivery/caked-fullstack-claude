@@ -128,6 +128,21 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
     expect(again.lines.some((line) => line.label.startsWith('Biaya jumlah item'))).toBe(true);
   });
 
+  it('a Send place inside a Food order takes its own Jumlah Barang and satuan and prices them by the Ed Send tiers (Cak Ed, 7 Des 2026)', async () => {
+    const { serviceQuantityTiers } = await import('../src/db/schema.js');
+    const { invalidatePricingCache } = await import('../src/modules/pricing/context.js');
+    await resources.db.insert(serviceQuantityTiers).values({ serviceCode: 'ED_SEND', minQty: 1, maxQty: 10, unit: 'Dus Campuran', ratioPercent: '30', kind: 'ORDER' });
+    invalidatePricingCache();
+    const order = await created('ED_FOOD');
+    const added = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { service_code: 'ED_SEND', outlet_name: 'Victory', address: 'Jl. Lamongrejo 7' });
+    expect(added.statusCode).toBe(200);
+    await toArrived(order.id);
+    const edited = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(36), pickup_details: { order_count: 3, order_unit: 'Dus Campuran', purchases: [{ name: 'Toko 1 — Toko Berkah', amount: 20000, quantity: 1, unit: 'Pcs', place_index: 0, service_code: 'ED_FOOD' }] } });
+    expect(edited.statusCode, JSON.stringify(edited.json())).toBe(200);
+    const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { lines: { label: string; amount: number }[] };
+    expect(detail.lines.some((line) => /Biaya jumlah order/i.test(line.label) && line.amount > 0)).toBe(true);
+  });
+
   it('adds an outlet on an open Food order and bills the extra stop', async () => {
     const order = await created('ED_FOOD');
     const added = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Warung Dua', address: 'Jl. Raya Lamongan 5' });

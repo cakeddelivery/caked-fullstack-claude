@@ -36,6 +36,8 @@ import { pushOrderProgress } from '../notifications/customer-push.js';
 import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned, queueOutletPriceRise, queueOutletSecondChange } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { distanceMeters } from '../../shared/geo.js';
+/** Pilih Di Peta: the pin may be at most this far from the driver's reported position (audit N24, 5 Des 2026). */
+const REGION_PIN_MAX_METERS = 1500;
 import { isSelfOrder } from '../rewards/service.js';
 import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAIR_THRESHOLD } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
@@ -488,6 +490,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       parts = mixedCodes.map((code) => {
         const rows = purchaseRows.filter((row) => (row.serviceCode ?? serviceCode) === code);
         const storedQuantity = placeServices.reduce((sum, placeCode, index) => sum + (placeCode === code ? (placeQuantities[index] ?? 0) : 0), 0);
+        // A Send place inside a Food or Shop order takes its jumlah barang and satuan from the pickup form (Cak Ed, 7 Des 2026).
+        if (quantitiesKnown && code === 'ED_SEND') return { service_code: code, service_name: loaded.names[code] ?? code, order_count: change.order_count ?? base.order_count ?? storedQuantity, order_unit: unitNow ?? base.order_unit ?? null, item_count: 0 };
         if (quantitiesKnown) return { service_code: code, service_name: loaded.names[code] ?? code, order_count: code === 'ED_SHOP' && goods ? goods.count : storedQuantity, order_unit: (code === 'ED_SHOP' && goods ? goods.unit : rows[0]?.unit) ?? unitNow ?? base.order_unit ?? null, item_count: code === 'ED_SHOP' ? (change.item_count ?? base.item_count ?? 0) : 0 };
         // Ed Send has no purchase rows: its quantity is the order's own jumlah barang and satuan (total dus over all points).
         if (code === 'ED_SEND') return { service_code: code, service_name: loaded.names[code] ?? code, order_count: change.order_count ?? base.order_count ?? 0, order_unit: unitNow ?? base.order_unit ?? null, item_count: 0 };
@@ -1060,6 +1064,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (input.pickup.outlet_id) {
           [outlet] = await tx.select().from(outlets).where(and(eq(outlets.id, input.pickup.outlet_id), eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
           if (!outlet) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'pickup.outlet_id', code: 'invalid_enum_value' }]);
+          // An outlet not classified yet takes the service of the first order that uses it (Cak Ed, 7 Des 2026); Admin can correct it in Daftar Outlet.
+          const learned = input.service_code === 'ED_FOOD' ? 'FOOD' : input.service_code === 'ED_SHOP' ? 'SHOP' : null;
+          if (learned && !outlet.serviceFamily) await tx.update(outlets).set({ serviceFamily: learned, updatedAt: new Date() }).where(eq(outlets.id, outlet.id));
         }
         const pickupAddress = input.pickup.outlet_pending ? OUTLET_PENDING_ADDRESS : input.pickup.address ?? outlet?.address ?? '';
         const pickupRegion = input.pickup.region_name ?? outlet?.regionName ?? undefined;
@@ -1908,7 +1915,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // A different region asks the driver to confirm (Cak Ed, 30 Nov 2026, 20.06 WIB: a confirmation, not a block); the confirmed step
         // carries on and stays marked Berbeda for Admin.
         // The choice is the order's region, a region read from the position, or the region at the pin the driver placed (Pilih Di Peta).
-        const atPin = regionCheck?.result === 'BERBEDA' && input.region_choice && input.region_point
+        // Audit N24: the pin must lie near the driver's own reported position, so a pin cannot be dropped in a dearer region far away.
+        const pinNearDriver = !input.region_point || input.latitude === undefined || input.longitude === undefined
+          || distanceMeters({ lat: input.region_point.latitude, lng: input.region_point.longitude }, { lat: input.latitude, lng: input.longitude }) <= REGION_PIN_MAX_METERS;
+        const atPin = regionCheck?.result === 'BERBEDA' && input.region_choice && input.region_point && pinNearDriver
           ? (await locate(tx, input.region_point.latitude, input.region_point.longitude)).regions.map((item) => item.region_name) : [];
         const choice = regionCheck?.result === 'BERBEDA' && input.region_choice
           ? [...regionCheck.order_regions, ...regionCheck.found, ...atPin].find((name) => regionKey(name) === regionKey(input.region_choice!)) : undefined;

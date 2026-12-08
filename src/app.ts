@@ -5,9 +5,9 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { and, eq, gte, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
-import { driverApplications, driverDeposits, drivers, fileAssets, payments, transferClaims, users } from './db/schema.js';
+import { areas, driverApplications, driverDeposits, drivers, fileAssets, payments, transferClaims, users } from './db/schema.js';
 import type { Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
@@ -20,6 +20,7 @@ import { createStepUpPinService, registerStepUpPinRoutes } from './modules/auth/
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
 import { assetVersion } from './shared/asset-version.js';
 import { renderHtml } from './shared/share-meta.js';
+import { renderLanding } from './shared/landing.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCollectorRoutes } from './modules/catalog/collector.js';
 import { registerMerchantOutletRoutes } from './modules/catalog/merchant-outlets.js';
@@ -34,7 +35,10 @@ import { createRuleParser } from './adapters/rule-order-parser.js';
 import { registerItemAssessRoutes, registerParserRoutes } from './modules/orders/parser.js';
 import { registerSoundSettings } from './modules/settings/sounds.js';
 import { registerRouteFareRoutes } from './modules/pricing/route-fare.js';
+<<<<<<< HEAD
 import { registerRouteDetectRoutes } from './modules/pricing/route-detect.js';
+=======
+>>>>>>> origin/main
 import { registerProgressGapSettings } from './modules/settings/progress-gaps.js';
 import { registerMinBalanceSettings } from './modules/finance/min-balance.js';
 import { registerCustomerNotificationSwitch } from './modules/notifications/customer-switch.js';
@@ -396,7 +400,10 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerMinBalanceSettings(app, resources.db, authenticate);
   registerSoundSettings(app, resources.db, authenticate);
   registerRouteFareRoutes(app, resources.db, authenticate, options.routeFetcher);
+<<<<<<< HEAD
   registerRouteDetectRoutes(app, resources.db, authenticate, options.routeFetcher);
+=======
+>>>>>>> origin/main
   registerProgressGapSettings(app, resources.db, config.progressGapSeconds ?? 0, authenticate);
   registerCustomerNotificationSwitch(app, resources.db, authenticate);
   registerWhatsappSwitches(app, resources.db, authenticate);
@@ -521,10 +528,24 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   app.get('/game', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/game') : sendPage(request, reply, 'game.html', { title: 'Balap Motor · Cak Ed', description: 'Main Balap Motor Cak Ed, kumpulkan skor tertinggi bulan ini dan menangkan voucher potongan ongkir.', image: '/brand/logo.png' })));
   app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : sendPage(request, reply, 'marketplace.html', MARKETPLACE_FACE)));
   // Education landing pages before the registration forms (Cak Ed, 1 Des 2026): /gabung/driver and /gabung/merchant; their "Daftar Sekarang" buttons open /daftar/<kind>.
+  const landingKind = z.enum(['driver', 'merchant']);
+  const landingArea = async (code?: string) => {
+    const rows = await resources.db.select({ code: areas.code, name: areas.name }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt), ...(code ? [eq(areas.code, code.toUpperCase())] : []))).orderBy(asc(areas.createdAt)).limit(1);
+    return rows[0] ?? null;
+  };
   app.get('/gabung/:kind', async (request, reply) => {
-    const { kind } = z.object({ kind: z.enum(['driver', 'merchant']) }).parse(request.params);
+    const kind = landingKind.parse((request.params as { kind: string }).kind);
     if (isPortalHost(request)) return reply.redirect(appOrigin + '/gabung/' + kind);
-    return reply.header('cache-control', 'public, max-age=300').sendFile('gabung/' + kind + '.html');
+    // Without a code the oldest active Area is the default, so the old shared link keeps working.
+    const area = await landingArea();
+    return area ? reply.redirect('/gabung/' + kind + '/' + encodeURIComponent(area.code)) : reply.type('text/html; charset=utf-8').send(renderLanding(kind, { code: 'LMG', name: 'Lamongan Kota' }));
+  });
+  app.get('/gabung/:kind/:code', async (request, reply) => {
+    const params = z.object({ kind: landingKind, code: z.string().trim().regex(/^[A-Za-z0-9_-]{2,12}$/) }).parse(request.params);
+    if (isPortalHost(request)) return reply.redirect(appOrigin + '/gabung/' + params.kind + '/' + params.code);
+    const area = await landingArea(params.code);
+    if (!area) throw new AppError(404, 'NOT_FOUND', 'Link pendaftaran ini tidak dikenal. Periksa kode area pada link Anda.');
+    return reply.type('text/html; charset=utf-8').header('cache-control', 'public, max-age=300').send(renderLanding(params.kind, area));
   });
   const daftarKind = z.object({ kind: z.enum(['driver', 'merchant']) });
   app.get('/daftar/:kind', async (request, reply) => {

@@ -203,6 +203,8 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
       if (value !== '') body[key] = key === 'vehicle_year' ? Number(value) : value;
     }
     body.consent = consent.input.checked;
+    const area = new URLSearchParams(window.location.search).get('area');
+    if (area) body.area_code = area;
     return body;
   }
 

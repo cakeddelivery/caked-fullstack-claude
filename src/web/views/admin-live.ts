@@ -4,7 +4,7 @@ import { get } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, skeleton, stat } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { clock } from '../ui/format.js';
-import { gacorCrownMark } from '../ui/gacor-badge.js';
+import { gacorBadge } from '../ui/gacor-badge.js';
 import { icon } from '../ui/icons.js';
 import { createLiveMap, type LiveMap, type MapConfig, type MapPin } from '../ui/live-map.js';
 import { STATUS_LABEL } from './order-meta.js';
@@ -190,7 +190,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
     const blockedRows = (): HTMLElement[] => blocked.map((driver) => h('li', { class: 'is-blocked' },
       h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · Saldo Minim, Top-up Dulu'))));
     const groupView = (title: string, rows: LiveDriver[], gacor: boolean): HTMLElement => h('section', { class: 'ce-queue-group' + (gacor ? ' is-gacor' : '') },
-      h('h4', { class: 'ce-queue-group-title' }, gacor ? gacorCrownMark(20) : null, h('span', null, title + ' (' + rows.length + ')')),
+      h('h4', { class: 'ce-queue-group-title' }, gacor ? gacorBadge(26) : null, h('span', null, title + ' (' + rows.length + ')')),
       rows.length
         ? h('ol', { class: 'ce-queue-list' }, rows.map((driver) => h('li', { class: driver.group_position === 1 ? 'is-first' : '' },
           h('span', { class: 'ce-queue-no' }, String(driver.group_position ?? driver.queue_position)), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + minutes(driver.stay_minutes))), driver.group_position === 1 ? badge('Berikutnya', 'brand') : null)))

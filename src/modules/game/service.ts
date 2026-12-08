@@ -54,12 +54,14 @@ export async function pointBalance(store: Store, customerId: string, cfg: GameCo
 
 type Ranked = { customerId: string; runId: string; score: number; finishedAt: Date; name: string };
 /** Best score of every customer in the month, not counting disqualified runs. A tie goes to whoever reached the score first. */
-export async function monthRanking(store: Store, month: string): Promise<Ranked[]> {
+export async function monthRanking(store: Store, month: string, prizeOnly = false): Promise<Ranked[]> {
+  // prizeOnly (audit N22): a run flagged as suspicious never wins a prize; the public ranking still shows it until Admin disqualifies it.
+  const unflagged = prizeOnly ? sql`and r.flagged = false` : sql``;
   const rows = await store.execute<{ customer_id: string; run_id: string; score: number; finished_at: Date; name: string }>(sql`
     select * from (
       select distinct on (r.customer_id) r.customer_id, r.id as run_id, r.score, r.finished_at, c.name
       from ${gameRuns} r inner join ${customers} c on c.id = r.customer_id
-      where r.month = ${month} and r.status = 'FINISHED'
+      where r.month = ${month} and r.status = 'FINISHED' ${unflagged}
       order by r.customer_id, r.score desc, r.finished_at asc) best
     order by score desc, finished_at asc`);
   return [...rows].map((row) => ({ customerId: row.customer_id, runId: row.run_id, score: Number(row.score), finishedAt: new Date(row.finished_at), name: row.name }));
@@ -259,7 +261,7 @@ export function createGameService(db: Database) {
       if (!rule) throw new AppError(500, 'GAME_RULE_MISSING', 'Aturan hadiah game belum ada.');
       const [existing] = await tx.select({ total: count() }).from(gamePrizes).where(eq(gamePrizes.month, month));
       if ((existing?.total ?? 0) > 0) return { created: 0 };
-      const winners = (await monthRanking(tx, month)).slice(0, 3);
+      const winners = (await monthRanking(tx, month, true)).slice(0, 3);
       let created = 0;
       for (const [index, winner] of winners.entries()) {
         const amount = cfg.prizes[index]!;
