@@ -124,14 +124,14 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
         return select;
       })();
       const detail = row.offset_m === null ? '' : ' (Simpang ' + row.offset_m.toLocaleString('id-ID') + ' m, Sudut ' + String(row.angle_deg ?? 0).replace('.', ',') + '°)';
-      return [row.label + ' - ' + row.region, rute, row.final_destination ? rupiah(row.tariff ?? 0) + ' (Ongkir Utama)' : rupiah(row.amount), h('small', { class: 'ce-hint' }, row.note + detail + (row.basis === 'ESTIMASI_GARIS_LURUS' ? ', Estimasi Garis Lurus' : ''))];
+      return [row.label + ' - ' + row.region, rute, row.final_destination ? rupiah(row.tariff ?? 0) + ' (Ongkir Utama)' : rupiah(row.amount), h('small', { class: 'ce-hint ce-ship-keep' }, row.note + detail + (row.basis === 'ESTIMASI_GARIS_LURUS' ? ', Estimasi Garis Lurus' : ''))];
     });
     const notes = analysis.places.flatMap((row) => (row.needs_review ? row.reasons.map((reason) => row.label + ': ' + reason) : []));
     return h('div', { class: 'ce-stack' },
       h('strong', null, 'Rute Tempat Tambahan'),
       h('small', { class: 'ce-hint' }, 'Tujuan terakhir otomatis region dengan ongkir tertinggi: ' + (analysis.final_destination?.region ?? '-') + '. Tiap tempat lain dinilai terhadap jalur dari titik nol ke tujuan terakhir.'),
       dataTable([{ label: 'Tempat', title: true }, { label: 'Rute' }, { label: 'Nominal', num: true }, { label: 'Keterangan' }], rows),
-      ...notes.map((note) => h('small', { class: 'ce-hint' }, 'Perlu dicek HRD - ' + note)));
+      ...notes.map((note) => h('small', { class: 'ce-hint ce-ship-keep' }, 'Perlu dicek HRD - ' + note)));
   };
 
   async function runCheck(): Promise<void> {
@@ -197,7 +197,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
       mount(result, h('div', { class: 'ce-stack' }, totalCard(data), placesTable(analysis, keys),
         ...(analysis.leg ? [h('small', { class: 'ce-hint' }, 'Jalur lewat semua tempat: ' + analysis.leg.distance_km.toLocaleString('id-ID') + ' Km, sekitar ' + analysis.leg.duration_minutes.toLocaleString('id-ID') + ' Menit (hanya perkiraan).')] : []),
         ...((analysis.legs ?? []).map((item) => h('small', { class: 'ce-hint' }, item.from + ' ke ' + item.to + ': ' + item.distance_km.toLocaleString('id-ID') + ' Km, ' + item.duration_minutes.toLocaleString('id-ID') + ' Menit'))),
-        ...(analysis.avoid ? [h('small', { class: 'ce-hint' }, analysis.exclude_applied ? 'Rute motor tidak lewat jalan tol.' : 'Peringatan: server rute motor belum bisa menghindari jalan tol, jalur bisa lewat tol.')] : [])));
+        ...(analysis.avoid ? [h('small', { class: 'ce-hint ce-ship-keep' }, analysis.exclude_applied ? 'Rute motor tidak lewat jalan tol.' : 'Peringatan: server rute motor belum bisa menghindari jalan tol, jalur bisa lewat tol.')] : [])));
     } catch (error) {
       if (mine !== token) return;
       mount(result, h('div', { class: 'ce-quote-error' }, error instanceof Error ? error.message : 'Ongkir Belum Dapat Dihitung.'));
