@@ -64,14 +64,19 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   const width = field({ name: 'width_cm', label: 'Lebar (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.width_cm) } : {}) });
   const height = field({ name: 'height_cm', label: 'Tinggi (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.height_cm) } : {}) });
   const weight = field({ name: 'weight_kg', label: 'Berat (Kg)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.weight_kg) } : {}) });
-  const result = h('div', { class: 'ce-inline-notice', role: 'status' }, options.hideDimensions ? 'Isi Berat Untuk Melihat Charge.' : 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.');
+  const result = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Pilih Ukuran Barang Dibanding Motor.');
+  const sizeRow = h('div', { class: 'ce-three' }, length.root, width.root, height.root);
   let body: HTMLElement | null = null;
   const save = button('Simpan Validasi', { variant: 'primary', icon: 'check', full: true });
   save.disabled = true;
 
-  const flat = Boolean(options.hideDimensions);
-  // The API wants a positive size; a hidden one is sent as the smallest allowed value, which has no volumetric charge.
-  const numbers = () => ({ length_cm: flat ? 0.1 : Number(length.value()) || 0, width_cm: flat ? 0.1 : Number(width.value()) || 0, height_cm: flat ? 0.1 : Number(height.value()) || 0, weight_kg: Number(weight.value()) || 0 });
+  const flatUnit = Boolean(options.hideDimensions);
+  // Bertahap (Cak Ed, 8 Des 2026): Kecil needs no numbers; Sedang asks the weight only; Besar asks the weight, and P/L/T only for Dus Karton and Besi/Pipa/Kayu.
+  const askWeight = (): boolean => sizeClass === 'SEDANG' || sizeClass === 'BESAR';
+  const askDimensions = (): boolean => sizeClass === 'BESAR' && !flatUnit;
+  const flat = (): boolean => !askDimensions();
+  // The API wants a positive size; a hidden one is sent as the smallest allowed value, which has no charge of its own.
+  const numbers = () => ({ length_cm: flat() ? 0.1 : Number(length.value()) || 0, width_cm: flat() ? 0.1 : Number(width.value()) || 0, height_cm: flat() ? 0.1 : Number(height.value()) || 0, weight_kg: askWeight() ? Number(weight.value()) || 0 : 0.1 });
   function paintSize(): void {
     for (const node of sizeButtons) node.setAttribute('aria-pressed', String(node.dataset.value === sizeClass));
     sizeHint.textContent = SIZE_CLASSES.find((item) => item.value === sizeClass)?.hint ?? 'Pilih Ukuran Barang Dibanding Motor Anda.';
@@ -84,18 +89,20 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   }
   function paint(): void {
     const values = numbers();
-    const complete = (flat || (values.length_cm > 0 && values.width_cm > 0 && values.height_cm > 0)) && values.weight_kg > 0;
-    if (!complete) { mount(result, flat ? 'Isi Berat Untuk Melihat Charge.' : 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
+    sizeRow.hidden = !askDimensions();
+    weight.root.hidden = !askWeight();
+    const complete = Boolean(sizeClass) && (flat() || (values.length_cm > 0 && values.width_cm > 0 && values.height_cm > 0)) && values.weight_kg > 0;
+    if (!complete) { mount(result, !sizeClass ? 'Pilih Ukuran Barang Dibanding Motor.' : askDimensions() ? 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.' : 'Isi Berat Untuk Melihat Charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
     const hint = itemSizeHint(options.tiers, values, options.ongkir ?? 0);
     result.className = 'ce-inline-notice' + (hint.error ? ' ce-inline-notice-danger' : '');
     const sideShown = hint.side_charge > 0 || hint.basis === 'SIDE' || options.tiers.some((tier) => tier.kind === 'SIDE' && hint.longest_side_cm >= tier.min_value);
-    mount(result, hint.error ?? [
-      flat ? null : h('div', null, 'Dimensi: ' + values.length_cm + '×' + values.width_cm + '×' + values.height_cm + ' ÷ 6000 = ' + hint.volumetric_kg + ' kg → ' + rupiah(hint.dimension_charge)),
+    mount(result, hint.error ?? (!askWeight() ? [h('strong', null, 'Ukuran Kecil: Tidak Ada Charge Ukuran, Tidak Perlu Isi Angka.')] : [
+      flat() ? null : h('div', null, 'Dimensi: ' + values.length_cm + '×' + values.width_cm + '×' + values.height_cm + ' ÷ 6000 = ' + hint.volumetric_kg + ' kg → ' + rupiah(hint.dimension_charge)),
       h('div', null, 'Berat: ' + values.weight_kg + ' kg → ' + rupiah(hint.weight_charge)),
       sideShown ? h('div', null, 'Sisi Terpanjang ' + hint.longest_side_cm + ' Cm → ' + rupiah(hint.side_charge)) : null,
       hint.ratio_percent > 0 && !options.ongkir ? h('div', null, 'Termasuk Opsi ' + hint.ratio_percent + '% Dari Ongkir, Dihitung Saat Ongkir Diketahui.') : null,
       h('strong', null, 'Charge Berlaku (Yang Terbesar): ' + rupiah(hint.charge) + (hint.basis === 'NONE' ? '' : hint.basis === 'SIDE' ? ' · Dari Panjang Sisi' : hint.basis === 'DIMENSION' ? ' · Dari Dimensi' : ' · Dari Berat')),
-    ]);
+    ]));
     save.disabled = Boolean(hint.error) || !photo || !sizeClass;
   }
   for (const item of [length, width, height, weight]) item.input.addEventListener('input', refresh);
@@ -126,8 +133,7 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
     body: [
       h('div', { class: 'ce-camera-frame ce-camera-frame-compact' }, video, preview), cameraNote, capture, retake,
       h('div', { class: 'ce-field' }, h('label', null, 'Ukuran Dibanding Motor', h('span', { class: 'ce-required' }, ' *')), h('div', { class: 'ce-tabs', role: 'group' }, sizeButtons), sizeHint),
-      flat ? null : h('div', { class: 'ce-three' }, length.root, width.root, height.root),
-      weight.root, result,
+      sizeRow, weight.root, result,
     ],
     footer: save,
   });
