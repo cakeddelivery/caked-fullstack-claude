@@ -123,7 +123,7 @@ export function priceRoutePlan(input: { pickup: PlanPickup; destination: PlanDes
         continue;
       }
       const amount = mixed.amounts[stop.key];
-      if (amount === undefined) continue;
+      if (amount === undefined) { if (stop.key === 'D0') stop.note = 'Tujuan LAMKOT (Bukan Charge)'; continue; }
       stop.amount = amount;
       amounts[stop.key] = amount;
       if (stop.no_lamkot) {

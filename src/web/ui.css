@@ -2646,6 +2646,13 @@ html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(
   .ce-shipcheck .ce-card-body, .ce-shipcheck .ce-stack { gap: var(--space-2); }
 }
 
+/* Cek Ongkir map points as chips (Cak Ed, 8 Des 2026): one wrapping row instead of one line per place. */
+.ce-route-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ce-route-chip { display: inline-flex; align-items: center; border: 1px solid var(--border-default); border-radius: 999px; background: var(--surface-card); }
+.ce-route-chip.is-active { border-color: var(--brand-primary); background: var(--brand-primary); }
+.ce-route-chip-btn, .ce-route-chip-x { min-height: 36px; padding: 0 var(--space-3); color: var(--brand-primary); border: 0; border-radius: 999px; background: transparent; font: inherit; font-size: var(--text-small); font-weight: 700; cursor: pointer; }
+.ce-route-chip-x { padding: 0 var(--space-3) 0 0; font-size: var(--text-body); line-height: 1; }
+.ce-route-chip.is-active .ce-route-chip-btn, .ce-route-chip.is-active .ce-route-chip-x { color: #ffffff; }
 /* Number boxes (Cak Ed, 8 Des 2026): no browser spinner arrows anywhere; one rounded pill with a round − and + and the typeable value in the middle. */
 input[type='number'] { -moz-appearance: textfield; appearance: textfield; }
 input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; appearance: none; }

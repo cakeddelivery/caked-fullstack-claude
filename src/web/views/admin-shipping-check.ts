@@ -25,7 +25,7 @@ type Analysis = {
   tariff_type: 'LAMKOT' | 'NO_LAMKOT'; origin: { region: string; tariff_type: string }; destination_region: string; base_region: string | null;
   final_destination: { key: string; region: string; tariff: number | null } | null; extra_stops: number; extra_stop_amount: number;
   places: PlaceRow[]; geometry: [number, number][] | null; leg: { distance_km: number; duration_minutes: number } | null;
-  zero?: 'AREA' | 'ASAL';
+  zero?: 'AREA' | 'ASAL'; route_error?: string | null; osrm_host?: string;
   legs?: { from: string; to: string; distance_km: number; duration_minutes: number }[]; exclude_applied?: boolean | null; avoid?: string | null;
 };
 
@@ -201,10 +201,11 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
       });
       if (mine !== token) return;
       mount(result, h('div', { class: 'ce-stack' }, totalCard(data), placesTable(analysis, keys),
+        ...(analysis.route_error ? [h('small', { class: 'ce-hint-danger ce-ship-keep' }, 'Garis rute belum muncul: ' + analysis.route_error)] : []),
         ...(analysis.zero === 'AREA' ? [h('small', { class: 'ce-hint' }, 'Rute dinilai dari titik nol area, bukan dari alamat asal.')] : []),
         ...(analysis.leg ? [h('small', { class: 'ce-hint' }, 'Jalur lewat semua tempat: ' + analysis.leg.distance_km.toLocaleString('id-ID') + ' Km, sekitar ' + analysis.leg.duration_minutes.toLocaleString('id-ID') + ' Menit (hanya perkiraan).')] : []),
         ...((analysis.legs ?? []).map((item) => h('small', { class: 'ce-hint' }, item.from + ' ke ' + item.to + ': ' + item.distance_km.toLocaleString('id-ID') + ' Km, ' + item.duration_minutes.toLocaleString('id-ID') + ' Menit'))),
-        ...(analysis.avoid ? [h('small', { class: 'ce-hint ce-ship-keep' }, analysis.exclude_applied ? 'Rute motor tidak lewat jalan tol.' : 'Peringatan: server rute motor belum bisa menghindari jalan tol, jalur bisa lewat tol.')] : [])));
+        ...(analysis.avoid ? [h('small', { class: 'ce-hint ce-ship-keep' }, analysis.exclude_applied ? 'Rute motor tidak lewat jalan tol.' : 'Peringatan: server rute' + (analysis.osrm_host ? ' (' + analysis.osrm_host + ')' : '') + ' belum bisa menghindari jalan tol, jalur bisa lewat tol. Pastikan Alamat Server Motor di Pengaturan Tarif Rute berisi server motor sendiri, bukan server umum.')] : [])));
     } catch (error) {
       if (mine !== token) return;
       mount(result, h('div', { class: 'ce-quote-error' }, error instanceof Error ? error.message : 'Ongkir Belum Dapat Dihitung.'));

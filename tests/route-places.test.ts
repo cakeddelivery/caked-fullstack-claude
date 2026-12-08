@@ -62,6 +62,8 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
     await createArea(resources.db, 'ZRPL');
     const [firstArea] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
     const areaId = firstArea!.id;
+    // Another test file may leave a geofence (titik nol) on this shared area; the 0 point of these tests must be the origin.
+    await resources.db.delete(geofenceConfigs).where(eq(geofenceConfigs.areaId, areaId));
     await cleanup();
     for (const [name, lng, lat, type, amount] of REGIONS) {
       await resources.db.insert(setupCharges).values({ areaId, regionName: name, regionKey: regionKey(name), tariffType: type, amount });
@@ -116,6 +118,7 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
   });
   it('titik nol area dipakai sebagai 0 bila asal NO LAMKOT', async () => {
     const [firstArea] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
+    await resources.db.delete(geofenceConfigs).where(eq(geofenceConfigs.areaId, firstArea!.id));
     const [fence] = await resources.db.insert(geofenceConfigs).values({ areaId: firstArea!.id, name: 'Titik Nol Uji', latitude: '-7.100000', longitude: '112.990000', radiusM: 5000 }).returning();
     try {
       const body = { service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Jalan Plc' }] };
@@ -133,6 +136,21 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
     expect(keys).toContain('X1');
     expect(keys).toContain('X2');
     expect(res.json().data.legs).toHaveLength(keys.length - 1);
+  });
+  it('tujuan LAMKOT bukan charge, tempat tambahan LAMKOT tetap Tambah Tempat', async () => {
+    const res = await call('/admin/route-places/analyze', { service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Kota Plc Uji' }, extras: [{ region_name: 'Desa Ujung Plc' }, { region_name: 'Kota Plc Uji' }] });
+    expect(res.statusCode).toBe(200);
+    const places = res.json().data.places as { key: string; amount: number; note: string }[];
+    expect(places.find((row) => row.key === 'D0')).toMatchObject({ amount: 0, note: 'Tujuan LAMKOT (Bukan Charge)' });
+    expect(places.find((row) => row.key === 'X2')!.amount).toBeGreaterThan(0);
+    expect(res.json().data.extra_stops).toBe(1);
+  });
+  it('order yang seluruhnya LAMKOT tetap menggambar jalur lewat semua tempat', async () => {
+    const res = await call('/admin/route-places/analyze', { service_code: 'ED_SEND', origin: { region_name: 'Kota Plc Uji' }, destination: { region_name: 'Kota Plc Uji' }, extras: [{ region_name: 'Kota Plc Uji' }] });
+    expect(res.statusCode).toBe(200);
+    const data = res.json().data;
+    expect(data.geometry).not.toBeNull();
+    expect(data.waypoints.map((item: { key: string }) => item.key)).toEqual(['P0', 'X1', 'D0']);
   });
   it('koreksi HRD menggantikan saran Rute dan mengubah nominal', async () => {
     const body = (route?: string) => ({ service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc', ...(route ? { route } : {}) }] });
