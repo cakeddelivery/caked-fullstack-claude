@@ -4,7 +4,7 @@ import { cameraField } from '../ui/camera-field.js';
 import { h } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { UNIT_GROUP, type Family } from './order-meta.js';
-import { openItemCheckDialog, type ItemCheck, type SizeTier } from './item-check-dialog.js';
+import { needsDimensions, openItemCheckDialog, type ItemCheck, type SizeTier } from './item-check-dialog.js';
 import { pickupWord, stopLabel, type ExtraPlace } from './order-extras.js';
 
 /** What the driver enters when the order reaches Pesanan Diambil, or later when it edits the charges. Mirrors the server's pickupDetailsSchema. */
@@ -31,8 +31,6 @@ export type PickupOrder = {
   item_count?: number;
 };
 
-/** Panjang, Lebar and Tinggi in Validasi Barang are asked only for the Dus Karton and Besi/Pipa/Kayu satuan (Cak Ed, 23 Nov and 1 Des 2026). */
-const needsDimensions = (unit: string): boolean => /dus\s*karton|besi|pipa|kayu/i.test(unit);
 /** Satuan "Hewan" on Ed Send asks which pet it is (Cak Ed, 29 Nov 2026). The choice is kept as the start of the item description. */
 const DEFAULT_PETS = ['Ayam', 'Kucing', 'Kelinci', 'Kura-kura', 'Ular', 'Bunglon'];
 const isHewan = (unit: string): boolean => unit.trim().toLowerCase() === 'hewan';

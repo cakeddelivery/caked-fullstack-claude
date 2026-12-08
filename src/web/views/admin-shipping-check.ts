@@ -1,4 +1,5 @@
 import { UNIT_GROUP } from './order-meta.js';
+import { needsDimensions } from './item-check-dialog.js';
 import { suggestTariffType } from '../ui/tariff-suggest.js';
 import { get, post } from '../ui/api.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
@@ -75,7 +76,9 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
 
   const originBlock = h('div', { class: 'ce-stack' }, origin.root);
   const routeBlock = h('div', { class: 'ce-stack' }, route.root);
-  const dimensions = h('div', { class: 'ce-stack' }, h('div', { class: 'ce-three' }, length.root, width.root, height.root), weight.root);
+  // P/L/T only for Dus Karton and Besi/Pipa/Kayu, same as the driver's Validasi Barang (Cak Ed, 8 Des 2026); weight stays for every Ed Send satuan.
+  const sizeRow = h('div', { class: 'ce-three' }, length.root, width.root, height.root);
+  const dimensions = h('div', { class: 'ce-stack' }, sizeRow, weight.root);
   const result = resultBlock;
 
   /** Fills the satuan select with the units of the chosen service's family, keeping the current choice when it still exists. */
@@ -92,10 +95,12 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     const noLamkot = tariff.value() === 'NO_LAMKOT';
     routeBlock.hidden = !noLamkot;
     dimensions.hidden = service.value() !== 'ED_SEND';
+    sizeRow.hidden = !needsDimensions(unit.value());
     itemCount.root.hidden = service.value() !== 'ED_SHOP';
     fillUnits();
     scheduleCheck();
   };
+  unit.input.addEventListener('change', () => { sizeRow.hidden = !needsDimensions(unit.value()); });
   tariff.input.addEventListener('change', sync);
   service.input.addEventListener('change', sync);
 
@@ -105,8 +110,8 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     window.clearTimeout(timer);
     timer = window.setTimeout(() => { void runCheck(); }, 350);
   }
-  const sizeOf = (): { length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined => service.value() === 'ED_SEND' && length.value() && width.value() && height.value() && weight.value()
-    ? { length_cm: Number(length.value()), width_cm: Number(width.value()), height_cm: Number(height.value()), weight_kg: Number(weight.value()) } : undefined;
+  const sizeOf = (): { length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined => service.value() === 'ED_SEND' && weight.value() && (sizeRow.hidden || (length.value() && width.value() && height.value()))
+    ? { length_cm: sizeRow.hidden ? 0.1 : Number(length.value()), width_cm: sizeRow.hidden ? 0.1 : Number(width.value()), height_cm: sizeRow.hidden ? 0.1 : Number(height.value()), weight_kg: Number(weight.value()) } : undefined;
   const timingOf = (data: CheckResult): string => [data.window.night ? 'Jam Malam Berlaku' : 'Bukan Jam Malam', data.window.out_of_operation ? 'Di Luar Jam Operasional' : 'Dalam Jam Operasional'].join(', ');
   // The total is the summary line: on phones the breakdown opens on tap (Owner, 28 Okt 2026); the result sits at the bottom of Alamat Tujuan (Cak Ed, 8 Des 2026).
   const totalCard = (data: CheckResult): HTMLElement => h('details', { class: 'ce-card ce-ship-result', open: true },
