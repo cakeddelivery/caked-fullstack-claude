@@ -1,6 +1,7 @@
 import { del, get, getObjectUrl, post, put } from '../ui/api.js';
 import { button, emptyState, errorState, field, openDialog, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { numberStepper } from '../ui/number-stepper.js';
 import { compressImage } from '../ui/files.js';
 
 type Product = { id: string; name: string };
@@ -87,7 +88,7 @@ export function mountVariantsEditor(body: HTMLElement, product: Product, onSaved
             target.classList.toggle('ce-btn-secondary', next === 'ACTIVE');
             target.classList.toggle('ce-btn-ghost', next !== 'ACTIVE');
           } });
-          return h('article', { class: 'ce-list-item ce-variant-row' }, h('div', null, h('strong', null, combo.join(' · '))), h('div', { class: 'ce-row' }, price, toggle));
+          return h('article', { class: 'ce-list-item ce-variant-row' }, h('div', null, h('strong', null, combo.join(' · '))), h('div', { class: 'ce-row' }, numberStepper(price, { money: true }), toggle));
         }),
         button('Simpan Variasi & Harga', { variant: 'primary', full: true, icon: 'check', onClick: (_event, target) => save(valid, rows, target) }),
       ));

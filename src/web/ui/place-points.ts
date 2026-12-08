@@ -37,7 +37,7 @@ export function placePoints(options: { styleUrl: string | null; attribution: str
   let pendingLine: LngLat[] | null = null;
   const status = h('small', { class: 'ce-hint', role: 'status' });
   const mapHost = h('div', { class: 'ce-route-map' });
-  const list = h('div', { class: 'ce-stack' });
+  const list = h('div', { class: 'ce-route-chips' });
   const emit = (): void => { for (const handler of handlers) handler(); };
 
   const pinKind = (key: string): 'origin' | 'via' | 'to' => (key === ORIGIN_KEY ? 'origin' : key === DESTINATION_KEY ? 'to' : 'via');
@@ -62,14 +62,18 @@ export function placePoints(options: { styleUrl: string | null; attribution: str
   };
 
   function render(): void {
+    // One wrapping row of chips (Cak Ed, 8 Des 2026): tap a chip to put its point on the map; a check mark shows a point is set; the x removes an added place.
     const items = rows.map((row) => {
       const at = points.get(row.key);
-      const choose = button(row.label, { size: 'sm', variant: 'ghost', onClick: () => { active = row.key; render(); } });
-      choose.classList.add('ce-route-toggle');
-      choose.classList.toggle('is-active', row.key === active);
-      choose.setAttribute('aria-pressed', String(row.key === active));
-      const remove = row.removable ? button('Hapus', { size: 'sm', variant: 'ghost', onClick: () => removeRow(row.key) }) : null;
-      return h('div', { class: 'ce-route-toggles' }, choose, h('small', { class: 'ce-hint' }, at ? at.latitude.toFixed(6) + ', ' + at.longitude.toFixed(6) : 'Belum Dipilih'), ...(remove ? [remove] : []));
+      const choose = h('button', { type: 'button', class: 'ce-route-chip-btn', 'aria-pressed': String(row.key === active), title: at ? at.latitude.toFixed(6) + ', ' + at.longitude.toFixed(6) : 'Belum dipilih' }, row.label + (at ? ' ✓' : ''));
+      choose.addEventListener('click', () => { active = row.key; render(); });
+      const chip = h('span', { class: 'ce-route-chip' + (row.key === active ? ' is-active' : '') }, choose);
+      if (row.removable) {
+        const remove = h('button', { type: 'button', class: 'ce-route-chip-x', 'aria-label': 'Hapus ' + row.label }, '×');
+        remove.addEventListener('click', () => removeRow(row.key));
+        chip.append(remove);
+      }
+      return chip;
     });
     list.replaceChildren(...items);
     const current = rows.find((row) => row.key === active);

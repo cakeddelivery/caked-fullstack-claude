@@ -1,4 +1,5 @@
 import type { AppContext, Identity } from '../session.js';
+import { numberStepper } from '../ui/number-stepper.js';
 import { get, post } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
@@ -160,7 +161,7 @@ function cancelBuilder(): { root: HTMLElement; started: () => boolean; collect: 
   }
   function add(code: string): void {
     const input = h('input', { type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Jumlah', 'aria-label': 'Jumlah Cancel ' + cancelLabel(code) }) as HTMLInputElement;
-    const row = h('div', { class: 'ce-cancel-row' }, h('strong', null, cancelLabel(code)), input,
+    const row = h('div', { class: 'ce-cancel-row' }, h('strong', null, cancelLabel(code)), numberStepper(input),
       button('Hapus', { size: 'sm', variant: 'ghost', onClick: () => { rows.delete(code); row.remove(); paint(); } }));
     rows.set(code, input);
     list.append(row);

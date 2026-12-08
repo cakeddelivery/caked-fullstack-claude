@@ -23,11 +23,11 @@ import type { RouteType } from './quote.js';
  *   - beyond 100 m: Searah when the bearing 0→B is within 45 degrees of 0→C, otherwise Beda arah.
  */
 export { osrmUrlFor };
-export const ROUTE_RULES = { edge_m: 20, turn_m: 100, searah_deg: 45, far_from_road_m: 100, min_bearing_m: 20 } as const;
+export const ROUTE_RULES = { edge_m: 20, turn_m: 100, searah_deg: 45, far_from_road_m: 100, min_bearing_m: 20, searah_max_detour: 0.2 } as const;
 
 export type PointSource = 'POINT' | 'REGION';
 export type DetectPoint = LatLng & { source: PointSource; region_name?: string | undefined };
-export type RuleCode = 'TEPI_JALAN' | 'BELOK_DEKAT' | 'SEARAH_SUDUT' | 'BEDA_ARAH_SUDUT';
+export type RuleCode = 'TEPI_JALAN' | 'BELOK_DEKAT' | 'SEARAH_SUDUT' | 'BEDA_ARAH_SUDUT' | 'BEDA_ARAH_BELOK_JAUH';
 export type RouteDetection = {
   route: RouteType;
   rule: RuleCode;
@@ -58,6 +58,12 @@ export function bearingAngle(origin: LatLng, via: LatLng, to: LatLng): number {
   return Math.round((Math.acos(cosine) / RAD) * 10) / 10;
 }
 
+/** Straight-line metres between two points. */
+export function straightMeters(from: LatLng, to: LatLng): number {
+  const c = offsetOf(from, to);
+  return Math.hypot(c.x, c.y);
+}
+
 /** Straight-line stand-in for the simpang: metres from B to the segment 0–C. */
 export function straightOffsetMeters(origin: LatLng, via: LatLng, to: LatLng): number {
   const b = offsetOf(origin, via);
@@ -69,9 +75,11 @@ export function straightOffsetMeters(origin: LatLng, via: LatLng, to: LatLng): n
 }
 
 /** The rule itself, from the simpang (metres) and the bearing angle (degrees). */
-export function classifyRoute(offsetMeters: number, angleDegrees: number): { route: RouteType; rule: RuleCode } {
+export function classifyRoute(offsetMeters: number, angleDegrees: number, totalMeters?: number): { route: RouteType; rule: RuleCode } {
   if (offsetMeters <= ROUTE_RULES.edge_m) return { route: 'SEJALAN', rule: 'TEPI_JALAN' };
   if (offsetMeters <= ROUTE_RULES.turn_m) return { route: 'SEJALAN', rule: 'BELOK_DEKAT' };
+  // Cak Ed, 8 Des 2026: Searah also needs a small turn, at most 20% of the road from 0 to C; a farther place is Beda arah however narrow the angle.
+  if (totalMeters !== undefined && totalMeters > 0 && offsetMeters > totalMeters * ROUTE_RULES.searah_max_detour) return { route: 'BEDA_ARAH', rule: 'BEDA_ARAH_BELOK_JAUH' };
   if (angleDegrees <= ROUTE_RULES.searah_deg) return { route: 'SEARAH', rule: 'SEARAH_SUDUT' };
   return { route: 'BEDA_ARAH', rule: 'BEDA_ARAH_SUDUT' };
 }
@@ -116,7 +124,7 @@ export async function detectRoute(input: DetectInput, fetcher: typeof fetch = fe
   for (const [label, point] of [['0', origin], ['B', via], ['C', to]] as const) {
     if (point.source === 'REGION') reasons.push('Titik ' + label + ' diambil dari tengah region' + (point.region_name ? ' ' + point.region_name : '') + ', bukan dari alamat pasti.');
   }
-  const { route, rule } = classifyRoute(offset, angle);
+  const { route, rule } = classifyRoute(offset, angle, distance.origin_to !== null ? distance.origin_to * 1000 : straightMeters(origin, to));
   return { route, rule, basis, offset_m: offset, angle_deg: angle, distance_km: distance, needs_review: reasons.length > 0, reasons };
 }
 
@@ -152,7 +160,7 @@ export async function detectMany(input: { origin: DetectPoint; to: DetectPoint; 
     for (const [label, point] of [['0', origin], ['C', to], ['tempat ini', via]] as const) {
       if (point.source === 'REGION') reasons.push('Titik ' + label + ' diambil dari tengah region' + (point.region_name ? ' ' + point.region_name : '') + ', bukan dari alamat pasti.');
     }
-    const { route, rule } = classifyRoute(offset, angle);
+    const { route, rule } = classifyRoute(offset, angle, distance.origin_to !== null ? distance.origin_to * 1000 : straightMeters(origin, to));
     return { route, rule, basis, offset_m: offset, angle_deg: angle, distance_km: distance, needs_review: reasons.length > 0, reasons };
   });
 }

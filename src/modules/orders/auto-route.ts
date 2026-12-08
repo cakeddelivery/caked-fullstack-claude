@@ -1,5 +1,5 @@
 import { pointInside, type Position } from '../regionmap/geo.js';
-import { bearingAngle, classifyRoute, straightOffsetMeters } from '../pricing/route-detect.js';
+import { bearingAngle, classifyRoute, straightMeters, straightOffsetMeters } from '../pricing/route-detect.js';
 import type { RouteType } from '../pricing/quote.js';
 
 /**
@@ -14,7 +14,7 @@ export function autoRoute(origin: Position | null, one: Position | null, other: 
   const squared = (position: Position): number => (position[0] - origin[0]) ** 2 + (position[1] - origin[1]) ** 2;
   // B is the place visited first on the way out: the one nearer to the titik nol.
   const [near, far] = squared(one) <= squared(other) ? [one, other] : [other, one];
-  return classifyRoute(straightOffsetMeters(point(origin), point(near), point(far)), bearingAngle(point(origin), point(near), point(far))).route;
+  return classifyRoute(straightOffsetMeters(point(origin), point(near), point(far)), bearingAngle(point(origin), point(near), point(far)), straightMeters(point(origin), point(far))).route;
 }
 
 /** A point inside a region's map shape, for places that have no coordinates of their own. */

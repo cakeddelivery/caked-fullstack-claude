@@ -60,11 +60,11 @@ describe.skipIf(!databaseUrl)('Rute & Ongkir Tempat (Owner, 2 Nov 2026)', () => 
     expect(plan.stops.map((stop) => stop.no_lamkot)).toEqual([false, true, true, false]);
     expect(plan.links).toEqual([expect.objectContaining({ from: 'P1', to: 'P2', route: 'BEDA_ARAH' })]);
     // Cak Ed, 22 Nov 2026: the highest NO LAMKOT place (Babat) is the ongkir utama, Sukodadi is charged by its Rute against it, and the
-    // LAMKOT destination is a Rp4.000 place.
+    // LAMKOT destination is not a charge (Cak Ed, 8 Des 2026).
     expect(plan.base_region).toBe('Rute Babat');
     expect(plan.stops[1]!.amount).toBeGreaterThan(0);
     expect(plan.stops[2]!.amount).toBe(0);
-    expect(plan.lamkot_count).toBe(1);
+    expect(plan.lamkot_count).toBe(0);
     const queued = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, order.id), eq(notificationOutbox.kind, 'ADMIN_ROUTE_CHECK')));
     expect(queued.length).toBeGreaterThan(0);
   });

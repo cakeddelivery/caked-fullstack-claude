@@ -10,7 +10,7 @@ export type Detection = {
 export const ROUTE_LABEL: Record<Detection['route'], string> = { SEARAH: 'Searah', SEJALAN: 'Sejalan', BEDA_ARAH: 'Beda Arah' };
 export const RULE_LABEL: Record<string, string> = {
   TEPI_JALAN: 'B Tepat Di Tepi Jalur (Simpang 20 m Atau Kurang)', BELOK_DEKAT: 'B Perlu Belok Sedikit (Simpang 20 Sampai 100 m)',
-  SEARAH_SUDUT: 'Simpang Lebih Dari 100 m, Sudut 45° Atau Kurang', BEDA_ARAH_SUDUT: 'Simpang Lebih Dari 100 m, Sudut Lebih Dari 45°',
+  SEARAH_SUDUT: 'Simpang Lebih Dari 100 m, Sudut 45° Atau Kurang', BEDA_ARAH_SUDUT: 'Simpang Lebih Dari 100 m, Sudut Lebih Dari 45°', BEDA_ARAH_BELOK_JAUH: 'Belokan Lebih Dari 20% Jarak 0 Ke C',
 };
 const km = (value: number | null): string => (value === null ? '-' : value.toLocaleString('id-ID') + ' Km');
 
