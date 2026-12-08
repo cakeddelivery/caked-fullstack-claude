@@ -5,11 +5,11 @@ import { autoRoute } from '../src/modules/orders/auto-route.js';
 const origin: [number, number] = [112.33, -7.12];
 
 describe('autoRoute (Cak Ed, 30 Nov and 7 Des 2026)', () => {
-  it('is Sejalan when the second place lies on the way to the first, within 1% extra distance', () => {
+  it('is Sejalan when the place lies on the way to the other, within 100 m of the road', () => {
     expect(autoRoute(origin, [112.43, -7.12], [112.53, -7.12])).toBe('SEJALAN');
     expect(autoRoute(origin, [112.53, -7.12], [112.43, -7.12])).toBe('SEJALAN');
   });
-  it('is Searah when the directions differ by 45 degrees or less but the detour is bigger than 1%', () => {
+  it('is Searah when the directions differ by 45 degrees or less but the place is far off the road', () => {
     expect(autoRoute(origin, [112.43, -7.12], [112.53, -7.17])).toBe('SEARAH');
   });
   it('is Beda arah when the directions differ by more than 45 degrees', () => {
