@@ -329,7 +329,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     function unitsForService(code: string): { value: string; label: string }[] {
       const options = form.units.filter((item) => (item.service_family as string) === UNIT_GROUP[code]).map((item) => ({ value: item.name, label: item.name }));
-      return options.length ? options : [{ value: 'Pcs', label: 'Pcs' }];
+      if (!options.length) return [{ value: 'Pcs', label: 'Pcs' }];
+      // Ed Food: Porsi comes first, so the default satuan never lands on another one (Bungkus 21+ = 30%) when the total is 30+ porsi (Cak Ed, 7 Des 2026).
+      return code === 'ED_FOOD' ? [...options.filter((item) => item.value === 'Porsi'), ...options.filter((item) => item.value !== 'Porsi')] : options;
     }
 
     const flagInputs = new Map<string, HTMLButtonElement>();

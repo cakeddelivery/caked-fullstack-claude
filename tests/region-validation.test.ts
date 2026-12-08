@@ -68,7 +68,7 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     await resources.db.insert(setupCharges).values({ areaId, regionName: other, regionKey: regionKey(other), tariffType: 'LAMKOT', amount: 15000 });
     await resources.db.insert(setupCharges).values({ areaId, regionName: third, regionKey: regionKey(third), tariffType: 'LAMKOT', amount: 12000 });
     await resources.db.delete(regionBoundaries).where(inArray(regionBoundaries.regionKey, [regionKey(home), regionKey(other), regionKey(third)]));
-    for (const [name, lng] of [[home, 114.9], [other, 114.95], [third, 115.0]] as const) {
+    for (const [name, lng] of [[home, 114.9], [other, 114.95], [third, 114.98]] as const) {
       await resources.db.insert(regionBoundaries).values({ areaId, regionKey: regionKey(name), regionName: name, geometry: square(lng), minLng: lng, minLat: -8.92, maxLng: lng + 0.02, maxLat: -8.90, status: 'ACTIVE', source: 'MANUAL', matchType: 'MANUAL', confidence: 100 });
     }
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3087));
@@ -182,8 +182,12 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     expect(noPin.json().error.code).toBe('REGION_MISMATCH');
     const wrongPin = await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: third, region_point: inHome });
     expect(wrongPin.json().error.code).toBe('REGION_MISMATCH');
-    const pin = { latitude: -8.91, longitude: 115.01 };
-    expect((await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: third, region_point: pin })).statusCode).toBe(200);
+    // Audit N24: a pin inside the region but far from the driver's own position (more than 1.5 km) is ignored.
+    const farPin = await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...inOther, region_choice: third, region_point: { latitude: -8.91, longitude: 114.999 } });
+    expect(farPin.json().error.code).toBe('REGION_MISMATCH');
+    const pin = { latitude: -8.91, longitude: 114.981 };
+    const nearDriver = { latitude: -8.91, longitude: 114.969 };
+    expect((await call('POST', '/driver/orders/' + id + '/progress', token, { progress_type: 'ARRIVED_PICKUP', ...nearDriver, region_choice: third, region_point: pin })).statusCode).toBe(200);
     const detail = (await call('GET', '/driver/orders/' + id, token)).json().data;
     expect(detail.region_checks.ASAL).toMatchObject({ chosen: third, chosen_point: pin, repriced: { from: home, to: third } });
     expect(detail.pickup.region_name).toBe(third);
