@@ -240,6 +240,21 @@ export const marketplaceOrderSchema = z.object({
   if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
 });
 export type MarketplaceOrderRequest = z.infer<typeof marketplaceOrderSchema>;
+
+/** Keranjang multi toko (Cak Ed, 7 Des 2026): no limit of stores by decision; 30 only guards the request size. One branch appears once. */
+const cartStoresField = z.array(z.object({ merchant_branch_id: z.string().uuid(), items: marketplaceItemsField }).strict()).min(1).max(30)
+  .refine((stores) => new Set(stores.map((store) => store.merchant_branch_id)).size === stores.length, { message: 'Satu toko hanya boleh muncul sekali di keranjang.' });
+export const marketplaceCartQuoteSchema = z.object({ stores: cartStoresField, destination_region: text(120, 2) }).strict();
+export type MarketplaceCartQuoteRequest = z.infer<typeof marketplaceCartQuoteSchema>;
+export const marketplaceCartOrderSchema = z.object({
+  stores: cartStoresField,
+  requested_driver_id: z.string().uuid().optional(), requested_gender: z.enum(['L', 'P']).optional(),
+  destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
+  payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
+}).strict().superRefine((value, context) => {
+  if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
+});
+export type MarketplaceCartOrderRequest = z.infer<typeof marketplaceCartOrderSchema>;
 export const CUSTOMER_SERVICE_CODES = ['ED_BIKE', 'ED_SEND', 'ED_CAR'] as const;
 export const serviceQuoteSchema = z.object({ service_code: z.enum(CUSTOMER_SERVICE_CODES), destination_region: text(120, 2) }).strict();
 export type ServiceQuoteRequest = z.infer<typeof serviceQuoteSchema>;

@@ -27,11 +27,13 @@ export type PlacesPricing = {
 export async function placesPricing(store: Database | Transaction, args: {
   service_code: string; tariff_type: TariffType; route: RouteType; order_unit?: string | undefined; order_count: number; item_count?: number | undefined;
   stops: readonly RouteStop[]; quantities: readonly PlaceQuantity[]; rates: readonly Rate[]; rules: PricingRules;
+  /** The Rute of a place by its stop key (P0, X<index>, D0) when the system decides it per place; every place follows `route` without it. */
+  routeAt?: ((key: string) => RouteType) | undefined;
 }): Promise<PlacesPricing> {
   const stop_amounts: number[] = [];
   args.stops.forEach((stop, index) => {
     if (!stop.extra || index === 0) return;
-    stop_amounts.push(extraPlaceAmount({ tariff_type: args.tariff_type, route: args.route, previous_regions: args.stops.slice(0, index).map((previous) => previous.region), region: stop.region ?? undefined }, args.rates, args.rules));
+    stop_amounts.push(extraPlaceAmount({ tariff_type: args.tariff_type, route: args.routeAt ? args.routeAt('X' + index) : args.route, previous_regions: args.stops.slice(0, index).map((previous) => previous.region), region: stop.region ?? undefined }, args.rates, args.rules));
   });
   // Order LAMKOT dengan tempat NO LAMKOT (Cak Ed, 22 Nov 2026): the highest NO LAMKOT place is the ongkir utama, see mixedPlaces.
   let destinationSeen = false;
@@ -40,7 +42,7 @@ export async function placesPricing(store: Database | Transaction, args: {
     if (!stop.extra && !destinationSeen) { destinationSeen = true; return { key: 'D0', region: stop.region }; }
     return { key: 'X' + index, region: stop.region };
   });
-  const mixed = mixedPlaces({ orderTariff: args.tariff_type, stops: keyed, routeFor: () => args.route, rates: args.rates, rules: args.rules });
+  const mixed = mixedPlaces({ orderTariff: args.tariff_type, stops: keyed, routeFor: (key) => (args.routeAt ? args.routeAt(key) : args.route), rates: args.rates, rules: args.rules });
   let main: Pick<PlacesPricing, 'base_region' | 'main_stop_amount'> = {};
   if (mixed) {
     let at = 0;
