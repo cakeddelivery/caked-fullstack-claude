@@ -95,6 +95,22 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
+    id: 'saran-alamat', title: 'Saran Alamat', summary: 'Memantau pemakaian kuota Google Places per kunci dan cadangan Photon.', routes: ['/saran-alamat'], checked: '2026-12-08', permission: 'owner.users.manage',
+    features: ['Progres pengambilan titik per kunci bulan ini', 'Kunci aktif minggu ini dan jadwal pergantian', 'Status kunci: Aktif, Cadangan, Kuota Habis, Ditolak Google', 'Pemakaian Photon sebagai cadangan'],
+    blocks: [
+      { kind: 'steps', title: 'Membaca pemakaian', items: [
+        'Buka Saran Alamat di menu Pengaturan.',
+        'Lihat batang progres tiap kunci: angka di kanan adalah pengambilan titik bulan ini dari batas bulanannya.',
+        'Kunci yang berlabel Aktif Minggu Ini dipakai lebih dulu; kunci berganti otomatis tiap Senin 00.00 WIB.',
+      ] },
+      { kind: 'note', tone: 'warn', title: 'Bila kuota habis', text: 'Kunci yang kuotanya habis atau ditolak Google dilewati. Bila semua kunci habis, saran alamat memakai Photon sampai bulan berganti.' },
+    ],
+    faq: [
+      { q: 'Mengapa angka pemakaian kunci tidak naik?', a: 'Angka naik hanya saat pelanggan atau driver memilih satu tempat dari saran. Mengetik tanpa memilih belum dihitung sebagai pengambilan titik.' },
+      { q: 'Apakah saya bisa melihat kunci lengkapnya di sini?', a: 'Tidak. Layar hanya menampilkan empat karakter terakhir demi keamanan.' },
+    ],
+  },
+  {
     id: 'akses-api', title: 'Akses API Hermes', summary: 'Membuat, menyalin, dan mencabut kunci akses API untuk laporan harian.', routes: ['/akses-api'], checked: '2026-11-16', permission: 'owner.users.manage',
     features: ['Buat Key dengan Nama Key, Masa Berlaku, dan Kuota Per Hari', 'Key tampil sekali dan Salin Key', 'Cabut key', 'Akses hanya baca untuk laporan harian'],
     blocks: [
