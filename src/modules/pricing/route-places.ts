@@ -70,6 +70,8 @@ export function priceExtras(input: { places: readonly Resolved[]; base: Resolved
     const isBase = input.base !== null && item.key === input.base.key;
     const common = { key: item.key, label: item.label, region: item.region, region_source: item.region_source, tariff_type: item.tariff_type, tariff: item.tariff, final_destination: isBase };
     if (isBase) return { ...common, route: null, suggested_route: null, rule: null, offset_m: null, angle_deg: null, basis: null, amount: 0, note: 'Tujuan Terakhir (Ongkir Tertinggi)', needs_review: false, reasons: [] };
+    // Cak Ed, 8 Des 2026: the order's own destination (Tujuan) in a LAMKOT region is not a charge; only the added places are.
+    if (item.key === 'D0' && item.tariff === null) return { ...common, route: null, suggested_route: null, rule: null, offset_m: null, angle_deg: null, basis: null, amount: 0, note: 'Tujuan LAMKOT (Bukan Charge)', needs_review: false, reasons: [] };
     if (item.tariff === null || !input.base || input.base.tariff === null) return { ...common, route: null, suggested_route: null, rule: null, offset_m: null, angle_deg: null, basis: null, amount: fixed, note: 'Tambah Tempat LAMKOT', needs_review: false, reasons: [] };
     const detection = input.detections.get(item.key);
     const suggested = detection?.route ?? null;
@@ -124,7 +126,7 @@ export async function analyzePlaces(db: Database, input: AnalyzeInput, fetcher: 
     const extraRows = rows.filter((row) => !row.final_destination);
     // What the quote needs: an order with NO LAMKOT titik nol takes C as its destination; a LAMKOT order keeps its own destination and takes C as the tariff basis (order campuran).
     const quoteDestination = orderTariff === 'NO_LAMKOT' || !base ? (base ?? places[0]!) : places[0]!;
-    const quoteExtras = extraRows;
+    const quoteExtras = extraRows.filter((row) => !(row.key === 'D0' && row.tariff_type === 'LAMKOT'));
     let geometry: [number, number][] | null = null;
     let leg: { distance_km: number; duration_minutes: number } | null = null;
     let waypoints: { key: string; label: string; region: string }[] = [];

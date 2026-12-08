@@ -134,6 +134,14 @@ describe.skipIf(!databaseUrl)('Banyak tempat: analisis Cek Ongkir', () => {
     expect(keys).toContain('X2');
     expect(res.json().data.legs).toHaveLength(keys.length - 1);
   });
+  it('tujuan LAMKOT bukan charge, tempat tambahan LAMKOT tetap Tambah Tempat', async () => {
+    const res = await call('/admin/route-places/analyze', { service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Kota Plc Uji' }, extras: [{ region_name: 'Desa Ujung Plc' }, { region_name: 'Kota Plc Uji' }] });
+    expect(res.statusCode).toBe(200);
+    const places = res.json().data.places as { key: string; amount: number; note: string }[];
+    expect(places.find((row) => row.key === 'D0')).toMatchObject({ amount: 0, note: 'Tujuan LAMKOT (Bukan Charge)' });
+    expect(places.find((row) => row.key === 'X2')!.amount).toBeGreaterThan(0);
+    expect(res.json().data.extra_stops).toBe(1);
+  });
   it('koreksi HRD menggantikan saran Rute dan mengubah nominal', async () => {
     const body = (route?: string) => ({ service_code: 'ED_SEND', origin: { region_name: 'Desa Nol Plc' }, destination: { region_name: 'Desa Ujung Plc' }, extras: [{ region_name: 'Desa Tegak Plc', ...(route ? { route } : {}) }] });
     const auto = (await call('/admin/route-places/analyze', body())).json().data.places[1];
