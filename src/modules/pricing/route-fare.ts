@@ -1,0 +1,122 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, eq, isNull } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database } from '../../db/client.js';
+import { appSettings, areas } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import type { Principal } from '../auth/service.js';
+import { authorize } from '../rbac/policy.js';
+import { loadPricingContext } from './context.js';
+import { ceilToThousand, computeQuote } from './quote.js';
+import { serviceWindow } from './window.js';
+
+/**
+ * Percobaan ongkir Rute OSRM (Cak Ed, 7 Des 2026, tahap 1: satu titik A ke satu titik B).
+ * Ongkir = jarak jalan OSRM x tarif per km, dibulatkan KE ATAS kelipatan Rp1.000, minimum Rp7.000. Tarif per km Rp1.950 dikalibrasi dari
+ * tarif region yang ada (79% region selisih <= 10%). Tahap ini hanya layar uji di Cek Ongkir; order nyata tetap memakai tarif region.
+ */
+export const ROUTE_FARE_KEY = 'ongkir_route';
+export type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string };
+export const DEFAULT_ROUTE_FARE: RouteFareConfig = { per_km: 1950, minimum: 7000, osrm_url: 'https://router.project-osrm.org' };
+export type LatLng = { latitude: number; longitude: number };
+export type RouteLeg = { distance_km: number; duration_minutes: number };
+
+const configSchema = z.object({
+  per_km: z.number().int().min(100).max(20_000),
+  minimum: z.number().int().min(0).max(100_000).refine((value) => value % 1000 === 0, 'Minimum kelipatan Rp1.000.'),
+  osrm_url: z.string().trim().url().max(200).refine((value) => /^https?:\/\//.test(value), 'Alamat harus http atau https.'),
+}).strict();
+const point = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
+const testSchema = z.object({
+  from: point, to: point,
+  service_code: z.enum(['ED_FOOD', 'ED_SHOP', 'ED_SEND', 'ED_BIKE', 'ED_CAR']).default('ED_FOOD'),
+  origin_region: z.string().trim().min(2).max(120).optional(),
+  destination_region: z.string().trim().min(2).max(120).optional(),
+}).strict();
+
+export async function loadRouteFareConfig(db: Database): Promise<RouteFareConfig> {
+  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, ROUTE_FARE_KEY));
+  const parsed = configSchema.safeParse({ ...DEFAULT_ROUTE_FARE, ...((row?.value ?? {}) as object) });
+  return parsed.success ? parsed.data : DEFAULT_ROUTE_FARE;
+}
+
+/** Base ongkir of a road distance: rounded up to Rp1.000 and never under the minimum. */
+export function routeBaseFare(distanceKm: number, config: Pick<RouteFareConfig, 'per_km' | 'minimum'>): number {
+  return Math.max(config.minimum, ceilToThousand(Math.round(distanceKm * config.per_km * 1000) / 1000));
+}
+
+/** Ongkir the customer pays: the base fare with the service's Pengali first, rounded up to Rp1.000 (same order as the region tariff). */
+export function routeDeliveryFee(baseFare: number, service: { fareRatio: number; minimumFare: number }): number {
+  return ceilToThousand(Math.max(service.minimumFare, baseFare * service.fareRatio));
+}
+
+/** One OSRM /route call (shortest driving route A to B). Failures become a plain 502 message, never a hang. */
+export async function fetchRouteLeg(osrmUrl: string, from: LatLng, to: LatLng, fetcher: typeof fetch = fetch): Promise<RouteLeg> {
+  const url = osrmUrl.replace(/\/+$/, '') + '/route/v1/driving/' + from.longitude + ',' + from.latitude + ';' + to.longitude + ',' + to.latitude + '?overview=false';
+  try {
+    const response = await fetcher(url, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'cak-ed-ongkir/1.0' } });
+    const body = (await response.json()) as { code?: string; routes?: { distance: number; duration: number }[] };
+    const leg = body.routes?.[0];
+    if (!response.ok || body.code !== 'Ok' || !leg) throw new Error(body.code ?? String(response.status));
+    return { distance_km: Math.round(leg.distance / 10) / 100, duration_minutes: Math.round(leg.duration / 6) / 10 };
+  } catch (error) {
+    throw new AppError(502, 'ROUTE_UNAVAILABLE', 'Rute jalan belum bisa dihitung. Server OSRM tidak terjangkau atau tidak menemukan jalan antar dua titik itu.', { reason: error instanceof Error ? error.message : 'unknown' });
+  }
+}
+
+/** The same NO LAMKOT region-tariff ongkir the order flow would charge between two regions, or the reason it cannot be priced. */
+export function regionTariffFee(context: Awaited<ReturnType<typeof loadPricingContext>>, originRegion: string, destinationRegion: string): { fee: number | null; note: string | null } {
+  try {
+    const quote = computeQuote({
+      tariff_type: 'NO_LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, origin_region: originRegion,
+      order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, parking_amount: 0, ...serviceWindow(context.hours, new Date()),
+    }, context.rates, context.rules);
+    return { fee: quote.deliveryFee, note: null };
+  } catch (error) {
+    return { fee: null, note: error instanceof AppError ? error.message : 'Tarif region tidak bisa dihitung.' };
+  }
+}
+
+export function registerRouteFareRoutes(app: FastifyInstance, db: Database, authenticate: (request: FastifyRequest) => Promise<Principal>, fetcher?: typeof fetch) {
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  app.get('/api/v1/admin/settings/route-fare', async (request) => {
+    const principal = await authenticate(request);
+    await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+    return envelope(request, await loadRouteFareConfig(db));
+  });
+  app.put('/api/v1/admin/settings/route-fare', async (request) => {
+    const principal = await authenticate(request);
+    const actor = await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage');
+    const input = configSchema.parse(request.body);
+    const before = await loadRouteFareConfig(db);
+    await db.transaction(async (tx) => {
+      await tx.insert(appSettings).values({ key: ROUTE_FARE_KEY, value: input, updatedBy: actor.user.id })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value: input, updatedBy: actor.user.id, updatedAt: new Date() } });
+      await writeAudit(tx, { actorId: actor.user.id, action: 'settings.route_fare.updated', entityType: 'app_setting', entityId: null, correlationId: request.id, before, after: input });
+    });
+    return envelope(request, input);
+  });
+  /** Read-only trial: the road distance, the Rute OSRM ongkir and, when both regions are given, the region tariff ongkir next to it. */
+  app.post('/api/v1/admin/route-fare/test', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
+    const principal = await authenticate(request);
+    await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+    const input = testSchema.parse(request.body);
+    const config = await loadRouteFareConfig(db);
+    const leg = await fetchRouteLeg(config.osrm_url, input.from, input.to, fetcher);
+    const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
+    if (!area) throw new AppError(422, 'AREA_NOT_READY', 'Belum ada area layanan yang aktif.');
+    const context = await loadPricingContext(db, area.id, input.service_code);
+    const baseFare = routeBaseFare(leg.distance_km, config);
+    const routeFee = routeDeliveryFee(baseFare, context.rules.service);
+    const { fee: regionFee, note: regionNote } = input.origin_region && input.destination_region
+      ? regionTariffFee(context, input.origin_region, input.destination_region)
+      : { fee: null, note: null };
+    const difference = regionFee === null ? null : routeFee - regionFee;
+    return envelope(request, {
+      distance_km: leg.distance_km, duration_minutes: leg.duration_minutes, per_km: config.per_km, minimum: config.minimum,
+      base_fare: baseFare, pengali: context.rules.service.fareRatio, route_fee: routeFee,
+      region_fee: regionFee, region_note: regionNote, difference, difference_percent: difference === null || !regionFee ? null : Math.round((difference / regionFee) * 1000) / 10,
+    });
+  });
+}
