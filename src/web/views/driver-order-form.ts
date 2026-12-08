@@ -617,6 +617,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       quoteTimer = window.setTimeout(() => {
         const destination = f.destination_region.value();
         if (destination.length < 2) { drawQuote(null); return; }
+        void suggestRoute();
         const token = ++quoteToken;
         const numbers = f.service_code.value() === 'ED_SEND' ? numbersOf(mainCheck) : null;
         const extraDestinations = activeRecipients().map((item) => ({ ...regionPart(item.region.value()), ...(numbersOf(item.slot) ? { item_check: numbersOf(item.slot) } : {}) }));
@@ -633,6 +634,28 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           (error: ApiError) => { if (token === quoteToken) drawQuote(error); },
         );
       }, 450);
+    }
+    // Rute by the system (Cak Ed, 8 Des 2026): from the regions only; the driver can still change it, and a change by hand stops the automatic filling.
+    const routeHint = h('small', { class: 'ce-hint ce-ship-keep', hidden: true, 'aria-live': 'polite' });
+    f.route.root.append(routeHint);
+    let routeTouched = false;
+    let suggestToken = 0;
+    f.route.root.addEventListener('click', (event) => { if (event.isTrusted) { routeTouched = true; routeHint.textContent = 'Rute Dipilih Driver.'; } });
+    async function suggestRoute(): Promise<void> {
+      const origin = stops[0]?.region.value() ?? '';
+      const destination = f.destination_region.value();
+      const mine = ++suggestToken;
+      if (f.tariff_type.value() !== 'NO_LAMKOT' || origin.length < 2 || destination.length < 2) { routeHint.hidden = true; return; }
+      const extraRegions = [...stops.slice(1).map((stop) => stop.region.value()), ...activeRecipients().map((item) => item.region.value())].filter((value) => value.length >= 2);
+      try {
+        const { data } = await post<{ main_route: { route: 'BEDA_ARAH' | 'SEARAH' | 'SEJALAN'; basis: string } | null }>('driver/orders/route-suggest', { service_code: f.service_code.value(), origin_region: origin, destination_region: destination, extra_regions: extraRegions });
+        if (mine !== suggestToken || !data.main_route) { routeHint.hidden = true; return; }
+        const names = { BEDA_ARAH: 'Beda Arah', SEARAH: 'Searah', SEJALAN: 'Sejalan' };
+        routeHint.hidden = false;
+        if (routeTouched) { routeHint.textContent = 'Saran Sistem: ' + names[data.main_route.route] + '. Rute Dipilih Driver.'; return; }
+        routeHint.textContent = 'Saran Sistem: ' + names[data.main_route.route] + (data.main_route.basis === 'JALAN' ? ' (Rute Jalan)' : ' (Perkiraan Garis Lurus)') + '. Bisa Diganti.';
+        if (f.route.value() !== data.main_route.route) { f.route.input.value = data.main_route.route; f.route.input.dispatchEvent(new Event('change', { bubbles: true })); }
+      } catch { if (mine === suggestToken) routeHint.hidden = true; }
     }
     f.destination_region.input.addEventListener('input', () => suggestTariff());
     for (const item of [f.service_code, f.tariff_type, f.route, f.destination_region] as Field[]) { item.input.addEventListener('input', scheduleQuote); item.input.addEventListener('change', scheduleQuote); }
