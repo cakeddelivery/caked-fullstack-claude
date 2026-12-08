@@ -56,6 +56,9 @@ const envSchema = z.object({
   MAP_ATTRIBUTION: z.string().min(3).max(300).default('OpenFreeMap, OpenMapTiles, OpenStreetMap contributors'),
   // Self-hosted Photon (address suggestions). Unset = suggestions off, the address stays a plain text field.
   PHOTON_URL: z.string().url().optional(),
+  // Google Places (saran alamat utama, Photon cadangan). Comma-separated keys rotate every 7 days (Senin 00.00 WIB); the monthly limit counts Place Details (the billed call) per key, 9.500 stays under the free 10.000.
+  GOOGLE_PLACES_API_KEYS: z.string().min(10).optional(),
+  GOOGLE_PLACES_MONTHLY_LIMIT: z.coerce.number().int().min(1).max(1_000_000).default(9500),
   GOOGLE_CLIENT_ID: z.string().min(8).optional(),
   GOOGLE_CLIENT_SECRET: z.string().min(8).optional(),
   GOOGLE_REDIRECT_URI: z.string().url().optional(),
@@ -131,6 +134,7 @@ export interface Config {
   map?: { styleUrl: string; attribution: string };
   /** Photon geocoder base URL for address suggestions; undefined means suggestions are off. */
   photonUrl?: string;
+  googlePlaces?: { keys: string[]; monthlyLimit: number };
   /** Set all three to enable "Sign in with Google" as a backup login path. Google can only sign in to an account already linked from Profil — it never creates one. */
   google?: { clientId: string; clientSecret: string; redirectUri: string };
   /** false = Google-only sign-in for Driver/Admin. Ignored (OTP stays available) while Google is not configured, so a server can never lock everyone out. Undefined counts as enabled (tests, hand-built configs). */
@@ -203,6 +207,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     aiParserModel: value.AI_PARSER_MODEL,
     map: { styleUrl: value.MAP_STYLE_URL, attribution: value.MAP_ATTRIBUTION },
     ...(value.PHOTON_URL ? { photonUrl: value.PHOTON_URL } : {}),
+    ...(value.GOOGLE_PLACES_API_KEYS ? { googlePlaces: { keys: value.GOOGLE_PLACES_API_KEYS.split(',').map((key) => key.trim()).filter(Boolean), monthlyLimit: value.GOOGLE_PLACES_MONTHLY_LIMIT } } : {}),
     staffOtpLoginEnabled: value.STAFF_OTP_LOGIN_ENABLED === 'true',
     passwordLoginEnabled: value.PASSWORD_LOGIN_ENABLED === 'true',
     whatsappOtpEnabled: value.WHATSAPP_OTP_ENABLED === 'true',

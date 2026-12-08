@@ -3,11 +3,13 @@ import type { Field } from './components.js';
 import { h, mount } from './dom.js';
 import { addClearButton } from './clear-button.js';
 
-type Place = { label: string; latitude: number; longitude: number };
+/** A Photon place has its point; a Google suggestion has a place_id and its point is fetched once the customer picks it. */
+type Place = { label: string; latitude?: number; longitude?: number; place_id?: string };
 
 const MIN_CHARS = 3;
 const DEBOUNCE_MS = 350;
 let counter = 0;
+const newSession = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
 
 /**
  * Google-Maps-style suggestions under an address field: after 3 letters, places from the server's Photon proxy appear
@@ -32,6 +34,7 @@ export function addressSuggestions(item: Field): Field {
   let picking = false;
   let places: Place[] = [];
   let active = -1;
+  let session = newSession(); // one Google session per typing, ended by the pick
 
   function close(): void {
     dropdown.hidden = true;
@@ -67,13 +70,34 @@ export function addressSuggestions(item: Field): Field {
     // The events let forms recalculate; they must not restart the search or wipe the coordinates just stored.
     picking = true;
     input.value = place.label;
-    // Coordinates first: listeners of the events below (the map pin of region-locator) read them.
-    input.dataset.lat = String(place.latitude);
-    input.dataset.lng = String(place.longitude);
+    delete input.dataset.lat;
+    delete input.dataset.lng;
+    if (place.latitude !== undefined && place.longitude !== undefined) {
+      // Coordinates first: listeners of the events below (the map pin of region-locator) read them.
+      input.dataset.lat = String(place.latitude);
+      input.dataset.lng = String(place.longitude);
+      announce();
+      picking = false;
+    } else if (place.place_id) {
+      // Google: the point comes from Place Details, then the same events fire so the map pin moves.
+      const ended = session;
+      session = newSession();
+      announce();
+      picking = false;
+      void get<{ latitude: number; longitude: number } | null>('places/detail?' + new URLSearchParams({ place_id: place.place_id, session: ended }).toString()).then(({ data }) => {
+        if (!data || input.value !== place.label) return;
+        picking = true;
+        input.dataset.lat = String(data.latitude);
+        input.dataset.lng = String(data.longitude);
+        announce();
+        picking = false;
+      }, () => { /* no point: the customer sets the pin on the map */ });
+    } else picking = false;
+    close();
+  }
+  function announce(): void {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    picking = false;
-    close();
   }
 
   async function search(): Promise<void> {
@@ -81,7 +105,7 @@ export function addressSuggestions(item: Field): Field {
     const mine = ++token;
     if (query.length < MIN_CHARS) { close(); return; }
     try {
-      const { data } = await get<Place[]>('places/search?' + new URLSearchParams({ q: query, limit: '6' }).toString());
+      const { data } = await get<Place[]>('places/search?' + new URLSearchParams({ q: query, limit: '6', session }).toString());
       if (mine === token) show(data);
     } catch {
       // Suggestions are optional: any failure simply shows none.

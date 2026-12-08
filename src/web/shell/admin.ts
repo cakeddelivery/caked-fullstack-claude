@@ -15,6 +15,7 @@ import { renderAdminCustomers } from '../views/admin-customers.js';
 import { renderAdminShippingCheck } from '../views/admin-shipping-check.js';
 import { renderOwnerPeople } from '../views/owner-people.js';
 import { renderOwnerApiKeys } from '../views/owner-api-keys.js';
+import { renderOwnerPlacesUsage } from '../views/owner-places-usage.js';
 import { renderOwnerAiActions } from '../views/owner-ai-actions.js';
 import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
@@ -136,6 +137,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       { path: '/monitoring', label: 'Monitoring Sistem', hint: 'Server, Cadangan, Cloudflare, Dan Langganan', icon: 'gauge', permission: 'owner.users.manage' },
       { path: '/log-audit', label: 'Log Audit', hint: 'Siapa Mengubah Apa Dan Kapan', icon: 'history', permission: 'owner.users.manage' },
       { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci Akses API', icon: 'key', permission: 'owner.users.manage' },
+      { path: '/saran-alamat', label: 'Saran Alamat', hint: 'Kuota Google Dan Photon', icon: 'pin', permission: 'owner.users.manage' },
       { path: '/aksi-ai', label: 'Aksi AI', hint: 'Persetujuan Aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
       { path: '/profil', label: 'Profil Saya', hint: 'Akun Dan Verifikasi Tambahan', icon: 'user', heading: 'Akun Saya' },
       { path: '/panduan', label: 'Panduan Dan FAQ', hint: 'Cara Memakai Portal Admin', icon: 'file' },
@@ -534,6 +536,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/monitoring': guarded('/monitoring', 'owner.users.manage', (host) => renderAdminMonitoring(host, app)),
       '/log-audit': guarded('/log-audit', 'owner.users.manage', (host) => renderAdminAudit(host, app)),
       '/akses-api': guarded('/akses-api', 'owner.users.manage', (host) => renderOwnerApiKeys(host, app)),
+      '/saran-alamat': guarded('/saran-alamat', 'owner.users.manage', (host) => renderOwnerPlacesUsage(host, app)),
       '/aksi-ai': guarded('/aksi-ai', 'owner.ai_actions.approve', (host) => renderOwnerAiActions(host, app)),
     },
     '/dashboard',

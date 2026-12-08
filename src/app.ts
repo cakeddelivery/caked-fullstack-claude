@@ -368,7 +368,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerPeriodLockRoutes(app, resources.db, authenticate);
   registerAccountingRoutes(app, resources.db, authenticate);
   registerIncomeRoutes(app, resources.db, authenticate);
-  registerPlacesRoutes(app, config);
+  registerPlacesRoutes(app, config, undefined, resources.db, authenticate);
   registerAccountRoutes(app, resources.db, authenticate);
   registerAiGovernanceRoutes(app, resources.db, authenticate);
   registerReconciliationRoutes(app, resources.db, authenticate);

@@ -2218,3 +2218,8 @@ export const regionBoundaries = pgTable('region_boundaries', {
   check('region_boundaries_source_valid', sql`${t.source} in ('OSM', 'UPLOAD', 'MANUAL')`),
   check('region_boundaries_match_valid', sql`${t.matchType} in ('EXACT', 'AUTO_FUZZY', 'PENDING', 'MANUAL')`),
 ]);
+
+/** Saran alamat usage per key hash, month (YYYY-MM) and SKU (AUTOCOMPLETE, DETAILS, PHOTON). Never holds a key itself. */
+export const placesUsage = pgTable('places_usage', {
+  keyHash: text('key_hash').notNull(), period: text('period').notNull(), sku: text('sku').notNull(), count: integer('count').notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.keyHash, t.period, t.sku], name: 'places_usage_pk' })]);
