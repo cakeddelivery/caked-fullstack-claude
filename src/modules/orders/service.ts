@@ -8,14 +8,14 @@ import { locate } from '../regionmap/service.js';
 import { learnOutletPosition } from '../catalog/outlet-tidy.js';
 import { checkRegion, regionCheckExempt, regionTargetFor, regionTargetForStatus, withRegionCheck, type RegionCheck } from './region-check.js';
 import { pointInside } from '../regionmap/geo.js';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
   areas, cancelReasons, customers, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
-  orderItems, outlets, products, ratings, regionBoundaries, serviceUnits, users,
+  orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -42,13 +42,14 @@ import { isSelfOrder } from '../rewards/service.js';
 import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAIR_THRESHOLD } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
 import { combineGoodsSizes, computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
-import { computeQuote, extraPlaceAmount, outletChangeCharge, OUTLET_CHANGE_FEE, OUTLET_CHANGE_FREE, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
+import { computeQuote, extraPlaceAmount, outletChangeCharge, OUTLET_CHANGE_FEE, OUTLET_CHANGE_FREE, rateInfo, type PricingRules, type QuoteInput, type QuotePart, type Rate, type RouteType } from '../pricing/quote.js';
 import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
+import { autoRoute, regionPoint } from './auto-route.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
 import { OUTLET_CHANGE_REASONS, type OutletSetInput, type PlaceChangeInput, type RoutePlanInput } from './contracts.js';
 import { orderFilterSql, type OrderFilter } from './list-filter.js';
-import type { AdminOrderRequest, AdminQuoteRequest, AdminRainLookupRequest, ShippingCheckRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
+import type { AdminOrderRequest, AdminQuoteRequest, AdminRainLookupRequest, ShippingCheckRequest, MarketplaceCartOrderRequest, MarketplaceCartQuoteRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 import type { DeliveryFeePayer } from './parties.js';
 import { resolveDriverOrderParties } from './parties.js';
 import { isOperationalDriver } from '../drivers/status.js';
@@ -285,15 +286,100 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    * region follows the NO LAMKOT rule that applies to Driver orders (computeQuote: the NO LAMKOT side is the basis, two NO LAMKOT sides add
    * up as Beda arah). The customer cannot judge a Rute, so Beda arah is the fixed Rute here.
    */
-  async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string, origin?: { region: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }) {
+  async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string, origin?: { region: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }, route: RouteType = 'BEDA_ARAH') {
     const context = await loadPricingContext(store, merchantAreaId, marketplaceServiceCode(merchantType));
     // The outlet's own flag decides when its region has a rate of that type; if only the other type is in the master, that one is used instead of silently pricing from the destination.
     const originInfo = origin ? rateInfo(context.rates, origin.region, origin.tariff_type) : null;
     const originHint = originInfo ? (originInfo.selected ? origin!.tariff_type : undefined) : undefined;
-    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, ...(originHint ? { origin_tariff_type: originHint } : {}) } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route, destination_region: destinationRegion, ...(origin ? { origin_region: origin.region, ...(originHint ? { origin_tariff_type: originHint } : {}) } : {}), order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
     return quote;
   }
   const branchOrigin = (branch: { regionName: string | null; tariffType: string | null }) => (branch.regionName && (branch.tariffType === 'LAMKOT' || branch.tariffType === 'NO_LAMKOT') ? { region: branch.regionName, tariff_type: branch.tariffType as 'LAMKOT' | 'NO_LAMKOT' } : undefined);
+
+  /**
+   * The Rute the system decides for a cart of several stores (autoRoute): positions are the branch's own coordinates, or a point inside its region's map
+   * shape; the titik nol is the area's geofence centre. A place without a position gets Beda arah, as does everything when the area has no titik nol.
+   */
+  async function cartRouting(store: Store, areaId: string, loaded: { branch: { latitude: string | null; longitude: string | null; regionName: string | null } }[], destinationRegion: string, rates: readonly Rate[]) {
+    const [fence] = await store.select({ lat: geofenceConfigs.latitude, lng: geofenceConfigs.longitude }).from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, areaId), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt)));
+    const origin: [number, number] | null = fence ? [Number(fence.lng), Number(fence.lat)] : null;
+    const regions = [...loaded.map((entry) => entry.branch.regionName), destinationRegion].filter((name): name is string => Boolean(name));
+    const shapes = regions.length ? await store.select({ key: regionBoundaries.regionKey, geometry: regionBoundaries.geometry }).from(regionBoundaries).where(and(eq(regionBoundaries.areaId, areaId), inArray(regionBoundaries.regionKey, regions.map(regionKey)), ne(regionBoundaries.status, 'REJECTED'), isNull(regionBoundaries.deletedAt))) : [];
+    const shapeOf = (region: string | null): [number, number] | null => { const found = region ? shapes.find((row) => row.key === regionKey(region)) : undefined; return found ? regionPoint(found.geometry) : null; };
+    const points: Record<string, [number, number] | null> = { P0: null, D0: shapeOf(destinationRegion) };
+    const names: Record<string, string | null> = { P0: loaded[0]!.branch.regionName, D0: destinationRegion };
+    loaded.forEach((entry, index) => {
+      const key = index === 0 ? 'P0' : 'X' + index;
+      names[key] = entry.branch.regionName;
+      points[key] = entry.branch.latitude && entry.branch.longitude ? [Number(entry.branch.longitude), Number(entry.branch.latitude)] : shapeOf(entry.branch.regionName);
+    });
+    const order = ['P0', ...loaded.slice(1).map((_entry, index) => 'X' + (index + 1)), 'D0'];
+    const isNoLamkot = (key: string): boolean => { const name = names[key]; if (!name) return false; try { return rateInfo(rates, name, undefined).isNoLamkot; } catch { return false; } };
+    const tariffOf = (key: string): number => { try { return rateInfo(rates, names[key]!, undefined).noLamkot?.amount ?? 0; } catch { return 0; } };
+    // Order LAMKOT dengan tempat NO LAMKOT: the highest NO LAMKOT place is the ongkir utama, the others are measured against it.
+    const mixed = !isNoLamkot('P0') && order.slice(1).some((key) => key !== 'D0' && isNoLamkot(key));
+    const baseKey = mixed ? order.slice(1).filter(isNoLamkot).sort((left, right) => tariffOf(right) - tariffOf(left))[0] ?? null : null;
+    const routeAt = (key: string): RouteType => {
+      const index = order.indexOf(key);
+      const against = baseKey && key !== baseKey ? baseKey : [...order.slice(0, index)].reverse().find(isNoLamkot);
+      return against ? autoRoute(origin, points[against] ?? null, points[key] ?? null) : 'BEDA_ARAH';
+    };
+    // The route of the main order: the first store against the destination when both are NO LAMKOT.
+    const mainRoute = (baseRegion: string | null): RouteType => (baseRegion || !isNoLamkot('P0') || !isNoLamkot('D0') ? 'BEDA_ARAH' : autoRoute(origin, points['P0'] ?? null, points['D0'] ?? null));
+    return { routeAt, mainRoute };
+  }
+
+  /**
+   * Keranjang multi toko (Cak Ed, 7 Des 2026). The first store is the titik nol and carries the ongkir utama; every other store is a Tambah Tempat priced
+   * by the rule of Driver orders (placesPricing: LAMKOT place = the master amount, NO LAMKOT places by Rute, the highest NO LAMKOT place the ongkir utama).
+   * The customer cannot judge a Rute, so Beda arah is the fixed Rute here, as on the single-store quote. Each store gets its own order (merchant prep,
+   * promo, settlement and rating stay per store); the ongkir is divided so the orders add up to what one Driver order with these places would cost.
+   */
+  async function priceCart(store: Store, stores: { merchant_branch_id: string; items: Parameters<typeof priceMerchantItems>[2] }[], destinationRegion: string) {
+    const loaded: { branch: Awaited<ReturnType<typeof loadMarketplaceBranch>>['branch']; merchant: Awaited<ReturnType<typeof loadMarketplaceBranch>>['merchant']; productLines: Awaited<ReturnType<typeof priceMerchantItems>>; productSubtotal: number }[] = [];
+    for (const entry of stores) {
+      const { branch, merchant } = await loadMarketplaceBranch(store, entry.merchant_branch_id);
+      const productLines = await priceMerchantItems(store, branch.id, entry.items);
+      loaded.push({ branch, merchant, productLines, productSubtotal: productLines.reduce((sum, line) => sum + line.amount, 0) });
+    }
+    const first = loaded[0]!;
+    if (loaded.some((entry) => entry.merchant.areaId !== first.merchant.areaId)) throw new AppError(422, 'CART_AREA_MISMATCH', 'Toko di keranjang harus berada di area layanan yang sama.');
+    const context = await loadPricingContext(store, first.merchant.areaId, marketplaceServiceCode(first.merchant.merchantType));
+    const placesOn = Boolean(context.rules.charges.EXTRA_STOP?.active);
+    // Rute (Cak Ed, 7 Des 2026): decided by the system like on Driver orders, from the titik nol of the area and the places' positions (autoRoute).
+    const routing = loaded.length > 1 ? await cartRouting(store, first.merchant.areaId, loaded, destinationRegion, context.rates) : null;
+    const places = loaded.length > 1
+      ? await placesPricing(store, { service_code: context.rules.service.code, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', routeAt: routing!.routeAt, order_count: 0, stops: [{ region: first.branch.regionName, extra: false }, ...loaded.slice(1).map((entry) => ({ region: entry.branch.regionName, extra: true })), { region: destinationRegion, extra: false }], quantities: [], rates: context.rates, rules: context.rules })
+      : null;
+    const mainQuote = await marketplaceComputeQuote(store, first.merchant.areaId, first.merchant.merchantType, places?.base_region ?? destinationRegion, branchOrigin(first.branch), routing ? routing.mainRoute(places?.base_region ?? null) : 'BEDA_ARAH');
+    const destinationPlace = placesOn ? places?.main_stop_amount ?? 0 : 0;
+    const entries = [];
+    for (const [index, entry] of loaded.entries()) {
+      let part: { deliveryFee: number; additionalCharge: number; lines: { kind: 'DELIVERY_FEE' | 'ADDITIONAL_CHARGE'; code: string; label: string; amount: number }[]; commissionPercent: number; commissionAmount: number; snapshot: Record<string, unknown> };
+      if (index === 0) {
+        const additionalCharge = mainQuote.additionalCharge + destinationPlace;
+        part = {
+          deliveryFee: mainQuote.deliveryFee, additionalCharge,
+          lines: [...mainQuote.lines, ...(destinationPlace > 0 ? [{ kind: 'ADDITIONAL_CHARGE' as const, code: 'EXTRA_STOP', label: 'Tambah tempat · Tujuan', amount: destinationPlace }] : [])],
+          commissionPercent: mainQuote.commissionPercent,
+          commissionAmount: destinationPlace > 0 ? Math.round((mainQuote.deliveryFee + additionalCharge - mainQuote.parkingAmount) * (mainQuote.commissionPercent / 100)) : mainQuote.commissionAmount,
+          snapshot: mainQuote.snapshot,
+        };
+      } else {
+        const amount = placesOn ? places?.stop_amounts[index - 1] ?? 0 : 0;
+        const own = marketplaceServiceCode(entry.merchant.merchantType) === marketplaceServiceCode(first.merchant.merchantType) ? context : await loadPricingContext(store, entry.merchant.areaId, marketplaceServiceCode(entry.merchant.merchantType));
+        part = {
+          deliveryFee: amount, additionalCharge: 0,
+          lines: [{ kind: 'DELIVERY_FEE', code: 'EXTRA_PLACE', label: 'Tambah tempat · ' + entry.merchant.name, amount }],
+          commissionPercent: own.rules.commission.percent, commissionAmount: Math.round(amount * (own.rules.commission.percent / 100)),
+          snapshot: { service: { id: own.rules.service.id, code: own.rules.service.code }, extra_place: { region: entry.branch.regionName, amount } },
+        };
+      }
+      const best = await findBestPromo(store, entry.branch.id, entry.productLines, part.deliveryFee);
+      entries.push({ ...entry, ...part, best, promoDiscount: best?.discount ?? 0 });
+    }
+    return { entries, mainQuote };
+  }
 
   /** Ed Bike/Send/Car have no Merchant to carry an area, so the order takes the operating area itself — currently the
    * single active area (first by code). If a second active area is ever added, the request will need an explicit
@@ -876,6 +962,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return updated!;
   }
 
+  /** Keranjang multi toko: the driver of the main order takes every other order of the same checkout with it (one driver, several stores). */
+  async function assignWithGroup(tx: Transaction, order: typeof orders.$inferSelect, driverId: string, by: { type: 'ADMIN' | 'DRIVER'; userId: string }, requestId: string) {
+    const assigned = await assignInTx(tx, order, driverId, by, requestId);
+    if (order.checkoutGroupId) {
+      const siblings = await tx.select().from(orders).where(and(eq(orders.checkoutGroupId, order.checkoutGroupId), ne(orders.id, order.id), eq(orders.status, 'WAITING_ADMIN'), isNull(orders.assignedDriverId), isNull(orders.deletedAt))).for('update');
+      for (const sibling of siblings) await assignInTx(tx, sibling, driverId, by, requestId);
+    }
+    return assigned;
+  }
+
   /** The weather reading kept when the order was processed (Cak Ed, 23 Nov 2026), newest first; null when none was taken. */
   type RainIdentified = { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: Date };
   async function latestRainIdentified(store: Store, orderId: string): Promise<RainIdentified | null> {
@@ -1208,6 +1304,90 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       // The list is public and each build reads 60 days of orders, so one build per area, region and gender is shared for 20 seconds (audit 15 Nov, S6).
       const key = [merchant.areaId, quote.commissionAmount, regionKey(input.destination_region), input.gender ?? ''].join('|');
       return requestableDriversCache.getOrLoad(key, () => listRequestableDrivers(db, { areaId: merchant.areaId, commissionAmount: quote.commissionAmount, gender: input.gender }));
+    },
+
+    /** Price preview of a cart with one or more stores (Cak Ed, 7 Des 2026). Public like the single-store quote. The answer shows each place's charge by name only. */
+    async marketplaceCartQuote(input: MarketplaceCartQuoteRequest) {
+      const { entries, mainQuote } = await priceCart(db, input.stores, input.destination_region);
+      const stores = entries.map((entry) => ({
+        merchant_branch_id: entry.branch.id, merchant_name: entry.merchant.name, branch_name: entry.branch.name, region: entry.branch.regionName,
+        product_subtotal: entry.productSubtotal, delivery_fee: entry.deliveryFee, additional_charge: entry.additionalCharge, promo_discount: entry.promoDiscount, promo_name: entry.best?.promo.name ?? null,
+        total_amount: entry.deliveryFee + entry.additionalCharge + entry.productSubtotal - entry.promoDiscount,
+        ongkir: entry.lines.map((line) => ({ label: line.label, amount: line.amount })),
+      }));
+      const sum = (pick: (row: (typeof stores)[number]) => number) => stores.reduce((total, row) => total + pick(row), 0);
+      return {
+        stores, places: stores.length,
+        delivery_fee: sum((row) => row.delivery_fee), additional_charge: sum((row) => row.additional_charge), product_subtotal: sum((row) => row.product_subtotal), promo_discount: sum((row) => row.promo_discount),
+        total_amount: sum((row) => row.total_amount),
+        ongkir: stores.flatMap((row) => row.ongkir),
+        // The regions the first store's ongkir was priced from, so the customer sees that the outlet's region is the origin.
+        basis: { origin: (mainQuote.snapshot.rates as { origin?: { region: string; tariff_type: string } | null }).origin ?? null, destination: (mainQuote.snapshot.rates as { destination?: { region: string; tariff_type: string } | null }).destination ?? null },
+      };
+    },
+
+    /** Checkout of a multi-store cart: one order per store in one transaction. Order 0 is the main order and the only one offered to drivers; its driver takes the others too (assignWithGroup). */
+    async createMarketplaceCartOrder(principal: Principal, input: MarketplaceCartOrderRequest, requestId: string) {
+      const customerId = requireCustomerIdentity(principal);
+      const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
+      return db.transaction(async (tx) => {
+        const { entries } = await priceCart(tx, input.stores, input.destination.region_name);
+        for (const entry of entries) {
+          const [opensAt, closesAt] = await effectiveHours(tx, entry.branch);
+          if (!isWithinHours(opensAt, closesAt)) throw new AppError(422, 'BRANCH_CLOSED', entry.merchant.name + ' sedang di luar jam operasional.', { opens_at: opensAt, closes_at: closesAt, merchant_branch_id: entry.branch.id });
+        }
+        const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
+        if (!customer) throw new AppError(404, 'NOT_FOUND', 'Data pelanggan tidak ditemukan.');
+        const main = entries[0]!;
+        const requested = await resolveDriverRequest(tx, main.merchant.areaId, main.commissionAmount, input.requested_driver_id, input.requested_gender, customer.whatsappNumber);
+        // The free-shipping reward is spent once, on the main order, never beyond what its ongkir the Merchant promo has not covered.
+        await expireDue(tx, customer.id);
+        const rewardCap = Math.max(0, main.deliveryFee + main.additionalCharge - main.promoDiscount);
+        const appliedReward = rewardCap > 0 ? await pickClaimedReward(tx, customer.id, rewardCap, true) : null;
+        const merchantFeeAmount = await loadActiveMerchantFee(tx);
+        const groupId = entries.length > 1 ? randomUUID() : null;
+        const created: ({ id: string; order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; merchant_name: string; portal_url: string } & Record<string, unknown>)[] = [];
+        let proof: string | null = null;
+        for (const [index, entry] of entries.entries()) {
+          const rewardDiscount = index === 0 ? appliedReward?.discount ?? 0 : 0;
+          const totalAmount = entry.deliveryFee + entry.additionalCharge + entry.productSubtotal - entry.promoDiscount - rewardDiscount;
+          const orderCode = await nextCode(tx, 'CED');
+          const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, marketplaceServiceCode(entry.merchant.merchantType)));
+          const [order] = await tx.insert(orders).values({
+            orderCode, serviceTypeId: service!.id, customerId, areaId: entry.merchant.areaId, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
+            merchantBranchId: entry.branch.id, merchantPrepStatus: 'NEW', merchantFeeAmount, requestedDriverId: index === 0 ? requested.driverId : null, requestedGender: index === 0 ? requested.gender : null,
+            checkoutGroupId: groupId, checkoutSeq: groupId ? index : null,
+            customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
+            pickupSnapshot: { address: entry.branch.address, region_name: entry.branch.regionName, merchant_branch_id: entry.branch.id, merchant_name: entry.merchant.name,
+              ...(entry.merchant.merchantType === 'SHOP' && entry.productLines.some((line) => line.product.lengthCm || line.product.weightGram) ? (() => { const goods = entry.productLines.map((line) => ({ name: line.product.name, quantity: line.quantity, length_cm: line.product.lengthCm, width_cm: line.product.widthCm, height_cm: line.product.heightCm, weight_gram: line.product.weightGram })); return { goods_size: goods, goods_total: combineGoodsSizes(goods) }; })() : {}) },
+            destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
+            notes: input.notes ?? null, deliveryFeeAmount: entry.deliveryFee, additionalChargeAmount: entry.additionalCharge, subtotalAmount: entry.productSubtotal, promoDiscountAmount: entry.promoDiscount, rewardDiscountAmount: rewardDiscount, totalAmount,
+            commissionPercent: String(entry.commissionPercent), commissionAmount: entry.commissionAmount,
+            pricingSnapshot: { ...entry.snapshot, promo: entry.best ? { id: entry.best.promo.id, name: entry.best.promo.name, discount: entry.promoDiscount } : null, ...(groupId ? { cart: { group_id: groupId, seq: index, stores: entries.length } } : {}) },
+          }).returning();
+          // One transfer proof covers the whole cart: it is stored once, on the main order, and every order's payment points to it.
+          if (uploadedProof && !proof) proof = await insertOrderImage(tx, uploadedProof, order!.id, principal.userId, requestId);
+          await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+          const invoiceNumber = await nextCode(tx, 'INV');
+          const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
+          await tx.insert(orderItems).values(entry.productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.label.replace(/ × \d+$/, ''), productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.unitPrice, subtotal: line.amount })));
+          const invoiceLines = [...entry.lines, ...entry.productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(entry.promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(entry.best!.promo), amount: entry.promoDiscount }] : []), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
+          await tx.insert(invoiceItems).values(invoiceLines.map((line, lineIndex) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: lineIndex })));
+          if (index === 0 && appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer.id, order!.id, rewardDiscount, requestId, null);
+          await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, merchant_branch_id: entry.branch.id, ...(groupId ? { checkout_group_id: groupId, checkout_seq: index } : {}) } });
+          const link = await issuePortalLink(tx, order!.id);
+          // Only the main order is offered; its driver takes the others with it.
+          let requestOffer: 'SENT' | 'FALLBACK' | null = null;
+          if (index === 0) {
+            await startDispatch(tx, order!);
+            requestOffer = requested.driverId ? (await hasLiveOffer(tx, order!.id) ? 'SENT' : 'FALLBACK') : null;
+          }
+          await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL', ...(groupId ? { checkout_group_id: groupId, checkout_seq: index } : {}), ...(index === 0 && (requested.driverId || requested.gender) ? { requested_driver_id: requested.driverId, requested_gender: requested.gender, request_offer: requestOffer } : {}) } });
+          created.push({ ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt, request_offer: requestOffer, merchant_name: entry.merchant.name });
+        }
+        const sumOf = (pick: (row: (typeof created)[number]) => number): number => created.reduce((total, row) => total + pick(row), 0);
+        return { ...created[0]!, group: { total_amount: sumOf((row) => row.total_amount), delivery_fee: sumOf((row) => row.delivery_fee), promo_discount: sumOf((row) => row.promo_discount) }, orders: created.map((row) => ({ id: row.id, order_code: row.order_code, merchant_name: row.merchant_name, total_amount: row.total_amount, portal_url: row.portal_url })) };
+      });
     },
 
     /** Customer portal orders start at WAITING_ADMIN (AGENTS.md §5.2) — no driver yet; an Admin assigns one
@@ -2261,12 +2441,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (order.status !== 'WAITING_ADMIN' || order.assignedDriverId) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order ini sudah punya driver atau bukan status menunggu admin.', { current_status: order.status });
         if (await hasLiveOffer(tx, order.id)) throw new AppError(422, 'ORDER_BEING_OFFERED', 'Order ini sedang ditawarkan ke driver. Tunggu jawabannya beberapa detik lagi.');
         await closeDispatch(tx, order.id);
-        return summary(await assignInTx(tx, order, driverId, { type: 'ADMIN', userId: actor.user.id }, requestId), null);
+        return summary(await assignWithGroup(tx, order, driverId, { type: 'ADMIN', userId: actor.user.id }, requestId), null);
       });
     },
     /** Dispatch: the driver accepted the offer. Same checks and side effects as Tugaskan Driver, so the STAY queue stays in sync. */
     async assignFromOffer(tx: Transaction, order: typeof orders.$inferSelect, driverId: string, actorUserId: string, requestId: string): Promise<void> {
-      await assignInTx(tx, order, driverId, { type: 'DRIVER', userId: actorUserId }, requestId);
+      await assignWithGroup(tx, order, driverId, { type: 'DRIVER', userId: actorUserId }, requestId);
     },
 
     // ---- Admin reads --------------------------------------------------------------------------------

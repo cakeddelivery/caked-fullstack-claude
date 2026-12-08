@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, placeChangeSchema, outletApprovalSchema, outletSetSchema, completedCorrectionSchema, correctionReviewSchema, rainCheckSchema, rainRequestSchema, rainReviewSchema, rainSetSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, adminRainLookupSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, placeChangeSchema, outletApprovalSchema, outletSetSchema, completedCorrectionSchema, correctionReviewSchema, rainCheckSchema, rainRequestSchema, rainReviewSchema, rainSetSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, adminRainLookupSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceCartOrderSchema, marketplaceCartQuoteSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 import { createDispatchService, registerDispatchRoutes } from './dispatch.js';
 
@@ -123,6 +123,12 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     return paged(request, await service.myOrders(principal, orderListQuery.parse(request.query)));
   });
   app.post('/api/v1/marketplace/quote', publicQuoteLimit, async (request) => envelope(request, await service.marketplaceQuote(marketplaceQuoteSchema.parse(request.body))));
+  app.post('/api/v1/marketplace/cart-quote', publicQuoteLimit, async (request) => envelope(request, await service.marketplaceCartQuote(marketplaceCartQuoteSchema.parse(request.body))));
+  app.post('/api/v1/customer/cart-orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = marketplaceCartOrderSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/customer/cart-orders', input, 201, true, () => service.createMarketplaceCartOrder(principal, input, request.id));
+  });
   app.post('/api/v1/marketplace/drivers', publicQuoteLimit, async (request) => envelope(request, await service.marketplaceDrivers(marketplaceDriversSchema.parse(request.body))));
   app.post('/api/v1/customer/orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
     const principal = await authenticate(request);
