@@ -9,7 +9,7 @@ type TrialResult = {
   distance_km: number; duration_minutes: number; per_km: number; minimum: number; base_fare: number; pengali: number; route_fee: number;
   region_fee: number | null; region_note: string | null; difference: number | null; difference_percent: number | null;
 };
-type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string };
+type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string; osrm_car_url?: string; osrm_motor_url?: string };
 
 /**
  * Uji Ongkir Rute (Cak Ed, 7 Des 2026, tahap 1): the admin picks point A and point B on the map and sees the road distance (OSRM), the
@@ -22,6 +22,8 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
   const perKm = field({ name: 'per_km', label: 'Tarif Per Km (Rp)', type: 'number', inputmode: 'numeric', min: 100, value: '1950' });
   const minimum = field({ name: 'minimum', label: 'Minimum (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: '7000' });
   const osrm = field({ name: 'osrm_url', label: 'Alamat Server OSRM', maxlength: 200, value: 'https://router.project-osrm.org' });
+  const osrmCar = field({ name: 'osrm_car_url', label: 'Server OSRM Mobil (Layanan Car)', maxlength: 200, placeholder: 'Kosong = pakai alamat di atas' });
+  const osrmMotor = field({ name: 'osrm_motor_url', label: 'Server OSRM Motor (Layanan Lain)', maxlength: 200, placeholder: 'Kosong = pakai alamat di atas' });
   const settingsNote = h('small', { class: 'ce-hint' }, 'Ongkir = jarak jalan x tarif per km, dibulatkan ke atas Rp1.000, lalu dikali pengali layanan.');
 
   void get<MapConfig | null>('public/map-config', { anonymous: true }).then(({ data }) => data, () => null).then((config) => {
@@ -31,7 +33,7 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
       pickerHost.append(picker.root);
     }
   });
-  void get<RouteFareConfig>('admin/settings/route-fare').then(({ data }) => { perKm.input.value = String(data.per_km); minimum.input.value = String(data.minimum); osrm.input.value = data.osrm_url; }, () => undefined);
+  void get<RouteFareConfig>('admin/settings/route-fare').then(({ data }) => { perKm.input.value = String(data.per_km); minimum.input.value = String(data.minimum); osrm.input.value = data.osrm_url; osrmCar.input.value = data.osrm_car_url ?? ''; osrmMotor.input.value = data.osrm_motor_url ?? ''; }, () => undefined);
 
   const run = async (): Promise<void> => {
     const [a, b] = pickers.map((picker) => picker.current()) as [LatLng | null, LatLng | null];
@@ -60,7 +62,7 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
   };
   const save = async (): Promise<void> => {
     try {
-      await put('admin/settings/route-fare', { per_km: Number(perKm.value()), minimum: Number(minimum.value()), osrm_url: osrm.value().trim() });
+      await put('admin/settings/route-fare', { per_km: Number(perKm.value()), minimum: Number(minimum.value()), osrm_url: osrm.value().trim(), osrm_car_url: osrmCar.value().trim(), osrm_motor_url: osrmMotor.value().trim() });
       settingsNote.textContent = 'Pengaturan Tersimpan.';
     } catch (error) {
       settingsNote.textContent = error instanceof Error ? error.message : 'Pengaturan Belum Tersimpan.';
@@ -70,5 +72,5 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
   return card('Uji Ongkir Rute (Percobaan)', h('div', { class: 'ce-stack' },
     h('p', { class: 'ce-muted' }, 'Percobaan Staging: Ongkir Dari Titik A Ke Titik B Mengikuti Jarak Jalan, Bukan Garis Lurus. Tidak Membuat Order.'),
     pickerHost, button('Hitung Rute', { icon: 'route', onClick: () => { void run(); } }), result,
-    h('details', { class: 'ce-stack' }, h('summary', null, 'Pengaturan Tarif Rute'), perKm.root, minimum.root, osrm.root, button('Simpan Pengaturan', { variant: 'ghost', onClick: () => { void save(); } }), settingsNote)));
+    h('details', { class: 'ce-stack' }, h('summary', null, 'Pengaturan Tarif Rute'), perKm.root, minimum.root, osrm.root, osrmCar.root, osrmMotor.root, button('Simpan Pengaturan', { variant: 'ghost', onClick: () => { void save(); } }), settingsNote)));
 }
