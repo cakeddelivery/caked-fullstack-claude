@@ -256,7 +256,9 @@ export const marketplaceCartOrderSchema = z.object({
 });
 export type MarketplaceCartOrderRequest = z.infer<typeof marketplaceCartOrderSchema>;
 export const CUSTOMER_SERVICE_CODES = ['ED_BIKE', 'ED_SEND', 'ED_CAR'] as const;
-export const serviceQuoteSchema = z.object({ service_code: z.enum(CUSTOMER_SERVICE_CODES), destination_region: text(120, 2) }).strict();
+const mapPoint = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
+/** pickup_region_name and the two points are optional: with both points the fare follows the road route (ongkir rute marketplace, Cak Ed 8 Des 2026). */
+export const serviceQuoteSchema = z.object({ service_code: z.enum(CUSTOMER_SERVICE_CODES), destination_region: text(120, 2), pickup_region_name: text(120, 2).optional(), pickup_point: mapPoint.optional(), destination_point: mapPoint.optional() }).strict();
 export type ServiceQuoteRequest = z.infer<typeof serviceQuoteSchema>;
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 3_600_000;
 export const serviceOrderSchema = z.object({

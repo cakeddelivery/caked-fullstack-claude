@@ -30,6 +30,7 @@ import { accessContext, authorize } from '../rbac/policy.js';
 import type { PermissionKey } from '../rbac/registry.js';
 import { loadPricingContext, loadServiceTiers } from '../pricing/context.js';
 import { serviceWindow } from '../pricing/window.js';
+import { routeFareBasis, type RouteBasis } from '../pricing/route-quote.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
 import { pushOrderProgress } from '../notifications/customer-push.js';
@@ -392,11 +393,17 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
   /** Same destination-only pricing as marketplaceComputeQuote — a Customer-facing service order has no driver yet to
    * judge SEARAH/SEJALAN/BEDA_ARAH, so the fare comes from the destination region's LAMKOT rate alone. */
-  async function serviceComputeQuote(store: Store, areaId: string, serviceCode: string, destinationRegion: string, rain = false) {
+  async function serviceComputeQuote(store: Store, areaId: string, serviceCode: string, destinationRegion: string, rain = false, route: RouteBasis | null = null) {
     const context = await loadPricingContext(store, areaId, serviceCode);
-    return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+    return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain, round_trip: false, ...(route ? { route_base: route.base, route_info: route.info } : {}), ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
   }
 
+  /** The road-route fare of a marketplace service order, or null (no points, flat LAMKOT trip, no titik nol, OSRM down) so the region tariff applies. Runs before any transaction: it waits on the network. */
+  async function serviceRouteBasis(areaId: string, serviceCode: string, pickup: { region_name?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }, destination: { region_name?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }): Promise<RouteBasis | null> {
+    if (pickup.latitude === undefined || pickup.longitude === undefined || destination.latitude === undefined || destination.longitude === undefined) return null;
+    const context = await loadPricingContext(db, areaId, serviceCode);
+    return routeFareBasis(db, areaId, serviceCode, context.rates, { pickup: { latitude: pickup.latitude, longitude: pickup.longitude, region_name: pickup.region_name }, destination: { latitude: destination.latitude, longitude: destination.longitude, region_name: destination.region_name } });
+  }
 
   /**
    * Charge hujan for Admin and Owner (Cak Ed, 29 Nov 2026): the weather is read at the pickup point; with no point it falls back to the
@@ -1466,8 +1473,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
     async serviceQuote(input: ServiceQuoteRequest) {
       const area = await loadServiceArea(db);
-      const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region);
-      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge, lines: quote.lines };
+      const route = await serviceRouteBasis(area.id, input.service_code, { region_name: input.pickup_region_name, ...input.pickup_point }, { region_name: input.destination_region, ...input.destination_point });
+      const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region, false, route);
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge, lines: quote.lines, basis: route ? 'ROUTE' : 'REGION', ...(route ? { distance_km: route.info.distance_km } : {}) };
     },
 
     /** Customer portal orders start at WAITING_ADMIN (AGENTS.md §5.2). Ed Car's scheduled_pickup_at is informational
@@ -1475,9 +1483,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async createServiceOrder(principal: Principal, input: ServiceOrderRequest, requestId: string) {
       const customerId = requireCustomerIdentity(principal);
       const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
+      const routeArea = await loadServiceArea(db);
+      const route = await serviceRouteBasis(routeArea.id, input.service_code, input.pickup, input.destination);
       return db.transaction(async (tx) => {
         const area = await loadServiceArea(tx);
-        const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name);
+        const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name, false, route);
         const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
         if (!customer) throw new AppError(404, 'NOT_FOUND', 'Data pelanggan tidak ditemukan.');
         // Owner decision, 4 Okt 2026: the "10 orders in 90 days" free-shipping reward now also applies to Marketplace
