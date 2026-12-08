@@ -16,7 +16,7 @@ const decimal = (value: number): string => String(value).replace('.', ',');
  * pickup, falling back to the destination, and the switch follows the reading ("Otomatis"). The admin can overrule it; switching it on while the
  * reading says dry or is missing asks for a reason, which the server keeps with the order.
  */
-export function rainDetector(options: { pickupRegion: () => string; destinationRegion: () => string; point?: () => { latitude: number; longitude: number } | null; onChange: () => void }): RainDetector {
+export function rainDetector(options: { pickupRegion: () => string; destinationRegion: () => string; point?: () => { latitude: number; longitude: number } | null; onChange: () => void; /** false: the reading is shown as information only and never moves the switch (Cek Ongkir). Default true. */ auto?: boolean }): RainDetector {
   const rain = field({ name: 'rain', label: 'Charge Hujan', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
   const reason = field({ name: 'rain_reason', label: 'Alasan Menyalakan Charge Hujan', required: true, multiline: true, maxlength: 300, capitalize: true, hint: 'Data Cuaca Tidak Mencatat Hujan; Alasan Disimpan Di Riwayat Order.' });
   const status = h('small', { class: 'ce-hint', 'aria-live': 'polite' }, 'Isi Region Untuk Cek Cuaca Otomatis.');
@@ -46,9 +46,9 @@ export function rainDetector(options: { pickupRegion: () => string; destinationR
       if (!data.available) status.textContent = 'Otomatis: Data Cuaca Tidak Tersedia. Pilih Manual.';
       else {
         const where = data.basis ? ' (' + (BASIS[data.basis] ?? '') + (data.region_name ? ' ' + data.region_name : '') + ')' : '';
-        status.textContent = 'Otomatis: ' + (data.raining ? 'Hujan Terdeteksi' : 'Tidak Hujan') + ' · ' + decimal(data.mm_per_hour ?? 0) + ' mm/jam' + where + '.';
+        status.textContent = (options.auto === false ? 'Info Cuaca: ' : 'Otomatis: ') + (data.raining ? 'Hujan Terdeteksi' : 'Tidak Hujan') + ' · ' + decimal(data.mm_per_hour ?? 0) + ' mm/jam' + where + '.' + (options.auto === false ? ' Pilih Charge Hujan Manual.' : '');
         // The reading drives the switch until the admin touches it by hand.
-        if (!touched) setSwitch(data.raining ? 'yes' : 'no');
+        if (options.auto !== false && !touched) setSwitch(data.raining ? 'yes' : 'no');
       }
       syncReason();
       options.onChange();
