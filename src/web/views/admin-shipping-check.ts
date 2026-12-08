@@ -54,8 +54,8 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   const width = field({ name: 'width_cm', label: 'Lebar (Cm)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
   const height = field({ name: 'height_cm', label: 'Tinggi (Cm)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
   const weight = field({ name: 'weight_kg', label: 'Berat (Kg)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
-  // Charge hujan follows the weather at the destination region (Cak Ed, 29 Nov 2026); the admin can overrule it.
-  const rain = rainDetector({ pickupRegion: () => origin.value(), destinationRegion: () => destination.value(), onChange: () => scheduleCheck() });
+  // Charge hujan stays off until the admin switches it on (Cak Ed, 8 Dec 2026); the weather reading is shown as information only.
+  const rain = rainDetector({ pickupRegion: () => origin.value(), destinationRegion: () => destination.value(), onChange: () => scheduleCheck(), auto: false });
   const roundTrip = field({ name: 'round_trip', label: 'Pulang-pergi (PP)', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
 
   // Metode penentuan ongkir (Cak Ed, 8 Des 2026): by region names or by points on the map; both can add any number of places.
