@@ -58,7 +58,8 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
   let score: number | null = null;
   // Order Mitra (Rumah Sakit): the card shows only for a driver the admin chose for at least one partner.
   let hasPartner = false;
-  void get<{ partners: unknown[] }>('driver/partner-form').then(({ data }) => { hasPartner = data.partners.length > 0; redraw(); }, () => undefined);
+  let partnerRunning = 0;
+  void get<{ partners: unknown[]; open_orders?: unknown[] }>('driver/partner-form').then(({ data }) => { hasPartner = data.partners.length > 0; partnerRunning = data.open_orders?.length ?? 0; redraw(); }, () => undefined);
   let latest: { data: Home; orders: OrderRow[]; announcements: Announcement[]; queue: StayQueue | null; wallet: Wallet | null } | null = null;
 
   function redraw(): void {
@@ -205,7 +206,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       ? h('button', { type: 'button', class: 'ce-dh-card ce-dh-rowbtn', onClick: () => navigate('/collect') }, icon('pin', { size: 20 }), h('span', null, h('strong', null, 'Collect Data Outlet'), h('small', null, 'Catat Outlet Food Dan Shop Baru')), icon('chevron', { size: 18 }))
       : null;
     const partnerCard = hasPartner
-      ? h('button', { type: 'button', class: 'ce-dh-card ce-dh-rowbtn', onClick: () => navigate('/mitra') }, icon('shop', { size: 20 }), h('span', null, h('strong', null, 'Order Mitra'), h('small', null, 'Rumah Sakit Dan Laboratorium')))
+      ? h('button', { type: 'button', class: 'ce-dh-card ce-dh-rowbtn', onClick: () => navigate('/mitra') }, icon('shop', { size: 20 }), h('span', null, h('strong', null, 'Order Mitra'), h('small', null, partnerRunning > 0 ? partnerRunning + ' Order Berjalan · Ketuk Untuk Lanjutkan' : 'Rumah Sakit Dan Laboratorium')), partnerRunning > 0 ? h('span', { class: 'ce-dh-pill' }, 'Berjalan') : icon('chevron', { size: 18 }))
       : null;
     mount(host, h('div', { class: 'ce-stack ce-dh' }, header, statusCard, lowBalanceWarning, orderCardNode, today, partnerCard, collect, stayQueueCard(queue)));
   }

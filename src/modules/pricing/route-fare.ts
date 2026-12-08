@@ -8,6 +8,7 @@ import { AppError } from '../../shared/errors.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { loadPricingContext } from './context.js';
+import { locate } from '../regionmap/service.js';
 import { ceilToThousand, computeQuote } from './quote.js';
 import { serviceWindow } from './window.js';
 
@@ -20,7 +21,7 @@ export const ROUTE_FARE_KEY = 'ongkir_route';
 export type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string; osrm_car_url?: string | undefined; osrm_motor_url?: string | undefined };
 export const DEFAULT_ROUTE_FARE: RouteFareConfig = { per_km: 1950, minimum: 7000, osrm_url: 'https://router.project-osrm.org' };
 export type LatLng = { latitude: number; longitude: number };
-export type RouteLeg = { distance_km: number; duration_minutes: number };
+export type RouteLeg = { distance_km: number; duration_minutes: number; /** [lng, lat] points of the road, thinned to at most ~1.200 points for the map. */ geometry: [number, number][] };
 
 const configSchema = z.object({
   per_km: z.number().int().min(100).max(20_000),
@@ -53,17 +54,20 @@ export function routeDeliveryFee(baseFare: number, service: { fareRatio: number;
   return ceilToThousand(Math.max(service.minimumFare, baseFare * service.fareRatio));
 }
 
-/** One OSRM /route call (shortest driving route A to B). Failures become a plain 502 message, never a hang. */
+/** One OSRM /route call (shortest driving route A to B). Failures become a plain 424 message, never a hang. */
 export async function fetchRouteLeg(osrmUrl: string, from: LatLng, to: LatLng, fetcher: typeof fetch = fetch): Promise<RouteLeg> {
-  const url = osrmUrl.replace(/\/+$/, '') + '/route/v1/driving/' + from.longitude + ',' + from.latitude + ';' + to.longitude + ',' + to.latitude + '?overview=false';
+  const url = osrmUrl.replace(/\/+$/, '') + '/route/v1/driving/' + from.longitude + ',' + from.latitude + ';' + to.longitude + ',' + to.latitude + '?overview=full&geometries=geojson';
   try {
     const response = await fetcher(url, { signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'cak-ed-ongkir/1.0' } });
-    const body = (await response.json()) as { code?: string; routes?: { distance: number; duration: number }[] };
+    const body = (await response.json()) as { code?: string; routes?: { distance: number; duration: number; geometry?: { coordinates?: [number, number][] } }[] };
     const leg = body.routes?.[0];
     if (!response.ok || body.code !== 'Ok' || !leg) throw new Error(body.code ?? String(response.status));
-    return { distance_km: Math.round(leg.distance / 10) / 100, duration_minutes: Math.round(leg.duration / 6) / 10 };
+    const line = leg.geometry?.coordinates ?? [];
+    const step = Math.max(1, Math.ceil(line.length / 1200));
+    const geometry = line.filter((_, index) => index % step === 0 || index === line.length - 1).map(([lng, lat]) => [Math.round(lng * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6] as [number, number]);
+    return { distance_km: Math.round(leg.distance / 10) / 100, duration_minutes: Math.round(leg.duration / 6) / 10, geometry };
   } catch (error) {
-    throw new AppError(502, 'ROUTE_UNAVAILABLE', 'Rute jalan belum bisa dihitung. Server OSRM tidak terjangkau atau tidak menemukan jalan antar dua titik itu.', { reason: error instanceof Error ? error.message : 'unknown' });
+    throw new AppError(424, 'ROUTE_UNAVAILABLE', 'Rute jalan belum bisa dihitung. Server OSRM tidak terjangkau atau tidak menemukan jalan antar dua titik itu.', { reason: error instanceof Error ? error.message : 'unknown' });
   }
 }
 
@@ -78,6 +82,17 @@ export function regionTariffFee(context: Awaited<ReturnType<typeof loadPricingCo
   } catch (error) {
     return { fee: null, note: error instanceof AppError ? error.message : 'Tarif region tidak bisa dihitung.' };
   }
+}
+
+export type PointRegion = { region_name: string | null; match: 'INSIDE' | 'OVERLAP' | 'NONE'; tariffs: { LAMKOT: number | null; NO_LAMKOT: number | null } };
+
+/** Which Peta Region region a map point falls in, with the region's ongkir tariffs from Master Ongkir (the region system the order flow prices by). */
+export async function pointRegion(db: Database, context: Awaited<ReturnType<typeof loadPricingContext>>, point: LatLng): Promise<PointRegion> {
+  const found = await locate(db, point.latitude, point.longitude);
+  const first = found.regions[0];
+  if (found.match !== 'INSIDE' || !first) return { region_name: found.match === 'OVERLAP' ? found.regions.map((region) => region.region_name).join(' / ') : null, match: found.match, tariffs: { LAMKOT: null, NO_LAMKOT: null } };
+  const amount = (type: 'LAMKOT' | 'NO_LAMKOT') => context.rates.find((rate) => rate.regionKey === first.region_key && rate.tariffType === type)?.amount ?? null;
+  return { region_name: first.region_name, match: 'INSIDE', tariffs: { LAMKOT: amount('LAMKOT'), NO_LAMKOT: amount('NO_LAMKOT') } };
 }
 
 export function registerRouteFareRoutes(app: FastifyInstance, db: Database, authenticate: (request: FastifyRequest) => Promise<Principal>, fetcher?: typeof fetch) {
@@ -111,11 +126,16 @@ export function registerRouteFareRoutes(app: FastifyInstance, db: Database, auth
     const context = await loadPricingContext(db, area.id, input.service_code);
     const baseFare = routeBaseFare(leg.distance_km, config);
     const routeFee = routeDeliveryFee(baseFare, context.rules.service);
-    const { fee: regionFee, note: regionNote } = input.origin_region && input.destination_region
-      ? regionTariffFee(context, input.origin_region, input.destination_region)
+    // The region of each point comes from the Peta Region boundaries; names typed in Cek Ongkir only fill in when a point lies outside the map.
+    const [originPoint, destinationPoint] = await Promise.all([pointRegion(db, context, input.from), pointRegion(db, context, input.to)]);
+    const originRegion = originPoint.match === 'INSIDE' ? originPoint.region_name : input.origin_region;
+    const destinationRegion = destinationPoint.match === 'INSIDE' ? destinationPoint.region_name : input.destination_region;
+    const { fee: regionFee, note: regionNote } = originRegion && destinationRegion
+      ? regionTariffFee(context, originRegion, destinationRegion)
       : { fee: null, note: null };
     const difference = regionFee === null ? null : routeFee - regionFee;
     return envelope(request, {
+      geometry: leg.geometry, origin: originPoint, destination: destinationPoint,
       distance_km: leg.distance_km, duration_minutes: leg.duration_minutes, per_km: config.per_km, minimum: config.minimum,
       base_fare: baseFare, pengali: context.rules.service.fareRatio, route_fee: routeFee,
       region_fee: regionFee, region_note: regionNote, difference, difference_percent: difference === null || !regionFee ? null : Math.round((difference / regionFee) * 1000) / 10,
