@@ -8,7 +8,7 @@ import type { Principal } from '../auth/service.js';
 import { regionKey } from '../master/region.js';
 import { isGeometry, pointInside } from '../regionmap/geo.js';
 import { authorize } from '../rbac/policy.js';
-import { loadRouteFareConfig, type LatLng, type RouteFareConfig } from './route-fare.js';
+import { loadRouteFareConfig, osrmUrlFor, type LatLng } from './route-fare.js';
 import type { RouteType } from './quote.js';
 
 /**
@@ -22,6 +22,7 @@ import type { RouteType } from './quote.js';
  *   - simpang <= 100 m: Sejalan, belok (the length is shown to HRD).
  *   - beyond 100 m: Searah when the bearing 0→B is within 45 degrees of 0→C, otherwise Beda arah.
  */
+export { osrmUrlFor };
 export const ROUTE_RULES = { edge_m: 20, turn_m: 100, searah_deg: 45, far_from_road_m: 100, min_bearing_m: 20 } as const;
 
 export type PointSource = 'POINT' | 'REGION';
@@ -118,11 +119,6 @@ export async function detectRoute(input: DetectInput, fetcher: typeof fetch = fe
   }
   const { route, rule } = classifyRoute(offset, angle);
   return { route, rule, basis, offset_m: offset, angle_deg: angle, distance_km: distance, needs_review: reasons.length > 0, reasons };
-}
-
-/** The OSRM server of a service: the car server for Ed Car, the motor server for every other service (each falls back to `osrm_url`). */
-export function osrmUrlFor(config: Pick<RouteFareConfig, 'osrm_url' | 'osrm_car_url' | 'osrm_motor_url'>, serviceCode: string): string {
-  return (serviceCode === 'ED_CAR' ? config.osrm_car_url : config.osrm_motor_url) || config.osrm_url;
 }
 
 const place = z.object({

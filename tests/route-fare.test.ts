@@ -108,6 +108,15 @@ describe.skipIf(!databaseUrl)('Ongkir Rute OSRM: layar uji Cek Ongkir', () => {
     expect((await call('PUT', '/admin/settings/route-fare', owner.token, { per_km: 2000, minimum: 7500, osrm_url: 'https://osrm.example.test' })).statusCode).toBe(400);
   });
 
+  it('uji rute memakai server motor untuk layanan biasa dan server mobil untuk ED_CAR', async () => {
+    await call('PUT', '/admin/settings/route-fare', owner.token, { osrm_car_url: 'http://car.test:5000', osrm_motor_url: 'http://motor.test:5001' });
+    await call('POST', '/admin/route-fare/test', owner.token, { ...body, service_code: 'ED_SEND' });
+    expect(calls.at(-1)).toContain('http://motor.test:5001/route/v1/driving/');
+    await call('POST', '/admin/route-fare/test', owner.token, { ...body, service_code: 'ED_CAR' });
+    expect(calls.at(-1)).toContain('http://car.test:5000/route/v1/driving/');
+    await call('PUT', '/admin/settings/route-fare', owner.token, { osrm_car_url: '', osrm_motor_url: '' });
+  });
+
   it('server OSRM mati: pesan jelas, bukan error server', async () => {
     osrmDown = true;
     const res = await call('POST', '/admin/route-fare/test', owner.token, body);
