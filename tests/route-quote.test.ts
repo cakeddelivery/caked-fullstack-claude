@@ -31,7 +31,8 @@ describe.skipIf(!databaseUrl)('Ongkir rute marketplace: titik nol, asal, tujuan'
     await resources.db.insert(setupCharges).values([
       { areaId, regionName: 'Kota Q', regionKey: regionKey('Kota Q'), tariffType: 'LAMKOT', amount: 7000 },
       { areaId, regionName: 'Kota Q Dua', regionKey: regionKey('Kota Q Dua'), tariffType: 'LAMKOT', amount: 7000 },
-      { areaId, regionName: 'Desa Q', regionKey: regionKey('Desa Q'), tariffType: 'NO_LAMKOT', amount: 15000 },
+      { areaId, regionName: 'Desa Q', regionKey: regionKey('Desa Q'), tariffType: 'NO_LAMKOT', amount: 20000 },
+      { areaId, regionName: 'Desa Mahal Q', regionKey: regionKey('Desa Mahal Q'), tariffType: 'NO_LAMKOT', amount: 40000 },
     ]);
   });
   afterAll(async () => {
@@ -44,7 +45,7 @@ describe.skipIf(!databaseUrl)('Ongkir rute marketplace: titik nol, asal, tujuan'
     const context = await loadPricingContext(resources.db, areaId, 'ED_BIKE');
     const basis = await routeFareBasis(resources.db, areaId, 'ED_BIKE', context.rates, { pickup: { ...at(-7.15, 112.45), region_name: 'Desa Q' }, destination: { ...at(-7.2, 112.5), region_name: 'Desa Q' } }, fetcher);
     expect(basis).not.toBeNull();
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(3); // titik nol -> asal, asal -> tujuan, plus titik nol -> tujuan for the 10% lock check
     expect(urls[0]).toContain('112.4094,-7.1194;112.45,-7.15'); // titik nol -> asal
     expect(urls[1]).toContain('112.45,-7.15;112.5,-7.2'); // asal -> tujuan
     expect(basis!.info).toMatchObject({ basis: 'ROUTE', profile: 'MOTOR', distance_km: 20 });
@@ -66,6 +67,15 @@ describe.skipIf(!databaseUrl)('Ongkir rute marketplace: titik nol, asal, tujuan'
     expect(await routeFareBasis(resources.db, areaId, 'ED_BIKE', context.rates, { pickup: { ...at(-7.12, 112.41), region_name: 'Kota Q' }, destination: { ...at(-7.13, 112.42), region_name: 'Kota Q Dua' } }, fetcher)).toBeNull();
     expect(urls.length).toBe(before);
     expect(await routeFareBasis(resources.db, areaId, 'ED_BIKE', context.rates, { pickup: { ...at(-7.12, 112.41), region_name: 'Kota Q' }, destination: { ...at(-7.2, 112.5), region_name: 'Desa Q' } }, fetcher)).not.toBeNull();
+  });
+
+  it('region NO LAMKOT yang tarifnya menyimpang lebih dari 10% dari rumus dikunci ke tarif region', async () => {
+    const context = await loadPricingContext(resources.db, areaId, 'ED_BIKE');
+    // Each OSRM call is 10 km = Rp20.000 by the formula: Desa Q (Rp20.000) is in step, Desa Mahal Q (Rp40.000) is locked.
+    const locked = await routeFareBasis(resources.db, areaId, 'ED_BIKE', context.rates, { pickup: { ...at(-7.15, 112.45), region_name: 'Desa Q' }, destination: { ...at(-7.2, 112.5), region_name: 'Desa Mahal Q' } }, fetcher);
+    expect(locked).toBeNull();
+    const lockedPickup = await routeFareBasis(resources.db, areaId, 'ED_BIKE', context.rates, { pickup: { ...at(-7.15, 112.45), region_name: 'Desa Mahal Q' }, destination: { ...at(-7.2, 112.5), region_name: 'Desa Q' } }, fetcher);
+    expect(lockedPickup).toBeNull();
   });
 
   it('layanan Car memakai alamat OSRM mobil; OSRM mati atau tanpa titik nol berarti tarif region', async () => {

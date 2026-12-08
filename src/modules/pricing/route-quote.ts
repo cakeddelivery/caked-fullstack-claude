@@ -5,6 +5,7 @@ import { AppError } from '../../shared/errors.js';
 import { fetchRouteLeg, loadRouteFareConfig, routeBaseFare } from './route-fare.js';
 import { rateInfo, type Rate } from './quote.js';
 
+const LOCK_TOLERANCE = 0.1;
 type Point = { latitude: number; longitude: number };
 export type RouteQuotePoints = { pickup: Point & { region_name?: string | undefined }; destination: Point & { region_name?: string | undefined } };
 export type RouteBasis = { base: number; info: Record<string, unknown> };
@@ -30,6 +31,14 @@ export async function routeFareBasis(db: Database, areaId: string, serviceCode: 
   const url = (car ? config.osrm_car_url : config.osrm_motor_url) ?? config.osrm_url;
   try {
     const [toPickup, trip] = await Promise.all([fetchRouteLeg(url, zero, points.pickup, fetcher), fetchRouteLeg(url, points.pickup, points.destination, fetcher)]);
+    // Kunci manual (Cak Ed, 8 Des 2026): a NO LAMKOT region whose tariff differs more than 10% from the formula on its own titik nol distance keeps its tariff.
+    const outOfStep = async (point: Point & { region_name?: string | undefined }, fromZero: number | null): Promise<boolean> => {
+      const tariff = point.region_name ? rateInfo(rates, point.region_name, undefined).noLamkot?.amount : undefined;
+      if (!tariff || tariff <= 0) return false;
+      const km = fromZero ?? (await fetchRouteLeg(url, zero, point, fetcher)).distance_km;
+      return Math.abs(routeBaseFare(km, config) - tariff) / tariff > LOCK_TOLERANCE;
+    };
+    if (await outOfStep(points.pickup, toPickup.distance_km) || await outOfStep(points.destination, null)) return null;
     const distance = Math.round((toPickup.distance_km + trip.distance_km) * 100) / 100;
     return {
       base: routeBaseFare(distance, config),
