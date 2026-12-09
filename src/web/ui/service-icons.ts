@@ -1,6 +1,6 @@
 const NS = 'http://www.w3.org/2000/svg';
 
-export type ServiceIconCode = 'FOOD' | 'SHOP' | 'BIKE' | 'SEND' | 'CAR';
+export type ServiceIconCode = 'FOOD' | 'SHOP' | 'BIKE' | 'SEND' | 'CAR' | 'RANDOM';
 
 /**
  * Two-tone service pictures for the marketplace home (48x48 grid). Each shape carries a role class that ui.css colours from
@@ -48,6 +48,14 @@ const SHAPES: Record<ServiceIconCode, { cls: string; d?: string; c?: [number, nu
     { cls: 'l thin', d: 'M11.5 25 14.6 15.5h18.8L36.5 25z' }, { cls: 'l', d: 'M6.5 25h35' },
     { cls: 'a2', c: [13.5, 30, 2.6] }, { cls: 'a2', c: [34.5, 30, 2.6] },
     { cls: 'l', d: 'M20 31h8' }, { cls: 'l', d: 'M4 22h3' }, { cls: 'l', d: 'M41 22h3' },
+  ],
+  RANDOM: [
+    { cls: 'f2', d: 'M12 15.5 30 12.8a4 4 0 0 1 4.6 3.3L38 36a4 4 0 0 1-3.3 4.6L16.8 43.3a4 4 0 0 1-4.6-3.3L8.8 20.1a4 4 0 0 1 3.2-4.6z' },
+    { cls: 'f', d: 'M9.5 13 27.5 10.3a4 4 0 0 1 4.6 3.3L35.5 33.5a4 4 0 0 1-3.3 4.6L14.3 40.8a4 4 0 0 1-4.6-3.3L6.3 17.6A4 4 0 0 1 9.5 13z' },
+    { cls: 'l', d: 'M9.5 13 27.5 10.3a4 4 0 0 1 4.6 3.3L35.5 33.5a4 4 0 0 1-3.3 4.6L14.3 40.8a4 4 0 0 1-4.6-3.3L6.3 17.6A4 4 0 0 1 9.5 13z' },
+    { cls: 'a2', c: [13.6, 18.6, 2.2] }, { cls: 'a2', c: [28.2, 16.4, 2.2] }, { cls: 'a2', c: [20.9, 25.7, 2.2] }, { cls: 'a2', c: [13.6, 33.4, 2.2] }, { cls: 'a2', c: [28.2, 31.2, 2.2] },
+    { cls: 'hl', d: 'M12 22.5l.8 5' },
+    { cls: 'a', d: 'M40 3.5v8M36 7.5h8' }, { cls: 'a thin', d: 'M43 17v4M41 19h4' },
   ],
 };
 
