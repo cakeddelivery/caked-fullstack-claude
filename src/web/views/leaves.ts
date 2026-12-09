@@ -54,12 +54,19 @@ export function leaveRow(leave: Leave, rates: LeaveRates, options: { showDriver?
  * Ajukan Izin: reason, start date (today or later, no backdate), days, a note and 1-3 photos taken with the camera (no gallery).
  * `path` is driver/leaves for the driver, admin/drivers/:id/leaves when Ops Admin files it for the driver.
  */
+/** Calendar day arithmetic on a YYYY-MM-DD string (no time zone involved). */
+function addDaysIso(day: string, days: number): string {
+  const date = new Date(day + 'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
 export function openLeaveForm(options: { path: string; title?: string; intro?: string; onDone: () => void }): void {
   const today = todayWib();
   const reason = field({ name: 'reason', label: 'Alasan Izin', options: REASONS, buttons: true, required: true });
-  const start = field({ name: 'start_date', label: 'Mulai Tanggal', type: 'date', value: today, min: today, required: true, hint: 'Tidak Bisa Untuk Tanggal Yang Sudah Lewat.' });
-  const days = field({ name: 'days', label: 'Berapa Hari', type: 'number', value: '1', min: '1', max: '14', inputmode: 'numeric', required: true, hint: 'Izin 1 Hari Hanya Bila Jatah Libur Minggu Ini Sudah Dipakai.' });
-  const note = field({ name: 'note', label: 'Keterangan', multiline: true, maxlength: 5000, required: true, capitalize: true, placeholder: 'Ceritakan Alasan Izin Anda.' });
+  const start = field({ name: 'start_date', label: 'Mulai Tanggal', type: 'date', value: today, min: today, required: true, hint: 'Tidak Bisa Untuk Tanggal Yang Sudah Lewat.', quickMode: 'set', quick: [{ label: 'Hari Ini', value: today }, { label: 'Besok', value: addDaysIso(today, 1) }, { label: 'Lusa', value: addDaysIso(today, 2) }] });
+  const days = field({ name: 'days', label: 'Berapa Hari', type: 'number', value: '1', min: '1', max: '14', inputmode: 'numeric', required: true, quickMode: 'set', quick: ['1', '2', '3', '5', '7'], hint: 'Izin 1 Hari Hanya Bila Jatah Libur Minggu Ini Sudah Dipakai.' });
+  const note = field({ name: 'note', label: 'Keterangan', multiline: true, maxlength: 5000, required: true, capitalize: true, placeholder: 'Ceritakan Alasan Izin Anda.', quick: ['Demam, Istirahat', 'Anggota Keluarga Sakit', 'Ada Acara Keluarga', 'Musibah Di Rumah', 'Urusan Keluarga Mendesak'] });
   const photos: string[] = [];
   const thumbs = h('div', { class: 'ce-doc-grid' });
   const cameraHost = h('div', { class: 'ce-stack' });

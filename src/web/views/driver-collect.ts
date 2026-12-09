@@ -56,6 +56,16 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
       close_time: field({ name: 'close_time', label: 'Jam Tutup (WIB)', required: true, options: halfHourOptions(), placeholder: 'Pilih Jam Tutup', hint: 'Pilih Jam Dan Menit; 24:00 Untuk Tengah Malam.' }),
     };
     attachRegionCombobox(f.region_name, () => regions);
+    // One tap fills both opening and closing time; the dropdowns stay for other hours (Cak Ed, 9 Des 2026).
+    const HOURS: readonly (readonly [string, string, string])[] = [['08.00–21.00', '08:00', '21:00'], ['09.00–22.00', '09:00', '22:00'], ['10.00–22.00', '10:00', '22:00'], ['24 Jam', '00:00', '24:00']];
+    const hourChips = h('div', { class: 'ce-quick-chips', role: 'group', 'aria-label': 'Pola Jam Buka Dan Tutup' }, HOURS.map(([label, open, close]) => h('button', { type: 'button', class: 'ce-quick-chip', 'aria-pressed': 'false', 'data-open': open, 'data-close': close, onClick: () => {
+      for (const [item, value] of [[f.open_time, open], [f.close_time, close]] as const) { item.input.value = value; item.input.dispatchEvent(new Event('input', { bubbles: true })); item.input.dispatchEvent(new Event('change', { bubbles: true })); }
+    } }, label)));
+    const paintHours = (): void => { for (const chip of Array.from(hourChips.children)) chip.setAttribute('aria-pressed', String((chip as HTMLElement).dataset.open === f.open_time.input.value && (chip as HTMLElement).dataset.close === f.close_time.input.value)); };
+    f.open_time.input.addEventListener('change', paintHours); f.close_time.input.addEventListener('change', paintHours);
+    const sameOwner = h('div', { class: 'ce-quick-chips' }, h('button', { type: 'button', class: 'ce-quick-chip', 'aria-pressed': 'false', onClick: () => {
+      f.owner_whatsapp.input.value = f.whatsapp_number.input.value; f.owner_whatsapp.input.dispatchEvent(new Event('input', { bubbles: true }));
+    } }, 'Sama Dengan WA Outlet'));
     const front = photoField('front_photo', 'Foto Tampak Depan', { required: true, hint: 'Foto Bagian Depan Outlet / Toko, Jelas Dan Tidak Buram.' });
     const menu = photoField('menu_photo', 'Foto Menu (Jika Ada)', { hint: 'Kosongkan Bila Outlet Tidak Punya Menu.' });
     const locationText = h('span', null, 'Titik Lokasi Belum Diambil.');
@@ -86,7 +96,7 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
       }, (error: ApiError) => { if (!showIssues(fields, error)) toast(friendlyError(error), 'error'); });
     } });
 
-    const form = card('Kirim Data Outlet Baru', h('div', { class: 'ce-stack' }, f.name.root, f.service_family.root, f.address.root, f.region_name.root, f.open_time.root, f.close_time.root, f.whatsapp_number.root, f.owner_whatsapp.root, h('div', { class: 'ce-field' }, locationNote, locationButton), front.root, menu.root, submit));
+    const form = card('Kirim Data Outlet Baru', h('div', { class: 'ce-stack' }, f.name.root, f.service_family.root, f.address.root, f.region_name.root, hourChips, f.open_time.root, f.close_time.root, f.whatsapp_number.root, f.owner_whatsapp.root, sameOwner, h('div', { class: 'ce-field' }, locationNote, locationButton), front.root, menu.root, submit));
     const summary = card('Fee Anda', [
       h('p', null, 'Setiap Outlet Yang Disetujui Admin Menambah Saldo Anda Sebesar ', h('strong', null, rupiah(me.fee_amount)), '.'),
       h('div', { class: 'ce-badges' }, badge(me.counts.SUBMITTED + ' menunggu', 'warning'), badge(me.counts.APPROVED + ' disetujui', 'success'), badge(me.counts.REJECTED + ' ditolak', 'danger')),

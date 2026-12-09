@@ -98,7 +98,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const units = unitsFor(code);
 
   const nota = cameraField({ label: 'Foto Nota', hint: 'Ambil Foto Nota Langsung Dari Kamera.' });
-  const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, required: !editing, value: code === 'ED_BIKE' && !editing ? '1' : '' });
+  const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, required: !editing, value: code === 'ED_BIKE' && !editing ? '1' : '', quickMode: 'set', quick: ['1', '2', '3', '4', '5'] });
   count.input.setAttribute('placeholder', '0');
   // Ed Shop has two counts (Owner, 21 Okt 2026): Jumlah Item = kinds of product bought, charged per item above the master limit.
   const placeServiceCodes = [order.pickup.service_code ?? code, ...(order.pickup.additional ?? []).map((place) => place.service_code ?? code)];
@@ -108,23 +108,23 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // An Ed Send order that also stops at an Ed Shop place gets one block per place (Owner, 21 Okt 2026).
   const hasPlaces = isMarketplace || mixedServices;
   // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
-  const unitField = field({ name: 'order_unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
+  const unitField = field({ name: 'order_unit', label: 'Satuan', buttons: units.length <= 6, options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
   const savedPet = PET_PREFIX.exec(order.item_description ?? '')?.[1] ?? null;
   // The pet list is master data (Pengaturan > Satuan, keluarga Jenis Hewan); the built-in six only fill in when it is empty (Owner, 1 Des 2026).
   const masterPets = (order.units ?? []).filter((unit) => unit.service_family === 'HEWAN').map((unit) => unit.name);
   const PET_OPTIONS = masterPets.length ? masterPets : DEFAULT_PETS;
-  const petField = field({ name: 'pet_kind', label: 'Jenis Hewan', options: PET_OPTIONS.map((pet) => ({ value: pet, label: pet })), value: savedPet && PET_OPTIONS.includes(savedPet) ? savedPet : PET_OPTIONS[0]! });
-  const description = field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, required: !editing, value: (order.item_description ?? '').replace(PET_PREFIX, '') });
+  const petField = field({ name: 'pet_kind', label: 'Jenis Hewan', buttons: PET_OPTIONS.length <= 6, options: PET_OPTIONS.map((pet) => ({ value: pet, label: pet })), value: savedPet && PET_OPTIONS.includes(savedPet) ? savedPet : PET_OPTIONS[0]! });
+  const description = field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, required: !editing, value: (order.item_description ?? '').replace(PET_PREFIX, ''), quick: ['Dokumen', 'Paket Kecil', 'Makanan', 'Pakaian', 'Obat', 'Kunci / Kartu'] });
   const syncPet = (): void => { petField.root.style.display = isSend && isHewan(unitField.value()) ? '' : 'none'; };
   unitField.input.addEventListener('change', syncPet);
-  if (isSend && savedPet && units.some(isHewan)) unitField.input.value = units.find(isHewan)!;
+  if (isSend && savedPet && units.some(isHewan)) { unitField.input.value = units.find(isHewan)!; unitField.input.dispatchEvent(new Event('change', { bubbles: true })); }
   syncPet();
   // Ed Shop Rincian Order (Cak Ed, 29 Nov 2026): total barang and its satuan, only the satuan of Ed Shop. Recorded, not priced.
   const shopUnits = unitsFor('ED_SHOP');
   const savedGoods = order.pickup.goods;
-  const goodsCount = field({ name: 'goods_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: savedGoods ? String(savedGoods.count) : '' });
+  const goodsCount = field({ name: 'goods_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: savedGoods ? String(savedGoods.count) : '', quickMode: 'set', quick: ['1', '2', '3', '4', '5'] });
   goodsCount.input.setAttribute('placeholder', '0');
-  const goodsUnit = field({ name: 'goods_unit', label: 'Satuan', options: shopUnits.map((unit) => ({ value: unit, label: unit })), value: savedGoods && shopUnits.includes(savedGoods.unit) ? savedGoods.unit : shopUnits[0]! });
+  const goodsUnit = field({ name: 'goods_unit', label: 'Satuan', buttons: shopUnits.length <= 6, options: shopUnits.map((unit) => ({ value: unit, label: unit })), value: savedGoods && shopUnits.includes(savedGoods.unit) ? savedGoods.unit : shopUnits[0]! });
   // Ed Send Total Pembayaran: what the driver pays the sender first, paid back by the receiver (Cak Ed, 29 Nov 2026). It is saved as a purchase row.
   type SendPay = { index: number; name: string; amount: HTMLInputElement };
   const sendPays: SendPay[] = [];
@@ -172,9 +172,9 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // A Send place inside a Food or Shop order has no purchase rows, so its Jumlah Barang and Satuan (Send master data) are asked in a section of their own (Cak Ed, 7 Des 2026).
   const sendStop = !isSend && !isMarketplace && shown.some((index) => places[index]!.service === 'ED_SEND');
   const sendUnits = (order.units ?? []).filter((unit) => unit.service_family === UNIT_GROUP.ED_SEND).map((unit) => unit.name);
-  const sendCount = field({ name: 'send_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: '' });
+  const sendCount = field({ name: 'send_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: '', quickMode: 'set', quick: ['1', '2', '3', '4', '5'] });
   sendCount.input.setAttribute('placeholder', '0');
-  const sendUnit = field({ name: 'send_unit', label: 'Satuan', options: (sendUnits.length ? sendUnits : ['Pcs']).map((unit) => ({ value: unit, label: unit })), value: (sendUnits.length ? sendUnits : ['Pcs'])[0]! });
+  const sendUnit = field({ name: 'send_unit', label: 'Satuan', buttons: (sendUnits.length || 1) <= 6, options: (sendUnits.length ? sendUnits : ['Pcs']).map((unit) => ({ value: unit, label: unit })), value: (sendUnits.length ? sendUnits : ['Pcs'])[0]! });
   // Ed Food and Ed Shop have no Rincian Order: the purchase rows per outlet or shop already say it all (Cak Ed, 23 Nov 2026).
   const noRincian = !isSend && (code === 'ED_FOOD' || code === 'ED_SHOP');
   const placeBlocks = shown.map((index) => {

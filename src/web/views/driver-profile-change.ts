@@ -16,10 +16,11 @@ export function openProfileChange(profile: ProfileForChange, onDone: () => void)
   const email = field({ name: 'email', label: 'Email', type: 'email', maxlength: 160, value: profile.email ?? '', autocomplete: 'email' });
   const address = field({ name: 'address_text', label: 'Alamat', multiline: true, maxlength: 500, value: profile.address_text ?? '', capitalize: true });
   const region = field({ name: 'region_name', label: 'Wilayah', maxlength: 120, value: profile.region_name ?? '', capitalize: true });
-  const bankName = field({ name: 'bank_name', label: 'Nama Bank', maxlength: 80, value: profile.bank_name ?? '', hint: 'Isi Nama Bank Dan Nomor Rekening Bersamaan Bila Ingin Mengganti Rekening.', capitalize: true });
+  const bankName = field({ name: 'bank_name', label: 'Nama Bank', maxlength: 80, value: profile.bank_name ?? '', hint: 'Isi Nama Bank Dan Nomor Rekening Bersamaan Bila Ingin Mengganti Rekening.', capitalize: true, quickMode: 'set', quick: ['BCA', 'BRI', 'BNI', 'Mandiri', 'BSI', 'DANA'] });
   const bankNumber = field({ name: 'bank_account_number', label: 'Nomor Rekening Baru', inputmode: 'numeric', maxlength: 30, placeholder: 'Kosongkan Bila Tidak Diganti', hint: profile.bank_account_masked ? 'Rekening Saat Ini: ' + (profile.bank_name ?? '') + ' ' + profile.bank_account_masked + '. Isi hanya bila diganti.' : '' });
-  const brand = field({ name: 'vehicle_brand_model', label: 'Merk / Tipe Motor', maxlength: 120, value: vehicle?.brand_model ?? '', capitalize: true });
+  const brand = field({ name: 'vehicle_brand_model', label: 'Merk / Tipe Motor', maxlength: 120, value: vehicle?.brand_model ?? '', capitalize: true, quickMode: 'set', quick: ['Honda Beat', 'Honda Vario', 'Honda Scoopy', 'Yamaha Mio', 'Yamaha NMAX'] });
   const plate = field({ name: 'plate_number', label: 'Nomor Plat', maxlength: 12, value: vehicle?.plate_number ?? '' });
+  plate.input.addEventListener('blur', () => { plate.input.value = plate.input.value.toUpperCase().replace(/\s+/g, ' ').trim(); });
   const year = field({ name: 'vehicle_year', label: 'Tahun Pembuatan', type: 'number', inputmode: 'numeric', min: 1990, value: vehicle?.manufacture_year ? String(vehicle.manufacture_year) : '' });
   const simPhoto = photoField('sim_photo', 'Foto SIM Baru', { hint: docHint('SIM', 'SIM') });
   const simDate = field({ name: 'sim_expires_on', label: 'SIM Berlaku Sampai', type: 'date', value: doc('SIM')?.expires_on ?? '' });

@@ -204,6 +204,10 @@ export type FieldOptions = {
   /** Number fields only: force Rp500 steps (true) or steps of 1 (false); by default decided from the label. `stepper: false` keeps a plain box. */
   money?: boolean;
   stepper?: boolean;
+  /** One-tap choices shown under the box so the driver taps instead of types (Cak Ed, 9 Des 2026). Typing stays possible.
+   * 'append' adds the phrase to what is there (tap again to take it out); 'set' replaces the value (one answer only). */
+  quick?: readonly (string | { label: string; value: string })[];
+  quickMode?: 'append' | 'set';
 };
 
 /** Applies title-case on blur only (not on every keystroke) so the cursor never jumps mid-typing. */
@@ -238,6 +242,32 @@ function withNumberStepper(node: HTMLElement, input: Field['input'], options: Fi
   if (!(input instanceof HTMLInputElement) || input.type !== 'number' || options.stepper === false) return node;
   if (/^(lat|lng|lon)/i.test(options.name) || /latitude|longitude|lintang|bujur/i.test(options.label)) return node;
   return numberStepper(input, { money: options.money ?? looksLikeMoney(options.label) });
+}
+
+const QUICK_SEPARATOR = ', ';
+
+/** Row of tap chips under a text/number box; see FieldOptions.quick. The chip that matches the current value stays purple. */
+export function quickChips(input: Field['input'], rawChoices: readonly (string | { label: string; value: string })[], mode: 'append' | 'set', maxlength?: number): HTMLElement {
+  const items = rawChoices.map((item) => (typeof item === 'string' ? { label: item, value: item } : item));
+  const choices = items.map((item) => item.value);
+  const parts = (): string[] => input.value.split(QUICK_SEPARATOR.trim()).map((part) => part.trim()).filter(Boolean);
+  const isOn = (choice: string): boolean => (mode === 'set' ? input.value.trim() === choice : parts().includes(choice));
+  const chips = items.map(({ label, value: choice }) => h('button', { type: 'button', class: 'ce-quick-chip', 'aria-pressed': 'false', onClick: () => {
+    if (mode === 'set') input.value = isOn(choice) && !(input instanceof HTMLInputElement && input.type === 'number') ? '' : choice;
+    else if (isOn(choice)) input.value = parts().filter((part) => part !== choice).join(QUICK_SEPARATOR);
+    else {
+      const next = [...parts(), choice].join(QUICK_SEPARATOR);
+      if (maxlength !== undefined && next.length > maxlength) return;
+      input.value = next;
+    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  } }, label));
+  const paint = (): void => chips.forEach((chip, index) => chip.setAttribute('aria-pressed', String(isOn(choices[index]!))));
+  input.addEventListener('input', paint);
+  input.addEventListener('change', paint);
+  queueMicrotask(paint);
+  return h('div', { class: 'ce-quick-chips', role: 'group', 'aria-label': 'Pilihan Cepat' }, chips);
 }
 
 export function field(options: FieldOptions): Field {
@@ -286,6 +316,7 @@ export function field(options: FieldOptions): Field {
     h('label', { for: id }, options.label, options.required ? h('span', { class: 'ce-required' }, ' *') : null),
     buttonGroup ?? withNumberStepper(withRevealToggle(input, options), input, options),
     buttonGroup ? input : null,
+    options.quick && options.quick.length > 0 && !buttonGroup ? quickChips(input, options.quick, options.quickMode ?? 'append', options.maxlength) : null,
     options.hint ? h('small', { id: hintId, class: 'ce-hint' }, options.hint) : null,
     error,
   );

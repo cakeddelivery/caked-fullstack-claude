@@ -51,7 +51,7 @@ export function entryRow(entry: Entry, driverView = false): HTMLElement {
 
 function openTopUp(onDone: () => void): void {
   const amount = field({ name: 'amount', label: 'Nominal Top-up (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 10000, max: 50000000, hint: 'Minimal Rp 10.000. Transfer Sesuai Nominal Lalu Unggah Bukti.' });
-  const note = field({ name: 'note', label: 'Catatan (Opsional)', maxlength: 300, placeholder: 'Mis. Transfer BCA A.n. Anda', capitalize: true });
+  const note = field({ name: 'note', label: 'Catatan (Opsional)', maxlength: 300, placeholder: 'Mis. Transfer BCA A.n. Anda', capitalize: true, quickMode: 'set', quick: ['Transfer BCA', 'Transfer BRI', 'Transfer Mandiri', 'Transfer DANA', 'Tunai Ke Admin'] });
   const proof = photoField('proof', 'Bukti Transfer', { required: true, hint: 'Foto Atau Tangkapan Layar Bukti Transfer.' });
   const chipButtons = TOPUP_SUGGESTIONS.map((value) => button(rupiah(value), { onClick: () => {
     amount.input.value = String(value);

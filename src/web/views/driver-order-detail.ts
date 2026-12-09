@@ -5,7 +5,7 @@ import { ApiError, get, getObjectUrl, post } from '../ui/api.js';
 import { cachedUnder, getCached } from '../ui/offline-cache.js';
 import { effectiveNext } from '../ui/offline-logic.js';
 import { cameraField } from '../ui/camera-field.js';
-import { badge, button, capitalizeWords, card, confirmDialog, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, confirmDialog, errorState, field, quickChips, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { celebrate } from '../ui/motion.js';
 import { authImage } from '../ui/files.js';
@@ -479,7 +479,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const who = field({ name: 'boncengan_driver', label: 'Nama Driver', required: true, hint: 'Driver ON BID Di Area Yang Sama Yang Ikut Membonceng. Ongkir Menjadi 2,5x Dan Dibagi 60:40.' });
     const picker = attachSearchSelect(who, () => options, { empty: 'Tidak Ada Driver ON BID Yang Tersedia.' });
     const save = button('Tandai Boncengan', { variant: 'primary', icon: 'check', full: true });
-    const dialog = openDialog({ title: 'Boncengan', variant: 'sheet', body: [who.root], footer: save });
+    const dialog = openDialog({ title: 'Boncengan', variant: 'sheet', body: [who.root, ...(options.length > 0 && options.length <= 6 ? [quickChips(who.input, options.map((option) => option.label), 'set')] : [])], footer: save });
     save.addEventListener('click', () => {
       const chosen = picker.selected();
       if (!chosen) { who.setError('Pilih Nama Driver Dari Daftar.'); return; }
@@ -806,7 +806,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   function openCancel(order: Detail, preset?: string): void {
-    const choice = field({ name: 'reason_code', label: 'Alasan Pembatalan', required: true, options: reasons.filter((reason) => reason.code !== 'OUTLET_NOT_FOUND' || order.pickup.outlet_pending).map((reason) => ({ value: reason.code, label: reason.label })) });
+    const choice = field({ name: 'reason_code', label: 'Alasan Pembatalan', required: true, buttons: reasons.length <= 6, options: reasons.filter((reason) => reason.code !== 'OUTLET_NOT_FOUND' || order.pickup.outlet_pending).map((reason) => ({ value: reason.code, label: reason.label })) });
     if (preset) choice.input.value = preset;
     // Poin 8, 17, 19: on a NO LAMKOT order the bill follows the driver's last region; the phone's position is recorded with it.
     const regionOptions = [{ value: '', label: 'Pilih Posisi Terakhir' }, { value: 'LAMKOT', label: 'Masih Di Lamkot (Tanpa Biaya)' }, ...(order.cancel_regions ?? []).map((name) => ({ value: name, label: name }))];
@@ -815,11 +815,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const coords: { lat?: number; lng?: number } = {};
     navigator.geolocation?.getCurrentPosition((place) => { coords.lat = place.coords.latitude; coords.lng = place.coords.longitude; }, () => undefined, { enableHighAccuracy: true, timeout: 5000, maximumAge: 30_000 });
     const positionBox = h('div', { hidden: true }, position.root);
-    const note = field({ name: 'note', label: 'Penjelasan', multiline: true, maxlength: 500, hint: 'Wajib Diisi Bila Memilih "Alasan Lain".', capitalize: true });
+    const note = field({ name: 'note', label: 'Penjelasan', multiline: true, maxlength: 500, hint: 'Wajib Diisi Bila Memilih "Alasan Lain".', capitalize: true, quick: ['Sudah Dihubungi Tidak Ada Jawaban', 'Alamat Tidak Ditemukan', 'Pelanggan Membatalkan'] });
     const warning = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
     const confirm = button('Batalkan Order', { variant: 'danger', icon: 'cross', full: true });
     // Shop found closed (Cak Ed, 8 Nov 2026): the driver says how many places were visited and the ongkir fills itself. Same formula as the server.
-    const places = field({ name: 'place_count', label: 'Jumlah Tempat', required: true, options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((count) => ({ value: String(count), label: count === 1 ? '1 (Batal Tanpa Biaya)' : String(count) })), value: '1' });
+    const places = field({ name: 'place_count', label: 'Jumlah Tempat', required: true, buttons: true, options: [1, 2, 3, 4, 5, 6].map((count) => ({ value: String(count), label: count === 1 ? '1 (Batal Tanpa Biaya)' : String(count) })), value: '1' });
     const ongkir = field({ name: 'closed_shop_fee', label: 'Ongkir', value: rupiah(0), hint: 'Terisi Otomatis Sesuai Jumlah Tempat. Jumlah 1 = Batal Tanpa Biaya.' });
     (ongkir.input as HTMLInputElement).readOnly = true;
     const closedShop = h('div', { hidden: true }, places.root, ongkir.root);
