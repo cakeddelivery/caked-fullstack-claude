@@ -2676,3 +2676,8 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-mp .ce-qty-box .ce-btn { width: 30px; min-height: 30px; height: 30px; padding: 0; color: var(--brand-primary); border: 1.5px solid var(--brand-primary); border-radius: 50%; background: transparent; }
 .ce-mp .ce-qty-box .ce-btn-primary { color: var(--brand-primary); background: transparent; }
 .ce-mp .ce-qty-box strong { min-width: 28px; }
+
+/* Pilihan cepat di bawah kolom isian: sentuh, bukan ketik (Cak Ed, 9 Des 2026). */
+.ce-quick-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.ce-quick-chip { min-height: 34px; padding: 0 12px; border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ce-quick-chip[aria-pressed="true"] { border-color: var(--brand-primary); background: var(--brand-primary); color: var(--brand-on-primary); }

@@ -24,7 +24,7 @@ export function refundRow(request: RefundRequest): HTMLElement {
 }
 
 function openSubmit(balance: number, onDone: () => void): void {
-  const reason = field({ name: 'reason', label: 'Alasan Resign (Opsional)', multiline: true, maxlength: 300, capitalize: true });
+  const reason = field({ name: 'reason', label: 'Alasan Resign (Opsional)', multiline: true, maxlength: 300, capitalize: true, quick: ['Pindah Kerja', 'Fokus Keluarga', 'Pindah Kota', 'Kesehatan', 'Alasan Lain'] });
   const key = crypto.randomUUID();
   formDialog({
     title: 'Ajukan Resign Dan Refund Saldo', fields: [reason], submitLabel: 'Ajukan', successMessage: 'Pengajuan Terkirim. Admin Keuangan Akan Memverifikasi Dan Mentransfer Saldo Anda.',

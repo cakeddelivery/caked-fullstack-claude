@@ -250,9 +250,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       tariff_type: field({ name: 'tariff_type', label: 'Tipe Tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' }),
       route: field({ name: 'route', label: 'Rute', required: true, buttons: true, options: [{ value: 'BEDA_ARAH', label: 'Beda Arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }], value: 'BEDA_ARAH' }),
       // Multi-line so the Detail Pesanan block from the WhatsApp chat keeps one item per line (Owner, 2 Nov 2026).
-      item_description: field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true }),
+      item_description: field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, quick: ['Dokumen', 'Paket Kecil', 'Makanan', 'Pakaian', 'Obat', 'Kunci / Kartu'] }),
       order_unit: field({ name: 'order_unit', label: 'Satuan', buttons: true, options: [{ value: 'Pcs', label: 'Pcs' }], value: 'Pcs' }),
-      notes: field({ name: 'notes', label: 'Catatan Pengiriman', multiline: true, maxlength: 1000, capitalize: true }),
+      notes: field({ name: 'notes', label: 'Catatan Pengiriman', multiline: true, maxlength: 1000, capitalize: true, quick: ['Hubungi Dulu Sebelum Tiba', 'Titip Ke Satpam', 'Mudah Pecah', 'Jangan Dibalik', 'Taruh Di Depan Pintu'] }),
       payment_method: field({ name: 'payment_method', label: 'Metode Pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' }),
     };
     const order_count = stepperField({ name: 'order_count', label: 'Jumlah Pesanan', value: 0, max: 10000 });
