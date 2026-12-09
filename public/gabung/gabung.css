@@ -84,3 +84,25 @@ body{padding-bottom:64px}.sticky-cta{padding:8px 14px}
 .card.pc h3,.card.pc p{position:relative;z-index:1;color:#fff}.card.pc p{color:#ece3f7}
 @media(max-width:760px){.card.pc{min-height:150px;padding:12px 10px}.card.pc h3{font-size:14.5px}.card.pc p{font-size:12.5px}}
 @media(prefers-reduced-motion:reduce){.card.pc .ico{animation:none}}
+/* Kartu "Kenapa Gabung": rata tengah, 3 per baris (5 kartu = 3+2), 4 kartu = 2+2 */
+.grid.why{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+.grid.why .card{flex:0 0 calc((100% - 24px)/3);min-width:0}
+.grid.why.n4 .card{flex-basis:calc((100% - 12px)/2)}
+@media(max-width:760px){.grid.why{gap:8px}.grid.why .card{flex-basis:calc((100% - 16px)/3);min-height:176px;padding:10px 6px}.grid.why.n4 .card{flex-basis:calc((100% - 8px)/2)}
+.grid.why .card.pc h3{font-size:12.5px;line-height:1.25}.grid.why .card.pc p{font-size:11px;line-height:1.35}}
+/* Satu tombol saja: tombol di bilah atas tersembunyi saat banner/ajakan akhir terlihat, dan selalu di HP */
+.top .btn{transition:opacity .25s ease,transform .25s ease}
+.btn-covered .top .btn{opacity:0;pointer-events:none;transform:translateY(-6px)}
+@media(max-width:760px){.top .btn{display:none}}
+/* Animasi bergerak */
+@keyframes up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes strike{from{background-size:0 3px}to{background-size:100% 3px}}
+@keyframes pop{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}
+@keyframes rp0{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+.hero-copy>*{animation:up .7s cubic-bezier(.2,.7,.2,1) both}
+.hero-copy>*:nth-child(2){animation-delay:.08s}.hero-copy>*:nth-child(3){animation-delay:.16s}.hero-copy>*:nth-child(4){animation-delay:.24s}.hero-copy>*:nth-child(5){animation-delay:.32s}
+.fee strong s{text-decoration:none;background:linear-gradient(#e3c9ff,#e3c9ff) 0 55%/100% 3px no-repeat;animation:strike .6s .7s ease-out both}
+.fee strong{display:block}.fee .rp0{display:inline-block;font-style:normal;animation:rp0 2.4s 1.4s ease-in-out infinite;transform-origin:left center}
+.num{animation:pop .5s ease-out both}
+.card.in .num,.card.in ul.ticks li:before{animation:pop .45s .2s ease-out both}
+@media(prefers-reduced-motion:reduce){.hero-copy>*,.fee strong s,.fee .rp0,.num{animation:none}.btn-covered .top .btn{transform:none}}

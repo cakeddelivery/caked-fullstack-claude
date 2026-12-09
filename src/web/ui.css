@@ -2034,12 +2034,15 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-mp-tag { padding: 2px 8px; color: var(--ink-orange); border-radius: var(--radius-pill); background: var(--tint-orange); font-size: var(--text-caption); font-weight: 700; }
 .ce-mp-tag.is-shop { color: var(--ink-mint); background: var(--tint-mint); }
 .ce-mp-soon { display: flex; align-items: center; gap: var(--space-2); padding: 14px; color: var(--text-secondary); border: 1.5px dashed var(--border-strong); border-radius: 16px; }
-.ce-mp-join-card { display: grid; gap: 2px; min-width: 0; overflow: hidden; padding-bottom: 12px; color: var(--text-primary); text-decoration: none; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
-.ce-mp-join-art { display: grid; place-items: center; height: 88px; margin-bottom: 8px; color: var(--brand-primary); background: var(--brand-primary-soft); }
-.ce-mp-join-art[data-service='shop'] { color: var(--ink-skin); background: var(--tint-skin); }
-.ce-mp-join-card > strong, .ce-mp-join-card > small, .ce-mp-join-cta { padding: 0 12px; }
-.ce-mp-join-card small { color: var(--text-secondary); }
-.ce-mp-join-cta { margin-top: 6px; color: var(--brand-primary); font-size: var(--text-small); font-weight: 700; }
+.ce-mp-join-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; color: var(--text-primary); text-decoration: none; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); box-shadow: 0 2px 10px rgba(29, 11, 54, 0.08); }
+.ce-mp-join-art { position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; background: #1d0b36; }
+.ce-mp-join-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(29, 11, 54, 0) 45%, rgba(29, 11, 54, 0.55) 100%); }
+.ce-mp-join-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 22%; }
+.ce-mp-join-art[data-service='shop'] img { object-position: center 40%; }
+.ce-mp-join-card { text-align: center; }
+.ce-mp-join-card > strong { padding: 10px 12px 0; font-size: var(--text-body); line-height: 1.25; }
+.ce-mp-join-card > small { padding: 2px 12px 0; color: var(--text-secondary); line-height: 1.3; }
+.ce-mp-join-cta { display: block; margin: 10px 12px 12px; padding: 8px 10px; color: #fff; background: var(--brand-primary); border-radius: var(--radius-control, 10px); text-align: center; font-size: var(--text-small); font-weight: 700; }
 .ce-mp-about { justify-self: center; padding: 8px 0; color: var(--text-secondary); font-size: var(--text-small); text-decoration: none; opacity: .75; }
 .ce-mp-promo-card { display: block; width: 100%; padding: 0; overflow: hidden; text-align: left; border: 1px solid var(--border-default); border-radius: 18px; background: var(--surface-card); cursor: pointer; }
 .ce-mp-promo-card img { display: block; width: 100%; height: 150px; object-fit: cover; }
