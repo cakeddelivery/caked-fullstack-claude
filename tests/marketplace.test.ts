@@ -101,6 +101,19 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect(otherCategory.json().data).toEqual([]);
   });
 
+  it('searches outlets/stores by name and products by name together, and carries what the Beranda cards need (Cak Ed, 9 Des 2026)', async () => {
+    const byProduct = await call('GET', '/marketplace/search?q=' + encodeURIComponent('Nasi Goreng Spesial'), null);
+    expect(byProduct.statusCode).toBe(200);
+    // The shared test database keeps earlier runs' merchants, so look for this run's own.
+    expect(byProduct.json().data.products.filter((row: { merchant: { name: string } }) => row.merchant.name === shopName)).toMatchObject([{ name: 'Nasi Goreng Spesial', price: 20000, merchant: { merchant_type: 'FOOD' } }]);
+    const byName = await call('GET', '/marketplace/search?q=' + encodeURIComponent(shopName), null);
+    const found = byName.json().data.merchants.find((row: { name: string }) => row.name === shopName);
+    expect(found).toMatchObject({ featured_photo_url: null, is_open_now: expect.any(Boolean) });
+    expect(found.category_name).toContain('Kategori Uji');
+    expect((await call('GET', '/marketplace/search?q=a', null)).statusCode).toBe(400);
+    expect((await call('GET', '/marketplace/search?q=zzzz-tidak-ada-' + Date.now(), null)).json().data).toEqual({ merchants: [], products: [] });
+  });
+
   it('quotes ongkir purely from the destination region, refuses a branch with no region yet, and lets a Guest complete checkout at WAITING_ADMIN', async () => {
     const guest = await guestToken();
 
