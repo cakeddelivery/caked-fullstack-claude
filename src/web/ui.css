@@ -2039,6 +2039,7 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-mp-join-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(29, 11, 54, 0) 45%, rgba(29, 11, 54, 0.55) 100%); }
 .ce-mp-join-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 22%; }
 .ce-mp-join-art[data-service='shop'] img { object-position: center 40%; }
+.ce-mp-join-card { text-align: center; }
 .ce-mp-join-card > strong { padding: 10px 12px 0; font-size: var(--text-body); line-height: 1.25; }
 .ce-mp-join-card > small { padding: 2px 12px 0; color: var(--text-secondary); line-height: 1.3; }
 .ce-mp-join-cta { display: block; margin: 10px 12px 12px; padding: 8px 10px; color: #fff; background: var(--brand-primary); border-radius: var(--radius-control, 10px); text-align: center; font-size: var(--text-small); font-weight: 700; }
