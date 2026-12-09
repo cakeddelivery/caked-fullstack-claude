@@ -20,11 +20,13 @@ type Item = CatalogItem & { id: string; priceLabel: string; soldOut: boolean; ph
 const PURPLE = '#51159b';
 const PURPLE_SOFT = '#efe6fb';
 const ORANGE = '#f59b46';
-const INK = '#3a3350';
+const INK = '#2b2740';
+const LINE = '#e6e2ee';
 const MUTED = '#7a7390';
 const FONT = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
 const LOGO_URL = '/brand/logo-wide.png';
-const TONES: [string, string, string][] = [['#efe6fb', '#e1d2f6', 'rgb(81 21 155 / 38%)'], ['#fff1e3', '#ffdcb8', 'rgb(168 100 26 / 50%)'], ['#e6f5ee', '#cfe9dc', 'rgb(31 107 70 / 45%)']];
+const LOGO_WHITE_URL = '/brand/logo-cak-ed-putih.png';
+const TAGLINE_URL = '/brand/tagline-adacaked.png';
 /** Canvas pixels per sheet unit. The PDF uses 1.25 (about 150 dpi on A4: sharp text, small file for old phones); the on-screen preview uses 0.6. */
 export const PDF_SCALE = 1.25;
 export const PREVIEW_SCALE = 0.6;
@@ -179,7 +181,396 @@ function drawBand(ctx: Ctx, width: number, height: number, radius: number): void
   ctx.restore();
 }
 
+// ---- Print-style sheets (for Art Paper): stronger colour, square edges, label-style prices ---------
+
+const MUSTARD = '#f4c13d';
+type PrintArgs = { theme: 'blok' | 'klasik' | 'ungu'; merchant: CatalogMerchant; branch: Branch; url: string; plan: ReturnType<typeof planCatalog<Item>>; photoOf: Map<string, HTMLImageElement | null>; logoStore: HTMLImageElement | null; logoWide: HTMLImageElement | null; logoWhite?: HTMLImageElement | null; tagline?: HTMLImageElement | null; showPrice: boolean; showQr: boolean };
+
+function spaced(ctx: Ctx, value: string): void { try { ctx.letterSpacing = value; } catch { /* engines without letter spacing print the text unspaced */ } }
+
+function drawPrintSheet(ctx: Ctx, a: PrintArgs): void {
+  const { theme, merchant, branch, plan, photoOf, logoStore, logoWide } = a;
+  const W = SHEET.width, H = SHEET.height;
+  const solid = theme === 'blok', night = theme === 'ungu', classic = theme === 'klasik';
+  const onDark = solid || night;
+  const pageBg = classic ? '#fffaf0' : solid ? '#fbf8f1' : PURPLE;
+  const warmLine = '#e4d9c3';
+  ctx.fillStyle = pageBg; ctx.fillRect(0, 0, W, H);
+
+  // Header
+  if (solid) { ctx.fillStyle = PURPLE; ctx.fillRect(0, 0, W, HEADER_HEIGHT); ctx.fillStyle = MUSTARD; ctx.fillRect(0, HEADER_HEIGHT, W, 6); }
+  if (classic) { ctx.fillStyle = PURPLE; ctx.fillRect(0, 0, W, 6); }
+  const avatar = 84, avatarX = SIDE, avatarY = 50;
+  ctx.fillStyle = onDark ? '#ffffff' : PURPLE_SOFT; ctx.beginPath(); ctx.arc(avatarX + avatar / 2, avatarY + avatar / 2, avatar / 2, 0, Math.PI * 2); ctx.fill();
+  if (logoStore) { ctx.save(); ctx.beginPath(); ctx.arc(avatarX + avatar / 2, avatarY + avatar / 2, avatar / 2, 0, Math.PI * 2); ctx.clip(); drawCover(ctx, logoStore, avatarX, avatarY, avatar, avatar); ctx.restore(); }
+  else {
+    ctx.fillStyle = PURPLE; ctx.font = '800 30px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(merchant.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''), avatarX + avatar / 2, avatarY + avatar / 2 + 2);
+  }
+  const qrSize = 104, qrX = W - SIDE - qrSize, qrY = classic ? 40 : 38;
+  const left = avatarX + avatar + 24;
+  const textMax = (a.showQr ? qrX - 28 : W - SIDE) - left;
+  const centerX = classic ? (left + (a.showQr ? qrX - 24 : W - SIDE)) / 2 : left;
+  ctx.textAlign = classic ? 'center' : 'left'; ctx.textBaseline = 'alphabetic';
+  spaced(ctx, '2px');
+  ctx.font = '800 14px ' + FONT; ctx.fillStyle = onDark ? MUSTARD : '#a8741a';
+  ctx.fillText('KATALOG ' + KIND_LABEL[merchant.merchant_type].toUpperCase(), centerX, 72);
+  spaced(ctx, '0px');
+  let nameSize = 42;
+  ctx.font = '800 ' + nameSize + 'px ' + FONT;
+  while (nameSize > 26 && ctx.measureText(merchant.name).width > textMax) { nameSize -= 2; ctx.font = '800 ' + nameSize + 'px ' + FONT; }
+  ctx.fillStyle = onDark ? '#ffffff' : '#34105f';
+  ctx.fillText(cut(ctx, merchant.name, textMax), centerX, 118);
+  const hours = branch.opens_at && branch.closes_at ? 'Buka ' + branch.opens_at.slice(0, 5).replace(':', '.') + ' – ' + branch.closes_at.slice(0, 5).replace(':', '.') + ' WIB' : '';
+  const rating = merchant.rating_summary && merchant.rating_summary.count > 0 ? '★ ' + merchant.rating_summary.average.toFixed(1).replace('.', ',') + ' (' + merchant.rating_summary.count + ')' : '';
+  const meta = [hours, rating].filter(Boolean).join('   ·   ');
+  if (meta) { ctx.font = '600 21px ' + FONT; ctx.fillStyle = onDark ? '#e2d3f6' : MUTED; ctx.fillText(cut(ctx, meta, textMax), centerX, 152); }
+  if (a.showQr) {
+    if (onDark) { ctx.fillStyle = '#ffffff'; roundPath(ctx, qrX - 12, qrY - 10, qrSize + 24, qrSize + 50, 8); ctx.fill(); }
+    drawQr(ctx, qrMatrix(a.url), qrX, qrY, qrSize, PURPLE);
+    spaced(ctx, '1.5px');
+    ctx.font = '800 12px ' + FONT; ctx.fillStyle = onDark ? PURPLE : MUTED; ctx.textAlign = 'center';
+    ctx.fillText('SCAN & PESAN', qrX + qrSize / 2, qrY + qrSize + 24);
+    spaced(ctx, '0px');
+  }
+  if (classic) { ctx.fillStyle = PURPLE; ctx.fillRect(SIDE, HEADER_HEIGHT - 16, W - SIDE * 2, 4); ctx.fillStyle = '#cdbd98'; ctx.fillRect(SIDE, HEADER_HEIGHT - 8, W - SIDE * 2, 1.5); }
+  if (night) { ctx.fillStyle = MUSTARD; ctx.fillRect(SIDE, HEADER_HEIGHT - 6, W - SIDE * 2, 3); }
+
+  // Products
+  const tier = plan.tier;
+  const width = itemWidth(tier), photoH = photoHeight(tier), font = nameFont(tier), rowH = rowHeight(tier);
+  let y = HEADER_HEIGHT + BODY_TOP + (solid ? 6 : 0);
+  plan.groups.forEach((entry) => {
+    const label = entry.category.toUpperCase();
+    ctx.font = '800 15px ' + FONT; spaced(ctx, '2px'); ctx.textBaseline = 'alphabetic';
+    const labelW = ctx.measureText(cut(ctx, label, W - SIDE * 2 - 80)).width;
+    const shown = cut(ctx, label, W - SIDE * 2 - 80);
+    if (classic) {
+      const startX = (W - labelW) / 2;
+      ctx.fillStyle = '#cdbd98'; ctx.fillRect(SIDE, y + 14, startX - SIDE - 18, 1.5); ctx.fillRect(startX + labelW + 18, y + 14, W - SIDE - (startX + labelW + 18), 1.5);
+      ctx.fillStyle = PURPLE; ctx.textAlign = 'left'; ctx.fillText(shown, startX, y + 20);
+    } else {
+      const tabW = labelW + 36;
+      ctx.fillStyle = night ? MUSTARD : PURPLE; roundPath(ctx, SIDE, y, tabW, 30, 3); ctx.fill();
+      ctx.fillStyle = night ? '#2b2740' : '#ffffff'; ctx.textAlign = 'left'; ctx.fillText(shown, SIDE + 18, y + 21);
+      ctx.fillStyle = night ? MUSTARD : PURPLE; ctx.fillRect(SIDE + tabW, y + 14, W - SIDE * 2 - tabW, 2);
+    }
+    spaced(ctx, '0px');
+    y += CATEGORY_HEIGHT + CATEGORY_GAP;
+    entry.items.forEach((item, index) => {
+      const col = index % tier.cols, row = Math.floor(index / tier.cols);
+      const x = SIDE + col * (width + GAP), top = y + row * (rowH + GAP);
+      ctx.fillStyle = '#ffffff'; roundPath(ctx, x, top, width, rowH, 6); ctx.fill();
+      ctx.save(); roundPath(ctx, x, top, width, photoH, 6, 6, 0, 0); ctx.clip();
+      const photo = photoOf.get(item.id) ?? null;
+      if (photo) drawCover(ctx, photo, x, top, width, photoH);
+      else { ctx.fillStyle = night ? '#ece5f6' : '#f2ecdf'; ctx.fillRect(x, top, width, photoH); drawPackage(ctx, x + width / 2, top + photoH / 2, photoH * 0.34, night ? '#bfb0d8' : '#cfc3a8'); }
+      ctx.restore();
+      if (!night) { ctx.strokeStyle = classic || solid ? warmLine : 'transparent'; ctx.lineWidth = 1.5; roundPath(ctx, x + 0.75, top + 0.75, width - 1.5, rowH - 1.5, 6); ctx.stroke(); }
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.font = '700 ' + font + 'px ' + FONT; ctx.fillStyle = INK;
+      const lines = wrapLines(ctx, item.name, width - 20, 2);
+      if (classic) {
+        lines.forEach((line, lineIndex) => ctx.fillText(line, x + 10, top + photoH + 12 + font * (0.95 + lineIndex * 1.25)));
+        if (a.showPrice) { ctx.font = '800 17px ' + FONT; ctx.fillStyle = PURPLE; ctx.fillText(cut(ctx, item.priceLabel, width - 20), x + 10, top + rowH - 11); }
+      } else {
+        const block = lines.length * font * 1.25, start = photoH + (84 - block) / 2;
+        lines.forEach((line, lineIndex) => ctx.fillText(line, x + 10, top + start + font * (0.95 + lineIndex * 1.25)));
+        if (a.showPrice) {
+          ctx.font = '800 16px ' + FONT;
+          const label2 = cut(ctx, item.priceLabel, width - 30);
+          const tagW = ctx.measureText(label2).width + 22;
+          ctx.fillStyle = MUSTARD; roundPath(ctx, x, top + photoH - 28, tagW, 28, 0, 6, 0, 0); ctx.fill();
+          ctx.fillStyle = '#2b2740'; ctx.textBaseline = 'middle'; ctx.fillText(label2, x + 11, top + photoH - 13); ctx.textBaseline = 'alphabetic';
+        }
+      }
+    });
+    y += Math.ceil(entry.items.length / tier.cols) * rowH + (Math.ceil(entry.items.length / tier.cols) - 1) * GAP + SECTION_GAP;
+  });
+
+  // Footer
+  const footTop = H - FOOTER_HEIGHT;
+  if (onDark) { ctx.fillStyle = solid ? PURPLE : '#3b0d73'; ctx.fillRect(0, footTop, W, FOOTER_HEIGHT); }
+  else { ctx.fillStyle = PURPLE; ctx.fillRect(SIDE, footTop, W - SIDE * 2, 4); ctx.fillStyle = '#cdbd98'; ctx.fillRect(SIDE, footTop + 8, W - SIDE * 2, 1.5); }
+  if (logoWide) {
+    const logoH = 38, logoW = logoH * (logoWide.naturalWidth / logoWide.naturalHeight);
+    if (onDark) { ctx.fillStyle = '#ffffff'; roundPath(ctx, SIDE - 4, footTop + 14, logoW + 22, FOOTER_HEIGHT - 28, 8); ctx.fill(); }
+    ctx.drawImage(logoWide, onDark ? SIDE + 7 : SIDE, footTop + (FOOTER_HEIGHT - logoH) / 2 + (onDark ? 0 : 3), logoW, logoH);
+  }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+  ctx.font = '800 17px ' + FONT; ctx.fillStyle = onDark ? '#ffffff' : INK;
+  ctx.fillText('Pesan lewat Cak Ed Delivery', W - SIDE, footTop + 40);
+  ctx.font = '500 14px ' + FONT; ctx.fillStyle = onDark ? '#dccaf3' : MUTED;
+  ctx.fillText(a.url.replace(/^https?:\/\//, ''), W - SIDE, footTop + 62);
+}
+
+// ---- Festive print sheets: wave edges, ribbon and small ornaments ----------------------------------
+
+type FestiveArgs = Omit<PrintArgs, 'theme'> & { theme: 'gelombang' | 'gelombang-ungu' | 'pita' | 'mitra' };
+
+const ICONS = {
+  utensils: ['M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2', 'M7 2v20', 'M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7'],
+  coffee: ['M10 2v2', 'M14 2v2', 'M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1', 'M6 2v2'],
+  bag: ['M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z', 'M3 6h18', 'M16 10a4 4 0 0 1-8 0'],
+  box: ['M16.5 9.4l-9-5.19', 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', 'M3.27 6.96L12 12.01l8.73-5.05', 'M12 22.08V12'],
+} as const;
+
+function drawIcon(ctx: Ctx, paths: readonly string[], cx: number, cy: number, size: number, color: string, lineWidth: number, turns: number): void {
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(turns); ctx.scale(size / 24, size / 24); ctx.translate(-12, -12);
+  ctx.strokeStyle = color; ctx.lineWidth = lineWidth; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  for (const path of paths) ctx.stroke(new Path2D(path));
+  ctx.restore();
+}
+
+/** A closed shape under a sine wave: used for the header and footer edges. `down` fills below the wave, otherwise above it. */
+function waveShape(ctx: Ctx, base: number, amplitude: number, length: number, phase: number, down: boolean, fill: string | CanvasGradient): void {
+  ctx.beginPath();
+  ctx.moveTo(0, down ? SHEET.height : 0);
+  for (let x = 0; x <= SHEET.width + 4; x += 4) ctx.lineTo(x, base + amplitude * Math.sin((x / length) * Math.PI * 2 + phase));
+  ctx.lineTo(SHEET.width, down ? SHEET.height : 0);
+  ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+}
+
+function drawFestiveSheet(ctx: Ctx, a: FestiveArgs): void {
+  const { theme, merchant, branch, plan, photoOf, logoStore, logoWide, logoWhite, tagline } = a;
+  const W = SHEET.width, H = SHEET.height;
+  const ribbon = theme === 'pita', night = theme === 'gelombang-ungu', mitra = theme === 'mitra';
+  const AMBER = '#f59e0b', ORANGE = '#ea580c';
+  const dark = '#3b0d73', warm = '#e0a82a';
+  const icons = merchant.merchant_type === 'FOOD' ? [ICONS.utensils, ICONS.coffee] : [ICONS.bag, ICONS.box];
+  ctx.fillStyle = night ? PURPLE : mitra ? '#fffdf8' : '#fbf8f1'; ctx.fillRect(0, 0, W, H);
+  // A faint dot texture over the whole sheet; cards and bands cover it where they sit.
+  ctx.fillStyle = night ? 'rgb(255 255 255 / 7%)' : 'rgb(81 21 155 / 7%)';
+  for (let dy = 12; dy < H; dy += 26) for (let dx = 12 + ((dy / 26) % 2) * 13; dx < W; dx += 26) { ctx.beginPath(); ctx.arc(dx, dy, 1.6, 0, Math.PI * 2); ctx.fill(); }
+
+  const hours = branch.opens_at && branch.closes_at ? 'Buka ' + branch.opens_at.slice(0, 5).replace(':', '.') + ' – ' + branch.closes_at.slice(0, 5).replace(':', '.') + ' WIB' : '';
+  const rating = merchant.rating_summary && merchant.rating_summary.count > 0 ? '★ ' + merchant.rating_summary.average.toFixed(1).replace('.', ',') + ' (' + merchant.rating_summary.count + ')' : '';
+  const meta = [hours, rating].filter(Boolean).join('   ·   ');
+  const initials = merchant.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
+  const kind = 'KATALOG ' + KIND_LABEL[merchant.merchant_type].toUpperCase();
+  const qrSize = 104, qrX = W - SIDE - qrSize, qrY = mitra ? 26 : 38;
+
+  const avatarAt = (cx: number, cy: number, r: number, ring: string): void => {
+    ctx.fillStyle = ring; ctx.beginPath(); ctx.arc(cx, cy, r + 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = PURPLE_SOFT; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    if (logoStore) { ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip(); drawCover(ctx, logoStore, cx - r, cy - r, r * 2, r * 2); ctx.restore(); }
+    else { ctx.fillStyle = PURPLE; ctx.font = '800 ' + Math.round(r * 0.72) + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(initials, cx, cy + 2); }
+  };
+
+  if (!ribbon) {
+    // ---- Wave header ----
+    const base = mitra ? HEADER_HEIGHT - 6 : HEADER_HEIGHT - 20;
+    if (mitra) {
+      const grad = ctx.createLinearGradient(0, 0, W, HEADER_HEIGHT);
+      grad.addColorStop(0, '#380b73'); grad.addColorStop(0.52, '#51159b'); grad.addColorStop(1, '#7e22ce');
+      waveShape(ctx, base + 12, 9, 260, 1.1, false, AMBER);
+      waveShape(ctx, base, 9, 260, 0, false, grad);
+    } else if (!night) {
+      waveShape(ctx, base + 11, 8, 190, 1.1, false, MUSTARD);
+      waveShape(ctx, base, 8, 190, 0, false, PURPLE);
+    } else {
+      ctx.fillStyle = '#4a118c'; ctx.fillRect(0, 0, W, 0);
+      waveShape(ctx, base, 8, 190, 0, false, dark);
+      waveShape(ctx, base + 12, 8, 190, 1.1, false, PURPLE);
+      // The mustard wave sits on the lighter edge so the dark header band has a clear outline.
+      ctx.strokeStyle = MUSTARD; ctx.lineWidth = 3; ctx.beginPath();
+      for (let x = 0; x <= W + 4; x += 4) { const yy = base + 12 + 8 * Math.sin((x / 190) * Math.PI * 2 + 1.1); if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy); }
+      ctx.stroke();
+    }
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, HEADER_HEIGHT - 10); ctx.clip();
+    ctx.strokeStyle = 'rgb(255 255 255 / 12%)'; ctx.lineWidth = 2;
+    for (const r of [96, 134, 172]) { ctx.beginPath(); ctx.arc(W * 0.66, -30, r, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.fillStyle = 'rgb(255 255 255 / 6%)'; ctx.beginPath(); ctx.arc(W - 10, 176, 96, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(30, 190, 70, 0, Math.PI * 2); ctx.fill();
+    if (!mitra) {
+      drawIcon(ctx, icons[0]!, W * 0.60, 118, 84, 'rgb(255 255 255 / 15%)', 1.5, -0.25);
+      drawIcon(ctx, icons[1]!, W * 0.73, 92, 64, 'rgb(255 255 255 / 15%)', 1.7, 0.2);
+    }
+    ctx.fillStyle = MUSTARD;
+    for (const [dx, dy, r] of [[560, 38, 5], [705, 30, 3], [790, 150, 4]] as const) { ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
+    if (mitra) {
+      // Tilted rounded-square avatar in an amber frame.
+      ctx.save(); ctx.translate(SIDE + 46, 88); ctx.rotate(-0.035);
+      const ag = ctx.createLinearGradient(-46, -46, 46, 46); ag.addColorStop(0, '#fcd34d'); ag.addColorStop(0.5, AMBER); ag.addColorStop(1, ORANGE);
+      ctx.fillStyle = ag; roundPath(ctx, -46, -46, 92, 92, 18); ctx.fill();
+      ctx.fillStyle = '#ffffff'; roundPath(ctx, -42, -42, 84, 84, 15); ctx.fill();
+      if (logoStore) { ctx.save(); roundPath(ctx, -42, -42, 84, 84, 15); ctx.clip(); drawCover(ctx, logoStore, -42, -42, 84, 84); ctx.restore(); }
+      else { ctx.fillStyle = PURPLE; ctx.font = '800 34px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(initials, 0, 2); }
+      ctx.restore();
+    } else avatarAt(SIDE + 42, 98, 42, '#ffffff');
+    const left = SIDE + 42 * 2 + (mitra ? 40 : 28), textMax = (a.showQr ? qrX - (mitra ? 40 : 28) : W - SIDE) - left;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; spaced(ctx, '2px');
+    if (mitra) {
+      ctx.font = '800 13px ' + FONT;
+      const kw = ctx.measureText(kind).width + 28;
+      ctx.fillStyle = AMBER; roundPath(ctx, left, 44, kw, 26, 13); ctx.fill();
+      ctx.fillStyle = '#2b1245'; ctx.fillText(kind, left + 14, 62); spaced(ctx, '0px');
+    } else { ctx.font = '800 14px ' + FONT; ctx.fillStyle = MUSTARD; ctx.fillText(kind, left, 70); spaced(ctx, '0px'); }
+    let size = 42; ctx.font = '800 ' + size + 'px ' + FONT;
+    while (size > 26 && ctx.measureText(merchant.name).width > textMax) { size -= 2; ctx.font = '800 ' + size + 'px ' + FONT; }
+    ctx.fillStyle = '#ffffff'; ctx.fillText(cut(ctx, merchant.name, textMax), left, mitra ? 108 : 116);
+    if (mitra) {
+      let px = left; ctx.font = '700 17px ' + FONT; ctx.textBaseline = 'middle';
+      for (const [text, bg, fg] of [[hours, 'rgb(255 255 255 / 16%)', '#ffffff'], [rating, 'rgb(245 158 11 / 28%)', '#fde68a']] as const) {
+        if (!text) continue;
+        const pw = ctx.measureText(text).width + 28;
+        ctx.fillStyle = bg; roundPath(ctx, px, 124, pw, 30, 10); ctx.fill();
+        ctx.fillStyle = fg; ctx.fillText(text, px + 14, 140); px += pw + 10;
+      }
+      ctx.textBaseline = 'alphabetic';
+    } else if (meta) { ctx.font = '600 21px ' + FONT; ctx.fillStyle = '#e2d3f6'; ctx.fillText(cut(ctx, meta, textMax), left, 150); }
+    if (a.showQr) {
+      ctx.save();
+      if (mitra) { ctx.translate(qrX + qrSize / 2, qrY + 70); ctx.rotate(0.026); ctx.translate(-(qrX + qrSize / 2), -(qrY + 70)); }
+      ctx.fillStyle = '#ffffff'; roundPath(ctx, qrX - 12, qrY - 10, qrSize + 24, qrSize + 46, mitra ? 16 : 12); ctx.fill();
+      if (mitra) { ctx.strokeStyle = '#fcd34d'; ctx.lineWidth = 3; roundPath(ctx, qrX - 11, qrY - 9, qrSize + 22, qrSize + 44, 15); ctx.stroke(); }
+      drawQr(ctx, qrMatrix(a.url), qrX, qrY, qrSize, PURPLE);
+      spaced(ctx, '1.5px'); ctx.font = '800 12px ' + FONT; ctx.fillStyle = PURPLE; ctx.textAlign = 'center'; ctx.fillText('SCAN & PESAN', qrX + qrSize / 2, qrY + qrSize + 24); spaced(ctx, '0px');
+      ctx.restore();
+    }
+  } else {
+    // ---- Ribbon header ----
+    ctx.fillStyle = '#efe7fa'; ctx.beginPath(); ctx.arc(0, 0, 150, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fbe6a6'; ctx.beginPath(); ctx.arc(W, 0, 110, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgb(81 21 155 / 18%)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 186, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.arc(W, 0, 146, 0, Math.PI * 2); ctx.stroke();
+    drawIcon(ctx, icons[0]!, 66, 66, 54, 'rgb(81 21 155 / 28%)', 1.6, -0.2);
+    drawIcon(ctx, icons[1]!, W - 62, 62, 48, 'rgb(168 100 26 / 38%)', 1.7, 0.2);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; spaced(ctx, '3px');
+    ctx.font = '800 14px ' + FONT; ctx.fillStyle = '#a8741a'; ctx.fillText(kind, W / 2, 46); spaced(ctx, '0px');
+    const rx = SIDE + 30, rw = W - (SIDE + 30) * 2, ry = 62, rh = 68;
+    ctx.fillStyle = dark; // folded tails
+    ctx.beginPath(); ctx.moveTo(SIDE - 14, ry + 14); ctx.lineTo(rx + 22, ry + 14); ctx.lineTo(rx + 22, ry + rh + 14); ctx.lineTo(SIDE - 14, ry + rh + 14); ctx.lineTo(SIDE + 12, ry + rh / 2 + 14); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(W - SIDE + 14, ry + 14); ctx.lineTo(rx + rw - 22, ry + 14); ctx.lineTo(rx + rw - 22, ry + rh + 14); ctx.lineTo(W - SIDE + 14, ry + rh + 14); ctx.lineTo(W - SIDE - 12, ry + rh / 2 + 14); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = PURPLE; ctx.fillRect(rx, ry, rw, rh);
+    ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(rx, ry + rh); ctx.lineTo(rx + 22, ry + rh); ctx.lineTo(rx + 22, ry + rh + 14); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(rx + rw, ry + rh); ctx.lineTo(rx + rw - 22, ry + rh); ctx.lineTo(rx + rw - 22, ry + rh + 14); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = MUSTARD; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.strokeRect(rx + 8, ry + 8, rw - 16, rh - 16); ctx.setLineDash([]);
+    const nameLeft = rx + 22 + 96, nameMax = rx + rw - 40 - nameLeft;
+    let size = 38; ctx.font = '800 ' + size + 'px ' + FONT;
+    while (size > 24 && ctx.measureText(merchant.name).width > nameMax) { size -= 2; ctx.font = '800 ' + size + 'px ' + FONT; }
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.fillText(cut(ctx, merchant.name, nameMax), (nameLeft + rx + rw - 40) / 2, ry + rh / 2 + size * 0.34);
+    avatarAt(rx + 22 + 44, ry + rh / 2 + 2, 34, '#ffffff');
+    if (meta) {
+      ctx.font = '700 20px ' + FONT; ctx.fillStyle = INK; ctx.textAlign = 'center';
+      const label = cut(ctx, meta, W - SIDE * 2 - 120), width = ctx.measureText(label).width;
+      ctx.fillText(label, W / 2, 176);
+      ctx.fillStyle = MUSTARD;
+      for (const sx of [W / 2 - width / 2 - 22, W / 2 + width / 2 + 22]) { ctx.beginPath(); ctx.moveTo(sx, 169); ctx.lineTo(sx + 6, 175); ctx.lineTo(sx, 181); ctx.lineTo(sx - 6, 175); ctx.closePath(); ctx.fill(); }
+    }
+  }
+
+  // ---- Products ----
+  const tier = plan.tier;
+  const width = itemWidth(tier), photoH = photoHeight(tier), font = nameFont(tier), rowH = rowHeight(tier);
+  let y = HEADER_HEIGHT + BODY_TOP + (ribbon ? 0 : 4);
+  plan.groups.forEach((entry, groupIndex) => {
+    const label = entry.category.toUpperCase();
+    if (mitra) {
+      ctx.font = '800 15px ' + FONT; spaced(ctx, '1px'); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+      const shown = cut(ctx, label, W - SIDE * 2 - 260), tabW = ctx.measureText(shown).width + 62;
+      const warmTab = groupIndex % 2 === 1, tabGrad = ctx.createLinearGradient(SIDE, 0, SIDE + tabW, 0);
+      if (warmTab) { tabGrad.addColorStop(0, ORANGE); tabGrad.addColorStop(1, AMBER); } else { tabGrad.addColorStop(0, PURPLE); tabGrad.addColorStop(1, PURPLE); }
+      ctx.fillStyle = tabGrad; roundPath(ctx, SIDE, y, tabW, 30, 15); ctx.fill();
+      ctx.fillStyle = warmTab ? '#ffffff' : AMBER; ctx.beginPath(); ctx.arc(SIDE + 17, y + 15, 8, 0, Math.PI * 2); ctx.fill();
+      drawIcon(ctx, groupIndex % 2 === 1 ? icons[1]! : icons[0]!, SIDE + 17, y + 15, 11, warmTab ? ORANGE : '#2b1245', 2.4, 0);
+      ctx.fillStyle = '#ffffff'; ctx.fillText(shown, SIDE + 34, y + 21); spaced(ctx, '0px');
+      ctx.font = '600 13px ' + FONT; ctx.fillStyle = '#7a6a96';
+      const countText = entry.items.length + ' produk', cw = ctx.measureText(countText).width;
+      ctx.fillText(countText, SIDE + tabW + 14, y + 20);
+      const lg = ctx.createLinearGradient(SIDE + tabW + cw + 28, 0, W - SIDE, 0); lg.addColorStop(0, warmTab ? '#fcd34d' : '#ddd0f2'); lg.addColorStop(0.5, warmTab ? '#e9d5ff' : '#fcd34d'); lg.addColorStop(1, 'rgb(255 253 248 / 0%)');
+      ctx.fillStyle = lg; ctx.fillRect(SIDE + tabW + cw + 28, y + 14, W - SIDE - (SIDE + tabW + cw + 28), 2);
+    } else {
+    ctx.font = '800 15px ' + FONT; spaced(ctx, '2px'); ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+    const shown = cut(ctx, label, W - SIDE * 2 - 120), tabW = ctx.measureText(shown).width + 40;
+    ctx.fillStyle = night ? MUSTARD : PURPLE;
+    ctx.beginPath(); ctx.moveTo(SIDE, y); ctx.lineTo(SIDE + tabW, y); ctx.lineTo(SIDE + tabW + 16, y + 15); ctx.lineTo(SIDE + tabW, y + 30); ctx.lineTo(SIDE, y + 30); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = night ? '#2b2740' : '#ffffff'; ctx.fillText(shown, SIDE + 20, y + 21); spaced(ctx, '0px');
+    ctx.strokeStyle = night ? MUSTARD : warm; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.setLineDash([0.1, 8]);
+    ctx.beginPath(); ctx.moveTo(SIDE + tabW + 34, y + 15); ctx.lineTo(W - SIDE - 20, y + 15); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = night ? MUSTARD : warm; ctx.beginPath(); ctx.moveTo(W - SIDE, y + 15); ctx.lineTo(W - SIDE - 8, y + 21); ctx.lineTo(W - SIDE - 16, y + 15); ctx.lineTo(W - SIDE - 8, y + 9); ctx.closePath(); ctx.fill();
+    }
+    y += CATEGORY_HEIGHT + CATEGORY_GAP;
+    entry.items.forEach((item, index) => {
+      const col = index % tier.cols, row = Math.floor(index / tier.cols);
+      const x = SIDE + col * (width + GAP), top = y + row * (rowH + GAP);
+      ctx.fillStyle = '#ffffff'; roundPath(ctx, x, top, width, rowH, 10); ctx.fill();
+      ctx.save(); roundPath(ctx, x, top, width, photoH, 10, 10, 0, 0); ctx.clip();
+      const photo = photoOf.get(item.id) ?? null;
+      if (photo) drawCover(ctx, photo, x, top, width, photoH);
+      else { ctx.fillStyle = '#f2ecdf'; ctx.fillRect(x, top, width, photoH); drawPackage(ctx, x + width / 2, top + photoH / 2, photoH * 0.34, '#cfc3a8'); }
+      ctx.restore();
+      if (!night) { ctx.strokeStyle = '#e4d9c3'; ctx.lineWidth = 1.5; roundPath(ctx, x + 0.75, top + 0.75, width - 1.5, rowH - 1.5, 10); ctx.stroke(); }
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.font = '700 ' + font + 'px ' + FONT; ctx.fillStyle = INK;
+      const lines = wrapLines(ctx, item.name, width - 20, 2);
+      const block = lines.length * font * 1.25, start = photoH + (84 - block) / 2;
+      lines.forEach((line, lineIndex) => ctx.fillText(line, x + 10, top + start + font * (0.95 + lineIndex * 1.25)));
+      if (a.showPrice) {
+        ctx.font = '800 16px ' + FONT;
+        const text = cut(ctx, item.priceLabel, width - 30), tagW = ctx.measureText(text).width + 24;
+        if (mitra) {
+          const bx = x + width - tagW - 6, by = top + photoH - 34;
+          ctx.fillStyle = AMBER; roundPath(ctx, bx, by, tagW, 28, 10); ctx.fill();
+          ctx.strokeStyle = 'rgb(255 255 255 / 70%)'; ctx.lineWidth = 1.5; roundPath(ctx, bx, by, tagW, 28, 10); ctx.stroke();
+          ctx.fillStyle = '#2b1245'; ctx.textBaseline = 'middle'; ctx.fillText(text, bx + 12, by + 15); ctx.textBaseline = 'alphabetic';
+        } else {
+        ctx.fillStyle = MUSTARD; roundPath(ctx, x, top + photoH - 28, tagW, 28, 0, 14, 14, 0); ctx.fill();
+        ctx.fillStyle = '#2b2740'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 11, top + photoH - 13); ctx.textBaseline = 'alphabetic';
+        }
+      }
+    });
+    y += Math.ceil(entry.items.length / tier.cols) * rowH + (Math.ceil(entry.items.length / tier.cols) - 1) * GAP + SECTION_GAP;
+  });
+
+  // ---- Footer ----
+  const footTop = H - FOOTER_HEIGHT;
+  if (!ribbon) {
+    const fg = ctx.createLinearGradient(0, footTop, W, H); fg.addColorStop(0, '#3b0d78'); fg.addColorStop(0.6, '#51159b'); fg.addColorStop(1, '#6d28d9');
+    waveShape(ctx, footTop + 4, 7, mitra ? 260 : 190, 2.3, true, mitra ? AMBER : MUSTARD);
+    waveShape(ctx, footTop + 13, 7, mitra ? 260 : 190, 1.4, true, mitra ? fg : night ? dark : PURPLE);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, footTop + 6, W, FOOTER_HEIGHT); ctx.clip();
+    if (!mitra) {
+    ctx.strokeStyle = 'rgb(255 255 255 / 11%)'; ctx.lineWidth = 2; for (const r of [60, 94]) { ctx.beginPath(); ctx.arc(W * 0.56, H + 24, r, 0, Math.PI * 2); ctx.stroke(); }
+    drawIcon(ctx, icons[1]!, W * 0.46, footTop + 52, 44, 'rgb(255 255 255 / 14%)', 1.8, -0.2);
+    ctx.fillStyle = MUSTARD; for (const [dx, dy, r] of [[330, footTop + 34, 3], [700, footTop + 22, 4], [610, footTop + 68, 3]] as const) { ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill(); }
+    }
+    ctx.restore();
+  } else {
+    ctx.fillStyle = dark; ctx.fillRect(0, footTop + 20, W, FOOTER_HEIGHT);
+    for (let cx = 0; cx < W + 30; cx += 44) { ctx.beginPath(); ctx.arc(cx + 22, footTop + 20, 22, Math.PI, 0); ctx.fill(); }
+    ctx.fillStyle = MUSTARD; for (let cx = 22; cx < W + 30; cx += 44) { ctx.beginPath(); ctx.arc(cx, footTop + 12, 3, 0, Math.PI * 2); ctx.fill(); }
+  }
+  const footMid = footTop + (ribbon ? 56 : 52);
+  if (mitra && logoWhite) {
+    // White logo straight on the purple footer, with the #AdaCakEd tagline icon beside it.
+    const logoH = 44, logoW = logoH * (logoWhite.naturalWidth / logoWhite.naturalHeight);
+    ctx.drawImage(logoWhite, SIDE, footMid - logoH / 2 - 4, logoW, logoH);
+    if (tagline) { const tagH = 50, tagW = tagH * (tagline.naturalWidth / tagline.naturalHeight); ctx.drawImage(tagline, SIDE + logoW + 34, footMid - tagH / 2 - 4, tagW, tagH); }
+  } else if (logoWide) {
+    const logoH = 38, logoW = logoH * (logoWide.naturalWidth / logoWide.naturalHeight);
+    ctx.fillStyle = '#ffffff'; roundPath(ctx, SIDE - 4, footMid - 26, logoW + 22, 52, 10); ctx.fill();
+    ctx.drawImage(logoWide, SIDE + 7, footMid - logoH / 2, logoW, logoH);
+  }
+  const textRight = ribbon && a.showQr ? W - SIDE - 72 - 18 : W - SIDE;
+  if (ribbon && a.showQr) { ctx.fillStyle = '#ffffff'; roundPath(ctx, W - SIDE - 58, footTop + 22, 58, 58, 8); ctx.fill(); drawQr(ctx, qrMatrix(a.url), W - SIDE - 54, footTop + 26, 50, PURPLE); }
+  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+  if (mitra) {
+    const urlText = a.url.replace(/^https?:\/\//, '');
+    ctx.font = '800 16px ' + FONT; ctx.fillStyle = '#ffffff'; ctx.fillText('Pesan lewat Cak Ed Delivery', textRight, footMid - 10);
+    ctx.font = '800 15px ' + FONT;
+    const uw = ctx.measureText(urlText).width + 28;
+    ctx.fillStyle = AMBER; roundPath(ctx, textRight - uw, footMid - 2, uw, 28, 14); ctx.fill();
+    ctx.fillStyle = '#2b1245'; ctx.textAlign = 'left'; ctx.fillText(urlText, textRight - uw + 14, footMid + 17); ctx.textAlign = 'right';
+    return;
+  }
+  ctx.font = '800 17px ' + FONT; ctx.fillStyle = '#ffffff'; ctx.fillText('Pesan lewat Cak Ed Delivery', textRight, footMid - 4);
+  ctx.font = '500 14px ' + FONT; ctx.fillStyle = '#dccaf3'; ctx.fillText(a.url.replace(/^https?:\/\//, ''), textRight, footMid + 18);
+}
+
+export type CatalogTheme = 'putih' | 'abu' | 'lavender' | 'titik' | 'blok' | 'klasik' | 'ungu' | 'gelombang' | 'gelombang-ungu' | 'pita' | 'mitra';
 export type CatalogOptions = {
+  theme?: CatalogTheme;
   merchant: CatalogMerchant; branch: Branch; items: Item[]; showPrice: boolean; showQr: boolean; url: string; scale?: number;
 };
 
@@ -189,90 +580,92 @@ export async function renderCatalog(options: CatalogOptions): Promise<{ canvas: 
   await ensureFonts();
   const plan = planCatalog(options.items);
   const shownItems = plan.groups.flatMap((entry) => entry.items);
-  const [logoWide, logoStore, ...photos] = await Promise.all([loadImage(LOGO_URL), loadImage(merchant.logo_url ?? null), ...shownItems.map((item) => loadImage(item.photoUrl))]);
+  const [logoWide, logoStore, logoWhite, tagline, ...photos] = await Promise.all([loadImage(LOGO_URL), loadImage(merchant.logo_url ?? null), loadImage(options.theme === 'mitra' ? LOGO_WHITE_URL : null), loadImage(options.theme === 'mitra' ? TAGLINE_URL : null), ...shownItems.map((item) => loadImage(item.photoUrl))]);
   const photoOf = new Map(shownItems.map((item, index) => [item.id, photos[index] ?? null]));
   const { canvas, ctx } = newSheet(SHEET.width, SHEET.height, options.scale ?? PDF_SCALE);
 
-  ctx.fillStyle = '#fbf9ff'; ctx.fillRect(0, 0, SHEET.width, SHEET.height);
+  const theme = options.theme ?? 'mitra';
+  const centered = theme === 'titik';
+  ctx.fillStyle = theme === 'abu' ? '#f3f1f7' : '#ffffff'; ctx.fillRect(0, 0, SHEET.width, SHEET.height);
+  if (theme === 'gelombang' || theme === 'gelombang-ungu' || theme === 'pita' || theme === 'mitra') {
+    drawFestiveSheet(ctx, { theme, merchant, branch, url: options.url, plan, photoOf, logoStore, logoWide, logoWhite, tagline, showPrice, showQr });
+    return { canvas, cut: plan.cut, shown: plan.shown };
+  }
+  if (theme === 'blok' || theme === 'klasik' || theme === 'ungu') {
+    drawPrintSheet(ctx, { theme, merchant, branch, url: options.url, plan, photoOf, logoStore, logoWide, showPrice, showQr });
+    return { canvas, cut: plan.cut, shown: plan.shown };
+  }
+  if (theme === 'titik') {
+    ctx.fillStyle = 'rgb(81 21 155 / 8%)';
+    for (let dy = HEADER_HEIGHT + 14; dy < SHEET.height - FOOTER_HEIGHT; dy += 24) for (let dx = 14; dx < SHEET.width; dx += 24) { ctx.beginPath(); ctx.arc(dx, dy, 1.7, 0, Math.PI * 2); ctx.fill(); }
+  }
 
-  // ---- Header -------------------------------------------------------------------------------
-  drawBand(ctx, SHEET.width, HEADER_HEIGHT, 45);
-  const avatar = 125, avatarX = SIDE, avatarY = (HEADER_HEIGHT - avatar) / 2;
-  ctx.fillStyle = '#fff3e6'; roundPath(ctx, avatarX, avatarY, avatar, avatar, 34); ctx.fill();
-  if (logoStore) { ctx.save(); roundPath(ctx, avatarX, avatarY, avatar, avatar, 34); ctx.clip(); drawCover(ctx, logoStore, avatarX, avatarY, avatar, avatar); ctx.restore(); }
+  // ---- Header: quiet band, one thin accent line -----------------------------------------------
+  if (theme === 'lavender') {
+    ctx.fillStyle = '#f0eaf9'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(SHEET.width, 0); ctx.lineTo(SHEET.width, HEADER_HEIGHT - 34); ctx.quadraticCurveTo(SHEET.width / 2, HEADER_HEIGHT + 8, 0, HEADER_HEIGHT - 34); ctx.closePath(); ctx.fill();
+  }
+  if (theme === 'abu') {
+    ctx.fillStyle = '#ffffff'; roundPath(ctx, 30, 24, SHEET.width - 60, HEADER_HEIGHT - 38, 16); ctx.fill();
+    ctx.strokeStyle = LINE; ctx.lineWidth = 1.5; roundPath(ctx, 30.75, 24.75, SHEET.width - 61.5, HEADER_HEIGHT - 39.5, 16); ctx.stroke();
+  }
+  ctx.fillStyle = PURPLE; ctx.fillRect(0, 0, SHEET.width, 5);
+  const avatar = centered ? 56 : 84, avatarX = centered ? (SHEET.width - avatar) / 2 : SIDE, avatarY = centered ? 22 : 52;
+  ctx.fillStyle = theme === 'lavender' ? '#ffffff' : PURPLE_SOFT; ctx.beginPath(); ctx.arc(avatarX + avatar / 2, avatarY + avatar / 2, avatar / 2, 0, Math.PI * 2); ctx.fill();
+  if (logoStore) { ctx.save(); ctx.beginPath(); ctx.arc(avatarX + avatar / 2, avatarY + avatar / 2, avatar / 2, 0, Math.PI * 2); ctx.clip(); drawCover(ctx, logoStore, avatarX, avatarY, avatar, avatar); ctx.restore(); }
   else {
-    ctx.fillStyle = '#a8641a'; ctx.font = '800 46px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = PURPLE; ctx.font = '800 ' + (centered ? 22 : 30) + 'px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(merchant.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''), avatarX + avatar / 2, avatarY + avatar / 2 + 2);
   }
-  ctx.strokeStyle = 'rgb(255 255 255 / 70%)'; ctx.lineWidth = 6; roundPath(ctx, avatarX, avatarY, avatar, avatar, 34); ctx.stroke();
-
-  const qrCardW = 186, qrCardH = 220, qrCardX = SHEET.width - SIDE - qrCardW, qrCardY = (HEADER_HEIGHT - qrCardH) / 2 - 2;
-  const textX = avatarX + avatar + 30;
-  const textMax = (showQr ? qrCardX - 30 : SHEET.width - SIDE) - textX;
-  drawChip(ctx, 'Katalog ' + KIND_LABEL[merchant.merchant_type], textX, 78, 16, ORANGE, '#4a2705', 18, 32);
-  let nameSize = 52;
+  const qrSize = 104, qrX = SHEET.width - SIDE - qrSize, qrY = 40;
+  const textX = centered ? SHEET.width / 2 : avatarX + avatar + 24;
+  const textMax = centered ? SHEET.width - SIDE * 2 : (showQr ? qrX - 28 : SHEET.width - SIDE) - textX;
+  ctx.textAlign = centered ? 'center' : 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.font = '700 14px ' + FONT; ctx.fillStyle = PURPLE;
+  ctx.fillText('KATALOG ' + KIND_LABEL[merchant.merchant_type].toUpperCase(), textX, centered ? 100 : 70);
+  let nameSize = centered ? 36 : 40;
   ctx.font = '800 ' + nameSize + 'px ' + FONT;
-  while (nameSize > 34 && ctx.measureText(merchant.name).width > textMax) { nameSize -= 2; ctx.font = '800 ' + nameSize + 'px ' + FONT; }
-  ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.fillText(cut(ctx, merchant.name, textMax), textX, 170);
-  ctx.font = '500 19px ' + FONT; ctx.fillStyle = '#e4d8f6';
-  ctx.fillText(cut(ctx, branch.address, textMax), textX, 202);
+  while (nameSize > 26 && ctx.measureText(merchant.name).width > textMax) { nameSize -= 2; ctx.font = '800 ' + nameSize + 'px ' + FONT; }
+  ctx.fillStyle = INK;
+  ctx.fillText(cut(ctx, merchant.name, textMax), textX, centered ? 140 : 112);
   const hours = branch.opens_at && branch.closes_at ? 'Buka ' + branch.opens_at.slice(0, 5).replace(':', '.') + ' – ' + branch.closes_at.slice(0, 5).replace(':', '.') + ' WIB' : '';
-  const rating = merchant.rating_summary && merchant.rating_summary.count > 0 ? '★ ' + merchant.rating_summary.average.toFixed(1).replace('.', ',') + ' (' + merchant.rating_summary.count + ' penilaian)' : '';
-  const meta = [hours, rating].filter(Boolean).join(' · ');
-  if (meta) ctx.fillText(cut(ctx, meta, textMax), textX, 228);
-
-  if (showQr) {
-    ctx.save();
-    ctx.shadowColor = 'rgb(20 4 50 / 30%)'; ctx.shadowBlur = 26; ctx.shadowOffsetY = 10;
-    ctx.fillStyle = '#ffffff'; roundPath(ctx, qrCardX, qrCardY, qrCardW, qrCardH, 30); ctx.fill();
-    ctx.restore();
-    drawQr(ctx, qrMatrix(options.url), qrCardX + 18, qrCardY + 18, 150, PURPLE);
-    drawChip(ctx, 'SCAN & PESAN', qrCardX + 18, qrCardY + 18 + 150 + 10, 15, PURPLE, '#ffffff', 0, 30, 'center', 150);
+  const rating = merchant.rating_summary && merchant.rating_summary.count > 0 ? '★ ' + merchant.rating_summary.average.toFixed(1).replace('.', ',') + ' (' + merchant.rating_summary.count + ')' : '';
+  const meta = [hours, rating].filter(Boolean).join('   ·   ');
+  if (meta) { ctx.font = '600 ' + (centered ? 18 : 20) + 'px ' + FONT; ctx.fillStyle = MUTED; ctx.fillText(cut(ctx, meta, textMax), textX, centered ? 168 : 146); }
+  if (showQr && !centered) {
+    if (theme === 'lavender') { ctx.fillStyle = '#ffffff'; roundPath(ctx, qrX - 12, qrY - 10, qrSize + 24, qrSize + 44, 14); ctx.fill(); }
+    drawQr(ctx, qrMatrix(options.url), qrX, qrY, qrSize, PURPLE);
+    ctx.font = '600 13px ' + FONT; ctx.fillStyle = MUTED; ctx.textAlign = 'center';
+    ctx.fillText('Scan untuk pesan', qrX + qrSize / 2, qrY + qrSize + 20);
   }
+  if (theme === 'putih' || centered) { ctx.fillStyle = LINE; ctx.fillRect(SIDE, HEADER_HEIGHT - 1, SHEET.width - SIDE * 2, 1.5); }
 
-  // ---- Products -----------------------------------------------------------------------------
+  // ---- Products: one fixed card size ---------------------------------------------------------
   const tier = plan.tier;
   const width = itemWidth(tier), photoH = photoHeight(tier), font = nameFont(tier);
   let y = HEADER_HEIGHT + BODY_TOP;
-  plan.groups.forEach((entry, groupIndex) => {
-    ctx.font = '800 ' + 20 * (tier.scale > 0.8 ? 1 : 0.9) + 'px ' + FONT;
+  plan.groups.forEach((entry) => {
+    ctx.font = '800 15px ' + FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    try { ctx.letterSpacing = '2px'; } catch { /* older engines print the heading without spacing */ }
     const label = entry.category.toUpperCase();
-    const pillW = ctx.measureText(label).width + 52;
-    ctx.fillStyle = PURPLE; roundPath(ctx, SIDE, y, pillW, CATEGORY_HEIGHT, CATEGORY_HEIGHT / 2); ctx.fill();
-    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(label, SIDE + 26, y + CATEGORY_HEIGHT / 2 + 1);
-    const lineGradient = ctx.createLinearGradient(SIDE + pillW + 20, 0, SHEET.width - SIDE, 0);
-    lineGradient.addColorStop(0, '#d9c9f0'); lineGradient.addColorStop(1, 'rgb(217 201 240 / 0%)');
-    ctx.fillStyle = lineGradient; ctx.fillRect(SIDE + pillW + 20, y + CATEGORY_HEIGHT / 2 - 1.5, SHEET.width - SIDE * 2 - pillW - 20, 3);
+    ctx.fillStyle = PURPLE; ctx.fillText(cut(ctx, label, SHEET.width - SIDE * 2 - 40), SIDE, y + 20);
+    const labelW = ctx.measureText(cut(ctx, label, SHEET.width - SIDE * 2 - 40)).width;
+    try { ctx.letterSpacing = '0px'; } catch { /* see above */ }
+    ctx.fillStyle = LINE; ctx.fillRect(SIDE + labelW + 16, y + 14, SHEET.width - SIDE * 2 - labelW - 16, 1.5);
     y += CATEGORY_HEIGHT + CATEGORY_GAP;
-    const tone = TONES[groupIndex % TONES.length]!;
     entry.items.forEach((item, index) => {
       const col = index % tier.cols, row = Math.floor(index / tier.cols);
       const x = SIDE + col * (width + GAP), top = y + row * (rowHeight(tier) + GAP);
+      ctx.fillStyle = '#ffffff'; roundPath(ctx, x, top, width, rowHeight(tier), 12); ctx.fill();
       ctx.save();
-      ctx.shadowColor = 'rgb(81 21 155 / 14%)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 4;
-      ctx.fillStyle = '#ffffff'; roundPath(ctx, x, top, width, rowHeight(tier), 24); ctx.fill();
-      ctx.restore();
-      ctx.strokeStyle = '#efe8fa'; ctx.lineWidth = 2.5; roundPath(ctx, x, top, width, rowHeight(tier), 24); ctx.stroke();
-      ctx.save();
-      roundPath(ctx, x, top, width, photoH, 24, 24, 0, 0); ctx.clip();
+      roundPath(ctx, x, top, width, photoH, 12, 12, 0, 0); ctx.clip();
       const photo = photoOf.get(item.id) ?? null;
       if (photo) drawCover(ctx, photo, x, top, width, photoH);
-      else {
-        const gradient = ctx.createLinearGradient(x, top, x + width, top + photoH);
-        gradient.addColorStop(0, tone[0]); gradient.addColorStop(1, tone[1]);
-        ctx.fillStyle = gradient; ctx.fillRect(x, top, width, photoH);
-        drawPackage(ctx, x + width / 2, top + photoH / 2 - 6, photoH * 0.36, tone[2]);
-      }
+      else { ctx.fillStyle = '#f3f1f7'; ctx.fillRect(x, top, width, photoH); drawPackage(ctx, x + width / 2, top + photoH / 2, photoH * 0.34, '#c8c1d6'); }
       ctx.restore();
-      if (showPrice) {
-        const chipFont = 18.5 * tier.scale;
-        ctx.font = '800 ' + chipFont + 'px ' + FONT;
-        const chipW = Math.min(width - 20, ctx.measureText(item.priceLabel).width + 28 * tier.scale);
-        drawChip(ctx, item.priceLabel, x + 12, top + photoH - 12 - 30 * tier.scale, chipFont, item.soldOut ? '#8b8599' : PURPLE, '#ffffff', 14 * tier.scale, 30 * tier.scale, 'center', chipW);
-      }
+      ctx.strokeStyle = LINE; ctx.lineWidth = 1.5; roundPath(ctx, x + 0.75, top + 0.75, width - 1.5, rowHeight(tier) - 1.5, 12); ctx.stroke();
       ctx.font = '700 ' + font + 'px ' + FONT; ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-      wrapLines(ctx, item.name, width - 24, 2).forEach((line, lineIndex) => ctx.fillText(line, x + 12, top + photoH + 12 + font * (1 + lineIndex * 1.25)));
+      wrapLines(ctx, item.name, width - 20, 2).forEach((line, lineIndex) => ctx.fillText(line, x + 10, top + photoH + 12 + font * (0.95 + lineIndex * 1.25)));
+      if (showPrice) { ctx.font = '800 17px ' + FONT; ctx.fillStyle = PURPLE; ctx.fillText(cut(ctx, item.priceLabel, width - 20), x + 10, top + rowHeight(tier) - 11); }
     });
     y += Math.ceil(entry.items.length / tier.cols) * rowHeight(tier) + (Math.ceil(entry.items.length / tier.cols) - 1) * GAP + SECTION_GAP;
   });
@@ -281,21 +674,22 @@ export async function renderCatalog(options: CatalogOptions): Promise<{ canvas: 
     ctx.fillText('Pilih Minimal Satu Produk.', SHEET.width / 2, HEADER_HEIGHT + 200);
   }
 
-  // ---- Footer -------------------------------------------------------------------------------
+  // ---- Footer: hairline, small logo, address of the store page -------------------------------
   const footTop = SHEET.height - FOOTER_HEIGHT;
-  ctx.fillStyle = PURPLE; roundPath(ctx, 0, footTop, SHEET.width, FOOTER_HEIGHT, 50, 50, 0, 0); ctx.fill();
-  let textLeft = SIDE;
+  if (theme !== 'titik') { ctx.fillStyle = theme === 'abu' ? '#f3f1f7' : '#ffffff'; ctx.fillRect(0, footTop - 2, SHEET.width, FOOTER_HEIGHT + 2); }
+  else { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, footTop, SHEET.width, FOOTER_HEIGHT); }
+  ctx.fillStyle = LINE; ctx.fillRect(SIDE, footTop, SHEET.width - SIDE * 2, 1.5);
   if (logoWide) {
-    const logoH = 66, logoW = logoH * (logoWide.naturalWidth / logoWide.naturalHeight);
-    ctx.drawImage(logoWide, SIDE, footTop + (FOOTER_HEIGHT - logoH) / 2 + 4, logoW, logoH);
-    textLeft = SIDE + logoW + 34;
+    const logoH = 38, logoW = logoH * (logoWide.naturalWidth / logoWide.naturalHeight);
+    ctx.drawImage(logoWide, SIDE, footTop + (FOOTER_HEIGHT - logoH) / 2, logoW, logoH);
   }
-  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.font = '800 23px ' + FONT; ctx.fillStyle = '#ffffff';
-  ctx.fillText('Pesan lewat Cak Ed Delivery', textLeft, footTop + 50);
-  ctx.font = '500 19px ' + FONT; ctx.fillStyle = '#e4d8f6';
-  const hint = 'Buka ' + options.url.replace(/^https?:\/\//, '') ;
-  ctx.fillText(cut(ctx, hint, SHEET.width - SIDE - textLeft), textLeft, footTop + 80);
+  const textRight = centered && showQr ? SHEET.width - SIDE - 70 - 18 : SHEET.width - SIDE;
+  if (centered && showQr) drawQr(ctx, qrMatrix(options.url), SHEET.width - SIDE - 70, footTop + 7, 70, PURPLE);
+  ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
+  ctx.font = '700 16px ' + FONT; ctx.fillStyle = INK;
+  ctx.fillText('Pesan lewat Cak Ed Delivery', textRight, footTop + 38);
+  ctx.font = '500 14px ' + FONT; ctx.fillStyle = MUTED;
+  ctx.fillText(options.url.replace(/^https?:\/\//, ''), textRight, footTop + 60);
 
   return { canvas, cut: plan.cut, shown: plan.shown };
 }

@@ -4,28 +4,29 @@
  * All sizes are in "sheet units": the sheet is 1000 units wide and 1414 units tall (A4).
  */
 export const SHEET = { width: 1000, height: 1414 } as const;
-export const HEADER_HEIGHT = 300;
-export const FOOTER_HEIGHT = 118;
-export const BODY_TOP = 36;
+export const HEADER_HEIGHT = 190;
+export const FOOTER_HEIGHT = 84;
+export const BODY_TOP = 30;
 export const SIDE = 50;
-export const GAP = 24;
-export const CATEGORY_HEIGHT = 30;
-export const CATEGORY_GAP = 16;
-export const SECTION_GAP = 26;
+export const GAP = 16;
+export const CATEGORY_HEIGHT = 34;
+export const CATEGORY_GAP = 14;
+export const SECTION_GAP = 22;
 
 export type Tier = { cols: number; scale: number };
-export const TIERS: readonly Tier[] = [{ cols: 3, scale: 1 }, { cols: 4, scale: 0.86 }, { cols: 5, scale: 0.74 }];
+/** One fixed card size for every store: five columns, same photo and text blocks, whatever the number of products. */
+export const TIERS: readonly Tier[] = [{ cols: 5, scale: 1 }];
 
 export type CatalogItem = { name: string; category: string };
 export type CatalogPlan<T extends CatalogItem> = { tier: Tier; groups: { category: string; items: T[] }[]; shown: number; cut: number };
 
 export const itemWidth = (tier: Tier): number => (SHEET.width - SIDE * 2 - GAP * (tier.cols - 1)) / tier.cols;
-export const photoHeight = (tier: Tier): number => itemWidth(tier) * 0.75;
-export const nameFont = (tier: Tier): number => 21 * tier.scale;
-export const nameBlockHeight = (tier: Tier): number => 12 + nameFont(tier) * 1.25 * 2 + 12;
+export const photoHeight = (tier: Tier): number => itemWidth(tier) * 0.6;
+export const nameFont = (tier: Tier): number => 16 * tier.scale;
+export const nameBlockHeight = (tier: Tier): number => 84 * tier.scale;
 export const rowHeight = (tier: Tier): number => photoHeight(tier) + nameBlockHeight(tier);
 
-const AVAILABLE = SHEET.height - HEADER_HEIGHT - FOOTER_HEIGHT - BODY_TOP - 24;
+const AVAILABLE = SHEET.height - HEADER_HEIGHT - FOOTER_HEIGHT - BODY_TOP - 16;
 
 function group<T extends CatalogItem>(items: T[]): { category: string; items: T[] }[] {
   const groups: { category: string; items: T[] }[] = [];
