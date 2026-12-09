@@ -84,3 +84,9 @@ body{padding-bottom:64px}.sticky-cta{padding:8px 14px}
 .card.pc h3,.card.pc p{position:relative;z-index:1;color:#fff}.card.pc p{color:#ece3f7}
 @media(max-width:760px){.card.pc{min-height:150px;padding:12px 10px}.card.pc h3{font-size:14.5px}.card.pc p{font-size:12.5px}}
 @media(prefers-reduced-motion:reduce){.card.pc .ico{animation:none}}
+/* Kartu "Kenapa Gabung": rata tengah, 3 per baris (5 kartu = 3+2), 4 kartu = 2+2 */
+.grid.why{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}
+.grid.why .card{flex:0 0 calc((100% - 24px)/3);min-width:0}
+.grid.why.n4 .card{flex-basis:calc((100% - 12px)/2)}
+@media(max-width:760px){.grid.why{gap:8px}.grid.why .card{flex-basis:calc((100% - 16px)/3);min-height:176px;padding:10px 6px}.grid.why.n4 .card{flex-basis:calc((100% - 8px)/2)}
+.grid.why .card.pc h3{font-size:12.5px;line-height:1.25}.grid.why .card.pc p{font-size:11px;line-height:1.35}}

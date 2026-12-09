@@ -271,7 +271,7 @@ async function showBeranda(): Promise<void> {
 function joinSection(): HTMLElement {
   const company = companyUrl();
   const partner = (href: string, art: 'BIKE' | 'SHOP', title: string, note: string) => h('a', { class: 'ce-mp-join-card', href },
-    h('span', { class: 'ce-mp-join-art', 'data-service': art.toLowerCase(), 'aria-hidden': 'true' }, icon(art === 'BIKE' ? 'l-bike' : 'l-store', { size: 30 })),
+    h('span', { class: 'ce-mp-join-art', 'data-service': art.toLowerCase(), 'aria-hidden': 'true' }, h('img', { src: art === 'BIKE' ? '/gabung/foto/driver-hero.jpg' : '/gabung/foto/merchant-hero.jpg', alt: '', loading: 'lazy', width: 320, height: 176 })),
     h('strong', null, title), h('small', null, note), h('span', { class: 'ce-mp-join-cta' }, 'Daftar Sekarang'));
   return h('section', { class: 'ce-stack ce-mp-join' },
     h('h2', { class: 'ce-section-title' }, 'Gabung Bersama Cak Ed'),

@@ -2035,7 +2035,8 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-mp-tag.is-shop { color: var(--ink-mint); background: var(--tint-mint); }
 .ce-mp-soon { display: flex; align-items: center; gap: var(--space-2); padding: 14px; color: var(--text-secondary); border: 1.5px dashed var(--border-strong); border-radius: 16px; }
 .ce-mp-join-card { display: grid; gap: 2px; min-width: 0; overflow: hidden; padding-bottom: 12px; color: var(--text-primary); text-decoration: none; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
-.ce-mp-join-art { display: grid; place-items: center; height: 88px; margin-bottom: 8px; color: var(--brand-primary); background: var(--brand-primary-soft); }
+.ce-mp-join-art { display: block; height: 88px; margin-bottom: 8px; overflow: hidden; background: var(--brand-primary-soft); }
+.ce-mp-join-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
 .ce-mp-join-art[data-service='shop'] { color: var(--ink-skin); background: var(--tint-skin); }
 .ce-mp-join-card > strong, .ce-mp-join-card > small, .ce-mp-join-cta { padding: 0 12px; }
 .ce-mp-join-card small { color: var(--text-secondary); }
