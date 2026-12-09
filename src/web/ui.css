@@ -1443,12 +1443,6 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp-link { color: var(--brand-primary); font-size: var(--text-small); font-weight: 600; text-decoration: none; }
 
 .ce-mp .ce-service-grid { grid-template-columns: repeat(3, 1fr); gap: 16px 4px; padding: 18px 12px; border: 1px solid var(--border-default); border-radius: 20px; background: var(--surface-card); box-shadow: 0 6px 18px rgb(38 34 55 / 8%); }
-.ce-mp .ce-service-icon { width: 56px; height: 56px; border-radius: 18px; }
-.ce-mp .ce-service-icon[data-service='food'] { background: var(--tint-orange); color: var(--ink-orange); }
-.ce-mp .ce-service-icon[data-service='bike'] { background: var(--brand-primary-soft); color: var(--brand-primary); }
-.ce-mp .ce-service-icon[data-service='send'] { background: var(--tint-mint); color: var(--ink-mint); }
-.ce-mp .ce-service-icon[data-service='shop'] { background: var(--tint-skin); color: var(--ink-skin); }
-.ce-mp .ce-service-icon[data-service='car'] { background: var(--tint-red); color: var(--ink-red); }
 .ce-mp .ce-banner-item { border-radius: 18px; }
 .ce-mp .ce-banner-dot.is-on { width: 18px; border-radius: 3px; }
 .ce-mp .ce-section-title { margin: 0; font-size: 1.0625rem; }
@@ -1776,14 +1770,26 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp-identity small { color: var(--text-tertiary); }
 .ce-mp-identity span { color: var(--text-secondary); font-size: var(--text-small); }
 
-/* Duotone service icons and category pictures. */
-.ce-mp .ce-service-icon { width: 60px; height: 60px; border-radius: 20px; box-shadow: inset 0 -3px 0 rgb(0 0 0 / 5%); }
-.ce-mp .ce-service-icon[data-service='food'] { background: linear-gradient(160deg, #ffe9d0, var(--tint-orange)); }
-.ce-mp .ce-service-icon[data-service='bike'] { background: linear-gradient(160deg, #f1e8fb, var(--brand-primary-soft)); }
-.ce-mp .ce-service-icon[data-service='send'] { background: linear-gradient(160deg, #daf3e7, var(--tint-mint)); }
-.ce-mp .ce-service-icon[data-service='shop'] { background: linear-gradient(160deg, #fbf0c4, var(--tint-skin)); }
-.ce-mp .ce-service-icon[data-service='car'] { background: linear-gradient(160deg, #ffe0dc, var(--tint-red)); }
-.ce-mp .ce-service-tile:active .ce-service-icon { transform: scale(.96); }
+/* Service pictures (Food red, Shop orange, Bike blue, Send green, Car brown): white sticker tile with a thick border and a pressable bottom edge. */
+.ce-mp .ce-service-icon { width: 58px; height: 58px; border-radius: 18px; color: inherit; background: #fff; border: 2px solid var(--svc-main); box-shadow: 0 4px 0 var(--svc-main); transition: transform var(--motion-fast), box-shadow var(--motion-fast); }
+.ce-mp .ce-mp-svc-big .ce-service-icon { width: 64px; height: 64px; border-radius: 20px; }
+.ce-mp .ce-service-icon[data-service='food'] { --svc-main: #d62d3a; --svc-dark: #8f1220; --svc-tint: #fde0e2; --svc-acc: #f7b32b; }
+.ce-mp .ce-service-icon[data-service='shop'] { --svc-main: #f07a12; --svc-dark: #a34600; --svc-tint: #ffe5cc; --svc-acc: #ffd23f; }
+.ce-mp .ce-service-icon[data-service='bike'] { --svc-main: #2f6fe0; --svc-dark: #163f93; --svc-tint: #dce8ff; --svc-acc: #ff8a2a; }
+.ce-mp .ce-service-icon[data-service='send'] { --svc-main: #16a05f; --svc-dark: #0b6a3d; --svc-tint: #d5f3e3; --svc-acc: #f7b32b; }
+.ce-mp .ce-service-icon[data-service='car'] { --svc-main: #8a5a2e; --svc-dark: #52320f; --svc-tint: #f2e1cb; --svc-acc: #e4572e; }
+.ce-service-art .l { stroke: var(--svc-dark); stroke-width: 2.3; }
+.ce-service-art .thin { stroke-width: 1.9; }
+.ce-service-art .f { fill: var(--svc-tint); }
+.ce-service-art .f2 { fill: color-mix(in srgb, var(--svc-main) 38%, var(--svc-tint)); }
+.ce-service-art .f3 { fill: color-mix(in srgb, var(--svc-main) 20%, var(--svc-tint)); }
+.ce-service-art .a { stroke: var(--svc-acc); stroke-width: 3; }
+.ce-service-art .a.thin { stroke-width: 2.2; }
+.ce-service-art .a2 { fill: var(--svc-acc); stroke: var(--svc-dark); stroke-width: 1.6; }
+.ce-service-art .w { fill: #fff; fill-opacity: .85; }
+.ce-service-art .hl { stroke: #fff; stroke-opacity: .75; stroke-width: 2; }
+.ce-service-art .l, .ce-service-art .a, .ce-service-art .hl { fill: none; }
+.ce-mp .ce-service-tile:active .ce-service-icon, .ce-mp .ce-mp-svc-big:active .ce-service-icon { transform: translateY(3px); box-shadow: 0 1px 0 var(--svc-main); }
 .ce-mp-cat-mark svg { width: 56px; height: 56px; }
 
 /* Auth pages, mobile design (L-Login, L-DaftarMerchant): left-aligned head with a square brand tile, roomy 48px fields,
