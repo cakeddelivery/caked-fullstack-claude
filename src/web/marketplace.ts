@@ -4,6 +4,7 @@ import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession }
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount, type Child } from './ui/dom.js';
 import { icon, type IconName } from './ui/icons.js';
+import { serviceIcon } from './ui/service-icons.js';
 import { type Variants, activePriceRange, comboKey, groupProducts, linePrice, optionState, optionsDifferInPrice, productQuantity, rupiahShort } from './ui/product-pricing.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
@@ -186,22 +187,22 @@ function bannerStrip(): HTMLElement {
 }
 
 const BIG_SERVICES = [
-  { code: 'FOOD' as const, label: 'Ed Food', note: 'Pesan Makanan', glyph: 'l-soup' as const },
-  { code: 'SHOP' as const, label: 'Ed Shop', note: 'Belanja Kebutuhan', glyph: 'l-shopping-bag' as const },
+  { code: 'FOOD' as const, label: 'Ed Food', note: 'Pesan Makanan' },
+  { code: 'SHOP' as const, label: 'Ed Shop', note: 'Belanja Kebutuhan' },
 ];
 const SMALL_SERVICES = [
-  { code: 'BIKE' as const, label: 'Ed Bike', glyph: 'l-bike' as const },
-  { code: 'SEND' as const, label: 'Ed Send', glyph: 'l-package' as const },
-  { code: 'CAR' as const, label: 'Ed Car', glyph: 'l-car-front' as const },
+  { code: 'BIKE' as const, label: 'Ed Bike' },
+  { code: 'SEND' as const, label: 'Ed Send' },
+  { code: 'CAR' as const, label: 'Ed Car' },
 ];
 
 /** Food and Shop are the two big centred cards; Bike/Send/Car sit in one row below without a description. */
 function serviceGrid(): HTMLElement {
   return h('section', { class: 'ce-mp-services', 'aria-label': 'Layanan' },
     h('div', { class: 'ce-mp-svc-pair' }, BIG_SERVICES.map((service) => h('button', { type: 'button', class: 'ce-mp-svc-big', onClick: () => { void showJelajah(service.code); } },
-      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, icon(service.glyph, { size: 30 })), h('strong', null, service.label), h('small', null, service.note)))),
+      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceIcon(service.code, 54)), h('strong', null, service.label), h('small', null, service.note)))),
     h('div', { class: 'ce-service-grid' }, SMALL_SERVICES.map((service) => h('button', { type: 'button', class: 'ce-service-tile', onClick: () => { void showServiceOrder(service.code); } },
-      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, icon(service.glyph, { size: 28 })), h('span', null, service.label)))));
+      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceIcon(service.code, 50)), h('span', null, service.label)))));
 }
 
 /** Line icon for a category: matched on the category name, with one default glyph per merchant type. */
