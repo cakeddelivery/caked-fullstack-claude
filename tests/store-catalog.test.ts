@@ -6,10 +6,13 @@ import qrcode from '../src/web/vendor/qrcode-generator.cjs';
 const items = (count: number, categories = 1): CatalogItem[] => Array.from({ length: count }, (_value, index) => ({ name: 'Produk ' + index, category: 'Kategori ' + (index % categories) }));
 
 describe('Katalog satu halaman A4', () => {
-  it('memakai 3 kolom untuk sedikit produk dan makin rapat bila produk bertambah', () => {
-    expect(planCatalog(items(6)).tier.cols).toBe(3);
-    expect(planCatalog(items(14)).tier.cols).toBeGreaterThan(3);
-    expect(planCatalog(items(30, 3)).tier.cols).toBe(TIERS[TIERS.length - 1]!.cols);
+  it('memakai satu ukuran kartu tetap (5 kolom) berapa pun jumlah produknya', () => {
+    expect(TIERS).toHaveLength(1);
+    for (const count of [3, 12, 30]) {
+      const plan = planCatalog(items(count, 3));
+      expect(plan.tier.cols).toBe(5);
+      expect(plan.tier.scale).toBe(1);
+    }
   });
 
   it('memuat semua produk bila muat dan membuang yang terakhir bila tidak, tanpa pernah lebih dari satu halaman', () => {
