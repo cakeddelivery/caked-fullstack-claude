@@ -5,7 +5,7 @@ import { ApiError, get, getObjectUrl, post } from '../ui/api.js';
 import { cachedUnder, getCached } from '../ui/offline-cache.js';
 import { effectiveNext } from '../ui/offline-logic.js';
 import { cameraField } from '../ui/camera-field.js';
-import { badge, button, capitalizeWords, card, confirmDialog, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, confirmDialog, errorState, field, quickChips, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { celebrate } from '../ui/motion.js';
 import { authImage } from '../ui/files.js';
@@ -479,7 +479,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const who = field({ name: 'boncengan_driver', label: 'Nama Driver', required: true, hint: 'Driver ON BID Di Area Yang Sama Yang Ikut Membonceng. Ongkir Menjadi 2,5x Dan Dibagi 60:40.' });
     const picker = attachSearchSelect(who, () => options, { empty: 'Tidak Ada Driver ON BID Yang Tersedia.' });
     const save = button('Tandai Boncengan', { variant: 'primary', icon: 'check', full: true });
-    const dialog = openDialog({ title: 'Boncengan', variant: 'sheet', body: [who.root], footer: save });
+    const dialog = openDialog({ title: 'Boncengan', variant: 'sheet', body: [who.root, ...(options.length > 0 && options.length <= 6 ? [quickChips(who.input, options.map((option) => option.label), 'set')] : [])], footer: save });
     save.addEventListener('click', () => {
       const chosen = picker.selected();
       if (!chosen) { who.setError('Pilih Nama Driver Dari Daftar.'); return; }
