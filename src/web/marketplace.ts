@@ -115,7 +115,7 @@ function refreshCartBadges(): void {
  * Cak Ed purple on the Beranda. `extra` (search field) sits inside the block, below the title. */
 function hero(title: string, options: { accent?: Accent; onBack?: () => void; intro?: string; brand?: boolean; extra?: HTMLElement; noCart?: boolean } = {}): HTMLElement {
   return h('header', { class: 'ce-mp-hero' + (options.brand ? ' is-brand' : ''), 'data-accent': options.accent ?? 'brand' },
-    options.brand ? h('div', { class: 'ce-mp-brand' }, h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }), h('strong', null, 'Cak Ed')) : options.onBack ? h('span', { class: 'ce-mp-back' }, backButton(options.onBack)) : null,
+    options.brand ? h('div', { class: 'ce-mp-brand' }, h('img', { class: 'ce-mp-logo', src: '/brand/logo-cak-ed-putih.png', alt: 'Cak Ed Indonesia', width: 112, height: 31 })) : options.onBack ? h('span', { class: 'ce-mp-back' }, backButton(options.onBack)) : null,
     h('h1', { class: 'ce-mp-hero-title' }, title),
     options.intro ? h('p', { class: 'ce-mp-hero-intro' }, options.intro) : null,
     options.extra ?? null,
@@ -188,23 +188,22 @@ function promoCarousel(scope: 'ALL' | 'FOOD' | 'SHOP' = 'ALL'): HTMLElement {
   return wrap;
 }
 
-const BIG_SERVICES = [
-  { code: 'FOOD' as const, label: 'Ed Food', note: 'Pesan Makanan' },
-  { code: 'SHOP' as const, label: 'Ed Shop', note: 'Belanja Kebutuhan' },
-];
-const SMALL_SERVICES = [
-  { code: 'BIKE' as const, label: 'Ed Bike' },
-  { code: 'SEND' as const, label: 'Ed Send' },
-  { code: 'CAR' as const, label: 'Ed Car' },
+const SERVICES = [
+  { code: 'FOOD' as const, label: 'Food' }, { code: 'SHOP' as const, label: 'Shop' },
+  { code: 'BIKE' as const, label: 'Bike' }, { code: 'SEND' as const, label: 'Send' }, { code: 'CAR' as const, label: 'Car' },
+  { code: 'RANDOM' as const, label: 'Random' },
 ];
 
-/** Food and Shop are the two big centred cards; Bike/Send/Car sit in one row below without a description. */
+/** Cak Ed, 9 Des 2026: all six services in two rows of three right under the search field and above the game banner; names without "Ed". */
 function serviceGrid(): HTMLElement {
+  const open = (code: (typeof SERVICES)[number]['code']) => {
+    if (code === 'FOOD' || code === 'SHOP') void showJelajah(code);
+    else if (code === 'RANDOM') toast('Layanan Random Segera Hadir.', 'info'); // the service itself is still being designed
+    else void showServiceOrder(code);
+  };
   return h('section', { class: 'ce-mp-services', 'aria-label': 'Layanan' },
-    h('div', { class: 'ce-mp-svc-pair' }, BIG_SERVICES.map((service) => h('button', { type: 'button', class: 'ce-mp-svc-big', onClick: () => { void showJelajah(service.code); } },
-      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceIcon(service.code, 54)), h('strong', null, service.label), h('small', null, service.note)))),
-    h('div', { class: 'ce-service-grid' }, SMALL_SERVICES.map((service) => h('button', { type: 'button', class: 'ce-service-tile', onClick: () => { void showServiceOrder(service.code); } },
-      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceIcon(service.code, 50)), h('span', null, service.label)))));
+    h('div', { class: 'ce-service-grid ce-service-row is-two-rows' }, SERVICES.map((service) => h('button', { type: 'button', class: 'ce-service-tile', onClick: () => { open(service.code); } },
+      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceIcon(service.code, 40)), h('span', null, service.label)))));
 }
 
 /** Line icon for a category: matched on the category name, with one default glyph per merchant type. */
@@ -296,7 +295,7 @@ function searchBox(onResults: (node: HTMLElement | null) => void): HTMLElement {
 
 async function showBeranda(): Promise<void> {
   const normal = h('div', { class: 'ce-stack' },
-    promoCarousel('ALL'), serviceGrid(),
+    serviceGrid(), promoCarousel('ALL'),
     merchantRail('Outlet Paling Laris', 'FOOD', 'sort=rating', () => { void showJelajah('FOOD'); }),
     merchantRail('Toko Paling Laris', 'SHOP', 'sort=rating', () => { void showJelajah('SHOP'); }),
     joinSection());

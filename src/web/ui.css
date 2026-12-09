@@ -2701,7 +2701,7 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-promo-slide { flex: 0 0 100%; scroll-snap-align: start; box-sizing: border-box; height: 196px; border-radius: 18px; overflow: hidden; cursor: pointer; }
 .ce-promo-slide:not(.ce-game-banner) { padding: 0; border: 0; }
 .ce-promo-slide:not(.ce-game-banner) { background: var(--surface-section); }
-.ce-promo-slide img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ce-promo-slide > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ce-promo-strip > .ce-game-banner { min-height: 0; }
 .ce-mp-pcard-media { aspect-ratio: 2 / 1; }
 .ce-mp-rail > .ce-mp-pcard { flex: 0 0 186px; }
@@ -2723,3 +2723,32 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-mp-hit > div { flex: 1; min-width: 0; }
 .ce-mp-type, .ce-mp-closed-tag { white-space: nowrap; }
 .ce-mp-pcard-sub > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap !important; }
+
+/* Beranda (Cak Ed, 9 Des 2026): lima ikon layanan satu baris di bawah kolom cari; banner game 25% lebih rendah tanpa teks/gambar terpotong. */
+.ce-mp .ce-service-grid.ce-service-row { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 12px 4px; }
+.ce-mp .ce-service-row .ce-service-icon { width: 42px; height: 42px; border-radius: 14px; box-shadow: 0 3px 0 var(--svc-main); }
+.ce-mp .ce-service-row .ce-service-icon svg { width: 33px; height: 33px; }
+.ce-mp .ce-service-row .ce-service-tile > span:last-child { font-size: var(--text-caption); white-space: nowrap; }
+.ce-promo-slide { height: 147px; }
+.ce-promo-strip > .ce-game-banner { padding: 10px 8px 10px 14px; gap: 4px; }
+.ce-promo-strip > .ce-game-banner .ce-game-banner-text { gap: 2px; }
+.ce-promo-strip > .ce-game-banner .ce-game-banner-text small { font-size: 10px; line-height: 1.2; }
+.ce-promo-strip > .ce-game-banner .ce-game-banner-text strong { font-size: 14px; line-height: 1.2; }
+.ce-promo-strip > .ce-game-banner .ce-game-banner-text > span:not(.ce-game-banner-cta) { font-size: 10.5px; line-height: 1.25; }
+.ce-promo-strip > .ce-game-banner .ce-game-banner-cta { margin-top: 4px; padding: 5px 12px; font-size: 12px; }
+.ce-promo-strip > .ce-game-banner .ce-game-banner-art { width: 112px; }
+.ce-promo-strip > .ce-game-banner .ce-game-phone { width: 76px; height: 118px; margin-top: -59px; }
+.ce-promo-strip > .ce-game-banner .ce-game-mascot { width: 76px; }
+
+/* Revisi header Beranda (Cak Ed, 9 Des 2026): logo resmi putih, jarak ke judul lebih rapat, tombol keranjang putih yang jelas bisa diklik. */
+.ce-mp .ce-service-icon[data-service='random'] { --svc-main: #0e9aa8; --svc-dark: #065a65; --svc-tint: #d3f1f4; --svc-acc: #ff5fa2; }
+.ce-mp-logo { display: block; width: auto; height: 30px; }
+.ce-mp-hero { padding-top: 20px; }
+.ce-mp-hero.is-brand .ce-mp-hero-title { margin-top: var(--space-2); }
+.ce-mp-search-hero { margin-top: var(--space-3); }
+.ce-mp-hero > .ce-mp-cart-btn { top: 16px; right: var(--space-4); width: 44px; height: 44px; color: var(--brand-primary); border-radius: 14px; background: #fff; box-shadow: 0 3px 10px rgb(20 10 45 / 28%); }
+/* Pilihan B (Cak Ed, 9 Des 2026): enam layanan dua baris, tiga kolom, ikon lebih besar. Dipasang lewat kelas is-two-rows. */
+.ce-mp .ce-service-grid.ce-service-row.is-two-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 4px; padding: 16px 8px; }
+.ce-mp .ce-service-row.is-two-rows .ce-service-icon { width: 54px; height: 54px; border-radius: 16px; }
+.ce-mp .ce-service-row.is-two-rows .ce-service-icon svg { width: 42px; height: 42px; }
+.ce-mp .ce-service-row.is-two-rows .ce-service-tile > span:last-child { font-size: var(--text-small); }
