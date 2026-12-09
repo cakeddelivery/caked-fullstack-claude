@@ -15,6 +15,7 @@ export function registerMarketplaceRoutes(app: FastifyInstance, db: Database) {
   const uuidParam = (params: unknown, name: string): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;
 
   app.get('/api/v1/marketplace/merchants', async (request) => envelope(request, await service.listMerchants(listMerchantsQuery.parse(request.query))));
+  app.get('/api/v1/marketplace/search', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request) => envelope(request, await service.search(z.object({ q: z.string().trim().min(2).max(120) }).strict().parse(request.query).q)));
   app.get('/api/v1/marketplace/merchants/by-slug/:slug', { config: { rateLimit: { max: 120, timeWindow: '1 minute', keyGenerator: (request: FastifyRequest) => request.ip } } }, async (request) => envelope(request, await service.getMerchantBySlug(z.object({ slug: z.string().trim().min(1).max(160) }).parse(request.params).slug)));
   app.get('/api/v1/marketplace/merchants/:merchant_id/branches', async (request) => envelope(request, await service.listBranches(uuidParam(request.params, 'merchant_id'))));
   app.get('/api/v1/marketplace/branches/:branch_id/products', async (request) => envelope(request, await service.listProducts(uuidParam(request.params, 'branch_id'))));

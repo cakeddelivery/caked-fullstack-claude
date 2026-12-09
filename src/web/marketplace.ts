@@ -4,6 +4,7 @@ import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession }
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount, type Child } from './ui/dom.js';
 import { icon, type IconName } from './ui/icons.js';
+import { genericPhoto } from './ui/generic-photos.js';
 import { serviceIcon } from './ui/service-icons.js';
 import { type Variants, activePriceRange, comboKey, groupProducts, linePrice, optionState, optionsDifferInPrice, productQuantity, rupiahShort } from './ui/product-pricing.js';
 import { dateTime, rupiah } from './ui/format.js';
@@ -18,7 +19,7 @@ import { customerPushCard } from './ui/push-card.js';
 import { gacorBadge, gacorInfoButton } from './ui/gacor-badge.js';
 import { openCustomerCatalogDialog } from './ui/store-catalog.js';
 
-type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
+type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null; featured_photo_url?: string | null; category_name?: string | null; is_open_now?: boolean; opens_at?: string | null };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
 type OptionChoice = { id: string; name: string; price_delta: number };
 type OptionGroup = { id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: OptionChoice[] };
@@ -146,43 +147,44 @@ function ratingBadge(summary: Merchant['rating_summary']): HTMLElement | null {
   return h('small', { class: 'ce-rating-badge' }, STARS(summary.average) + ' ' + summary.average.toFixed(1) + ' (' + summary.count + ')');
 }
 
-/** Paid placements Admin has approved (Owner decision, 27 Sep 2026) — silently empty when there are none, since
- * this is promotional, not a core browsing function. Owner decision, 4 Okt 2026: auto-advances like a carousel
- * (every 4s) with dot indicators, but stays a plain scroll-snap strip underneath so a manual swipe still works
- * and immediately takes over the active dot. */
-function bannerStrip(): HTMLElement {
-  const strip = h('div', { class: 'ce-banner-strip', hidden: true });
+/** The running banner (Cak Ed, 9 Des 2026): one slide at a time, full width, under the header (never on top of it), sliding by itself
+ * every 4 s and by swipe. Slides: the game invitation (Beranda only) + the merchant banners Admin approved. A slide opens its own page:
+ * the game, or the merchant's store. `scope` keeps Ed Food / Ed Shop pages to banners of merchants of that type only. */
+function promoCarousel(scope: 'ALL' | 'FOOD' | 'SHOP' = 'ALL'): HTMLElement {
+  const strip = h('div', { class: 'ce-promo-strip' });
   const dots = h('div', { class: 'ce-banner-dots', hidden: true });
-  const wrap = h('div', { class: 'ce-banner-carousel' }, strip, dots);
-  void get<Banner[]>('public/marketplace/banners', { anonymous: true }).then(({ data }) => {
-    if (!data.length) return;
-    strip.hidden = false;
-    const items = data.map((row, index) => h('button', { type: 'button', class: 'ce-banner-item', 'data-index': String(index), onClick: () => { void showMerchant(row.merchant); } },
-      h('img', { src: row.image_url, alt: row.merchant.name, loading: 'lazy' })));
-    mount(strip, items);
-    if (data.length < 2) return;
+  const wrap = h('section', { class: 'ce-promo', 'aria-label': 'Promo', 'aria-roledescription': 'carousel', hidden: scope !== 'ALL' }, strip, dots);
+  const slides: HTMLElement[] = [];
+  const draw = () => {
+    mount(strip, slides);
+    wrap.hidden = slides.length === 0;
+    if (slides.length < 2) return;
     dots.hidden = false;
-    const dotNodes = data.map((_row, index) => h('span', { class: 'ce-banner-dot' + (index === 0 ? ' is-on' : '') }));
+    const dotNodes = slides.map((_slide, index) => h('span', { class: 'ce-banner-dot' + (index === 0 ? ' is-on' : '') }));
     mount(dots, dotNodes);
     let active = 0;
     const setActive = (index: number) => { active = index; dotNodes.forEach((dot, dotIndex) => dot.classList.toggle('is-on', dotIndex === index)); };
     let scrollTimer = 0;
     strip.addEventListener('scroll', () => {
       window.clearTimeout(scrollTimer);
-      scrollTimer = window.setTimeout(() => {
-        const nearest = items.reduce((best, item, index) => Math.abs(item.offsetLeft - strip.scrollLeft) < Math.abs(items[best]!.offsetLeft - strip.scrollLeft) ? index : best, 0);
-        setActive(nearest);
-      }, 100);
+      scrollTimer = window.setTimeout(() => { setActive(Math.round(strip.scrollLeft / Math.max(1, strip.clientWidth))); }, 80);
     });
-    // The SPA router swaps page content without an unmount hook, so this interval must stop itself
-    // once the carousel's own element leaves the document (same pattern as admin-live.ts's map refresh).
+    // The SPA router swaps page content without an unmount hook, so this interval stops itself once the carousel leaves the document.
     const timer = window.setInterval(() => {
       if (!wrap.isConnected) { window.clearInterval(timer); return; }
-      const next = (active + 1) % items.length;
-      strip.scrollTo({ left: items[next]!.offsetLeft, behavior: 'smooth' });
+      const next = (active + 1) % slides.length;
+      strip.scrollTo({ left: slides[next]!.offsetLeft, behavior: 'smooth' });
       setActive(next);
     }, 4000);
-  }, () => {});
+  };
+  if (scope === 'ALL') slides.push(gameBanner());
+  void get<Banner[]>('public/marketplace/banners', { anonymous: true }).then(({ data }) => {
+    for (const row of data.filter((item) => scope === 'ALL' || item.merchant.merchant_type === scope)) {
+      slides.push(h('button', { type: 'button', class: 'ce-promo-slide', 'aria-label': 'Promo ' + row.merchant.name, onClick: () => { void showMerchant(row.merchant); } }, h('img', { src: row.image_url, alt: row.merchant.name, loading: 'lazy' })));
+    }
+    draw();
+  }, () => { draw(); });
+  if (scope === 'ALL') mount(strip, slides);
   return wrap;
 }
 
@@ -220,14 +222,21 @@ function categoryGlyph(name: string, type: 'FOOD' | 'SHOP'): IconName {
 
 /** A merchant card dominated by a picture: the merchant's front photo, then its logo, then a line-icon placeholder
  * that Admin/Merchant replace by uploading a real photo. */
-function merchantCard(merchant: Merchant): HTMLElement {
-  const photo = merchant.cover_url || merchant.logo_url;
+/** Closed outlets always go to the bottom of a list (Cak Ed, 9 Des 2026); the order of the rest is kept. */
+function openFirst(list: Merchant[]): Merchant[] { return [...list.filter((item) => item.is_open_now !== false), ...list.filter((item) => item.is_open_now === false)]; }
+
+/** `showType`: the Ed Food / Ed Shop label, only wanted where both kinds are mixed (Beranda); not on the Food and Shop pages themselves. */
+function merchantCard(merchant: Merchant, showType = true): HTMLElement {
+  // Cak Ed, 9 Des 2026: an uploaded product photo first; a stock photo that fits the name/category while the merchant has none.
+  const photo = merchant.featured_photo_url || genericPhoto(merchant.name, merchant.category_name, merchant.merchant_type);
   const rated = merchant.rating_summary.count > 0;
   const type = merchant.merchant_type;
-  return h('article', { class: 'ce-mp-pcard ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); }, onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void showMerchant(merchant); } } },
-    h('div', { class: 'ce-mp-pcard-media', 'data-accent': accentOf(type) }, photo ? h('img', { src: photo, alt: '', loading: 'lazy' }) : icon(type === 'FOOD' ? 'l-utensils' : 'l-store', { size: 34 })),
+  const closed = merchant.is_open_now === false; // Cak Ed, 9 Des 2026: a closed outlet stays visible, greyed, with a "Tutup" label.
+  return h('article', { class: 'ce-mp-pcard ce-tappable-row' + (closed ? ' is-closed' : ''), role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); }, onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void showMerchant(merchant); } } },
+    h('div', { class: 'ce-mp-pcard-media', 'data-accent': accentOf(type) }, photo ? h('img', { src: photo, alt: '', loading: 'lazy' }) : icon(type === 'FOOD' ? 'l-utensils' : 'l-store', { size: 34 }),
+      closed ? h('span', { class: 'ce-mp-closed-tag' }, 'Tutup' + (merchant.opens_at ? ' · Buka ' + merchant.opens_at.replace(':', '.') : '')) : null),
     h('div', { class: 'ce-mp-pcard-meta' }, h('strong', null, merchant.name),
-      h('div', { class: 'ce-mp-pcard-sub' }, h('span', { class: 'ce-mp-type' + (type === 'SHOP' ? ' is-shop' : '') }, type === 'FOOD' ? 'Ed Food' : 'Ed Shop'),
+      h('div', { class: 'ce-mp-pcard-sub' }, showType ? h('span', { class: 'ce-mp-type' + (type === 'SHOP' ? ' is-shop' : '') }, type === 'FOOD' ? 'Ed Food' : 'Ed Shop') : null,
         rated ? h('span', { class: 'ce-mp-rate' }, icon('star', { size: 13, filled: true }), merchant.rating_summary.average.toFixed(1).replace('.', ',')) : h('small', null, 'Belum Ada Ulasan'))));
 }
 
@@ -236,7 +245,7 @@ function merchantRail(title: string, type: 'FOOD' | 'SHOP' | null, query: string
   const rail = h('div', { class: 'ce-mp-rail' }, skeleton(1));
   void cachedGet<Merchant[]>('marketplace/merchants?' + (type ? 'merchant_type=' + type + '&' : '') + query + '&limit=8').then(({ data }) => {
     if (!data.length) { mount(rail, h('p', { class: 'ce-muted' }, type === 'SHOP' ? 'Belum Ada Toko Yang Siap Menerima Order.' : 'Belum Ada Outlet Yang Siap Menerima Order.')); return; }
-    mount(rail, data.map(merchantCard));
+    mount(rail, openFirst(data).map((item) => merchantCard(item)));
   }, () => mount(rail, h('p', { class: 'ce-muted' }, 'Data Tidak Dapat Dimuat.')));
   return h('section', { class: 'ce-stack' },
     h('div', { class: 'ce-row-between' }, h('h2', { class: 'ce-section-title' }, title), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); onAll(); } }, 'Lihat Semua')),
@@ -245,7 +254,7 @@ function merchantRail(title: string, type: 'FOOD' | 'SHOP' | null, query: string
 
 /** Poin 4 (Cak Ed, 30 Nov 2026): invites every visitor to the racing game; sign-in is asked on the game page itself. */
 function gameBanner(): HTMLElement {
-  return h('a', { class: 'ce-game-banner', href: '/game', 'aria-label': 'Main Balap Motor dan menangkan voucher ongkir' },
+  return h('a', { class: 'ce-game-banner ce-promo-slide', href: '/game', 'aria-label': 'Main Balap Motor dan menangkan voucher ongkir' },
     h('span', { class: 'ce-game-banner-text' },
       h('small', null, 'Game Baru'),
       h('strong', null, 'Main Balap Motor, Menangkan Voucher Ongkir!'),
@@ -256,13 +265,46 @@ function gameBanner(): HTMLElement {
       h('img', { class: 'ce-game-mascot', src: '/brand/driver-mascot.png', alt: '', width: 140, height: 117, loading: 'lazy' })));
 }
 
+/** Cak Ed, 9 Des 2026: search under "Mau Pesan Apa Hari Ini?" finds outlets (Food) and stores (Shop) by name AND the products they sell. */
+type SearchProduct = { id: string; name: string; price: number; photo_url: string | null; merchant: Merchant };
+type SearchResult = { merchants: Merchant[]; products: SearchProduct[] };
+function searchBox(onResults: (node: HTMLElement | null) => void): HTMLElement {
+  const input = h('input', { type: 'search', class: 'ce-mp-search-input', name: 'q', placeholder: 'Cari Outlet, Toko Atau Produk', 'aria-label': 'Cari Outlet, Toko Atau Produk', autocomplete: 'off' });
+  let timer = 0;
+  let token = 0;
+  input.addEventListener('input', () => {
+    window.clearTimeout(timer);
+    const term = input.value.trim();
+    if (term.length < 2) { token++; onResults(null); return; }
+    timer = window.setTimeout(() => {
+      const mine = ++token;
+      onResults(h('div', { class: 'ce-stack' }, skeleton(2)));
+      get<SearchResult>('marketplace/search?q=' + encodeURIComponent(term), { anonymous: true }).then(({ data }) => {
+        if (mine !== token) return;
+        if (!data.merchants.length && !data.products.length) { onResults(emptyState('search', 'Tidak Ditemukan', 'Coba Kata Kunci Lain, Misalnya Nama Menu Atau Nama Toko.')); return; }
+        onResults(h('div', { class: 'ce-stack ce-mp-results' },
+          data.merchants.length ? h('section', { class: 'ce-stack' }, h('h2', { class: 'ce-section-title' }, 'Outlet Dan Toko'), h('div', { class: 'ce-mp-list-wide' }, openFirst(data.merchants).map((item) => merchantCard(item)))) : null,
+          data.products.length ? h('section', { class: 'ce-stack' }, h('h2', { class: 'ce-section-title' }, 'Produk'), h('div', { class: 'ce-list' }, data.products.map((product) => h('article', { class: 'ce-list-item ce-tappable-row ce-mp-hit', role: 'button', tabindex: '0', onClick: () => { void showMerchant(product.merchant); } },
+            h('span', { class: 'ce-mp-hit-photo' }, h('img', { src: product.photo_url || genericPhoto(product.name, product.merchant.category_name, product.merchant.merchant_type), alt: '', loading: 'lazy' })),
+            h('div', null, h('strong', null, product.name), h('small', null, product.merchant.name + ' · ' + (product.merchant.merchant_type === 'FOOD' ? 'Ed Food' : 'Ed Shop'))),
+            h('span', { class: 'ce-money' }, rupiah(product.price)))))) : null));
+      }, (error: unknown) => { if (mine === token) onResults(errorState(error instanceof Error ? error.message : 'Pencarian Gagal.', () => { input.dispatchEvent(new Event('input')); })); });
+    }, 300);
+  });
+  return h('label', { class: 'ce-mp-search ce-mp-search-hero' }, icon('search', { size: 18 }), input);
+}
+
 async function showBeranda(): Promise<void> {
+  const normal = h('div', { class: 'ce-stack' },
+    promoCarousel('ALL'), serviceGrid(),
+    merchantRail('Outlet Paling Laris', 'FOOD', 'sort=rating', () => { void showJelajah('FOOD'); }),
+    merchantRail('Toko Paling Laris', 'SHOP', 'sort=rating', () => { void showJelajah('SHOP'); }),
+    joinSection());
+  const found = h('div', { class: 'ce-stack', hidden: true });
+  const search = searchBox((node) => { found.hidden = !node; normal.hidden = !!node; if (node) mount(found, node); });
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' },
-    hero('Mau Pesan Apa Hari Ini?', { brand: true }),
-    padded(gameBanner(), bannerStrip(), serviceGrid(),
-      merchantRail('Outlet Paling Laris', 'FOOD', 'sort=rating', () => { void showJelajah('FOOD'); }),
-      merchantRail('Toko Paling Laris', 'SHOP', 'sort=rating', () => { void showJelajah('SHOP'); }),
-      joinSection()),
+    hero('Mau Pesan Apa Hari Ini?', { brand: true, extra: search }),
+    padded(found, normal),
     marketplaceBottomNav('beranda')));
   // Warm the lists the bottom tabs open next.
   prefetch(['public/merchant-categories?merchant_type=FOOD', 'public/merchant-categories?merchant_type=SHOP', 'marketplace/merchants?merchant_type=FOOD', 'marketplace/merchants?merchant_type=SHOP']);
@@ -312,13 +354,13 @@ async function showJelajah(type: BrowseType = 'FOOD', category: MerchantCategory
       const { data } = await cachedGet<Merchant[]>(query);
       if (mine !== token) return; // a newer search or filter replaced this one
       if (!data.length) { mount(list, emptyState(term ? 'search' : 'package', term ? 'Tidak Ditemukan' : 'Belum Ada ' + noun, term ? 'Coba Kata Kunci Atau Kategori Lain.' : 'Belum Ada ' + (type === 'FOOD' ? 'Outlet' : 'Toko') + ' Yang Siap Menerima Order Di Sini.')); return; }
-      mount(list, h('div', { class: 'ce-mp-grid' }, data.map(merchantCard)));
+      mount(list, h('div', { class: 'ce-mp-list-wide' }, openFirst(data).map((item) => merchantCard(item, false))));
     } catch (error) { if (mine === token) mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' },
     hero('Jelajah', { accent: 'brand', intro: type === 'FOOD' ? 'Ed Food · Pesan Makanan Dan Minuman' : 'Ed Shop · Belanja Kebutuhan', extra: controls }),
-    padded(categoryHost, h('div', { class: 'ce-mp-filters' }, sortHost), list), marketplaceBottomNav('jelajah')));
+    padded(promoCarousel(type), categoryHost, h('div', { class: 'ce-mp-filters' }, sortHost), list), marketplaceBottomNav('jelajah')));
   drawSort();
   void load();
   try {

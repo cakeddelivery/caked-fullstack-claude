@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, exists, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantBranchHours, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants , merchantProductPhotos, merchantProductSkus, merchantProductVariantGroups, merchantProductVariantOptions } from '../../db/schema.js';
+import { merchantBranches, merchantBranchHours, merchantCategories, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants , merchantProductPhotos, merchantProductSkus, merchantProductVariantGroups, merchantProductVariantOptions } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import { listRegionOptions } from '../pricing/regions.js';
@@ -39,6 +39,34 @@ const shapeProduct = (row: typeof merchantProducts.$inferSelect, groups: ReturnT
  * that assignment is also this codebase's only sign-off that the branch is real and ready to take orders. */
 const branchReady = and(isNull(merchantBranches.deletedAt), eq(merchantBranches.operatingStatus, 'OPEN'), eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt));
 
+type MerchantRow = typeof merchants.$inferSelect;
+
+/** What the Beranda/Food/Shop cards need on top of shapeMerchant (Cak Ed, 9 Des 2026): the first uploaded product photo (the card picture),
+ * the category name (to pick a stock photo while there is none), and whether any open branch is inside its hours right now. Three batched
+ * queries for the whole list, not one per merchant. */
+async function decorateMerchants(db: Database, rows: MerchantRow[]) {
+  if (!rows.length) return [];
+  const ids = rows.map((row) => row.id);
+  const branches = await db.select().from(merchantBranches).where(and(inArray(merchantBranches.merchantId, ids), isNull(merchantBranches.deletedAt), eq(merchantBranches.operatingStatus, 'OPEN')));
+  const overrides = await todaysHoursOverrides(db, branches.map((branch) => branch.id));
+  const photoRows = await db.select({ merchantId: merchantBranches.merchantId, productId: merchantProducts.id, photoId: merchantProductPhotos.id })
+    .from(merchantProductPhotos).innerJoin(merchantProducts, eq(merchantProducts.id, merchantProductPhotos.merchantProductId)).innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
+    .where(and(inArray(merchantBranches.merchantId, ids), eq(merchantProducts.status, 'ACTIVE'), isNull(merchantProducts.deletedAt)))
+    .orderBy(asc(merchantProducts.sortOrder), asc(merchantProducts.createdAt), asc(merchantProductPhotos.sortOrder));
+  const categoryIds = [...new Set(rows.map((row) => row.categoryId).filter((id): id is string => !!id))];
+  const categories = categoryIds.length ? await db.select({ id: merchantCategories.id, name: merchantCategories.name }).from(merchantCategories).where(inArray(merchantCategories.id, categoryIds)) : [];
+  const photoOf = new Map<string, string>();
+  for (const row of photoRows) if (!photoOf.has(row.merchantId)) photoOf.set(row.merchantId, '/api/v1/public/merchant-products/' + row.productId + '/photos/' + row.photoId);
+  return rows.map((row) => {
+    const own = branches.filter((branch) => branch.merchantId === row.id).map((branch) => shapeBranch(branch, overrides.get(branch.id)));
+    const opening = own.filter((branch) => !branch.is_open_now && branch.opens_at).map((branch) => branch.opens_at!).sort()[0] ?? null;
+    return { ...shapeMerchant(row), featured_photo_url: photoOf.get(row.id) ?? null, category_name: categories.find((category) => category.id === row.categoryId)?.name ?? null,
+      is_open_now: own.some((branch) => branch.is_open_now), opens_at: opening };
+  });
+}
+/** Closed merchants go to the bottom of every list; the order of the rest is kept. */
+const openFirst = <T extends { is_open_now: boolean }>(list: T[]): T[] => [...list.filter((item) => item.is_open_now), ...list.filter((item) => !item.is_open_now)];
+
 export function createMarketplaceService(db: Database) {
   return {
     async listMerchants(query: { merchant_type?: 'FOOD' | 'SHOP' | undefined; area_id?: string | undefined; category_id?: string | undefined; q?: string | undefined; sort?: 'rating' | 'newest' | undefined; limit?: number | undefined }) {
@@ -51,7 +79,23 @@ export function createMarketplaceService(db: Database) {
       const rows = await db.select().from(merchants)
         .where(and(eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt), exists(openBranch), query.merchant_type ? eq(merchants.merchantType, query.merchant_type) : undefined, query.area_id ? eq(merchants.areaId, query.area_id) : undefined, query.category_id ? eq(merchants.categoryId, query.category_id) : undefined, term ? ilike(merchants.name, term) : undefined))
         .orderBy(...order).limit(query.limit ?? 100);
-      return rows.map(shapeMerchant);
+      return openFirst(await decorateMerchants(db, rows));
+    },
+
+    /** Search (Beranda, 9 Des 2026): outlets/stores by name AND the products they sell, Food and Shop together. Only open-for-orders branches count, like the lists. */
+    async search(term: string) {
+      const merchantsFound = await this.listMerchants({ q: term, limit: 12 });
+      const pattern = '%' + term.replace(/[%_\\]/g, '\\$&') + '%';
+      const products = await db.select({ product: merchantProducts, merchant: merchants }).from(merchantProducts)
+        .innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId)).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId))
+        .where(and(ilike(merchantProducts.name, pattern), eq(merchantProducts.status, 'ACTIVE'), isNull(merchantProducts.deletedAt), branchReady)).orderBy(asc(merchantProducts.name)).limit(40);
+      const decorated = await decorateMerchants(db, [...new Map(products.map((row) => [row.merchant.id, row.merchant])).values()]);
+      const photos = products.length ? await db.select({ id: merchantProductPhotos.id, productId: merchantProductPhotos.merchantProductId }).from(merchantProductPhotos).where(inArray(merchantProductPhotos.merchantProductId, products.map((row) => row.product.id))).orderBy(asc(merchantProductPhotos.sortOrder)) : [];
+      const hits = products.map((row) => {
+        const photo = photos.find((item) => item.productId === row.product.id);
+        return { id: row.product.id, name: row.product.name, price: row.product.price, photo_url: photo ? '/api/v1/public/merchant-products/' + row.product.id + '/photos/' + photo.id : null, merchant: decorated.find((item) => item.id === row.merchant.id)! };
+      });
+      return { merchants: merchantsFound, products: [...hits.filter((hit) => hit.merchant.is_open_now), ...hits.filter((hit) => !hit.merchant.is_open_now)].slice(0, 20) };
     },
 
     /** One store by its address name (the slug in a store QR code: /toko/<slug>). Only an active, undeleted merchant is shown. */

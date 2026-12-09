@@ -2690,3 +2690,36 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-quick-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .ce-quick-chip { min-height: 34px; padding: 0 12px; border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .ce-quick-chip[aria-pressed="true"] { border-color: var(--brand-primary); background: var(--brand-primary); color: var(--brand-on-primary); }
+
+/* Beranda redesign (Cak Ed, 9 Des 2026): banner berjalan di bawah header, kartu outlet memanjang ke samping, pencarian di header. */
+.ce-mp-hero.is-brand { padding-bottom: var(--space-5); }
+.ce-mp-hero.is-brand + .ce-mp-body { margin-top: 0; }
+.ce-mp-search-hero { margin-top: var(--space-4); height: 46px; box-shadow: 0 4px 14px rgb(38 20 70 / 22%); }
+.ce-promo { display: grid; gap: var(--space-2); }
+.ce-promo-strip { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; border-radius: 18px; }
+.ce-promo-strip::-webkit-scrollbar { display: none; }
+.ce-promo-slide { flex: 0 0 100%; scroll-snap-align: start; box-sizing: border-box; height: 196px; border-radius: 18px; overflow: hidden; cursor: pointer; }
+.ce-promo-slide:not(.ce-game-banner) { padding: 0; border: 0; }
+.ce-promo-slide:not(.ce-game-banner) { background: var(--surface-section); }
+.ce-promo-slide img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ce-promo-strip > .ce-game-banner { min-height: 0; }
+.ce-mp-pcard-media { aspect-ratio: 2 / 1; }
+.ce-mp-rail > .ce-mp-pcard { flex: 0 0 186px; }
+.ce-mp-list-wide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ce-mp-results .ce-mp-list-wide { grid-template-columns: 1fr; }
+.ce-mp-results .ce-mp-list-wide > .ce-mp-pcard { grid-template-columns: 38% minmax(0, 1fr); }
+.ce-mp-results .ce-mp-list-wide > .ce-mp-pcard .ce-mp-pcard-media { aspect-ratio: auto; min-height: 72px; }
+
+.ce-mp-type { color: #8f1220; background: #fde0e2; }
+.ce-mp-type::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #d62d3a; }
+.ce-mp-type.is-shop { color: #a34600; background: #ffe5cc; }
+.ce-mp-type.is-shop::before { background: #f07a12; }
+.ce-mp-pcard.is-closed .ce-mp-pcard-media img { filter: grayscale(1) brightness(.8); }
+.ce-mp-pcard.is-closed .ce-mp-pcard-meta strong { color: var(--text-secondary); }
+.ce-mp-closed-tag { position: absolute; z-index: 1; left: 8px; bottom: 8px; padding: 3px 10px; color: #fff; border-radius: var(--radius-pill); background: rgb(30 26 43 / 82%); font-size: var(--text-caption); font-weight: 700; }
+.ce-mp-hit-photo { flex: none; width: 64px; height: 48px; border-radius: 10px; overflow: hidden; background: var(--surface-section); }
+.ce-mp-hit-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ce-mp-hit { display: flex; align-items: center; gap: var(--space-3); }
+.ce-mp-hit > div { flex: 1; min-width: 0; }
+.ce-mp-type, .ce-mp-closed-tag { white-space: nowrap; }
+.ce-mp-pcard-sub > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap !important; }
