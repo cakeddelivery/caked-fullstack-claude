@@ -22,7 +22,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { countByColumn, decodeCursor, pageOf, withStats, pageOffset } from '../../shared/pagination.js';
 import { hashToken, normalizeWhatsapp, openValue, phoneSearchDigits, sealValue } from '../../shared/security.js';
-import { businessDate, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
+import { businessDate, isClosedDay, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { syncDriverState } from '../drivers/operations.js';
@@ -1340,6 +1340,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return db.transaction(async (tx) => {
         const { entries } = await priceCart(tx, input.stores, input.destination.region_name);
         for (const entry of entries) {
+          if (isClosedDay(entry.branch.closedDays)) throw new AppError(422, 'BRANCH_CLOSED', entry.merchant.name + ' libur hari ini.', { merchant_branch_id: entry.branch.id, closed_today: true });
           const [opensAt, closesAt] = await effectiveHours(tx, entry.branch);
           if (!isWithinHours(opensAt, closesAt)) throw new AppError(422, 'BRANCH_CLOSED', entry.merchant.name + ' sedang di luar jam operasional.', { opens_at: opensAt, closes_at: closesAt, merchant_branch_id: entry.branch.id });
         }
@@ -1406,6 +1407,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const { branch, merchant } = await loadMarketplaceBranch(tx, input.merchant_branch_id);
         // The manual OPEN/CLOSED toggle (checked inside loadMarketplaceBranch) is for holidays/unplanned closures;
         // a scheduled window is independent of it and only blocks the final commit, never browsing or the quote.
+        if (isClosedDay(branch.closedDays)) throw new AppError(422, 'BRANCH_CLOSED', 'Cabang ini libur hari ini.', { closed_today: true });
         const [opensAt, closesAt] = await effectiveHours(tx, branch);
         if (!isWithinHours(opensAt, closesAt)) throw new AppError(422, 'BRANCH_CLOSED', 'Cabang ini sedang di luar jam operasional.', { opens_at: opensAt, closes_at: closesAt });
         const productLines = await priceMerchantItems(tx, branch.id, input.items);

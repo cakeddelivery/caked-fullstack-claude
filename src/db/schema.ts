@@ -1721,11 +1721,14 @@ export const merchantBranches = pgTable('merchant_branches', {
    * between "Operating Hours" and "temporary close". Null on either means no schedule is enforced (always open). */
   opensAt: text('opens_at'),
   closesAt: text('closes_at'),
+  /** Hari libur rutin (Cak Ed, 12 Des 2026): 0=Minggu..6=Sabtu, WIB. Pada hari itu cabang tampil Tutup dan tidak bisa dipesan; kosong = buka tiap hari. */
+  closedDays: integer('closed_days').array().notNull().default(sql`'{}'::integer[]`),
   ...timestamps(),
 }, (t) => [
   index('merchant_branches_merchant_index').on(t.merchantId),
   index('merchant_branches_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
   index('merchant_branches_address_trgm_index').using('gin', t.address.op('gin_trgm_ops')),
+  check('merchant_branches_closed_days_valid', sql`${t.closedDays} <@ array[0,1,2,3,4,5,6]`),
   check('merchant_branches_operating_valid', sql`${t.operatingStatus} in ('OPEN', 'CLOSED')`),
   check('merchant_branches_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
   check('merchant_branches_tariff_valid', sql`${t.tariffType} is null or ${t.tariffType} in ('LAMKOT', 'NO_LAMKOT')`),
