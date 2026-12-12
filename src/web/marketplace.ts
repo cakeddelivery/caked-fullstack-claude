@@ -19,8 +19,8 @@ import { customerPushCard } from './ui/push-card.js';
 import { gacorBadge, gacorInfoButton } from './ui/gacor-badge.js';
 import { openCustomerCatalogDialog } from './ui/store-catalog.js';
 
-type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null; featured_photo_url?: string | null; category_name?: string | null; is_open_now?: boolean; opens_at?: string | null };
-type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
+type Merchant = { closed_today?: boolean; id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null; featured_photo_url?: string | null; category_name?: string | null; is_open_now?: boolean; opens_at?: string | null };
+type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean; closed_today?: boolean };
 type OptionChoice = { id: string; name: string; price_delta: number };
 type OptionGroup = { id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: OptionChoice[] };
 type Product = { id: string; name: string; category: string | null; price: number; description: string | null; option_groups: OptionGroup[]; photo_urls: string[]; variants: Variants | null; from_price: number | null };
@@ -126,6 +126,7 @@ function hero(title: string, options: { accent?: Accent; onBack?: () => void; in
 function padded(...children: Child[]): HTMLElement { return h('div', { class: 'ce-mp-body ce-stack' }, ...children); }
 
 function hoursBadge(branch: Branch): ReturnType<typeof badge> | null {
+  if (branch.closed_today) return badge('Libur Hari Ini', 'neutral', 'more');
   if (!branch.opens_at || !branch.closes_at) return null;
   return branch.is_open_now ? badge('Buka · ' + branch.opens_at + '–' + branch.closes_at, 'success', 'check') : badge('Tutup · Buka ' + branch.opens_at, 'neutral', 'more');
 }
@@ -233,7 +234,7 @@ function merchantCard(merchant: Merchant, showType = true): HTMLElement {
   const closed = merchant.is_open_now === false; // Cak Ed, 9 Des 2026: a closed outlet stays visible, greyed, with a "Tutup" label.
   return h('article', { class: 'ce-mp-pcard ce-tappable-row' + (closed ? ' is-closed' : ''), role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); }, onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void showMerchant(merchant); } } },
     h('div', { class: 'ce-mp-pcard-media', 'data-accent': accentOf(type) }, photo ? h('img', { src: photo, alt: '', loading: 'lazy' }) : icon(type === 'FOOD' ? 'l-utensils' : 'l-store', { size: 34 }),
-      closed ? h('span', { class: 'ce-mp-closed-tag' }, 'Tutup' + (merchant.opens_at ? ' · Buka ' + merchant.opens_at.replace(':', '.') : '')) : null),
+      closed ? h('span', { class: 'ce-mp-closed-tag' }, merchant.closed_today ? 'Libur Hari Ini' : 'Tutup' + (merchant.opens_at ? ' · Buka ' + merchant.opens_at.replace(':', '.') : '')) : null),
     h('div', { class: 'ce-mp-pcard-meta' }, h('strong', null, merchant.name),
       h('div', { class: 'ce-mp-pcard-sub' }, showType ? h('span', { class: 'ce-mp-type' + (type === 'SHOP' ? ' is-shop' : '') }, type === 'FOOD' ? 'Ed Food' : 'Ed Shop') : null,
         rated ? h('span', { class: 'ce-mp-rate' }, icon('star', { size: 13, filled: true }), merchant.rating_summary.average.toFixed(1).replace('.', ',')) : h('small', null, 'Belum Ada Ulasan'))));
@@ -409,7 +410,7 @@ async function loadProducts(merchant: Merchant, branch: Branch, body: HTMLElemen
   mount(body, skeleton(4));
   try {
     const { data } = await cachedGet<{ merchant: Merchant; products: Product[] }>('marketplace/branches/' + branch.id + '/products', 20_000);
-    const open = branch.is_open_now || !branch.opens_at || !branch.closes_at; // no hours set = always open
+    const open = !branch.closed_today && (branch.is_open_now || !branch.opens_at || !branch.closes_at); // no hours set = always open
     let term = '';
     let activeCategory: string | null = null;
     const categories = groupProducts(data.products, '').map((group) => group.category);
@@ -433,7 +434,7 @@ async function loadProducts(merchant: Merchant, branch: Branch, body: HTMLElemen
       storeHeader(data.merchant, branch),
       padded(
         h('div', { class: 'ce-mp2-info' }, h('span', { class: 'ce-mp2-addr' }, icon('pin', { size: 15 }), h('span', null, branch.address)), hoursBadge(branch)),
-        open ? null : h('div', { class: 'ce-inline-notice ce-mp2-closed', role: 'status' }, 'Toko Sedang Tutup' + (branch.opens_at ? ' · Buka Pukul ' + branch.opens_at : '') + '. Produk Bisa Dilihat, Tapi Belum Bisa Dipesan.'),
+        open ? null : h('div', { class: 'ce-inline-notice ce-mp2-closed', role: 'status' }, (branch.closed_today ? 'Toko Libur Hari Ini' : 'Toko Sedang Tutup' + (branch.opens_at ? ' · Buka Pukul ' + branch.opens_at : '')) + '. Produk Bisa Dilihat, Tapi Belum Bisa Dipesan.'),
         h('div', { class: 'ce-mp2-tools' },
           h('label', { class: 'ce-mp-search ce-mp2-search' }, icon('search', { size: 18 }), searchInput),
           button('Katalog', { size: 'sm', icon: 'download', onClick: () => openCustomerCatalogDialog(data.merchant, branch) })),
