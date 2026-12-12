@@ -42,9 +42,9 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
 
   it('seeds the service catalogue, charge rules and a 15 percent commission per service', async () => {
     const services = await resources.db.select().from(serviceTypes);
-    expect(services.map((row) => row.code)).toEqual(expect.arrayContaining(['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR']));
+    expect(services.map((row) => row.code)).toEqual(expect.arrayContaining(['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR', 'ED_RANDOM']));
     const charges = await resources.db.select().from(additionalCharges);
-    expect(charges.map((row) => row.code).sort()).toEqual(['EXTRA_STOP', 'NIGHT', 'ORDER', 'OUT_OF_OPERATION', 'RAIN', 'ROUND_TRIP', 'WAITING']);
+    expect(charges.map((row) => row.code).sort()).toEqual(['EXTRA_STOP', 'NIGHT', 'ORDER', 'OUT_OF_OPERATION', 'RAIN', 'ROUND_TRIP', 'SPECIAL_FEE', 'WAITING']);
     const rules = await resources.db.select().from(commissionRules).where(eq(commissionRules.status, 'ACTIVE'));
     expect(rules.length).toBeGreaterThanOrEqual(5);
     expect(new Set(rules.map((rule) => Number(rule.percent)))).toContain(15);
