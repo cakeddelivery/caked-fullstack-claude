@@ -12,6 +12,8 @@ export const SERVICE_DEFAULTS = [
   { code: 'ED_SEND', name: 'Ed Send', family: 'DELIVERY', sameDirectionSurcharge: 4000, sortOrder: 3 },
   { code: 'ED_SHOP', name: 'Ed Shop', family: 'MARKETPLACE', sameDirectionSurcharge: 4000, sortOrder: 4 },
   { code: 'ED_CAR', name: 'Ed Car', family: 'RIDE', sameDirectionSurcharge: 0, sortOrder: 5 },
+  // Ed-Random (Cak Ed, 9 Des 2026): bantuan harian, ongkir dari wilayah lokasi bantuan, pengali 1x, minimum Rp7.000.
+  { code: 'ED_RANDOM', name: 'Ed-Random', family: 'TASK', sameDirectionSurcharge: 0, sortOrder: 6, minimumFare: 7000 },
 ] as const;
 
 /**
@@ -26,6 +28,8 @@ export const CHARGE_DEFAULTS = [
   { code: 'RAIN', name: 'Charge hujan', calculation: 'RATIO', ratioPercent: '30', minimumAmount: 3000, fixedAmount: null, thresholdAmount: null },
   { code: 'OUT_OF_OPERATION', name: 'Luar jam operasional', calculation: 'RATIO', ratioPercent: '30', minimumAmount: 5000, fixedAmount: null, thresholdAmount: null },
   { code: 'ROUND_TRIP', name: 'Pulang-pergi (PP)', calculation: 'RATIO', ratioPercent: '50', minimumAmount: 4000, fixedAmount: null, thresholdAmount: null },
+  // Fee Khusus Ed-Random (Cak Ed, 9 Des 2026): tetap Rp10.000, Admin bisa mengganti di Master Data.
+  { code: 'SPECIAL_FEE', name: 'Fee Khusus (Ed-Random)', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 10000, thresholdAmount: null },
 ] as const;
 
 export const DEFAULT_COMMISSION_PERCENT = '15';
@@ -69,7 +73,7 @@ const ITEM_SIZE_DEFAULTS = (['DIMENSION', 'WEIGHT'] as const).flatMap((kind) => 
 
 export async function ensureMasterDefaults(store: Store): Promise<void> {
   for (const item of SERVICE_DEFAULTS) {
-    await store.insert(serviceTypes).values({ code: item.code, name: item.name, serviceFamily: item.family, sameDirectionSurcharge: item.sameDirectionSurcharge, sortOrder: item.sortOrder }).onConflictDoNothing({ target: serviceTypes.code });
+    await store.insert(serviceTypes).values({ code: item.code, name: item.name, serviceFamily: item.family, sameDirectionSurcharge: item.sameDirectionSurcharge, sortOrder: item.sortOrder, ...('minimumFare' in item ? { minimumFare: item.minimumFare } : {}) }).onConflictDoNothing({ target: serviceTypes.code });
   }
   for (const item of CHARGE_DEFAULTS) await store.insert(additionalCharges).values(item).onConflictDoNothing({ target: additionalCharges.code });
   for (const item of UNIT_DEFAULTS) {

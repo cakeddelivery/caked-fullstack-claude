@@ -255,7 +255,7 @@ export const marketplaceCartOrderSchema = z.object({
   if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
 });
 export type MarketplaceCartOrderRequest = z.infer<typeof marketplaceCartOrderSchema>;
-export const CUSTOMER_SERVICE_CODES = ['ED_BIKE', 'ED_SEND', 'ED_CAR'] as const;
+export const CUSTOMER_SERVICE_CODES = ['ED_BIKE', 'ED_SEND', 'ED_CAR', 'ED_RANDOM'] as const;
 const mapPoint = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
 /** pickup_region_name and the two points are optional: with both points the fare follows the road route (ongkir rute marketplace, Cak Ed 8 Des 2026). */
 export const serviceQuoteSchema = z.object({ service_code: z.enum(CUSTOMER_SERVICE_CODES), destination_region: text(120, 2), pickup_region_name: text(120, 2).optional(), pickup_point: mapPoint.optional(), destination_point: mapPoint.optional() }).strict();
@@ -275,6 +275,10 @@ export const serviceOrderSchema = z.object({
   if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
   if (value.service_code === 'ED_SEND') {
     // Recipient and package detail are optional: WhatsApp drafts may only contain sender/customer and route.
+  } else if (value.service_code === 'ED_RANDOM') {
+    // Ed-Random (Cak Ed, 9 Des 2026): item_description carries "Butuh Bantuan Apa?", required; the help is at one place, so no recipient.
+    if (!value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Butuh bantuan apa wajib diisi.' });
+    if (value.recipient) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Data penerima hanya untuk Ed Send.' });
   } else {
     if (value.recipient) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Data penerima hanya untuk Ed Send.' });
     if (value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang hanya untuk Ed Send.' });
@@ -283,7 +287,7 @@ export const serviceOrderSchema = z.object({
     if (!value.passenger_count) context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Jumlah penumpang wajib untuk Ed Car.' });
   } else if (value.passenger_count) context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Jumlah penumpang hanya untuk Ed Car.' });
   if (value.scheduled_pickup_at) {
-    if (value.service_code !== 'ED_CAR') context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal jemput hanya untuk Ed Car.' });
+    if (value.service_code !== 'ED_CAR' && value.service_code !== 'ED_RANDOM') context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal hanya untuk Ed Car dan Ed-Random.' });
     else {
       const at = new Date(value.scheduled_pickup_at).getTime();
       if (at <= Date.now()) context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal jemput harus di masa depan.' });

@@ -6,7 +6,7 @@ import { dateTime } from '../ui/format.js';
 import { effectiveNext, refToken } from '../ui/offline-logic.js';
 import { discard, enqueue, forOrder, list, orderIdForRef, StorageUnavailableError, subscribe } from '../ui/offline-queue.js';
 import { readPosition } from './attendance-dialog.js';
-import { type Family, PAYMENT_LABEL, RIDE_STEPS, STEPS, nextActionLabel } from './order-meta.js';
+import { type Family, PAYMENT_LABEL, nextActionLabel, stepsOfFamily } from './order-meta.js';
 
 /** Path id of an order that exists only on this phone so far (created offline, not yet sent). */
 export const LOCAL_ORDER_PREFIX = 'lokal-';
@@ -43,7 +43,7 @@ export function renderQueuedOrder(host: HTMLElement, ref: string, navigate: (pat
       return;
     }
     const payload = item.body as Payload;
-    const steps: readonly string[] = family === 'RIDE' ? RIDE_STEPS : STEPS;
+    const steps: readonly string[] = stepsOfFamily(family);
     const queued = waiting();
     const last = queued.length ? (queued[queued.length - 1]!.body as { progress_type: string }).progress_type : 'ASSIGNED';
     // With several pickup places the steps repeat per place, so their order cannot be worked out here: those wait until the order is sent.
@@ -54,7 +54,7 @@ export function renderQueuedOrder(host: HTMLElement, ref: string, navigate: (pat
     const nextControl = next === null ? null
       : needsServer ? h('small', { class: 'ce-hint' }, 'Langkah Ambil Pesanan Mengisi Nota Dan Pembelian Sehingga Perlu Sinyal. Setelah Order Terkirim, Lanjutkan Dari Detail Order.')
       : button(nextActionLabel(next, family, serviceCode()), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
-        if (next === 'COMPLETED' || (next === 'PICKED_UP' && family !== 'RIDE')) openStep(next); else void withBusy(target, () => queueStep(next));
+        if (next === 'COMPLETED' || (next === 'PICKED_UP' && family !== 'RIDE' && family !== 'TASK')) openStep(next); else void withBusy(target, () => queueStep(next));
       } });
     mount(host, h('div', { class: 'ce-stack' },
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(item.status === 'conflict' ? 'Perlu Ditinjau' : 'Menunggu Sinkron', item.status === 'conflict' ? 'danger' : 'info', item.status === 'conflict' ? 'alert' : 'progress')),
