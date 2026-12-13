@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { normalizeWhatsapp } from '../shared/security.js';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -25,6 +26,9 @@ const envSchema = z.object({
   FONNTE_TOKEN: z.string().min(8).optional(),
   OTP_PROVIDER_URL: z.string().url().optional(),
   OTP_PROVIDER_TOKEN: z.string().min(1).optional(),
+  /** Staging only: fixed 6-digit code for the numbers in OTP_TEST_NUMBERS, so test accounts can log in without WhatsApp. Never set in production. */
+  OTP_TEST_CODE: z.string().regex(/^\d{6}$/).optional(),
+  OTP_TEST_NUMBERS: z.string().optional(),
   STORAGE_DIR: z.string().min(1).optional(),
   COMPANY_SITE_DIR: z.string().min(1).optional(),
   R2_ENDPOINT: z.string().url().optional(),
@@ -110,6 +114,8 @@ export interface Config {
   fonnteToken?: string;
   otpProviderUrl?: string;
   otpProviderToken?: string;
+  otpTestCode?: string;
+  otpTestNumbers?: string[];
   /** Private file directory for the local storage adapter; production uses object storage instead. */
   storageDir?: string;
   /** Folder the static company site reads its hero config from; unset in development, where saving only updates the database. */
@@ -158,6 +164,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid or missing environment variables: ${fields.join(', ')}`);
   }
   const value = parsed.data;
+  if ((value.OTP_TEST_CODE || value.OTP_TEST_NUMBERS) && value.NODE_ENV === 'production' && !new URL(value.ALLOWED_ORIGIN).hostname.startsWith('staging')) {
+    throw new Error('OTP_TEST_CODE and OTP_TEST_NUMBERS are only allowed on a staging host (ALLOWED_ORIGIN must start with staging)');
+  }
   if (value.OTP_PROVIDER === 'fonnte' && !value.FONNTE_TOKEN) throw new Error('FONNTE_TOKEN is required when OTP_PROVIDER=fonnte');
   if (value.OTP_PROVIDER === 'generic' && Boolean(value.OTP_PROVIDER_URL) !== Boolean(value.OTP_PROVIDER_TOKEN)) {
     throw new Error('OTP_PROVIDER_URL and OTP_PROVIDER_TOKEN must be set together');
@@ -194,6 +203,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.FONNTE_TOKEN ? { fonnteToken: value.FONNTE_TOKEN } : {}),
     ...(value.OTP_PROVIDER_URL ? { otpProviderUrl: value.OTP_PROVIDER_URL } : {}),
     ...(value.OTP_PROVIDER_TOKEN ? { otpProviderToken: value.OTP_PROVIDER_TOKEN } : {}),
+    ...(value.OTP_TEST_CODE ? { otpTestCode: value.OTP_TEST_CODE } : {}),
+    otpTestNumbers: (value.OTP_TEST_NUMBERS ?? '').split(',').map((item) => item.trim()).filter(Boolean).map((item) => normalizeWhatsapp(item)),
     ...(value.STORAGE_DIR ? { storageDir: value.STORAGE_DIR } : {}),
     ...(value.COMPANY_SITE_DIR ? { companySiteDir: value.COMPANY_SITE_DIR } : {}),
     ...(value.R2_ENDPOINT && value.R2_BUCKET && value.R2_ACCESS_KEY_ID && value.R2_SECRET_ACCESS_KEY ? { objectStorage: { endpoint: value.R2_ENDPOINT, bucket: value.R2_BUCKET, accessKeyId: value.R2_ACCESS_KEY_ID, secretAccessKey: value.R2_SECRET_ACCESS_KEY } } : {}),
