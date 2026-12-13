@@ -15,7 +15,9 @@ import { RATING_REASON_MAX_SCORE, refreshDriverQuality } from '../ratings/qualit
 
 /** Photo id the driver attached when the order reached PICKED_UP, or null when there is none. */
 async function pickupEvidenceId(db: Database, orderId: string): Promise<string | null> {
-  const [event] = await db.select({ metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.toStatus, 'PICKED_UP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+  // Ed-Random: the photo that matters to the customer is the result photo taken at Selesai (Cak Ed, 13 Des 2026), not a pickup nota.
+  const [kind] = await db.select({ code: serviceTypes.code }).from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).where(eq(orders.id, orderId));
+  const [event] = await db.select({ metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.toStatus, kind?.code === 'ED_RANDOM' ? 'COMPLETED' : 'PICKED_UP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
   return (event?.metadata as { evidence_file_id?: string | null } | null)?.evidence_file_id ?? null;
 }
 
@@ -147,13 +149,13 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       const check = checks[0];
       // Lihat Nota: the photo the driver took at pickup, linked to the Pesanan Diambil step.
       const notaFileId = await pickupEvidenceId(db, order.id);
-      const [service] = await db.select({ name: serviceTypes.name }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
+      const [service] = await db.select({ name: serviceTypes.name, code: serviceTypes.code }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
       // Boncengan: the second driver is named on the invoice (name and plate only, never a phone number).
       const [partner] = order.boncenganDriverId ? await db.select({ name: users.displayName, plate: driverVehicles.plateNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).leftJoin(driverVehicles, eq(driverVehicles.driverId, drivers.id)).where(eq(drivers.id, order.boncenganDriverId)).limit(1) : [];
       const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
       const destination = order.destinationSnapshot as { address: string; region_name: string | null; additional?: { address: string; region_name: string | null; recipient_name?: string | null; quantity?: number }[] };
       return {
-        service_name: service?.name ?? null,
+        service_name: service?.name ?? null, service_code: service?.code ?? null,
         boncengan_driver: partner ? { name: partner.name, plate_number: partner.plate ?? null } : null,
         order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, customer_name: order.customerNameSnapshot,
         delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null,

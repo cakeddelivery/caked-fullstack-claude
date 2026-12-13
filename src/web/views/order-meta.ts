@@ -18,6 +18,10 @@ export const STEPS = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_U
 export const RIDE_STEPS = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'GOING_TO_CUSTOMER', 'COMPLETED'] as const;
 /** Ed-Random (Cak Ed, 9 Des 2026): the help is done at one place, so Mulai Mengerjakan (PICKED_UP) replaces the trip to a customer. */
 export const TASK_STEPS = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'COMPLETED'] as const;
+/** What the customer reads for an Ed-Random order (Cak Ed, 13 Des 2026): the driver's steps in the customer's words. */
+export const RANDOM_CUSTOMER_LABEL: Record<string, string> = {
+  WAITING_ADMIN: 'Mencari Driver', ASSIGNED: 'Order Diterima', ACCEPTED: 'Order Diterima', GOING_TO_PICKUP: 'Driver Menuju Lokasi', ARRIVED_PICKUP: 'Driver Tiba Di Lokasi', PICKED_UP: 'Sedang Dikerjakan', COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan', FAILED: 'Gagal',
+};
 export const stepsOfFamily = (family?: Family | null): readonly string[] => (family === 'RIDE' ? RIDE_STEPS : family === 'TASK' ? TASK_STEPS : STEPS);
 
 export const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer', QRIS: 'QRIS' };
