@@ -11,6 +11,9 @@ import { dateTime, rupiah } from './ui/format.js';
 import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
 import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
 import { regionLocator } from './ui/region-locator.js';
+import { locationPicker, type LocationPickerField } from './ui/location-picker.js';
+import type { MapConfig } from './ui/live-map.js';
+import { numberStepper } from './ui/number-stepper.js';
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
 import { customerLoginPanel } from './ui/customer-login.js';
@@ -359,7 +362,7 @@ async function showJelajah(type: BrowseType = 'FOOD', category: MerchantCategory
 
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' },
     hero('Jelajah', { accent: 'brand', intro: type === 'FOOD' ? 'Ed Food · Pesan Makanan Dan Minuman' : 'Ed Shop · Belanja Kebutuhan', extra: controls }),
-    padded(promoCarousel(type), categoryHost, h('div', { class: 'ce-mp-filters' }, sortHost), list), marketplaceBottomNav('jelajah')));
+    padded(promoCarousel(type), categoryHost, h('div', { class: 'ce-mp-filters' }, sortHost), list, favoriteOutletCard(type)), marketplaceBottomNav('jelajah')));
   drawSort();
   void load();
   try {
@@ -1084,6 +1087,174 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
     hero(service.label, { accent: accentOf(kind), onBack: () => { void showBeranda(); }, intro: service.intro }),
     padded(form)));
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => { /* suggestion list stays empty; validation still catches a bad region */ });
+}
+
+// ---- Outlet favorit belum ada (Cak Ed, 13 Des 2026) -------------------------------------------------------------
+
+type OutletHit = { id: string; name: string; address: string; region_name: string | null; latitude: number | null; longitude: number | null };
+
+/** The card at the bottom of the Food / Shop list: the favourite outlet or store is not registered, so the customer writes it down and a driver buys it. */
+function favoriteOutletCard(type: BrowseType): HTMLElement {
+  const noun = type === 'FOOD' ? 'Outlet' : 'Toko';
+  return h('section', { class: 'ce-mp-fav' }, h('strong', null, noun + ' Favoritmu Belum Ada?'),
+    h('p', null, 'Tidak masalah. Tulis nama dan alamat ' + noun.toLowerCase() + ', Driver Cak Ed yang membelikan dan mengantarkannya.'),
+    button('Pesan Dari ' + noun + ' Lain', { variant: 'primary', full: true, onClick: () => { void showFavoriteOutlet(type); } }));
+}
+
+/**
+ * Pesan dari outlet atau toko yang belum terdaftar: Layanan sudah terisi, nama outlet dicari dari outlet hasil input driver (alamat dan region ikut
+ * terisi, tidak ada kolom region), alamat atau titik di peta salah satu wajib, dan Pesanan satu baris satu barang (Pesanan, Jumlah/Porsi, Satuan untuk Shop).
+ */
+async function showFavoriteOutlet(type: BrowseType): Promise<void> {
+  const code = type === 'FOOD' ? 'ED_FOOD' : 'ED_SHOP';
+  const noun = type === 'FOOD' ? 'Outlet' : 'Toko';
+  await restoreSession();
+  const needsIdentity = !credentials.token;
+  const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
+  const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
+  const outletName = field({ name: 'outlet_name', label: 'Nama ' + noun, required: true, maxlength: 120, capitalize: true, placeholder: 'Contoh: Warung Bu Tini' });
+  const outletAddress = field({ name: 'outlet_address', label: 'Alamat ' + noun, multiline: true, maxlength: 500, capitalize: true, hint: 'Alamat Atau Pilih Lokasi Di Peta, Salah Satu Wajib Diisi.' });
+  const destAddress = addressSuggestions(field({ name: 'dest_address', label: 'Alamat Pengantaran', required: true, multiline: true, maxlength: 500, capitalize: true }));
+  const region = field({ name: 'region', label: 'Wilayah Tujuan', required: true, maxlength: 120, placeholder: 'Ketik Nama Wilayah…', capitalize: true });
+  let regionOptions: RegionOption[] = [];
+  attachRegionCombobox(region, () => regionOptions);
+  attachRegionSuggestion(destAddress, region, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
+  const notes = field({ name: 'notes', label: 'Catatan (Opsional)', maxlength: 1000, capitalize: true });
+  const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const submit = button('Buat Pesanan', { variant: 'primary', type: 'submit', icon: 'check', full: true });
+  const quoteBox = h('div', { class: 'ce-mp-quote', role: 'status' }, h('small', { class: 'ce-hint' }, 'Pilih Wilayah Tujuan Untuk Melihat Estimasi Ongkir.'));
+
+  // Nama outlet: the outlets the drivers entered, with address and region already known; the customer can still edit the address.
+  let outletId: string | null = null;
+  let outletPoint: { latitude: number; longitude: number } | null = null;
+  const results = h('div', { class: 'ce-fav-results', role: 'listbox', hidden: true });
+  let outletTimer = 0; let outletToken = 0;
+  const forget = (): void => { outletId = null; };
+  outletName.input.addEventListener('input', () => {
+    forget();
+    window.clearTimeout(outletTimer);
+    const typed = outletName.value().trim();
+    if (typed.length < 2) { results.hidden = true; return; }
+    outletTimer = window.setTimeout(() => {
+      const mine = ++outletToken;
+      void get<OutletHit[]>('marketplace/outlet-search?service=' + code + '&q=' + encodeURIComponent(typed), { anonymous: true }).then(({ data }) => {
+        if (mine !== outletToken) return;
+        results.hidden = !data.length;
+        mount(results, data.map((hit) => h('button', { type: 'button', class: 'ce-fav-hit', role: 'option', onClick: () => {
+          outletName.input.value = hit.name; outletId = hit.id; results.hidden = true;
+          if (hit.address) outletAddress.input.value = hit.address;
+          outletPoint = hit.latitude !== null && hit.longitude !== null ? { latitude: hit.latitude, longitude: hit.longitude } : null;
+          if (outletPoint) pickerSet(outletPoint);
+          outletName.setError(null);
+        } }, h('span', null, hit.name), hit.address ? h('small', null, hit.address) : null)));
+      }, () => { results.hidden = true; });
+    }, 250);
+  });
+
+  // Pilih Lokasi: the map under the address; a point replaces the typed address as the proof of where the outlet is.
+  let picked: { latitude: number; longitude: number } | null = null;
+  const mapHost = h('div', { class: 'ce-stack', hidden: true });
+  let picker: LocationPickerField | null = null;
+  function pickerSet(at: { latitude: number; longitude: number }): void { picked = at; if (picker) picker.setPoint(at); else openPicker(at); }
+  function openPicker(initial?: { latitude: number; longitude: number }): void {
+    mapHost.hidden = false;
+    if (picker) { if (initial) picker.setPoint(initial); return; }
+    void get<MapConfig | null>('public/map-config', { anonymous: true }).then(({ data }) => {
+      picker = locationPicker({ label: 'Geser Peta Sampai Pin Tepat Di Lokasi ' + noun, hint: 'Alamat Atau Titik Peta, Salah Satu Wajib.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null, onChange: (next) => { picked = next; } });
+      mount(mapHost, picker.root);
+      if (initial) picker.setPoint(initial);
+    }, () => { mapHost.hidden = true; toast('Peta Tidak Bisa Dimuat. Isi Alamat Saja.', 'info'); });
+  }
+  const mapButton = button('Pilih Lokasi Di Peta', { icon: 'pin', size: 'sm', full: true, onClick: () => { openPicker(); } });
+
+  // Pesanan (opsi B): the name takes the full width, under it one pill with − number + and, for Shop, the satuan.
+  let units: string[] = [type === 'FOOD' ? 'Porsi' : 'Pcs'];
+  type Line = { root: HTMLElement; name: HTMLInputElement; qty: HTMLInputElement; unit: HTMLSelectElement | null };
+  const lines: Line[] = [];
+  const lineHost = h('div', { class: 'ce-fav-lines' });
+  const addLine = (focus = false): Line => {
+    const nameInput = h('input', { type: 'text', class: 'ce-fav-name', name: 'line_name', maxlength: 120, placeholder: type === 'FOOD' ? 'Contoh: Nasi Pecel Telur' : 'Contoh: Beras 5 Kg', autocomplete: 'off', autocapitalize: 'words', 'aria-label': 'Pesanan' }) as HTMLInputElement;
+    const qty = h('input', { type: 'number', class: 'ce-fav-qty', name: 'line_qty', min: '0', max: '10000', value: '0', inputmode: 'numeric', 'aria-label': type === 'FOOD' ? 'Porsi' : 'Jumlah' }) as HTMLInputElement;
+    const unit = type === 'SHOP' ? h('select', { class: 'ce-fav-unit', 'aria-label': 'Satuan' }, ...units.map((item) => h('option', { value: item }, item))) as HTMLSelectElement : null;
+    const line: Line = { root: h('div', { class: 'ce-fav-line' }), name: nameInput, qty, unit };
+    const remove = h('button', { type: 'button', class: 'ce-fav-x', 'aria-label': 'Hapus Baris', onClick: () => {
+      if (lines.length <= 1) { nameInput.value = ''; qty.value = '0'; return; }
+      lines.splice(lines.indexOf(line), 1); line.root.remove();
+    } }, icon('x', { size: 14 }));
+    mount(line.root, h('div', { class: 'ce-fav-top' }, nameInput, remove), h('div', { class: 'ce-fav-qtyrow' }, numberStepper(qty), unit));
+    // 3 letters in Pesanan fill the Porsi/Jumlah with 1; Enter adds the next line.
+    nameInput.addEventListener('input', () => { if (nameInput.value.trim().length >= 3 && (Number(qty.value) || 0) === 0) { qty.value = '1'; qty.dispatchEvent(new Event('input', { bubbles: true })); } });
+    nameInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); addLine(true); } });
+    lines.push(line); lineHost.append(line.root);
+    if (focus) nameInput.focus();
+    return line;
+  };
+  addLine();
+  const itemsError = h('small', { class: 'ce-field-error' });
+  void get<string[]>('marketplace/order-units?service=' + code, { anonymous: true }).then(({ data }) => {
+    if (!data.length) return;
+    units = data;
+    for (const line of lines) if (line.unit) { const chosen = line.unit.value; mount(line.unit, units.map((item) => h('option', { value: item }, item))); line.unit.value = units.includes(chosen) ? chosen : units[0]!; }
+  }, () => { /* the default satuan stays */ });
+
+  async function refreshQuote(): Promise<void> {
+    if (!region.value()) return;
+    try {
+      const from = picked ?? outletPoint; const to = regionLocator(region).point();
+      const { data } = await post<{ delivery_fee: number; additional_charge: number; total_amount: number }>('marketplace/service-quote', {
+        service_code: code, destination_region: region.value(),
+        ...(from && to ? { pickup_point: { latitude: Number(from.latitude.toFixed(6)), longitude: Number(from.longitude.toFixed(6)) }, destination_point: { latitude: Number(to.latitude.toFixed(6)), longitude: Number(to.longitude.toFixed(6)) } } : {}),
+      }, { anonymous: true });
+      mount(quoteBox, keyValues([['Ongkos', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [['Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ['Total Ongkir', rupiah(data.total_amount)]]), h('small', { class: 'ce-hint' }, 'Belum Termasuk Harga ' + (type === 'FOOD' ? 'Makanan' : 'Barang') + ', Dibayar Ke Driver Saat Pesanan Tiba.'));
+    } catch (error) { mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
+  }
+  region.input.addEventListener('change', () => { void refreshQuote(); });
+  region.input.addEventListener('pointchange', () => { void refreshQuote(); });
+
+  const section = (title: string, ...children: Child[]) => h('section', { class: 'ce-mp-card' }, h('h2', null, title), ...children);
+  const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
+    summary, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null,
+    section('Beli Di', h('div', { class: 'ce-field' }, h('label', null, 'Layanan'), h('span', { class: 'ce-fav-lock', 'data-accent': accentOf(type) }, icon(type === 'FOOD' ? 'l-utensils' : 'l-shopping-bag', { size: 16 }), type === 'FOOD' ? 'Ed Food' : 'Ed Shop')),
+      h('div', { class: 'ce-stack ce-fav-outlet' }, outletName.root, results), outletAddress.root, mapButton, mapHost),
+    section('Pesanan', h('div', { class: 'ce-fav-head' }, h('span', null, 'Pesanan'), h('span', null, type === 'FOOD' ? 'Porsi' : 'Jumlah · Satuan')), lineHost, itemsError,
+      button('Tambah Baris', { icon: 'plus', full: true, onClick: () => { addLine(true); } })),
+    section('Diantar Ke', addressPicker({ label: 'Antar Ke Alamat Mana?', address: destAddress, region })),
+    notes.root, section('Estimasi', quoteBox), submit);
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    summary.hidden = true; itemsError.textContent = '';
+    for (const part of [outletName, outletAddress, destAddress, region, ...(needsIdentity ? [name, phone] : [])]) part.setError(null);
+    const problems: Field[] = [];
+    if (needsIdentity) for (const part of [name, phone]) if (part.value() === '') problems.push(part);
+    if (outletName.value().trim().length < 2) problems.push(outletName);
+    if (outletAddress.value().trim().length < 5 && !picked) { outletAddress.setError('Isi Alamat Atau Pilih Lokasi Di Peta.'); problems.push(outletAddress); }
+    for (const part of [destAddress, region]) if (part.value() === '') problems.push(part);
+    const items = lines.filter((line) => line.name.value.trim().length >= 2).map((line) => ({ name: line.name.value.trim(), quantity: Math.max(1, Math.round(Number(line.qty.value) || 0)), ...(line.unit ? { unit: line.unit.value } : {}) }));
+    if (!items.length) itemsError.textContent = 'Isi Minimal Satu Pesanan.';
+    for (const part of problems) if (!(part === outletAddress)) part.setError('Wajib Diisi.');
+    if (problems.length || !items.length) { summary.hidden = false; summary.textContent = 'Lengkapi Isian Yang Wajib.'; (problems[0]?.input ?? lines[0]!.name).focus(); return; }
+    const at = picked ?? (outletAddress.value().trim().length < 5 ? outletPoint : null);
+    void withBusy(submit, async () => {
+      if (needsIdentity) await ensureCustomerSession(name, phone);
+      const to = regionLocator(region).point();
+      const { data } = await post<{ order_code: string; total_amount: number; delivery_fee: number; portal_url: string; scheduled_pickup_at: string | null }>('customer/service-orders', {
+        service_code: code,
+        outlet: { name: outletName.value().trim(), ...(outletId ? { id: outletId } : {}) },
+        items,
+        pickup: { ...(outletAddress.value().trim().length >= 5 ? { address: outletAddress.value().trim() } : {}), ...(at ? { latitude: Number(at.latitude.toFixed(6)), longitude: Number(at.longitude.toFixed(6)) } : {}) },
+        destination: { address: destAddress.value(), region_name: region.value(), ...(to ? { latitude: Number(to.latitude.toFixed(6)), longitude: Number(to.longitude.toFixed(6)) } : {}) },
+        ...(notes.value() ? { notes: notes.value() } : {}),
+        payment_method: 'CASH_COD',
+      }, { idempotent: true });
+      showSuccess({ ...data, promo_discount: 0 }, data.scheduled_pickup_at);
+    }, (error) => { toast(error.message, 'error'); });
+  });
+
+  mountPage(h('div', { class: 'ce-marketplace ce-mp' },
+    hero('Pesan Dari ' + noun + ' Lain', { accent: accentOf(type), onBack: () => { void showJelajah(type); }, intro: (type === 'FOOD' ? 'Ed Food' : 'Ed Shop') + ' · Driver Yang Membelikan' }),
+    padded(form)));
+  void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => { /* validation still catches a bad region */ });
 }
 
 // ---- Success -----------------------------------------------------------------------------

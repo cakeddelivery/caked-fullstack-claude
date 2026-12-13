@@ -2752,3 +2752,27 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-mp .ce-service-row.is-two-rows .ce-service-icon { width: 54px; height: 54px; border-radius: 16px; }
 .ce-mp .ce-service-row.is-two-rows .ce-service-icon svg { width: 42px; height: 42px; }
 .ce-mp .ce-service-row.is-two-rows .ce-service-tile > span:last-child { font-size: var(--text-small); }
+
+/* Outlet favorit belum ada (Cak Ed, 13 Des 2026): kartu di daftar Food/Shop dan form pesan dari outlet atau toko lain. Pesanan opsi B: nama selebar layar + X, kapsul jumlah dan satuan di bawahnya. */
+.ce-mp-fav { display: grid; gap: var(--space-2); padding: var(--space-4); border: 1.5px dashed var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
+.ce-mp-fav strong { font-size: var(--text-body); }
+.ce-mp-fav p { margin: 0; color: var(--text-secondary); font-size: var(--text-small); }
+.ce-fav-lock { display: inline-flex; align-items: center; gap: 6px; width: fit-content; padding: 6px 12px; color: var(--brand-primary); border-radius: var(--radius-pill); background: var(--brand-primary-soft); font-size: var(--text-small); font-weight: 700; }
+.ce-fav-lock[data-accent='shop'] { color: var(--ink-orange); background: var(--tint-orange); }
+.ce-fav-outlet { position: relative; gap: 0; }
+.ce-fav-results { display: grid; margin-top: 4px; overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); box-shadow: var(--shadow-overlay); }
+.ce-fav-results[hidden] { display: none; }
+.ce-fav-hit { display: grid; gap: 2px; padding: 9px 12px; text-align: left; color: var(--text-primary); border: 0; border-bottom: 1px solid var(--border-default); background: transparent; font: inherit; }
+.ce-fav-hit:last-child { border-bottom: 0; }
+.ce-fav-hit small { color: var(--text-secondary); font-size: var(--text-caption); }
+.ce-fav-head { display: flex; justify-content: space-between; color: var(--text-secondary); font-size: var(--text-caption); font-weight: 700; }
+.ce-fav-lines { display: grid; }
+.ce-fav-line { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--border-default); }
+.ce-fav-top { display: grid; grid-template-columns: 1fr 26px; gap: 8px; align-items: center; }
+.ce-fav-name { width: 100%; min-width: 0; min-height: var(--control-height); padding: 0 var(--space-3); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; }
+.ce-fav-name:focus { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--brand-primary-soft); outline: 0; }
+.ce-fav-x { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; color: var(--text-secondary); border: 0; border-radius: 50%; background: var(--surface-section); }
+.ce-fav-qtyrow { display: flex; align-items: center; gap: 8px; }
+.ce-fav-qtyrow .ce-num-pill { width: auto; flex: none; }
+.ce-fav-qtyrow .ce-num-input { width: 44px; }
+.ce-fav-unit { min-height: 44px; padding: 0 var(--space-3); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); font: inherit; }
