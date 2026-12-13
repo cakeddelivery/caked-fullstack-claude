@@ -28,3 +28,11 @@ describe.skipIf(!databaseUrl)('Fixed OTP for staging test numbers', () => {
     expect((await post('otp/request', { whatsapp_number: otherNumber, purpose: 'LOGIN' })).statusCode).toBe(502);
   });
 });
+
+import { loadConfig } from '../src/config/env.js';
+describe('Fixed OTP guard', () => {
+  const base = { TOKEN_SECRET: 'test-only-secret-longer-than-thirty-two-characters', DATABASE_URL: 'postgres://x:y@localhost:5432/z', NODE_ENV: 'production', OTP_TEST_CODE: '123456', OTP_TEST_NUMBERS: '0812345678' };
+  it('refuses to start on a production host with a test code', () => {
+    expect(() => loadConfig({ ...base, ALLOWED_ORIGIN: 'https://app.caked.id' })).toThrow('staging');
+  });
+});

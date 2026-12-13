@@ -164,6 +164,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid or missing environment variables: ${fields.join(', ')}`);
   }
   const value = parsed.data;
+  if ((value.OTP_TEST_CODE || value.OTP_TEST_NUMBERS) && value.NODE_ENV === 'production' && !new URL(value.ALLOWED_ORIGIN).hostname.startsWith('staging')) {
+    throw new Error('OTP_TEST_CODE and OTP_TEST_NUMBERS are only allowed on a staging host (ALLOWED_ORIGIN must start with staging)');
+  }
   if (value.OTP_PROVIDER === 'fonnte' && !value.FONNTE_TOKEN) throw new Error('FONNTE_TOKEN is required when OTP_PROVIDER=fonnte');
   if (value.OTP_PROVIDER === 'generic' && Boolean(value.OTP_PROVIDER_URL) !== Boolean(value.OTP_PROVIDER_TOKEN)) {
     throw new Error('OTP_PROVIDER_URL and OTP_PROVIDER_TOKEN must be set together');
