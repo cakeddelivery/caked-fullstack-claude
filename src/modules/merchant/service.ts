@@ -34,7 +34,7 @@ const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
 const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
   id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
   operating_status: row.operatingStatus, verification_status: row.verificationStatus, region_name: row.regionName, tariff_type: row.tariffType,
-  opens_at: row.opensAt, closes_at: row.closesAt,
+  opens_at: row.opensAt, closes_at: row.closesAt, closed_days: row.closedDays,
 });
 const shapeOrderItem = (row: typeof orderItems.$inferSelect) => ({ name: row.nameSnapshot, quantity: row.quantity, unit_price: row.unitPrice, subtotal: row.subtotal });
 const shapeMerchantOrder = (row: typeof orders.$inferSelect, items: (typeof orderItems.$inferSelect)[]) => ({
@@ -136,12 +136,13 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       });
     },
 
-    async createBranch(principal: Principal, input: { name: string; address: string; latitude?: number | undefined; longitude?: number | undefined; opens_at?: string | undefined; closes_at?: string | undefined }, requestId: string) {
+    async createBranch(principal: Principal, input: { name: string; address: string; latitude?: number | undefined; longitude?: number | undefined; opens_at?: string | undefined; closes_at?: string | undefined; closed_days?: number[] | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [row] = await db.insert(merchantBranches).values({
         merchantId: merchant.id, name: input.name, address: input.address,
         ...(input.latitude !== undefined ? { latitude: String(input.latitude) } : {}), ...(input.longitude !== undefined ? { longitude: String(input.longitude) } : {}),
         ...(input.opens_at !== undefined ? { opensAt: input.opens_at } : {}), ...(input.closes_at !== undefined ? { closesAt: input.closes_at } : {}),
+        ...(input.closed_days !== undefined ? { closedDays: input.closed_days } : {}),
       }).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.created', entityType: 'merchant_branch', entityId: row!.id, after: { name: input.name } });
       return shapeBranch(row!);
@@ -153,7 +154,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       return rows.map(shapeBranch);
     },
 
-    async updateBranch(principal: Principal, branchId: string, input: { name?: string | undefined; address?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; operating_status?: 'OPEN' | 'CLOSED' | undefined; opens_at?: string | null | undefined; closes_at?: string | null | undefined }, requestId: string) {
+    async updateBranch(principal: Principal, branchId: string, input: { name?: string | undefined; address?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; operating_status?: 'OPEN' | 'CLOSED' | undefined; opens_at?: string | null | undefined; closes_at?: string | null | undefined; closed_days?: number[] | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [branch] = await db.select().from(merchantBranches).where(and(eq(merchantBranches.id, branchId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
       if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
@@ -163,6 +164,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
         ...(input.latitude !== undefined ? { latitude: String(input.latitude) } : {}), ...(input.longitude !== undefined ? { longitude: String(input.longitude) } : {}),
         ...(input.operating_status ? { operatingStatus: input.operating_status } : {}),
         ...(input.opens_at !== undefined ? { opensAt: input.opens_at } : {}), ...(input.closes_at !== undefined ? { closesAt: input.closes_at } : {}),
+        ...(input.closed_days !== undefined ? { closedDays: input.closed_days } : {}),
         updatedAt: new Date(),
       }).where(eq(merchantBranches.id, branchId)).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.updated', entityType: 'merchant_branch', entityId: branchId, before, after: shapeBranch(updated!) });

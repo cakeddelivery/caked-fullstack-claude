@@ -16,6 +16,9 @@ export const NEXT_ACTION_LABEL: Record<string, string> = {
 export const STEPS = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'] as const;
 /** Bike and Car (Owner, 6 Okt 2026): no Pesanan diambil and no customer arrival step. */
 export const RIDE_STEPS = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'GOING_TO_CUSTOMER', 'COMPLETED'] as const;
+/** Ed-Random (Cak Ed, 9 Des 2026): the help is done at one place, so Mulai Mengerjakan (PICKED_UP) replaces the trip to a customer. */
+export const TASK_STEPS = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'COMPLETED'] as const;
+export const stepsOfFamily = (family?: Family | null): readonly string[] => (family === 'RIDE' ? RIDE_STEPS : family === 'TASK' ? TASK_STEPS : STEPS);
 
 export const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer', QRIS: 'QRIS' };
 export const PAYMENT_STATUS_LABEL: Record<string, string> = { PENDING: 'Belum Dibayar', INSTRUCTION_SENT: 'Instruksi Terkirim', SUBMITTED: 'Menunggu Verifikasi', VERIFIED: 'Terverifikasi', FAILED: 'Gagal', REFUNDED: 'Dikembalikan' };
@@ -23,8 +26,8 @@ export const PAYMENT_STATUS_LABEL: Record<string, string> = { PENDING: 'Belum Di
 /** Same family grouping as the order form's PICKUP_LABEL (driver-order-form.ts) — reused here so the driver's own progress screen names the pickup step after what's actually being picked up. */
 /** Satuan groups (Master Data > Satuan): each service has its own list of satuan. */
 export const UNIT_GROUP: Record<string, string> = { ED_FOOD: 'FOOD', ED_SHOP: 'SHOP', ED_SEND: 'DELIVERY', ED_BIKE: 'BIKE', ED_CAR: 'CAR' };
-export type Family = 'MARKETPLACE' | 'DELIVERY' | 'RIDE';
-const PICKUP_WORD: Record<Family, string> = { RIDE: 'Jemput', MARKETPLACE: 'Beli', DELIVERY: 'Ambil' };
+export type Family = 'MARKETPLACE' | 'DELIVERY' | 'RIDE' | 'TASK';
+const PICKUP_WORD: Record<Family, string> = { RIDE: 'Jemput', MARKETPLACE: 'Beli', DELIVERY: 'Ambil', TASK: 'Lokasi Bantuan' };
 
 /** One word per service for the pickup place (Owner, 6 Okt 2026): the progress, the buttons, and the popup name it the same way. */
 export function progressWord(serviceCode?: string | null, family?: Family | null): string {
@@ -32,6 +35,7 @@ export function progressWord(serviceCode?: string | null, family?: Family | null
   if (serviceCode === 'ED_SHOP') return 'Toko';
   if (serviceCode === 'ED_SEND') return 'Ambil';
   if (serviceCode === 'ED_BIKE' || serviceCode === 'ED_CAR') return 'Jemput';
+  if (serviceCode === 'ED_RANDOM') return 'Lokasi Bantuan';
   return family ? PICKUP_WORD[family] : 'Jemput';
 }
 
@@ -43,6 +47,7 @@ export function stopWord(serviceCode?: string | null): string {
 }
 
 export function statusLabel(status: string, family?: Family | null, serviceCode?: string | null): string {
+  if (family === 'TASK' && status === 'PICKED_UP') return 'Mulai Mengerjakan';
   if (family === 'RIDE' && status === 'GOING_TO_CUSTOMER') return 'Menuju Alamat Tujuan';
   if (family && status === 'GOING_TO_PICKUP') return 'Menuju Alamat ' + progressWord(serviceCode, family);
   if (family && status === 'ARRIVED_PICKUP') return 'Tiba Di Alamat ' + progressWord(serviceCode, family);
@@ -50,6 +55,8 @@ export function statusLabel(status: string, family?: Family | null, serviceCode?
 }
 
 export function nextActionLabel(next: string, family?: Family | null, serviceCode?: string | null): string {
+  if (family === 'TASK' && next === 'PICKED_UP') return 'Mulai Mengerjakan';
+  if (family === 'TASK' && next === 'COMPLETED') return 'Selesai';
   if (family === 'RIDE' && next === 'GOING_TO_CUSTOMER') return 'Menuju Alamat Tujuan';
   if (family === 'RIDE' && next === 'COMPLETED') return 'Selesai';
   if (family && next === 'GOING_TO_PICKUP') return 'Mulai Menuju Alamat ' + progressWord(serviceCode, family);
