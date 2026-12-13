@@ -66,22 +66,22 @@ export function createReportService(db: Database) {
       await requireAccess(principal);
       const { since, end, days } = range.date_from && range.date_to ? rangeOf(range.date_from, range.date_to) : windowOf(range.days);
       const [total] = await db.select({
-        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int`, revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int`,
+        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::float8`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::float8`, revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::float8`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)));
 
-      const byPayment = await db.select({ method: orders.paymentMethod, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int` })
+      const byPayment = await db.select({ method: orders.paymentMethod, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::float8` })
         .from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(orders.paymentMethod);
 
       // Owner, 12 Okt 2026: Omset split by income category — Driver delivery orders vs. Marketplace (Merchant) orders.
       const byCategoryRows = await db.select({
         category: sql<'driver' | 'marketplace'>`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`,
-        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`,
+        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::float8`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)))
         .groupBy(sql`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`);
       const byCategory = { driver: byCategoryRows.find((row) => row.category === 'driver') ?? { completed: 0, omset: 0 }, marketplace: byCategoryRows.find((row) => row.category === 'marketplace') ?? { completed: 0, omset: 0 } };
 
       const trendRows = await db.select({
-        day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`,
+        day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::float8`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`).orderBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`);
       const byDay = new Map(trendRows.map((row) => [row.day, row]));
       const trend = [];
@@ -216,8 +216,8 @@ export function createReportService(db: Database) {
       const [trial, ledgerCash, passThrough] = await Promise.all([trialBalance(db, INCEPTION_DATE, today), cashBalanceAsOf(db), passThroughBalances(db)]);
       const bal = (code: string) => trial.accounts.find((row) => row.code === code)?.closing ?? 0;
 
-      const [receivable] = await db.select({ total: sql<string>`coalesce(sum(-${drivers.balanceAmount}), 0)::bigint` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
-      const [pendingClaims] = await db.select({ total: sql<string>`coalesce(sum(${transferClaims.totalAmount}), 0)::bigint` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
+      const [receivable] = await db.select({ total: sql<string>`coalesce(sum(-${drivers.balanceAmount}), 0)::float8` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
+      const [pendingClaims] = await db.select({ total: sql<string>`coalesce(sum(${transferClaims.totalAmount}), 0)::float8` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
       const receivableTotal = Number(receivable?.total ?? 0);
       const pendingClaimTotal = Number(pendingClaims?.total ?? 0);
       // Utang Saldo Driver (2-1100) is the net of all driver saldo; split it into what drivers are owed and what they owe.
