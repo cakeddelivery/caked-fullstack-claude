@@ -262,12 +262,13 @@ export function quickChips(input: Field['input'], rawChoices: readonly (string |
     }
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-  } }, label));
+  } }, mode === 'append' ? '+ ' + label : label));
   const paint = (): void => chips.forEach((chip, index) => chip.setAttribute('aria-pressed', String(isOn(choices[index]!))));
   input.addEventListener('input', paint);
   input.addEventListener('change', paint);
   queueMicrotask(paint);
-  return h('div', { class: 'ce-quick-chips', role: 'group', 'aria-label': 'Pilihan Cepat' }, chips);
+  // Suggestions, not required choices (Cak Ed, 13 Des 2026): a muted "Saran" label, dashed chips, and a soft (never solid purple) state once used.
+  return h('div', { class: 'ce-quick-chips', role: 'group', 'aria-label': 'Saran Cepat' }, h('span', { class: 'ce-quick-label' }, 'Saran:'), chips);
 }
 
 export function field(options: FieldOptions): Field {

@@ -2692,8 +2692,13 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 
 /* Pilihan cepat di bawah kolom isian: sentuh, bukan ketik (Cak Ed, 9 Des 2026). */
 .ce-quick-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-.ce-quick-chip { min-height: 34px; padding: 0 12px; border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
-.ce-quick-chip[aria-pressed="true"] { border-color: var(--brand-primary); background: var(--brand-primary); color: var(--brand-on-primary); }
+.ce-quick-chips { align-items: center; }
+.ce-quick-label { color: var(--text-tertiary, var(--text-secondary)); font-size: 12px; font-weight: 600; }
+.ce-quick-chip { min-height: 32px; padding: 0 10px; border: 1px dashed var(--border-default); border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; opacity: 0.85; }
+.ce-quick-chip[aria-pressed="true"] { border-style: solid; border-color: var(--brand-primary); background: var(--brand-primary-soft); color: var(--brand-primary); font-weight: 600; opacity: 1; }
+/* Satuan buttons in a dialog get a full row and wrap onto more lines instead of squeezing or scrolling (Cak Ed, 13 Des 2026). */
+.ce-tabs.ce-tabs-wrap { display: flex !important; flex-wrap: wrap !important; overflow: visible !important; }
+.ce-tabs.ce-tabs-wrap > .ce-tab { grid-column: auto !important; flex: 1 1 auto; white-space: nowrap !important; }
 
 /* Beranda redesign (Cak Ed, 9 Des 2026): banner berjalan di bawah header, kartu outlet memanjang ke samping, pencarian di header. */
 .ce-mp-hero.is-brand { padding-bottom: var(--space-5); }

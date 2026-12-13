@@ -83,6 +83,9 @@ export function switchRow(label: string, on = false): { root: HTMLElement; on: (
  * satuan, total) and its own parkir, then the nota photo, the item details, and Validasi Barang for Ed Send. Charge hujan and PP
  * live on the order detail's charge card. `mode: 'edit'` reuses the same rows after pickup, without a new nota photo.
  */
+/** The satuan buttons wrap onto more lines inside the popup instead of squeezing their labels (Cak Ed, 13 Des 2026). */
+const wrapTabs = <T extends { root: HTMLElement }>(box: T): T => { box.root.querySelector('.ce-tabs')?.classList.add('ce-tabs-wrap'); return box; };
+
 export function openPickupDialog(options: { order: PickupOrder; tiers: readonly SizeTier[]; mode?: 'pickup' | 'edit'; onConfirm: (details: PickupDetails, photo: string) => Promise<void> }): void {
   const { order } = options;
   const editing = options.mode === 'edit';
@@ -108,7 +111,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // An Ed Send order that also stops at an Ed Shop place gets one block per place (Owner, 21 Okt 2026).
   const hasPlaces = isMarketplace || mixedServices;
   // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
-  const unitField = field({ name: 'order_unit', label: 'Satuan', buttons: units.length <= 6, options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
+  const unitField = wrapTabs(field({ name: 'order_unit', label: 'Satuan', buttons: units.length <= 6, options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! }));
   const savedPet = PET_PREFIX.exec(order.item_description ?? '')?.[1] ?? null;
   // The pet list is master data (Pengaturan > Satuan, keluarga Jenis Hewan); the built-in six only fill in when it is empty (Owner, 1 Des 2026).
   const masterPets = (order.units ?? []).filter((unit) => unit.service_family === 'HEWAN').map((unit) => unit.name);
@@ -124,7 +127,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const savedGoods = order.pickup.goods;
   const goodsCount = field({ name: 'goods_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: savedGoods ? String(savedGoods.count) : '', quickMode: 'set', quick: ['1', '2', '3', '4', '5'] });
   goodsCount.input.setAttribute('placeholder', '0');
-  const goodsUnit = field({ name: 'goods_unit', label: 'Satuan', buttons: shopUnits.length <= 6, options: shopUnits.map((unit) => ({ value: unit, label: unit })), value: savedGoods && shopUnits.includes(savedGoods.unit) ? savedGoods.unit : shopUnits[0]! });
+  const goodsUnit = wrapTabs(field({ name: 'goods_unit', label: 'Satuan', buttons: shopUnits.length <= 6, options: shopUnits.map((unit) => ({ value: unit, label: unit })), value: savedGoods && shopUnits.includes(savedGoods.unit) ? savedGoods.unit : shopUnits[0]! }));
   // Ed Send Total Pembayaran: what the driver pays the sender first, paid back by the receiver (Cak Ed, 29 Nov 2026). It is saved as a purchase row.
   type SendPay = { index: number; name: string; amount: HTMLInputElement };
   const sendPays: SendPay[] = [];
@@ -174,7 +177,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const sendUnits = (order.units ?? []).filter((unit) => unit.service_family === UNIT_GROUP.ED_SEND).map((unit) => unit.name);
   const sendCount = field({ name: 'send_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: '', quickMode: 'set', quick: ['1', '2', '3', '4', '5'] });
   sendCount.input.setAttribute('placeholder', '0');
-  const sendUnit = field({ name: 'send_unit', label: 'Satuan', buttons: (sendUnits.length || 1) <= 6, options: (sendUnits.length ? sendUnits : ['Pcs']).map((unit) => ({ value: unit, label: unit })), value: (sendUnits.length ? sendUnits : ['Pcs'])[0]! });
+  const sendUnit = wrapTabs(field({ name: 'send_unit', label: 'Satuan', buttons: (sendUnits.length || 1) <= 6, options: (sendUnits.length ? sendUnits : ['Pcs']).map((unit) => ({ value: unit, label: unit })), value: (sendUnits.length ? sendUnits : ['Pcs'])[0]! }));
   // Ed Food and Ed Shop have no Rincian Order: the purchase rows per outlet or shop already say it all (Cak Ed, 23 Nov 2026).
   const noRincian = !isSend && (code === 'ED_FOOD' || code === 'ED_SHOP');
   const placeBlocks = shown.map((index) => {
@@ -254,12 +257,12 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     body: [
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian Per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), totalRow))) : null,
-      showGoods ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, goodsCount.root), goodsUnit.root)) : null,
-      sendStop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Barang Ed Send'), h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, sendCount.root), sendUnit.root)) : null,
+      showGoods ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, goodsCount.root), goodsUnit.root)) : null,
+      sendStop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Barang Ed Send'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, sendCount.root), sendUnit.root)) : null,
       editing || isSend ? null : nota.root,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
       hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' },
-        isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
+        isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
         isSend && showSend ? petField.root : null,
         isSend && showSend && !mixedServices ? payField(soloPay) : null,
         isMarketplace || (isSend && !showSend) ? null : description.root,
