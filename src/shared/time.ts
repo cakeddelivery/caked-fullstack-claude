@@ -20,6 +20,11 @@ export function jakartaDayOfWeek(value: Date = new Date()): number {
   return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekday);
 }
 
+/** True when today (Asia/Jakarta) is one of the branch's routine days off (0=Sunday..6=Saturday). */
+export function isClosedDay(closedDays: readonly number[] | null | undefined, now: Date = new Date()): boolean {
+  return !!closedDays?.length && closedDays.includes(jakartaDayOfWeek(now));
+}
+
 /** True when `now` (Asia/Jakarta) falls within [opensAt, closesAt), handling an overnight window (e.g. opens 18:00,
  * closes 02:00). Either bound unset means no schedule is enforced — always "open" for that purpose. */
 export function isWithinHours(opensAt: string | null | undefined, closesAt: string | null | undefined, now: Date = new Date()): boolean {

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, exists, ilike, inArray, isNull, sql } from 'drizzle
 import type { Database } from '../../db/client.js';
 import { merchantBranches, merchantBranchHours, merchantCategories, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants , merchantProductPhotos, merchantProductSkus, merchantProductVariantGroups, merchantProductVariantOptions } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
-import { isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
+import { isClosedDay, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import { listRegionOptions } from '../pricing/regions.js';
 
 type HoursOverride = { opensAt: string; closesAt: string };
@@ -24,9 +24,10 @@ const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
 const shapeBranch = (row: typeof merchantBranches.$inferSelect, override?: HoursOverride | undefined) => {
   const opensAt = override?.opensAt ?? row.opensAt;
   const closesAt = override?.closesAt ?? row.closesAt;
+  const closedToday = isClosedDay(row.closedDays);
   return {
     id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
-    opens_at: opensAt, closes_at: closesAt, is_open_now: isWithinHours(opensAt, closesAt),
+    opens_at: opensAt, closes_at: closesAt, is_open_now: !closedToday && isWithinHours(opensAt, closesAt), closed_today: closedToday, closed_days: row.closedDays,
   };
 };
 const shapeChoice = (row: typeof merchantProductOptionChoices.$inferSelect) => ({ id: row.id, name: row.name, price_delta: row.priceDelta });
@@ -59,9 +60,9 @@ async function decorateMerchants(db: Database, rows: MerchantRow[]) {
   for (const row of photoRows) if (!photoOf.has(row.merchantId)) photoOf.set(row.merchantId, '/api/v1/public/merchant-products/' + row.productId + '/photos/' + row.photoId);
   return rows.map((row) => {
     const own = branches.filter((branch) => branch.merchantId === row.id).map((branch) => shapeBranch(branch, overrides.get(branch.id)));
-    const opening = own.filter((branch) => !branch.is_open_now && branch.opens_at).map((branch) => branch.opens_at!).sort()[0] ?? null;
+    const opening = own.filter((branch) => !branch.is_open_now && !branch.closed_today && branch.opens_at).map((branch) => branch.opens_at!).sort()[0] ?? null;
     return { ...shapeMerchant(row), featured_photo_url: photoOf.get(row.id) ?? null, category_name: categories.find((category) => category.id === row.categoryId)?.name ?? null,
-      is_open_now: own.some((branch) => branch.is_open_now), opens_at: opening };
+      is_open_now: own.some((branch) => branch.is_open_now), closed_today: own.length > 0 && own.every((branch) => branch.closed_today), opens_at: opening };
   });
 }
 /** Closed merchants go to the bottom of every list; the order of the rest is kept. */
