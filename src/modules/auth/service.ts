@@ -81,8 +81,9 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
      */
     async requestOtp(phone: string, requestId: string, portalOnlyRoles?: readonly string[] | null) {
       const otp = await currentOtpConfig();
-      if (!otpProviderReady(otp)) throw new ProviderError();
-      const id = randomUUID(); const code = otpCode(); const codeHash = await hashSecret(`${id}:${code}:${config.tokenSecret}`);
+      const testCode = config.otpTestCode && config.otpTestNumbers?.includes(phone) ? config.otpTestCode : undefined;
+      if (!testCode && !otpProviderReady(otp)) throw new ProviderError();
+      const id = randomUUID(); const code = testCode ?? otpCode(); const codeHash = await hashSecret(`${id}:${code}:${config.tokenSecret}`);
       const expiresAt = new Date(Date.now() + config.otpTtlSeconds * 1000);
       if (portalOnlyRoles?.length && !(await portalAccountFor(phone, portalOnlyRoles))) { await hashSecret('decoy:' + phone); return { challenge_id: randomUUID(), expires_at: expiresAt }; }
       await db.transaction(async tx => {
@@ -95,7 +96,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         await tx.insert(otpChallenges).values({ id, whatsappNumber: phone, purpose: 'LOGIN', codeHash, expiresAt });
         await audit(tx, requestId, 'otp.requested', 'otp_challenge', id, null, { status: 'PENDING' });
       });
-      try { await createOtpProvider(otp).sendCode(phone, code, requestId); }
+      try { if (!testCode) await createOtpProvider(otp).sendCode(phone, code, requestId); }
       catch {
         await db.transaction(async tx => { await tx.update(otpChallenges).set({ deliveryStatus: 'FAILED', consumedAt: new Date() }).where(eq(otpChallenges.id, id)); await audit(tx, requestId, 'otp.delivery_failed', 'otp_challenge', id, null, { status: 'FAILED' }); });
         throw new ProviderError();
