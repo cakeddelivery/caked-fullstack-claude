@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createDatabase } from '../src/db/client.js';
 import { placesUsage } from '../src/db/schema.js';
-import { createGoogleSuggester, keyHash, keyOrder, nextRotationAt, periodOf, rotationIndex } from '../src/modules/places/google.js';
+import { createGoogleSuggester, DAILY_CAP, keyHash, keyOrder, nextRotationAt, periodOf, rotationIndex } from '../src/modules/places/google.js';
 import { prepareDatabase, requireTestDatabase } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -70,5 +70,12 @@ describe.skipIf(!databaseUrl)('Saran alamat Google: kuota dan cadangan', () => {
     expect(calls.map((call) => call.key)).toEqual([keys[0], keys[1]]);
     expect((await google.usage()).keys[0]).toMatchObject({ blocked: true });
     refuseFirst = false;
+  });
+
+  it('batas harian global: setelah DAILY_CAP panggilan, pencarian null (jatuh ke Photon)', async () => {
+    const suggester = createGoogleSuggester({ keys: ['KUNCI-CAP-9999'], monthlyLimit: 1_000_000 }, resources.db, fetcher, () => now);
+    for (let i = 0; i < DAILY_CAP; i += 1) expect(await suggester.search('stasiun', 'sesi-12345678', 5)).not.toBeNull();
+    expect(await suggester.search('stasiun', 'sesi-12345678', 5)).toBeNull();
+    await resources.db.delete(placesUsage).where(eq(placesUsage.keyHash, keyHash('KUNCI-CAP-9999')));
   });
 });
