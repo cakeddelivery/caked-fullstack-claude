@@ -2753,6 +2753,16 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-mp .ce-service-row.is-two-rows .ce-service-icon svg { width: 42px; height: 42px; }
 .ce-mp .ce-service-row.is-two-rows .ce-service-tile > span:last-child { font-size: var(--text-small); }
 
+/* Cabang Merchant (Cak Ed, 13 Des 2026): tombol Jadwal dan Ubah satu baris; jadwal mingguan murni layout HP (hari di atas, Buka dan Tutup berdampingan). */
+.ce-branch-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); flex: 1 1 100%; }
+.ce-branch-actions > .ce-badge { grid-column: 1 / -1; justify-self: start; }
+.ce-branch-actions > .ce-btn { min-width: 0; white-space: nowrap; }
+.ce-day-row { display: grid; gap: var(--space-2); padding: var(--space-3); }
+.ce-day-row > label { justify-self: start; }
+.ce-day-times { display: grid !important; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.ce-day-times[hidden] { display: none; }
+.ce-day-times > * { min-width: 0; }
+.ce-day-times:not(:has(> :not([hidden]))) { display: none !important; }
 /* Grafik Laporan yang bisa diklik (13 Des 2026): area sentuh penuh per titik/batang, fokus keyboard terlihat, dan baris yang bisa diketuk. */
 .ce-chart-click { max-width: 640px; margin-inline: auto; }
 .ce-chart-hit { fill: transparent; cursor: pointer; outline: none; }

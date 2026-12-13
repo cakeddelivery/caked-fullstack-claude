@@ -69,6 +69,8 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
   );
 
   mount(root, h('div', { class: 'ce-shell ce-shell-driver' }, content, nav));
+  // Cak Ed, 13 Des 2026: popup Merchant selebar kolom HP di desktop juga (aturan dialog/toast yang sama dengan portal Driver).
+  document.documentElement.classList.add('is-driver-portal');
   router.start();
-  return () => { router.stop(); };
+  return () => { document.documentElement.classList.remove('is-driver-portal'); router.stop(); };
 }
