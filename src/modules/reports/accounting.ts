@@ -25,11 +25,15 @@ async function sumEntryMagnitude(db: Database, types: readonly string[], since: 
   return Number(row?.total ?? 0);
 }
 
-/** Credits that undo fees charged by mistake (scripts/correct-*.ts mark them `metadata.correction`). They are ADJUSTMENT entries, which are not revenue on
- * their own, so without this the iuran and denda later refunded would stay counted as income (Owner, 12 Nov 2026). Reported as a negative income line. */
+/** Penyesuaian saldo driver yang mengubah pendapatan perusahaan, bukan sekadar memindahkan uang: (1) koreksi komisi order selesai (metadata `commission_before`),
+ * (2) iuran, denda, dan denda bolos yang dibebaskan atau ditagih ulang lewat Izin (metadata `leave_id` + `charge`; BPJSTK tidak ikut karena itu utang, bukan pendapatan),
+ * (3) kredit yang membatalkan potongan salah (scripts/correct-*.ts, `correction`/`penalty`). Semuanya entri ADJUSTMENT yang bukan pendapatan dengan sendirinya,
+ * jadi tanpa ini angka lama tetap dihitung (Owner, 12 Nov 2026; audit keuangan 13 Des 2026). Dilaporkan sebagai baris pendapatan negatif. */
+export const revenueAdjustmentWhere = (since: string, until: string) => and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'),
+  sql`(${driverBalanceEntries.metadata} ? 'correction' or ${driverBalanceEntries.metadata} ? 'penalty' or ${driverBalanceEntries.metadata} ? 'commission_before' or (${driverBalanceEntries.metadata} ? 'leave_id' and ${driverBalanceEntries.metadata}->>'charge' in ('dues', 'penalty', 'absence')))`,
+  gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until));
 export async function feeCorrectionOf(db: Database, since: string, until: string): Promise<number> {
-  const [row] = await db.select({ total: sql<string>`coalesce(sum(${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries)
-    .where(and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'), sql`(${driverBalanceEntries.metadata} ? 'correction' or ${driverBalanceEntries.metadata} ? 'penalty')`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until)));
+  const [row] = await db.select({ total: sql<string>`coalesce(sum(${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries).where(revenueAdjustmentWhere(since, until));
   return Number(row?.total ?? 0);
 }
 /** Minus saldo written off when a driver disappears (Admin Keuangan > Status Driver > Tidak Ada Kabar / Kabur): a real loss, shown as an operating expense. */
@@ -152,7 +156,7 @@ export const LABA_RUGI_COMPONENTS = [
   { key: 'IURAN', label: 'Iuran harian', kind: 'income', entryTypes: ['DAILY_DUES'] },
   { key: 'DENDA', label: 'Denda harian', kind: 'income', entryTypes: ['DAILY_PENALTY'] },
   { key: 'DENDA_BOLOS', label: 'Denda bolos mingguan', kind: 'income', entryTypes: ['WEEKLY_ABSENCE_PENALTY'] },
-  { key: 'KOREKSI_POTONGAN', label: 'Koreksi potongan dan denda manual', kind: 'income', entryTypes: [] },
+  { key: 'KOREKSI_POTONGAN', label: 'Koreksi komisi, potongan, denda, dan izin', kind: 'income', entryTypes: [] },
   { key: 'BIAYA_ADMIN_MERCHANT', label: 'Biaya admin Merchant', kind: 'income', entryTypes: [] },
   { key: 'PENDAPATAN_LAIN', label: 'Iklan banner, bunga bank dan pendapatan lain', kind: 'income', entryTypes: [] },
   { key: 'REWARD', label: 'Reward driver', kind: 'expense', entryTypes: ['DAILY_REWARD', 'MONTHLY_REWARD'] },
@@ -181,7 +185,7 @@ export const LABA_RUGI_DETAIL_LIMIT = 200;
 /** The individual rows behind one Laba Rugi line, newest first, capped at LABA_RUGI_DETAIL_LIMIT (`total_rows` says how many exist). */
 export async function labaRugiDetailOf(db: Database, key: LabaRugiComponentKey, since: string, until: string): Promise<{ rows: LabaRugiDetailRow[]; total_rows: number; total_amount: number }> {
   if (key === 'KOREKSI_POTONGAN') {
-    const where = and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'), sql`(${driverBalanceEntries.metadata} ? 'correction' or ${driverBalanceEntries.metadata} ? 'penalty')`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until));
+    const where = revenueAdjustmentWhere(since, until);
     const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries).where(where);
     const rows = await db.select({ date: driverBalanceEntries.businessDate, driverCode: drivers.driverCode, driverName: users.displayName, description: driverBalanceEntries.description, amount: driverBalanceEntries.amount })
       .from(driverBalanceEntries).innerJoin(drivers, eq(drivers.id, driverBalanceEntries.driverId)).innerJoin(users, eq(users.id, drivers.userId))
@@ -291,12 +295,15 @@ export async function passThroughBalances(db: Database): Promise<{ name: string;
 }
 
 export async function monthlySeries(db: Database, months: number): Promise<(NetIncome & { year: number; month: number })[]> {
-  const now = new Date();
+  // Bulan berjalan menurut tanggal WIB, bukan zona waktu server (audit keuangan 13 Des 2026).
+  const today = businessDate();
+  const nowYear = Number(today.slice(0, 4));
+  const nowMonth = Number(today.slice(5, 7));
   const series: (NetIncome & { year: number; month: number })[] = [];
   for (let i = months - 1; i >= 0; i -= 1) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const year = d.getFullYear();
-    const month = d.getMonth() + 1;
+    const d = new Date(Date.UTC(nowYear, nowMonth - 1 - i, 1));
+    const year = d.getUTCFullYear();
+    const month = d.getUTCMonth() + 1;
     const since = year + '-' + String(month).padStart(2, '0') + '-01';
     const until = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
     series.push({ year, month, ...(await netIncomeOf(db, since, until)) });

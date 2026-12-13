@@ -2013,6 +2013,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async outletContact(principal: Principal, orderId: string) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const order = await ownOrder(db, orderId, driver.id);
+      // The customer's number is shared only while the order is running, not after it ended.
+      if (['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)) throw new AppError(409, 'ORDER_FINISHED', 'Order sudah selesai, kontak pelanggan tidak ditampilkan lagi.');
       const pickup = order.pickupSnapshot as { outlet_name?: string | null; additional?: { outlet_name?: string | null }[]; address?: string };
       const current = [pickup, ...(pickup.additional ?? [])].map((place) => place.outlet_name).filter(Boolean).pop() ?? 'outlet ini';
       const money = (value: number) => 'Rp' + value.toLocaleString('id-ID');

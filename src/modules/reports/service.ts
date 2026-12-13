@@ -22,6 +22,14 @@ const querySchema = z.object({ type: z.enum(['omset', 'setoran', 'topup-klaim', 
   .refine((value) => !value.date_from || !value.date_to || (new Date(value.date_to).getTime() - new Date(value.date_from).getTime()) / (24 * 60 * 60 * 1000) <= 366, { message: 'Rentang tanggal maksimal 366 hari.', path: ['date_to'] });
 const detailQuery = z.object({ component: z.enum(LABA_RUGI_COMPONENTS.map((item) => item.key) as [LabaRugiComponentKey, ...LabaRugiComponentKey[]]), days: z.coerce.number().int().min(1).max(90).default(7), date_from: isoDate.optional(), date_to: isoDate.optional() }).strict()
   .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
+/** Daftar order di balik satu angka/grafik Laporan (klik grafik atau kartu). basis=completed: order selesai menurut waktu selesai (sama dengan Omset);
+ * basis=created: semua order menurut waktu dibuat (sama dengan Kepadatan, jendela bergulir `days`). weekday 1=Senin..7=Minggu, jam WIB. */
+const orderListQuery = z.object({
+  basis: z.enum(['completed', 'created']).default('completed'), days: z.coerce.number().int().min(1).max(90).default(7), date_from: isoDate.optional(), date_to: isoDate.optional(),
+  weekday: z.coerce.number().int().min(1).max(7).optional(), hour_from: z.coerce.number().int().min(0).max(23).optional(), hour_to: z.coerce.number().int().min(0).max(23).optional(),
+  region: z.string().trim().min(1).max(120).optional(), payment_method: z.string().trim().min(1).max(30).optional(), category: z.enum(['driver', 'marketplace']).optional(),
+}).strict().refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
+const ORDER_LIST_LIMIT = 200;
 const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
 const bulananQuery = z.object({ months: z.coerce.number().int().min(2).max(36).default(12) }).strict();
 const tahunanQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100).optional() }).strict();
@@ -66,22 +74,22 @@ export function createReportService(db: Database) {
       await requireAccess(principal);
       const { since, end, days } = range.date_from && range.date_to ? rangeOf(range.date_from, range.date_to) : windowOf(range.days);
       const [total] = await db.select({
-        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int`, revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int`,
+        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::float8`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::float8`, revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::float8`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)));
 
-      const byPayment = await db.select({ method: orders.paymentMethod, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int` })
+      const byPayment = await db.select({ method: orders.paymentMethod, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::float8` })
         .from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(orders.paymentMethod);
 
       // Owner, 12 Okt 2026: Omset split by income category — Driver delivery orders vs. Marketplace (Merchant) orders.
       const byCategoryRows = await db.select({
         category: sql<'driver' | 'marketplace'>`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`,
-        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`,
+        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::float8`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)))
         .groupBy(sql`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`);
       const byCategory = { driver: byCategoryRows.find((row) => row.category === 'driver') ?? { completed: 0, omset: 0 }, marketplace: byCategoryRows.find((row) => row.category === 'marketplace') ?? { completed: 0, omset: 0 } };
 
       const trendRows = await db.select({
-        day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`,
+        day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::float8`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`).orderBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`);
       const byDay = new Map(trendRows.map((row) => [row.day, row]));
       const trend = [];
@@ -216,8 +224,8 @@ export function createReportService(db: Database) {
       const [trial, ledgerCash, passThrough] = await Promise.all([trialBalance(db, INCEPTION_DATE, today), cashBalanceAsOf(db), passThroughBalances(db)]);
       const bal = (code: string) => trial.accounts.find((row) => row.code === code)?.closing ?? 0;
 
-      const [receivable] = await db.select({ total: sql<string>`coalesce(sum(-${drivers.balanceAmount}), 0)::bigint` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
-      const [pendingClaims] = await db.select({ total: sql<string>`coalesce(sum(${transferClaims.totalAmount}), 0)::bigint` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
+      const [receivable] = await db.select({ total: sql<string>`coalesce(sum(-${drivers.balanceAmount}), 0)::float8` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
+      const [pendingClaims] = await db.select({ total: sql<string>`coalesce(sum(${transferClaims.totalAmount}), 0)::float8` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
       const receivableTotal = Number(receivable?.total ?? 0);
       const pendingClaimTotal = Number(pendingClaims?.total ?? 0);
       // Utang Saldo Driver (2-1100) is the net of all driver saldo; split it into what drivers are owed and what they owe.
@@ -310,6 +318,33 @@ export function createReportService(db: Database) {
      * Kepadatan order (Cak Ed, 12 Nov 2026): berapa order masuk per wilayah tujuan dan per jam (WIB), supaya jelas kapan dan di mana driver paling dibutuhkan.
      * Koordinat order tidak disimpan, jadi "peta"-nya berupa kisi wilayah × jam, bukan titik di peta.
      */
+    async orderList(principal: Principal, input: z.infer<typeof orderListQuery>) {
+      await requireAccess(principal);
+      const completed = input.basis === 'completed';
+      const timeColumn = completed ? orders.completedAt : orders.createdAt;
+      let sinceAt: Date; let endAt: Date | null = null;
+      if (input.date_from && input.date_to) { const range = rangeOf(input.date_from, input.date_to); sinceAt = range.since; endAt = range.end; }
+      else if (completed) { const window = windowOf(input.days); sinceAt = window.since; endAt = window.end; }
+      else sinceAt = new Date(Date.now() - input.days * 86_400_000);
+      const region = sql<string>`coalesce(nullif(${orders.pricingSnapshot}->'rates'->'destination'->>'region', ''), nullif(${orders.destinationSnapshot}->>'region_name', ''), 'Tanpa Wilayah')`;
+      const hour = sql<number>`extract(hour from ${orders.createdAt} at time zone 'Asia/Jakarta')::int`;
+      const weekday = sql<number>`extract(isodow from ${orders.createdAt} at time zone 'Asia/Jakarta')::int`;
+      const where = and(
+        completed ? eq(orders.status, 'COMPLETED') : undefined, gte(timeColumn, sinceAt), endAt ? lt(timeColumn, endAt) : undefined,
+        input.weekday ? sql`${weekday} = ${input.weekday}` : undefined,
+        input.hour_from !== undefined ? sql`${hour} >= ${input.hour_from}` : undefined, input.hour_to !== undefined ? sql`${hour} <= ${input.hour_to}` : undefined,
+        input.region ? sql`${region} = ${input.region}` : undefined, input.payment_method ? eq(orders.paymentMethod, input.payment_method) : undefined,
+        input.category === 'driver' ? isNull(orders.merchantBranchId) : input.category === 'marketplace' ? isNotNull(orders.merchantBranchId) : undefined,
+      );
+      const [sum] = await db.select({ count: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::float8`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::float8`, revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::float8` }).from(orders).where(where);
+      const rows = await db.select({ id: orders.id, code: orders.orderCode, status: orders.status, at: timeColumn, driverName: users.displayName, driverCode: drivers.driverCode, region, omset: orderOmsetSql, total: orders.totalAmount, commission: orders.commissionAmount, payment: orders.paymentMethod })
+        .from(orders).leftJoin(drivers, eq(drivers.id, orders.assignedDriverId)).leftJoin(users, eq(users.id, drivers.userId)).where(where).orderBy(sql`${timeColumn} desc`).limit(ORDER_LIST_LIMIT);
+      return {
+        basis: input.basis, total_rows: sum?.count ?? 0, total_omset: Number(sum?.omset ?? 0), total_commission: Number(sum?.commission ?? 0), total_value: Number(sum?.revenue ?? 0), limit: ORDER_LIST_LIMIT,
+        rows: rows.map((row) => ({ id: row.id, order_code: row.code, status: row.status, at: row.at, driver_name: row.driverName, driver_code: row.driverCode, region: row.region, omset: Number(row.omset), total_amount: row.total, commission_amount: row.commission, payment_method: row.payment })),
+      };
+    },
+
     async kepadatan(principal: Principal, query: { days: number; service?: string | undefined }) {
       await requireAccess(principal);
       const now = new Date();
@@ -361,6 +396,11 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
       : query.type === 'arus-kas' ? await service.arusKas(principal, query.days, query)
       : await service.neraca(principal);
     return { data, meta: { request_id: request.id } };
+  });
+
+  app.get('/api/v1/admin/reports/orders', async (request) => {
+    const principal = await authenticate(request);
+    return { data: await service.orderList(principal, orderListQuery.parse(request.query)), meta: { request_id: request.id } };
   });
 
   app.get('/api/v1/admin/reports/laba-rugi/detail', async (request) => {
