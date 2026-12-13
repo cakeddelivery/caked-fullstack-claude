@@ -255,7 +255,8 @@ export const marketplaceCartOrderSchema = z.object({
   if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
 });
 export type MarketplaceCartOrderRequest = z.infer<typeof marketplaceCartOrderSchema>;
-export const CUSTOMER_SERVICE_CODES = ['ED_BIKE', 'ED_SEND', 'ED_CAR', 'ED_RANDOM'] as const;
+/** Ed Food / Ed Shop join for "Outlet favorit belum ada" (Cak Ed, 13 Des 2026): the customer names an outlet that is not registered and lists the order lines. */
+export const CUSTOMER_SERVICE_CODES = ['ED_BIKE', 'ED_SEND', 'ED_CAR', 'ED_RANDOM', 'ED_FOOD', 'ED_SHOP'] as const;
 const mapPoint = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
 /** pickup_region_name and the two points are optional: with both points the fare follows the road route (ongkir rute marketplace, Cak Ed 8 Des 2026). */
 export const serviceQuoteSchema = z.object({ service_code: z.enum(CUSTOMER_SERVICE_CODES), destination_region: text(120, 2), pickup_region_name: text(120, 2).optional(), pickup_point: mapPoint.optional(), destination_point: mapPoint.optional() }).strict();
@@ -264,7 +265,9 @@ const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 3_600_000;
 export const serviceOrderSchema = z.object({
   service_code: z.enum(CUSTOMER_SERVICE_CODES),
   customer_name: text(120).optional(), customer_whatsapp: phone.optional(),
-  pickup: z.object({ address: text(500, 5), region_name: text(120, 2).optional(), notes: text(300).optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional() }).strict(),
+  pickup: z.object({ address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional() }).strict(),
+  outlet: z.object({ id: z.string().uuid().optional(), name: text(120, 2) }).strict().optional(),
+  items: z.array(z.object({ name: text(120, 2), quantity: z.number().int().min(1).max(10000), unit: text(30).optional() }).strict()).min(1).max(40).optional(),
   destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional() }).strict(),
   recipient: z.object({ name: text(120, 2), whatsapp: phone }).strict().optional(),
   item_description: text(1000, 3).optional(),
@@ -273,7 +276,20 @@ export const serviceOrderSchema = z.object({
   payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
 }).strict().superRefine((value, context) => {
   if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
-  if (value.service_code === 'ED_SEND') {
+  const marketplaceFood = value.service_code === 'ED_FOOD' || value.service_code === 'ED_SHOP';
+  const pointed = value.pickup.latitude !== undefined && value.pickup.longitude !== undefined;
+  if ((value.pickup.latitude === undefined) !== (value.pickup.longitude === undefined)) context.addIssue({ code: 'custom', path: ['pickup'], message: 'Isi titik peta lengkap (latitude dan longitude).' });
+  if (marketplaceFood) {
+    if (!value.outlet) context.addIssue({ code: 'custom', path: ['outlet'], message: 'Nama outlet atau toko wajib.' });
+    if (!value.items) context.addIssue({ code: 'custom', path: ['items'], message: 'Isi minimal satu pesanan.' });
+    if (!value.pickup.address && !pointed) context.addIssue({ code: 'custom', path: ['pickup', 'address'], message: 'Isi alamat atau pilih lokasi di peta.' });
+    if (value.recipient) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Data penerima hanya untuk Ed Send.' });
+    if (value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Gunakan daftar pesanan.' });
+  } else {
+    if (!value.pickup.address) context.addIssue({ code: 'custom', path: ['pickup', 'address'], message: 'Alamat jemput wajib.' });
+    if (value.outlet || value.items) context.addIssue({ code: 'custom', path: ['items'], message: 'Daftar pesanan hanya untuk Ed Food dan Ed Shop.' });
+  }
+  if (value.service_code === 'ED_SEND' || marketplaceFood) {
     // Recipient and package detail are optional: WhatsApp drafts may only contain sender/customer and route.
   } else if (value.service_code === 'ED_RANDOM') {
     // Ed-Random (Cak Ed, 9 Des 2026): item_description carries "Butuh Bantuan Apa?", required; the help is at one place, so no recipient.

@@ -179,6 +179,15 @@ export function createCatalogService(db: Database) {
       const rows = await db.select().from(outlets).where(and(isNull(outlets.deletedAt), eq(outlets.status, 'ACTIVE'), eq(outlets.areaId, driver.areaId), classes ? or(isNull(outlets.serviceFamily), sql`upper(trim(${outlets.serviceFamily})) in (${sql.join(classes.map((item) => sql`${item}`), sql`, `)})`) : undefined, q ? or(ilike(outlets.name, like(q)), ilike(outlets.address, like(q))) : undefined)).orderBy(asc(outlets.name)).limit(30);
       return rows.map(outletView);
     },
+    /** "Outlet favorit belum ada" (Cak Ed, 13 Des 2026): the customer's outlet name search reads the outlets the drivers entered (address and region known), never the registered merchants. Public, short rows, 8 at most. */
+    async publicOutlets(q: string, service?: 'ED_FOOD' | 'ED_SHOP') {
+      const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
+      if (!area) return [];
+      const classes = service === 'ED_FOOD' ? OUTLET_FOOD_CLASSES : service === 'ED_SHOP' ? OUTLET_SHOP_CLASSES : null;
+      const rows = await db.select().from(outlets).where(and(isNull(outlets.deletedAt), eq(outlets.status, 'ACTIVE'), eq(outlets.areaId, area.id), ilike(outlets.name, like(q)),
+        classes ? or(isNull(outlets.serviceFamily), sql`upper(trim(${outlets.serviceFamily})) in (${sql.join(classes.map((item) => sql`${item}`), sql`, `)})`) : undefined)).orderBy(asc(outlets.name)).limit(8);
+      return rows.map((row) => ({ id: row.id, name: row.name, address: row.address === '-' ? '' : row.address, region_name: row.regionName, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude) }));
+    },
     async driverProducts(principal: Principal, q: string | undefined) {
       await requireOwnDriver(db, principal, 'orders.create.own');
       const rows = await db.select().from(products).where(and(isNull(products.deletedAt), eq(products.status, 'ACTIVE'), q ? ilike(products.name, like(q)) : undefined)).orderBy(asc(products.sortOrder), asc(products.name)).limit(200);
@@ -282,6 +291,10 @@ export function registerCatalogRoutes(app: FastifyInstance, db: Database, authen
   app.post('/api/v1/admin/products', async (request, reply) => reply.code(201).send(envelope(request, await service.createProduct(await authenticate(request), productSchema.parse(request.body), request.id))));
   app.patch('/api/v1/admin/products/:product_id', async (request) => envelope(request, await service.updateProduct(await authenticate(request), id(request.params, 'product_id'), productUpdateSchema.parse(request.body), request.id)));
   app.get('/api/v1/driver/outlets', async (request) => envelope(request, await service.driverOutlets(await authenticate(request), search.parse(request.query).q, search.parse(request.query).service)));
+  app.get('/api/v1/marketplace/outlet-search', { config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: (request: FastifyRequest) => request.ip } } }, async (request) => {
+    const query = z.object({ q: text(80, 2), service: z.enum(['ED_FOOD', 'ED_SHOP']).optional() }).passthrough().parse(request.query);
+    return envelope(request, await service.publicOutlets(query.q, query.service));
+  });
   app.get('/api/v1/driver/products', async (request) => envelope(request, await service.driverProducts(await authenticate(request), search.parse(request.query).q)));
   app.post('/api/v1/driver/outlets/resolve', async (request) => envelope(request, await service.findOrCreateOutlet(await authenticate(request), outletResolveSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/products/resolve', async (request) => envelope(request, await service.findOrCreateProduct(await authenticate(request), productResolveSchema.parse(request.body), request.id)));

@@ -1488,6 +1488,15 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return detailed ? options : options.map((option) => option.name).sort((a, b) => a.localeCompare(b, 'id'));
     },
 
+    /** Satuan list of the Master Data for the customer's "Outlet favorit belum ada" form (Shop: dropdown, default Pcs). Porsi first for Food. */
+    async orderUnits(serviceCode: 'ED_FOOD' | 'ED_SHOP') {
+      const family = serviceCode === 'ED_FOOD' ? 'FOOD' : 'SHOP';
+      const rows = await db.select({ name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt), eq(serviceUnits.serviceFamily, family))).orderBy(serviceUnits.sortOrder, serviceUnits.name);
+      const names = rows.map((row) => row.name);
+      const first = serviceCode === 'ED_FOOD' ? 'Porsi' : 'Pcs';
+      return [first, ...names.filter((name) => name !== first)];
+    },
+
     /** The suggestions of the Ed-Random form (Master Data > Saran Bantuan). */
     async randomOptions() {
       const rows = await db.select({ name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.serviceFamily, 'RANDOM_SARAN'), eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt))).orderBy(asc(serviceUnits.sortOrder), asc(serviceUnits.name));
@@ -1523,13 +1532,19 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
         const recipientNote = input.recipient ? 'Penerima: ' + input.recipient.name + ' (' + input.recipient.whatsapp + ')' : null;
         const orderNotes = [recipientNote, input.notes].filter(Boolean).join(' — ') || null;
-        const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
+        // Outlet favorit belum ada (Cak Ed, 13 Des 2026): one line per order item, "Nama — 2 Porsi", shown in full to the driver as the Barang.
+        const marketplaceFood = input.service_code === 'ED_FOOD' || input.service_code === 'ED_SHOP';
+        const itemDescription = marketplaceFood ? (input.items ?? []).map((line) => line.name + ' — ' + line.quantity + ' ' + (line.unit ?? (input.service_code === 'ED_FOOD' ? 'Porsi' : 'Pcs'))).join('\n')
+          : input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
+        const [knownOutlet] = marketplaceFood && input.outlet?.id ? await tx.select().from(outlets).where(and(eq(outlets.id, input.outlet.id), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt))) : [];
+        const pickupAddress = input.pickup.address ?? knownOutlet?.address ?? ('Titik peta (' + input.pickup.latitude + ', ' + input.pickup.longitude + ')');
+        const pickupRegion = input.pickup.region_name ?? knownOutlet?.regionName ?? null;
 
         const orderCode = await nextCode(tx, 'CED');
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId, areaId: area.id, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
-          pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null, ...(input.pickup.latitude !== undefined && input.pickup.longitude !== undefined ? { latitude: input.pickup.latitude, longitude: input.pickup.longitude } : {}) },
+          pickupSnapshot: { ...(marketplaceFood && input.outlet ? { outlet_name: knownOutlet?.name ?? input.outlet.name, ...(knownOutlet ? { outlet_id: knownOutlet.id } : {}) } : {}), address: pickupAddress, region_name: pickupRegion, notes: input.pickup.notes ?? null, ...(input.pickup.latitude !== undefined && input.pickup.longitude !== undefined ? { latitude: input.pickup.latitude, longitude: input.pickup.longitude } : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.destination.latitude !== undefined && input.destination.longitude !== undefined ? { latitude: input.destination.latitude, longitude: input.destination.longitude } : {}), ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
           itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
           deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: 0, rewardDiscountAmount: rewardDiscount, totalAmount,

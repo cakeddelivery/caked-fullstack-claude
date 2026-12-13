@@ -136,6 +136,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     return idempotent(request, reply, principal, '/customer/orders', input, 201, true, () => service.createMarketplaceOrder(principal, input, request.id));
   });
   app.get('/api/v1/marketplace/service-regions', async (request) => envelope(request, await service.serviceRegions(z.object({ detail: z.enum(['0', '1']).optional() }).parse(request.query).detail === '1')));
+  app.get('/api/v1/marketplace/order-units', async (request) => envelope(request, await service.orderUnits(z.object({ service: z.enum(['ED_FOOD', 'ED_SHOP']) }).parse(request.query).service)));
   app.get('/api/v1/marketplace/random-options', async (request) => envelope(request, await service.randomOptions()));
   app.post('/api/v1/marketplace/service-quote', publicQuoteLimit, async (request) => envelope(request, await service.serviceQuote(serviceQuoteSchema.parse(request.body))));
   app.post('/api/v1/customer/service-orders', { bodyLimit: 1_200_000 }, async (request, reply) => {

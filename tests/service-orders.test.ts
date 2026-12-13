@@ -54,6 +54,37 @@ describe.skipIf(!databaseUrl)('Customer service orders: Ed Bike, Ed Send, Ed Car
     expect((await call('POST', '/customer/service-orders', guest, bad, idem())).statusCode).toBe(400);
   });
 
+  it('orders from an outlet or store that is not registered: items become Barang lines, the outlet name rides on the pickup, an address or a map point is enough', async () => {
+    const food = {
+      service_code: 'ED_FOOD', outlet: { name: 'Warung Bu Tini Uji' }, items: [{ name: 'Nasi Pecel Telur', quantity: 2 }, { name: 'Es Teh Manis', quantity: 1, unit: 'Gelas' }],
+      pickup: { latitude: -7.1194, longitude: 112.4094 }, destination: { address: 'Jl. Tujuan No. 9 Lamongan', region_name: regionName }, payment_method: 'CASH_COD',
+    };
+    const created = await call('POST', '/customer/service-orders', guest, food, idem());
+    expect(created.statusCode).toBe(201);
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, created.json().data.id));
+    expect(stored!.itemDescription).toBe('Nasi Pecel Telur — 2 Porsi\nEs Teh Manis — 1 Gelas');
+    expect(stored!.pickupSnapshot).toMatchObject({ outlet_name: 'Warung Bu Tini Uji', latitude: -7.1194, longitude: 112.4094 });
+    const shop = await call('POST', '/customer/service-orders', guest, { ...food, service_code: 'ED_SHOP', outlet: { name: 'Toko Sinar Jaya' }, items: [{ name: 'Beras', quantity: 1 }], pickup: { address: 'Jl. Dr. Wahidin 8 Lamongan' } }, idem());
+    expect(shop.statusCode).toBe(201);
+    const [shopStored] = await resources.db.select().from(orders).where(eq(orders.id, shop.json().data.id));
+    expect(shopStored!.itemDescription).toBe('Beras — 1 Pcs');
+    // Neither an address nor a point, no items, or an outlet on Ed Bike: all refused.
+    expect((await call('POST', '/customer/service-orders', guest, { ...food, pickup: {} }, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/customer/service-orders', guest, { ...food, items: undefined }, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/customer/service-orders', guest, bike({ outlet: { name: 'Warung' } }), idem())).statusCode).toBe(400);
+    expect((await call('POST', '/customer/service-orders', guest, bike({ pickup: {} }), idem())).statusCode).toBe(400);
+  });
+
+  it('searches the outlets that drivers entered, publicly and read-only, and lists the satuan', async () => {
+    expect((await call('GET', '/marketplace/outlet-search?q=a', null)).statusCode).toBe(400);
+    const found = await call('GET', '/marketplace/outlet-search?q=zzzz-tidak-ada&service=ED_FOOD', null);
+    expect(found.statusCode).toBe(200);
+    expect(found.json().data).toEqual([]);
+    const units = await call('GET', '/marketplace/order-units?service=ED_SHOP', null);
+    expect(units.statusCode).toBe(200);
+    expect(units.json().data[0]).toBe('Pcs');
+  });
+
   it('lists Desa/Kelurahan with their tariff types, LAMKOT regions first regardless of alphabet', async () => {
     const [area] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(asc(areas.code)).limit(1);
     const stamp = String(Date.now());
@@ -91,7 +122,7 @@ describe.skipIf(!databaseUrl)('Customer service orders: Ed Bike, Ed Send, Ed Car
       expect(data.total_amount).toBe(data.delivery_fee + data.additional_charge);
     }
     expect((await call('POST', '/marketplace/service-quote', null, { service_code: 'ED_BIKE', destination_region: 'Wilayah Tidak Ada ' + Date.now() })).statusCode).toBe(422);
-    expect((await call('POST', '/marketplace/service-quote', null, { service_code: 'ED_FOOD', destination_region: regionName })).statusCode).toBe(400);
+    expect((await call('POST', '/marketplace/service-quote', null, { service_code: 'ED_ROBOT', destination_region: regionName })).statusCode).toBe(400);
   });
 
   it('creates an Ed Bike order at WAITING_ADMIN with no driver, priced to match its quote', async () => {
