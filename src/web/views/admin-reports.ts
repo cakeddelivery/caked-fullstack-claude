@@ -5,11 +5,13 @@ import { exportBar } from './report-export.js';
 import { journalTab } from './admin-journal.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
-import { trendChart } from './admin-dashboard.js';
+import { openOrder, type Row } from './admin-orders.js';
+import { STATUS_LABEL, statusTone } from './order-meta.js';
 import { barChart } from '../ui/chart.js';
+import { columnChart, lineChart, type ChartPoint } from '../ui/report-charts.js';
 import { h, mount } from '../ui/dom.js';
 import type { IconName } from '../ui/icons.js';
-import { dateOnly, rupiah } from '../ui/format.js';
+import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 
 type Omset = {
   days: number; total: { completed: number; omset: number; commission: number; revenue: number };
@@ -40,6 +42,39 @@ type YearFigures = { revenue: number; merchant_revenue: number; other_revenue: n
 type RingkasanTahunan = { year: number; months: (YearFigures & { year: number; month: number; reached: boolean })[]; total: YearFigures; previous: (YearFigures & { year: number }) | null; delta: number | null; delta_percent: number | null; status: 'LABA' | 'RUGI' | 'IMPAS' };
 type RingkasanBulanan = { current: MonthlyPoint; previous: MonthlyPoint | null; delta: number | null; delta_percent: number | null; status: 'LABA' | 'RUGI' | 'IMPAS'; series: MonthlyPoint[] };
 
+
+/** Konteks aplikasi dan pembuka tab, diisi renderAdminReports, supaya klik grafik bisa membuka rincian order dan berpindah tab. */
+let appContext: AppContext | null = null;
+let selectTab: ((id: string) => void) | null = null;
+
+type OrderListRow = { id: string; order_code: string; status: string; at: string; driver_name: string | null; driver_code: string | null; region: string; omset: number; total_amount: number; commission_amount: number; payment_method: string };
+type OrderList = { basis: 'completed' | 'created'; total_rows: number; total_omset: number; total_commission: number; total_value: number; limit: number; rows: OrderListRow[] };
+const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const dayTitle = (date: string): string => DAY_NAMES[new Date(date + 'T12:00:00+07:00').getDay()] + ', ' + dateOnly(date);
+const wibToday = (): string => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+
+/** Drawer berisi order di balik satu angka atau titik grafik; `query` memakai filter yang sama dengan angka yang diklik. */
+function openOrderList(title: string, query: string): void {
+  const body = h('div', { class: 'ce-stack' }, skeleton(3));
+  openDialog({ title, variant: 'drawer', guard: false, body });
+  void (async () => {
+    try {
+      const { data } = await get<OrderList>('admin/reports/orders?' + query);
+      const created = data.basis === 'created';
+      mount(body, h('div', { class: 'ce-stack' },
+        h('p', { class: 'ce-muted' }, data.total_rows + (created ? ' Order Masuk' : ' Order Selesai') + (created ? '' : ' · Omset ' + rupiah(data.total_omset) + ' · Komisi ' + rupiah(data.total_commission))),
+        data.rows.length
+          ? h('div', { class: 'ce-list' }, data.rows.map((row) => h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', 'aria-label': 'Buka Order ' + row.order_code, onClick: () => { if (appContext) openOrder({ id: row.id, order_code: row.order_code } as Row, appContext, () => undefined); } },
+            h('div', null, h('strong', null, row.order_code), h('small', { class: 'ce-muted' }, dateTime(row.at) + ' · ' + row.region), h('small', null, row.driver_name ? row.driver_name + ' (' + (row.driver_code ?? '-') + ')' : 'Belum Ada Driver')),
+            h('div', { class: 'ce-stack-end' }, h('strong', null, rupiah(created ? row.total_amount : row.omset)), badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status))))))
+          : h('p', { class: 'ce-muted' }, 'Tidak Ada Order Pada Filter Ini.'),
+        data.total_rows > data.rows.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + data.rows.length + ' Order Terbaru Dari ' + data.total_rows + '.') : null));
+    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Daftar Order Tidak Dapat Dimuat.')); }
+  })();
+}
+const monthRangeOf = (year: number, month: number): { from: string; to: string } => ({ from: year + '-' + String(month).padStart(2, '0') + '-01', to: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) });
+const compactRp = (value: number): string => (value >= 1_000_000 ? (value / 1_000_000).toFixed(1).replace('.', ',') + ' jt' : value >= 1_000 ? Math.round(value / 1_000) + ' rb' : String(value));
+
 const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer', QRIS: 'QRIS' };
 const DEPOSIT_LABEL: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu Verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 const CLAIM_LABEL: Record<string, { label: string; tone: Tone }> = { SUBMITTED: { label: 'Diajukan', tone: 'warning' }, PAID_OUT: { label: 'Dibayar', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
@@ -50,42 +85,69 @@ const CLAIM_LABEL: Record<string, { label: string; tone: Tone }> = { SUBMITTED: 
  * global hanya untuk tab ini; mengganti pilihan 7/30/90 hari di luar tab ini mengembalikannya ke situ. */
 async function omsetTab(host: HTMLElement, days: number): Promise<void> {
   let custom: { from: string; to: string } | null = null;
+  let view: 'tren' | 'kategori' | 'bayar' = 'tren';
+  let metric: 'order' | 'omset' = 'order';
   const from = field({ name: 'date_from', label: 'Dari Tanggal', type: 'date' });
   const to = field({ name: 'date_to', label: 'Sampai Tanggal', type: 'date' });
+  const rangeQuery = (): string => (custom ? 'date_from=' + custom.from + '&date_to=' + custom.to : 'days=' + days);
 
   async function run(): Promise<void> {
     mount(host, skeleton(3));
     try {
-      const query = custom ? 'date_from=' + custom.from + '&date_to=' + custom.to : 'days=' + days;
-      const { data } = await get<Omset>('admin/reports?type=omset&' + query);
+      const { data } = await get<Omset>('admin/reports?type=omset&' + rangeQuery());
       const periodLabel = custom ? dateOnly(custom.from) + ' – ' + dateOnly(custom.to) : data.days + ' Hari Terakhir';
+      const openPeriod = (title: string, extra = ''): void => openOrderList(title + ' · ' + periodLabel, 'basis=completed&' + rangeQuery() + extra);
+      const today = wibToday();
+      const body = h('div', { class: 'ce-stack' });
+      const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'tablist', 'aria-label': 'Tampilan Omset' });
+      const draw = (): void => {
+        mount(tabs, ([['tren', 'Tren'], ['kategori', 'Kategori'], ['bayar', 'Cara Bayar']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', role: 'tab', 'aria-selected': String(view === value), 'aria-pressed': String(view === value), onClick: () => { view = value; draw(); } }, label)));
+        if (view === 'tren') {
+          const points: ChartPoint[] = data.trend.map((row) => ({ key: row.date, label: data.trend.length <= 10 ? DAY_NAMES[new Date(row.date + 'T12:00:00+07:00').getDay()]!.slice(0, 3) : Number(row.date.slice(8)) + '/' + Number(row.date.slice(5, 7)),
+            value: metric === 'order' ? row.completed : row.omset, valueLabel: metric === 'order' ? String(row.completed) : compactRp(row.omset), partial: row.date === today,
+            tip: dayTitle(row.date) + ': ' + row.completed + ' order, omset ' + rupiah(row.omset) + (row.date === today ? ' (hari berjalan)' : '') + '. Ketuk untuk melihat order.' }));
+          mount(body, data.trend.length ? h('div', { class: 'ce-stack' },
+            h('div', { class: 'ce-row-between' }, h('strong', null, 'Tren ' + data.trend.length + ' Hari'), h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Ukuran' },
+              ...([['order', 'Order'], ['omset', 'Omset']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(metric === value), onClick: () => { metric = value; draw(); } }, label)))),
+            lineChart(points, { ariaLabel: 'Tren Order Selesai ' + data.trend.length + ' Hari', axisLabel: (value) => (metric === 'omset' ? compactRp(value) : String(Math.round(value))), onSelect: (point) => openPeriodDay(point.key) }),
+            h('p', { class: 'ce-muted' }, 'Ketuk Titik Atau Hari Untuk Melihat Order Hari Itu. Titik Putus-Putus Adalah Hari Berjalan.'))
+            : h('p', { class: 'ce-muted' }, 'Belum Ada Data.'));
+        } else if (view === 'kategori') {
+          const total = Math.max(1, data.by_category.driver.omset + data.by_category.marketplace.omset);
+          mount(body, h('div', { class: 'ce-list' }, ([['driver', 'Driver (Ed Bike/Send/Car)'], ['marketplace', 'Marketplace (Merchant)']] as const).map(([key, label]) => {
+            const row = data.by_category[key];
+            return h('button', { type: 'button', class: 'ce-stack ce-link-row', onClick: () => openPeriod(label, '&category=' + key) }, h('div', { class: 'ce-row-between' }, h('span', null, label), h('strong', null, row.completed + ' Order · ' + rupiah(row.omset))), progressBar((row.omset / total) * 100, label));
+          })));
+        } else {
+          mount(body, data.by_payment.length
+            ? h('div', { class: 'ce-list' }, data.by_payment.map((row) => h('button', { type: 'button', class: 'ce-stack ce-link-row', onClick: () => openPeriod(PAYMENT_LABEL[row.method] ?? row.method, '&payment_method=' + encodeURIComponent(row.method)) },
+              h('div', { class: 'ce-row-between' }, h('span', null, PAYMENT_LABEL[row.method] ?? row.method), h('strong', null, row.count + ' Order · ' + rupiah(row.amount))),
+              progressBar((row.amount / Math.max(1, ...data.by_payment.map((item) => item.amount))) * 100, PAYMENT_LABEL[row.method] ?? row.method))))
+            : h('p', { class: 'ce-muted' }, 'Belum Ada Order Selesai Pada Periode Ini.'));
+        }
+      };
+      const openPeriodDay = (date: string): void => openOrderList(dayTitle(date), 'basis=completed&date_from=' + date + '&date_to=' + date);
+      draw();
+      const filter = h('details', { class: 'ce-fold ce-fold-card' }, h('summary', null, 'Filter Tanggal' + (custom ? ' · ' + periodLabel : '')), h('div', { class: 'ce-form' },
+        h('div', { class: 'ce-two' }, from.root, to.root),
+        h('div', { class: 'ce-row' },
+          button('Terapkan Rentang', { variant: 'primary', icon: 'check', onClick: () => {
+            if (!from.value() || !to.value()) { toast('Isi Tanggal Dari Dan Sampai.', 'error'); return; }
+            if (from.value() > to.value()) { toast('Tanggal Dari Harus Sebelum Atau Sama Dengan Tanggal Sampai.', 'error'); return; }
+            custom = { from: from.value(), to: to.value() }; void run();
+          } }),
+          custom ? button('Kembali Ke ' + days + ' Hari Terakhir', { variant: 'ghost', onClick: () => { custom = null; void run(); } }) : null)));
       mount(host, h('div', { class: 'ce-stack' },
-        card('Filter Tanggal', h('div', { class: 'ce-form' },
-          h('div', { class: 'ce-two' }, from.root, to.root),
-          h('div', { class: 'ce-row' },
-            button('Terapkan Rentang', { variant: 'primary', icon: 'check', onClick: () => {
-              if (!from.value() || !to.value()) { toast('Isi Tanggal Dari Dan Sampai.', 'error'); return; }
-              if (from.value() > to.value()) { toast('Tanggal Dari Harus Sebelum Atau Sama Dengan Tanggal Sampai.', 'error'); return; }
-              custom = { from: from.value(), to: to.value() }; void run();
-            } }),
-            custom ? button('Kembali Ke ' + days + ' Hari Terakhir', { variant: 'ghost', onClick: () => { custom = null; void run(); } }) : null))),
-        card('Ringkasan ' + periodLabel, kpiGrid([
-          kpiCard('purple', 'check', 'Order Selesai', String(data.total.completed), periodLabel),
-          kpiCard('mint', 'chart', 'Omset (Ongkir + Charge)', rupiah(data.total.omset)),
-          kpiCard('orange', 'wallet', 'Komisi', rupiah(data.total.commission), 'Dari Ongkos Kirim'),
-          kpiCard('skin', 'package', 'Total Nilai Order', rupiah(data.total.revenue))])),
-        card('Omset Per Kategori', h('div', { class: 'ce-list' },
-          [{ label: 'Driver (Ed Bike/Send/Car)', row: data.by_category.driver }, { label: 'Marketplace (Merchant)', row: data.by_category.marketplace }].map(({ label, row }) =>
-            h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, label), h('strong', null, row.completed + ' Order · ' + rupiah(row.omset))),
-              progressBar((row.omset / Math.max(1, data.by_category.driver.omset + data.by_category.marketplace.omset)) * 100, label))))),
-        card('Komposisi Cara Bayar', data.by_payment.length
-          ? h('div', { class: 'ce-list' }, data.by_payment.map((row) => h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, PAYMENT_LABEL[row.method] ?? row.method), h('strong', null, row.count + ' Order · ' + rupiah(row.amount))),
-            progressBar((row.amount / Math.max(1, ...data.by_payment.map((item) => item.amount))) * 100, PAYMENT_LABEL[row.method] ?? row.method))))
-          : h('p', { class: 'ce-muted' }, 'Belum Ada Order Selesai Pada Periode Ini.')),
-        card('Tren Order Selesai', data.trend.length ? trendChart(data.trend) : h('p', { class: 'ce-muted' }, 'Belum Ada Data.')),
-        card('Rincian Per Hari', data.trend.length
+        kpiGrid([
+          kpiCard('purple', 'check', 'Order Selesai', String(data.total.completed), periodLabel, () => openPeriod('Order Selesai')),
+          kpiCard('mint', 'chart', 'Omset (Ongkir + Charge)', rupiah(data.total.omset), undefined, () => openPeriod('Omset')),
+          kpiCard('orange', 'wallet', 'Komisi', rupiah(data.total.commission), 'Dari Ongkos Kirim', () => openPeriod('Komisi')),
+          kpiCard('skin', 'package', 'Total Nilai Order', rupiah(data.total.revenue), undefined, () => openPeriod('Nilai Order'))]),
+        card('Omset ' + periodLabel, h('div', { class: 'ce-stack' }, tabs, body)),
+        filter,
+        h('details', { class: 'ce-fold ce-fold-card' }, h('summary', null, 'Rincian Per Hari'), data.trend.length
           ? dataTable([{ label: 'Tanggal', title: true }, { label: 'Order Selesai', num: true }, { label: 'Omset', num: true }],
-            [...data.trend].reverse().map((row) => [dateOnly(row.date), String(row.completed), rupiah(row.omset)]))
+            [...data.trend].reverse().map((row) => [button(dateOnly(row.date), { variant: 'ghost', onClick: () => openPeriodDay(row.date) }), String(row.completed), rupiah(row.omset)]))
           : h('p', { class: 'ce-muted' }, 'Belum Ada Data.'))));
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Omset Tidak Dapat Dimuat.', () => { void run(); })); }
   }
@@ -160,6 +222,7 @@ async function tahunanTab(host: HTMLElement, year = new Date(Date.now() + 7 * 3_
   try {
     const { data } = await get<RingkasanTahunan>('admin/reports/tahunan?year=' + year);
     const reached = data.months.filter((point) => point.reached);
+    const openMonth = (month: number): void => { financePeriod = monthRangeOf(year, month); selectTab?.('laba-rugi'); };
     const yearBar = h('div', { class: 'ce-row-between' },
       button('‹ ' + (year - 1), { variant: 'ghost', onClick: () => { void tahunanTab(host, year - 1); } }),
       h('strong', null, 'Tahun ' + year),
@@ -176,9 +239,10 @@ async function tahunanTab(host: HTMLElement, year = new Date(Date.now() + 7 * 3_
           ? h('p', { class: 'ce-muted' }, (data.delta >= 0 ? 'Naik ' : 'Turun ') + rupiah(Math.abs(data.delta)) + (data.delta_percent !== null ? ' (' + Math.abs(data.delta_percent) + '%)' : '') + ' Dari Tahun ' + data.previous.year + ' (' + rupiah(data.previous.net) + ').')
           : h('p', { class: 'ce-muted' }, 'Belum Ada Data Tahun ' + (year - 1) + ' Untuk Dibandingkan.'))),
       reached.length
-        ? card('Laba Bersih Per Bulan', barChart(reached.map((point) => ({ label: String(point.month).padStart(2, '0'), value: point.net })), { formatValue: rupiah }))
+        ? card('Laba Bersih Per Bulan', h('div', { class: 'ce-stack' }, columnChart(reached.map((point) => ({ key: String(point.month), label: MONTH_NAMES[point.month - 1]!.slice(0, 3), value: point.net, valueLabel: (point.net < 0 ? '−' : '') + compactRp(Math.abs(point.net)), tip: MONTH_NAMES[point.month - 1] + ' ' + year + ': ' + rupiah(point.net) + '. Ketuk untuk melihat Laba Rugi bulan ini.' })), { signed: true, ariaLabel: 'Laba Bersih Per Bulan ' + year, onSelect: (point) => openMonth(Number(point.key)) }),
+          h('p', { class: 'ce-muted' }, 'Ketuk Satu Bulan Untuk Membuka Laba Rugi Bulan Itu. Bulan Tanpa Data Tidak Digambar.')))
         : card('Laba Bersih Per Bulan', h('p', { class: 'ce-muted' }, 'Belum Ada Data Di Tahun Ini.')),
-      card('Rincian Per Bulan', h('div', { class: 'ce-list' }, reached.map((point) => h('div', { class: 'ce-row-between' },
+      card('Rincian Per Bulan', h('div', { class: 'ce-list' }, reached.map((point) => h('button', { type: 'button', class: 'ce-row-between ce-link-row', onClick: () => openMonth(point.month) },
         h('span', null, MONTH_NAMES[point.month - 1]),
         h('strong', { class: point.net < 0 ? 'ce-money-out' : undefined }, rupiah(point.net)))))),
       h('p', { class: 'ce-muted' }, 'Untuk Rincian Per Komponen Satu Tahun Penuh, Buka Laba Rugi Atau Arus Kas Lalu Pilih Tahun Ini Atau Tahun Lalu.')));
@@ -201,14 +265,17 @@ async function kepadatanTab(host: HTMLElement, days: number): Promise<void> {
     const band = (hours: number[], range: { from: number; to: number }) => hours.slice(range.from, range.to + 1).reduce((sum, value) => sum + value, 0);
     const bandMax = Math.max(1, ...data.regions.flatMap((row) => HOUR_BANDS.map((range) => band(row.hours, range))));
     const busiestRegion = data.regions[0]!;
+    const openCreated = (title: string, extra: string): void => openOrderList(title + ' · ' + days + ' Hari Terakhir', 'basis=created&days=' + days + extra);
+    const openHour = (hour: number): void => openCreated('Jam ' + String(hour).padStart(2, '0') + '.00', '&hour_from=' + hour + '&hour_to=' + hour);
+    const openWeekday = (weekday: number): void => openCreated('Hari ' + WEEKDAYS[weekday - 1], '&weekday=' + weekday);
     const peakBand = HOUR_BANDS.reduce((best, range) => (band(data.by_hour, range) > band(data.by_hour, best) ? range : best), HOUR_BANDS[0]!);
     mount(host, h('div', { class: 'ce-stack' },
       kpiGrid([
-        kpiCard('purple', 'package', 'Total Order Masuk', String(data.total), days + ' Hari Terakhir'),
-        kpiCard('mint', 'history', 'Jam Tersibuk', String(data.peak_hour).padStart(2, '0') + ':00', 'Jam ' + peakBand.label + ' Paling Padat'),
-        kpiCard('orange', 'chart', 'Hari Tersibuk', WEEKDAYS[(data.peak_weekday ?? 1) - 1]!, String(data.by_weekday[(data.peak_weekday ?? 1) - 1]) + ' Order'),
-        kpiCard('skin', 'pin', 'Wilayah Tersibuk', busiestRegion.region, busiestRegion.total + ' Order')]),
-      card('Order Per Jam (WIB)', barChart(data.by_hour.map((value, hour) => ({ label: String(hour).padStart(2, '0'), value })))),
+        kpiCard('purple', 'package', 'Total Order Masuk', String(data.total), days + ' Hari Terakhir', () => openCreated('Semua Order Masuk', '')),
+        kpiCard('mint', 'history', 'Jam Tersibuk', String(data.peak_hour).padStart(2, '0') + ':00', 'Jam ' + peakBand.label + ' Paling Padat', () => openHour(data.peak_hour ?? 0)),
+        kpiCard('orange', 'chart', 'Hari Tersibuk', WEEKDAYS[(data.peak_weekday ?? 1) - 1]!, String(data.by_weekday[(data.peak_weekday ?? 1) - 1]) + ' Order', () => openWeekday(data.peak_weekday ?? 1)),
+        kpiCard('skin', 'pin', 'Wilayah Tersibuk', busiestRegion.region, busiestRegion.total + ' Order', () => openCreated('Wilayah ' + busiestRegion.region, '&region=' + encodeURIComponent(busiestRegion.region)))]),
+      card('Order Per Jam (WIB)', h('div', { class: 'ce-stack' }, columnChart(data.by_hour.map((value, hour) => ({ key: String(hour), label: String(hour).padStart(2, '0'), value, valueLabel: String(value), tip: 'Jam ' + String(hour).padStart(2, '0') + '.00: ' + value + ' order. Ketuk untuk melihat order.' })), { ariaLabel: 'Order Per Jam WIB', highlightTop: 3, onSelect: (point) => openHour(Number(point.key)) }), h('p', { class: 'ce-muted' }, 'Batang Ungu Tua Adalah 3 Jam Teratas. Ketuk Batang Untuk Melihat Order Jam Itu.'))),
       card('Kepadatan Per Wilayah Dan Jam', h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-heat', role: 'table', 'aria-label': 'Kepadatan Order Per Wilayah Dan Jam' },
           h('div', { class: 'ce-heat-row ce-heat-head', role: 'row' }, h('span', { role: 'columnheader' }, 'Wilayah'), ...HOUR_BANDS.map((range) => h('span', { role: 'columnheader' }, range.label))),
@@ -216,10 +283,12 @@ async function kepadatanTab(host: HTMLElement, days: number): Promise<void> {
             h('span', { class: 'ce-heat-name', role: 'rowheader', title: row.region }, row.region + ' (' + row.total + ')'),
             ...HOUR_BANDS.map((range) => {
               const value = band(row.hours, range);
-              return h('span', { class: 'ce-heat-cell ce-heat-l' + (value ? Math.max(1, Math.ceil((value / bandMax) * 5)) : 0), role: 'cell', title: row.region + ' · ' + range.label + ': ' + value + ' order' }, value ? String(value) : '');
+              return value
+                ? h('button', { type: 'button', class: 'ce-heat-cell ce-heat-l' + Math.max(1, Math.ceil((value / bandMax) * 5)), role: 'cell', title: row.region + ' · ' + range.label + ': ' + value + ' order', 'aria-label': row.region + ' jam ' + range.label + ': ' + value + ' order. Ketuk untuk melihat order.', onClick: () => openCreated(row.region + ' · ' + range.label, '&region=' + encodeURIComponent(row.region) + '&hour_from=' + range.from + '&hour_to=' + range.to) }, String(value))
+                : h('span', { class: 'ce-heat-cell ce-heat-l0', role: 'cell' }, '');
             })))),
         h('p', { class: 'ce-muted' }, 'Jam Dikelompokkan Per 3 Jam (WIB), Dihitung Dari Waktu Order Dibuat. Makin Pekat Warnanya, Makin Banyak Order. Menampilkan ' + data.regions.length + ' Wilayah Teratas.'))),
-      card('Order Per Hari', barChart(data.by_weekday.map((value, index) => ({ label: WEEKDAYS[index]!.slice(0, 3), value }))))));
+      card('Order Per Hari', h('div', { class: 'ce-stack' }, columnChart(data.by_weekday.map((value, index) => ({ key: String(index + 1), label: WEEKDAYS[index]!.slice(0, 3), value, valueLabel: String(value), tip: WEEKDAYS[index] + ': ' + value + ' order. Ketuk untuk melihat order.' })), { ariaLabel: 'Order Per Hari Dalam Seminggu', highlightTop: 1, onSelect: (point) => openWeekday(Number(point.key)) }), h('p', { class: 'ce-muted' }, 'Ketuk Batang Untuk Melihat Order Hari Itu.')))));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Kepadatan Order Tidak Dapat Dimuat.', () => { void kepadatanTab(host, days); })); }
 }
 
@@ -547,6 +616,8 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   let month = now.getMonth() + 1;
   let year = now.getFullYear();
   let hub: { select: (id: string) => void; refresh: () => void } | null = null;
+  appContext = app;
+  selectTab = (id) => { hub?.select(id); };
 
   const period = (run: (panel: HTMLElement, days: number) => Promise<void>) => async (panel: HTMLElement) => { await run(panel, days); };
   const sections: HubSection[] = [
@@ -581,9 +652,9 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   const kpis = async (): Promise<HTMLElement | null> => {
     const [{ data: omset }, { data: profit }] = await Promise.all([get<Omset>('admin/reports?type=omset&days=' + days), get<LabaRugi>('admin/reports?type=laba-rugi&days=' + days)]);
     return kpiGrid([
-      kpiCard('purple', 'package', 'Order Selesai', String(omset.total.completed), days + ' Hari Terakhir', () => { window.location.hash = '/order'; }),
+      kpiCard('purple', 'package', 'Order Selesai', String(omset.total.completed), days + ' Hari Terakhir', () => openOrderList('Order Selesai · ' + days + ' Hari Terakhir', 'basis=completed&days=' + days)),
       kpiCard('mint', 'chart', 'Omset (Ongkir + Charge)', rupiah(omset.total.omset), 'Nilai Order ' + rupiah(omset.total.revenue), () => hub?.select('omset')),
-      kpiCard('orange', 'wallet', 'Komisi', rupiah(omset.total.commission), 'Dari Ongkos Kirim', () => hub?.select('omset')),
+      kpiCard('orange', 'wallet', 'Komisi', rupiah(omset.total.commission), 'Dari Ongkos Kirim', () => openOrderList('Komisi · ' + days + ' Hari Terakhir', 'basis=completed&days=' + days)),
       kpiCard('skin', 'gauge', 'Laba Bersih', rupiah(profit.net), 'Pendapatan Dikurangi Biaya', () => hub?.select('laba-rugi')),
     ]);
   };
