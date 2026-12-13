@@ -40,6 +40,8 @@ export function nextProgressFor(order: { status: string; pickupSnapshot: unknown
     if (order.status === 'ARRIVED_PICKUP') return 'GOING_TO_CUSTOMER';
     if (order.status === 'GOING_TO_CUSTOMER') return 'COMPLETED';
   }
+  // Ed-Random: order diterima, menuju lokasi bantuan, tiba di lokasi, mulai mengerjakan (PICKED_UP), selesai.
+  if (code === 'ED_RANDOM' && order.status === 'PICKED_UP') return 'COMPLETED';
   if (order.status === 'PICKED_UP') return pickedStops(order) < pickupStops(order.pickupSnapshot as PickupSnapshot) ? 'GOING_TO_PICKUP' : NEXT_PROGRESS.PICKED_UP;
   return NEXT_PROGRESS[order.status];
 }

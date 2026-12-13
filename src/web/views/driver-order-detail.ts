@@ -27,7 +27,7 @@ import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { attachSearchSelect } from '../ui/search-select.js';
-import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STEPS, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone, stopWord } from './order-meta.js';
+import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, nextActionLabel, stepsOfFamily, statusLabel, statusTone, stopWord } from './order-meta.js';
 import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
@@ -50,13 +50,13 @@ type Detail = {
   purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
-const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car' };
+const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car', ED_RANDOM: 'Layanan Ed-Random' };
 type Message = ChatMessage;
 
 /** PICKED_UP and COMPLETED are the only steps that ever show a dialog (they collect an evidence photo); everything else auto-advances on tap. RIDE orders have nothing to photograph at pickup, so PICKED_UP auto-advances for them too. */
 function needsPhotoDialog(next: string, family: Family | null): boolean {
   if (next === 'COMPLETED') return true;
-  if (next === 'PICKED_UP') return family !== 'RIDE';
+  if (next === 'PICKED_UP') return family !== 'RIDE' && family !== 'TASK';
   return false;
 }
 
@@ -145,7 +145,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   /** Steps of this order: Ride skips the pickup photo steps. */
-  const stepsOf = (order: Detail): readonly string[] => (order.service_family === 'RIDE' ? RIDE_STEPS : STEPS);
+  const stepsOf = (order: Detail): readonly string[] => stepsOfFamily(order.service_family);
   /** An order with several pickup places repeats the pickup steps, so its next step cannot be worked out from the plain list: one step waits at a time. */
   const multiPlace = (order: Detail): boolean => (order.pickup_stops?.total ?? 1) > 1;
   const waitingProgress = (order: Detail) => forOrder(order.id).filter((item) => item.kind === 'driver-progress');
@@ -513,14 +513,15 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function openProgress(order: Detail, next: string): void {
     // The nota popup is for Ed Food, Ed Shop, and Ed Send only (Owner, 5 Okt 2026). Ed Bike and Ed Car keep the plain step.
     if (next === 'PICKED_UP' && (order.service_family === 'MARKETPLACE' || order.service_code === 'ED_SEND')) { void openPickupFlow(order); return; }
-    const photoLabel = next === 'COMPLETED' ? 'Foto Serah Terima (Opsional)' : pickupPhotoLabel(order.service_family);
+    const isTask = order.service_family === 'TASK';
+    const photoLabel = isTask ? 'Foto Bukti Hasil' : next === 'COMPLETED' ? 'Foto Serah Terima (Opsional)' : pickupPhotoLabel(order.service_family);
     // Nota and serah terima photos are taken live with the camera only (Owner decision, 4 Okt 2026): no gallery file.
     const evidence = cameraField({ label: photoLabel, hint: 'Ambil Foto Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
     const confirm = button(stepLabel(order, next), { variant: 'primary', icon: 'check', full: true });
     const dialog = openDialog({
       title: stepLabel(order, next), variant: 'sheet', onClose: evidence.stop,
       body: [
-        h('p', { class: 'ce-muted' }, next === 'COMPLETED' ? 'Pastikan Pesanan Sudah Diterima Pelanggan Dan Pembayaran Sudah Sesuai.' : 'Progress Diubah Manual Oleh Anda. GPS Hanya Menjadi Data Pendukung.'),
+        h('p', { class: 'ce-muted' }, isTask ? 'Foto Hasil Pekerjaan Wajib Sebagai Bukti Untuk Pelanggan Dan Admin. Lewat 30 Menit Sejak Mulai Mengerjakan, Berlaku Biaya Tambahan Durasi.' : next === 'COMPLETED' ? 'Pastikan Pesanan Sudah Diterima Pelanggan Dan Pembayaran Sudah Sesuai.' : 'Progress Diubah Manual Oleh Anda. GPS Hanya Menjadi Data Pendukung.'),
         evidence.root,
       ],
       // The shutter sits in the pinned footer right above the confirm button, so it never scrolls out of reach.
@@ -528,6 +529,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
     confirm.addEventListener('click', () => {
       void withBusy(confirm, async () => {
+        if (isTask && !evidence.value()) { toast('Foto Bukti Hasil Wajib.', 'error'); return; }
         await submitProgress(order, next, evidence.value());
         dialog.close();
       });
@@ -915,7 +917,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
   function plainStepper(order: Detail): HTMLElement {
     const reached = new Map(progressEvents(order).filter((event) => event.to_status).map((event) => [event.to_status!, event]));
-    const steps: readonly string[] = order.service_family === 'RIDE' ? RIDE_STEPS : STEPS;
+    const steps: readonly string[] = stepsOfFamily(order.service_family);
     const currentIndex = steps.indexOf(order.status);
     return h('ol', { class: 'ce-steps' }, steps.map((step, index) => {
       const event = reached.get(step);
@@ -968,6 +970,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function goodsWord(order: Detail): string {
     if (order.service_family === 'RIDE' || order.service_code === 'ED_BIKE' || order.service_code === 'ED_CAR') return 'Penumpang';
     if (order.service_code === 'ED_SEND') return 'Barang';
+    if (order.service_code === 'ED_RANDOM') return 'Bantuan';
     return 'Pesanan';
   }
 
