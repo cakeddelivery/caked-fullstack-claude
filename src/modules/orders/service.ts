@@ -22,7 +22,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { countByColumn, decodeCursor, pageOf, withStats, pageOffset } from '../../shared/pagination.js';
 import { hashToken, normalizeWhatsapp, openValue, phoneSearchDigits, sealValue } from '../../shared/security.js';
-import { businessDate, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
+import { businessDate, isClosedDay, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { syncDriverState } from '../drivers/operations.js';
@@ -393,6 +393,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
   /** Same destination-only pricing as marketplaceComputeQuote — a Customer-facing service order has no driver yet to
    * judge SEARAH/SEJALAN/BEDA_ARAH, so the fare comes from the destination region's LAMKOT rate alone. */
+  /** Ed-Random (Cak Ed, 9 Des 2026): the request starts every word with a capital, and a word on the banned list (Master Data) is refused. */
+  const titleWords = (text: string): string => text.trim().replace(/\s+/g, ' ').replace(/(^|[\s(\-/])(\p{L})/gu, (_all, lead: string, letter: string) => lead + letter.toLocaleUpperCase('id-ID'));
+  async function randomRequest(store: Store, text: string): Promise<string> {
+    const words = await store.select({ name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.serviceFamily, 'RANDOM_LARANG'), eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt)));
+    const lowered = ' ' + text.toLocaleLowerCase('id-ID').replace(/[^\p{L}\p{N}]+/gu, ' ') + ' ';
+    const hit = words.find((row) => lowered.includes(' ' + row.name.toLocaleLowerCase('id-ID').replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' '));
+    if (hit) throw new AppError(422, 'RANDOM_BANNED_WORD', 'Permintaan mengandung kata yang dilarang: ' + hit.name + '. Ubah permintaan Anda.', { field: 'item_description', word: hit.name });
+    return titleWords(text);
+  }
+
   async function serviceComputeQuote(store: Store, areaId: string, serviceCode: string, destinationRegion: string, rain = false, route: RouteBasis | null = null) {
     const context = await loadPricingContext(store, areaId, serviceCode);
     return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain, round_trip: false, ...(route ? { route_base: route.base, route_info: route.info } : {}), ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
@@ -460,6 +470,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     purchases_replace?: boolean | undefined;
     /** A later correction (Rute changed by Ops Admin) keeps the night and out-of-hours flags the order was priced with. */
     keep_window?: boolean | undefined;
+    /** Ed-Random: the order is being finished, so the duration charge is settled. */
+    finishing?: boolean | undefined;
   };
   /** Statuses in which the driver may still change the pickup charges: after Pesanan Diambil, before Completed. */
 
@@ -509,7 +521,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const [arrived] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'ARRIVED_PICKUP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
     const [picked] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'PICKED_UP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
     const waitingEnd = picked ? new Date(picked.at) : now;
-    const waitingMinutes = arrived ? Math.max(0, Math.floor((waitingEnd.getTime() - new Date(arrived.at).getTime()) / 60_000)) : 0;
+    // Ed-Random measures the length of the work (Mulai Mengerjakan to Selesai), counted only when the order is finished (Cak Ed, 9 Des 2026).
+    const waitingMinutes = serviceCode === 'ED_RANDOM'
+      ? (change.finishing && picked ? Math.max(0, Math.floor((now.getTime() - new Date(picked.at).getTime()) / 60_000)) : 0)
+      : arrived ? Math.max(0, Math.floor((waitingEnd.getTime() - new Date(arrived.at).getTime()) / 60_000)) : 0;
 
     // A new Validasi Barang replaces the old one; without it the stored size charge stands.
     let sizeInput: SizeInput = { item_size_charge: base.item_size_charge, item_size_label: base.item_size_label, item_size_parts: base.item_size_parts };
@@ -1340,6 +1355,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return db.transaction(async (tx) => {
         const { entries } = await priceCart(tx, input.stores, input.destination.region_name);
         for (const entry of entries) {
+          if (isClosedDay(entry.branch.closedDays)) throw new AppError(422, 'BRANCH_CLOSED', entry.merchant.name + ' libur hari ini.', { merchant_branch_id: entry.branch.id, closed_today: true });
           const [opensAt, closesAt] = await effectiveHours(tx, entry.branch);
           if (!isWithinHours(opensAt, closesAt)) throw new AppError(422, 'BRANCH_CLOSED', entry.merchant.name + ' sedang di luar jam operasional.', { opens_at: opensAt, closes_at: closesAt, merchant_branch_id: entry.branch.id });
         }
@@ -1406,6 +1422,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const { branch, merchant } = await loadMarketplaceBranch(tx, input.merchant_branch_id);
         // The manual OPEN/CLOSED toggle (checked inside loadMarketplaceBranch) is for holidays/unplanned closures;
         // a scheduled window is independent of it and only blocks the final commit, never browsing or the quote.
+        if (isClosedDay(branch.closedDays)) throw new AppError(422, 'BRANCH_CLOSED', 'Cabang ini libur hari ini.', { closed_today: true });
         const [opensAt, closesAt] = await effectiveHours(tx, branch);
         if (!isWithinHours(opensAt, closesAt)) throw new AppError(422, 'BRANCH_CLOSED', 'Cabang ini sedang di luar jam operasional.', { opens_at: opensAt, closes_at: closesAt });
         const productLines = await priceMerchantItems(tx, branch.id, input.items);
@@ -1480,9 +1497,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return [first, ...names.filter((name) => name !== first)];
     },
 
+    /** The suggestions of the Ed-Random form (Master Data > Saran Bantuan). */
+    async randomOptions() {
+      const rows = await db.select({ name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.serviceFamily, 'RANDOM_SARAN'), eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt))).orderBy(asc(serviceUnits.sortOrder), asc(serviceUnits.name));
+      return { suggestions: rows.map((row) => row.name) };
+    },
+
     async serviceQuote(input: ServiceQuoteRequest) {
       const area = await loadServiceArea(db);
-      const route = await serviceRouteBasis(area.id, input.service_code, { region_name: input.pickup_region_name, ...input.pickup_point }, { region_name: input.destination_region, ...input.destination_point });
+      // Ed-Random is priced from the region of the place only (Cak Ed, 9 Des 2026), never from a road route.
+      const route = input.service_code === 'ED_RANDOM' ? null : await serviceRouteBasis(area.id, input.service_code, { region_name: input.pickup_region_name, ...input.pickup_point }, { region_name: input.destination_region, ...input.destination_point });
       const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region, false, route);
       return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge, lines: quote.lines, basis: route ? 'ROUTE' : 'REGION', ...(route ? { distance_km: route.info.distance_km } : {}) };
     },
@@ -1493,7 +1517,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const customerId = requireCustomerIdentity(principal);
       const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
       const routeArea = await loadServiceArea(db);
-      const route = await serviceRouteBasis(routeArea.id, input.service_code, input.pickup, input.destination);
+      const route = input.service_code === 'ED_RANDOM' ? null : await serviceRouteBasis(routeArea.id, input.service_code, input.pickup, input.destination);
       return db.transaction(async (tx) => {
         const area = await loadServiceArea(tx);
         const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name, false, route);
@@ -1511,7 +1535,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // Outlet favorit belum ada (Cak Ed, 13 Des 2026): one line per order item, "Nama — 2 Porsi", shown in full to the driver as the Barang.
         const marketplaceFood = input.service_code === 'ED_FOOD' || input.service_code === 'ED_SHOP';
         const itemDescription = marketplaceFood ? (input.items ?? []).map((line) => line.name + ' — ' + line.quantity + ' ' + (line.unit ?? (input.service_code === 'ED_FOOD' ? 'Porsi' : 'Pcs'))).join('\n')
-          : input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
+          : input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
         const [knownOutlet] = marketplaceFood && input.outlet?.id ? await tx.select().from(outlets).where(and(eq(outlets.id, input.outlet.id), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt))) : [];
         const pickupAddress = input.pickup.address ?? knownOutlet?.address ?? ('Titik peta (' + input.pickup.latitude + ', ' + input.pickup.longitude + ')');
         const pickupRegion = input.pickup.region_name ?? knownOutlet?.regionName ?? null;
@@ -1823,7 +1847,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const order = await ownOrder(tx, orderId, driver.id, true);
         if ((TERMINAL as readonly string[]).includes(order.status) || order.status === 'ARRIVED_CUSTOMER') throw new AppError(422, 'ORDER_INVALID_STATE', 'Tempat tidak dapat ditambah setelah tiba di customer, selesai, atau dibatalkan.', { current_status: order.status });
         const ownCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code;
-        if (ownCode === 'ED_BIKE' || ownCode === 'ED_CAR') throw new AppError(422, 'VALIDATION_ERROR', 'Tambah tempat hanya untuk Ed Food, Ed Shop, dan Ed Send.');
+        if (ownCode === 'ED_BIKE' || ownCode === 'ED_CAR' || ownCode === 'ED_RANDOM') throw new AppError(422, 'VALIDATION_ERROR', 'Tambah tempat hanya untuk Ed Food, Ed Shop, dan Ed Send.');
         const now = new Date();
         const pickup = order.pickupSnapshot as Record<string, unknown> & { additional?: unknown[] };
         const ownService = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
@@ -2004,6 +2028,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async outletContact(principal: Principal, orderId: string) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const order = await ownOrder(db, orderId, driver.id);
+      // The customer's number is shared only while the order is running, not after it ended.
+      if (['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)) throw new AppError(409, 'ORDER_FINISHED', 'Order sudah selesai, kontak pelanggan tidak ditampilkan lagi.');
       const pickup = order.pickupSnapshot as { outlet_name?: string | null; additional?: { outlet_name?: string | null }[]; address?: string };
       const current = [pickup, ...(pickup.additional ?? [])].map((place) => place.outlet_name).filter(Boolean).pop() ?? 'outlet ini';
       const money = (value: number) => 'Rp' + value.toLocaleString('id-ID');
@@ -2141,6 +2167,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           throw new AppError(422, 'REGION_MISMATCH', 'Posisi Anda masuk region ' + regionCheck.found.join(' / ') + ', bukan region order (' + regionCheck.order_regions.join(' / ') + '). Progress tidak bisa dilanjutkan.', { target: regionCheck.target, order_regions: regionCheck.order_regions, found: regionCheck.found });
         }
         const now = new Date();
+        const isRandomOrder = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code === 'ED_RANDOM';
+        // Ed-Random: the photo of the result is required to finish (Cak Ed, 9 Des 2026).
+        if (isRandomOrder && input.progress_type === 'COMPLETED' && !uploaded) throw new AppError(422, 'EVIDENCE_REQUIRED', 'Foto bukti hasil wajib untuk menyelesaikan order.', { field: 'evidence_photo' });
         const evidence = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id, requestId) : null;
         const completed = input.progress_type === 'COMPLETED';
         // Several outlets: the step names the outlet it is for; `doneBeforeStop` counts the outlets picked up before this step.
@@ -2180,6 +2209,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           if (details?.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
           await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, item_count: details?.item_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, goods: details?.goods, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
         }
+        if (completed && isRandomOrder) await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, finishing: true, keep_window: true }, null);
         if (completed) await tx.update(invoices).set({ status: 'FINAL', finalizedAt: now, updatedAt: now }).where(and(eq(invoices.orderId, order.id), eq(invoices.status, 'DRAFT')));
         // Cash is collected by the driver at the door, so a completed COD order is settled; transfers are settled when Finance pays the claim.
         if (completed && order.paymentMethod === 'CASH_COD') {
@@ -2558,7 +2588,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const pickupStopsInfo = { picked: pickupSnap?.picked_stops ?? (pastPickup ? pickupTotal : 0), total: pickupTotal, labels: pickupLabels(pickupSnap), names: pickupNames(pickupSnap), services: [pickupSnap?.service_code ?? null, ...(pickupSnap?.additional ?? []).map((place) => place.service_code ?? null)] };
     // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Food, Shop and Send orders; Bike and Car have no added places.
     const planCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code;
-    const routePlan = planCode === 'ED_BIKE' || planCode === 'ED_CAR' ? null : await routePlanOf(store, order).then(({ view }) => view, () => null);
+    const routePlan = planCode === 'ED_BIKE' || planCode === 'ED_CAR' || planCode === 'ED_RANDOM' ? null : await routePlanOf(store, order).then(({ view }) => view, () => null);
     const feeTrail = [...events].reverse().find((entry) => ['order.correction_requested', 'order.correction_approved', 'order.correction_rejected'].includes(entry.event_type));
     const pendingFee = feeTrail?.event_type === 'order.correction_requested' ? { ...(feeTrail.metadata as { delivery_fee: number; current_fee: number; reason: string }), at: feeTrail.occurred_at } : null;
     const rainRequest = await latestRainRequest(store, order.id);

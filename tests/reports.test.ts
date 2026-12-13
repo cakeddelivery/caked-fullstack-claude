@@ -96,6 +96,33 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect((await call('GET', '/admin/reports?type=omset&date_from=2020-01-01&date_to=2026-01-01', finance.token)).statusCode).toBe(400); // over 366 days
   });
 
+  // Klik grafik/kartu (13 Des 2026): daftar order di balik angka harus persis sama dengan angka yang diklik.
+  it('lists the orders behind an omset or kepadatan figure, with the same filter and the same totals', async () => {
+    const today = businessDate();
+    const summary = (await call('GET', '/admin/reports?type=omset&date_from=' + today + '&date_to=' + today, finance.token)).json().data;
+    const list = (await call('GET', '/admin/reports/orders?basis=completed&date_from=' + today + '&date_to=' + today, finance.token)).json().data;
+    expect(list.total_rows).toBe(summary.total.completed);
+    expect(list.total_omset).toBe(summary.total.omset);
+    expect(list.total_commission).toBe(summary.total.commission);
+    expect(list.rows.length).toBeGreaterThanOrEqual(2);
+    expect(list.rows[0]).toEqual(expect.objectContaining({ order_code: expect.any(String), status: 'COMPLETED', region: expect.any(String) }));
+
+    const transfer = (await call('GET', '/admin/reports/orders?basis=completed&date_from=' + today + '&date_to=' + today + '&payment_method=BANK_TRANSFER', finance.token)).json().data;
+    const transferSummary = summary.by_payment.find((row: { method: string }) => row.method === 'BANK_TRANSFER');
+    expect(transfer.total_rows).toBe(transferSummary.count);
+
+    const density = (await call('GET', '/admin/reports/kepadatan?days=7', finance.token)).json().data;
+    const created = (await call('GET', '/admin/reports/orders?basis=created&days=7', finance.token)).json().data;
+    expect(created.total_rows).toBe(density.total);
+    const busiestHour = (await call('GET', '/admin/reports/orders?basis=created&days=7&hour_from=' + density.peak_hour + '&hour_to=' + density.peak_hour, finance.token)).json().data;
+    expect(busiestHour.total_rows).toBe(density.by_hour[density.peak_hour]);
+    const busiestDay = (await call('GET', '/admin/reports/orders?basis=created&days=7&weekday=' + density.peak_weekday, finance.token)).json().data;
+    expect(busiestDay.total_rows).toBe(density.by_weekday[density.peak_weekday - 1]);
+
+    expect((await call('GET', '/admin/reports/orders?basis=completed', ops.token)).statusCode).toBe(403);
+    expect((await call('GET', '/admin/reports/orders?weekday=9', finance.token)).statusCode).toBe(400);
+  });
+
   it('reports today\'s dues/penalty/bpjstk/reward per driver, and negative-balance drivers', async () => {
     const solo = await createDriver(db, areaId);
     await db.transaction((tx) => postEntry(tx, { driverId: solo.driverId, type: 'DAILY_DUES', amount: -4000, businessDate: businessDate(), description: 'Iuran harian' }));

@@ -88,6 +88,27 @@ describe.skipIf(!databaseUrl)('Jurnal otomatis, Neraca dari jurnal, dan koreksi 
     expect(Math.abs(pnlBefore.net - pnl.net - 17000)).toBeLessThanOrEqual(20); // Beban Pajak 0,5% follows the changed turnover
   });
 
+  it('counts koreksi komisi order and Izin refunds as revenue changes, not as untyped equity (audit keuangan 13 Des 2026)', async () => {
+    const driver = await createDriver(resources.db, areaId, { balanceAmount: 0 });
+    driverIds.push(driver.driverId);
+    const before = await trial();
+    const pnlBefore = await labaRugi();
+    const post = (amount: number, metadata: Record<string, unknown>, description: string) => resources.db.insert(driverBalanceEntries).values({ driverId: driver.driverId, entryType: 'ADJUSTMENT', amount, balanceAfter: amount, businessDate: today, description, metadata });
+    await post(1000, { reason: 'ongkir turun', commission_before: 3000, commission_after: 2000 }, 'Koreksi komisi order TEST (ongkir)');
+    await post(4000, { leave_id: '00000000-0000-0000-0000-000000000001', date: today, charge: 'dues' }, 'Izin: Iuran operasional dibebaskan');
+    await post(500, { leave_id: '00000000-0000-0000-0000-000000000001', date: today, charge: 'bpjstk' }, 'Izin: BPJSTK dibebaskan');
+    const after = await trial();
+    expect(after.totals.balanced).toBe(true);
+    expect(closing(after, '4-1000') - closing(before, '4-1000')).toBe(-1000);
+    expect(closing(after, '4-1100') - closing(before, '4-1100')).toBe(-4000);
+    expect(closing(after, '2-1400') - closing(before, '2-1400')).toBe(-500);
+    expect(closing(after, '9-1000') - closing(before, '9-1000')).toBe(0);
+    expect(closing(after, '2-1100') - closing(before, '2-1100')).toBe(5500);
+    const pnl = await labaRugi();
+    expect(component(pnl, 'KOREKSI_POTONGAN') - component(pnlBefore, 'KOREKSI_POTONGAN')).toBe(-5000); // BPJSTK is a debt, not revenue
+    expect((await neraca()).unreconciled_difference).toBe(0);
+  });
+
   it('treats a Setoran BPJS Driver as paying the BPJS debt, not as a cost, and keeps Neraca balanced', async () => {
     const pnlBefore = await labaRugi();
     const neracaBefore = await neraca();

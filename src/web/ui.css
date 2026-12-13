@@ -2776,3 +2776,31 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-fav-qtyrow .ce-num-pill { width: auto; flex: none; }
 .ce-fav-qtyrow .ce-num-input { width: 44px; }
 .ce-fav-unit { min-height: 44px; padding: 0 var(--space-3); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); font: inherit; }
+
+/* Cabang Merchant (Cak Ed, 13 Des 2026): tombol Jadwal dan Ubah satu baris; jadwal mingguan murni layout HP (hari di atas, Buka dan Tutup berdampingan). */
+.ce-branch-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); flex: 1 1 100%; }
+.ce-branch-actions > .ce-badge { grid-column: 1 / -1; justify-self: start; }
+.ce-branch-actions > .ce-btn { min-width: 0; white-space: nowrap; }
+.ce-day-row { display: grid; gap: var(--space-2); padding: var(--space-3); }
+.ce-day-row > label { justify-self: start; }
+.ce-day-times { display: grid !important; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.ce-day-times[hidden] { display: none; }
+.ce-day-times > * { min-width: 0; }
+.ce-day-times:not(:has(> :not([hidden]))) { display: none !important; }
+/* Grafik Laporan yang bisa diklik (13 Des 2026): area sentuh penuh per titik/batang, fokus keyboard terlihat, dan baris yang bisa diketuk. */
+.ce-chart-click { max-width: 640px; margin-inline: auto; }
+.ce-chart-hit { fill: transparent; cursor: pointer; outline: none; }
+.ce-chart-hit:hover { fill: var(--brand-primary); fill-opacity: .07; }
+.ce-chart-hit:focus-visible { fill: var(--brand-primary); fill-opacity: .07; stroke: var(--brand-primary); stroke-width: 2; }
+.ce-chart-dot.is-partial { fill: var(--surface-card); stroke-dasharray: 3 2; }
+.ce-chart-dot.is-selected { stroke-width: 4; }
+.ce-chart-click .ce-chart-label { font-size: 12px; }
+.ce-chart-value.is-small { font-size: 11px; fill: var(--text-primary); }
+.ce-chart-value.is-negative { fill: var(--status-danger); }
+.ce-link-row { display: flex; width: 100%; min-height: 44px; padding: var(--space-2) 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ce-link-row:hover { background: var(--tint-purple); }
+.ce-link-row:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
+.ce-list-item.ce-tappable-row { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; min-height: 44px; }
+.ce-stack-end { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+button.ce-heat-cell { border: 0; font: inherit; cursor: pointer; }
+button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 1px; }

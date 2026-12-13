@@ -3,7 +3,7 @@ import { regionKey } from '../master/region.js';
 
 export type TariffType = 'LAMKOT' | 'NO_LAMKOT';
 export type RouteType = 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH';
-export type ChargeCode = 'ORDER' | 'EXTRA_STOP' | 'WAITING' | 'NIGHT' | 'RAIN' | 'OUT_OF_OPERATION' | 'ROUND_TRIP' | 'PARKING';
+export type ChargeCode = 'ORDER' | 'EXTRA_STOP' | 'WAITING' | 'NIGHT' | 'RAIN' | 'OUT_OF_OPERATION' | 'ROUND_TRIP' | 'PARKING' | 'SPECIAL_FEE';
 
 export type QuoteInput = {
   tariff_type: TariffType;
@@ -228,10 +228,10 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const deliveryFee = multiplier > 1 ? ceilToThousand(regularFee * multiplier) : regularFee;
   const lines: QuoteLine[] = [{ kind: 'DELIVERY_FEE', code: 'DELIVERY_FEE', label: multiplier > 1 ? 'Ongkos kirim Boncengan (' + String(multiplier).replace('.', ',') + 'x)' : 'Ongkos kirim', amount: deliveryFee }];
   const applied: { code: ChargeCode; amount: number; rule: Omit<ChargeRule, 'code' | 'name' | 'active'> }[] = [];
-  const add = (code: ChargeCode, amount: number, extra = '') => {
+  const add = (code: ChargeCode, amount: number, extra = '', label?: string) => {
     const rule = rules.charges[code];
     if (!rule || amount <= 0) return;
-    lines.push({ kind: 'ADDITIONAL_CHARGE', code, label: rule.name + extra, amount });
+    lines.push({ kind: 'ADDITIONAL_CHARGE', code, label: label ?? rule.name + extra, amount });
     applied.push({ code, amount, rule: { calculation: rule.calculation, ratioPercent: rule.ratioPercent, minimumAmount: rule.minimumAmount, fixedAmount: rule.fixedAmount, thresholdAmount: rule.thresholdAmount } });
   };
   const usable = (code: ChargeCode): ChargeRule | null => {
@@ -255,7 +255,12 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   // charge (Cak Ed, 22 Nov 2026: minute 31 already pays Rp5.000, minute 61 pays two). Ed Car has no waiting charge.
   const blockMinutes = waitingRule?.thresholdMinutes && waitingRule.thresholdMinutes > 0 ? waitingRule.thresholdMinutes : WAITING_BLOCK_MINUTES;
   const waitingBlocks = rules.service.code === 'ED_CAR' ? 0 : Math.max(0, Math.ceil((input.waiting_minutes - blockMinutes) / blockMinutes));
-  if (waitingBlocks > 0 && waitingRule) add('WAITING', waitingBlocks * (waitingRule.fixedAmount ?? 0), ' (' + waitingBlocks + ' blok)');
+  // Ed-Random (Cak Ed, 9 Des 2026): the first 30 minutes of the work are free; after that the same fixed blocks apply, named Biaya Tambahan Durasi.
+  const isRandom = rules.service.code === 'ED_RANDOM';
+  if (waitingBlocks > 0 && waitingRule) add('WAITING', waitingBlocks * (waitingRule.fixedAmount ?? 0), ' (' + waitingBlocks + ' blok)', isRandom ? 'Biaya tambahan durasi (' + waitingBlocks + ' blok)' : undefined);
+  // Fee Khusus Ed-Random: a fixed amount from Master Data (default Rp10.000); it is part of the commission base like every biaya tambahan.
+  const specialRule = usable('SPECIAL_FEE');
+  if (isRandom && specialRule) add('SPECIAL_FEE', specialRule.fixedAmount ?? 0, '', 'Fee Khusus');
   const nightRule = usable('NIGHT');
   if (input.night && nightRule && chargeBase >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, chargeBase));
   for (const [flag, code] of [[input.rain, 'RAIN'], [input.out_of_operation, 'OUT_OF_OPERATION'], [input.round_trip, 'ROUND_TRIP']] as const) {

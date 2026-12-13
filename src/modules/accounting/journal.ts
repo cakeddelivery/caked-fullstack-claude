@@ -28,7 +28,7 @@ const DRIVER_COUNTER: Record<string, AccountCode> = {
 const DRIVER_LABEL: Record<string, string> = {
   DEPOSIT: 'Top-up driver disetujui', BALANCE_REFUND: 'Refund saldo driver', ORDER_COMMISSION: 'Komisi order', DAILY_DUES: 'Iuran harian driver',
   DAILY_PENALTY: 'Denda target harian', WEEKLY_ABSENCE_PENALTY: 'Denda bolos', DAILY_BPJSTK: 'Potongan BPJS driver', DAILY_REWARD: 'Reward driver', MONTHLY_REWARD: 'Hadiah bulanan driver',
-  COLLECTOR_FEE: 'Fee collector data', PENALTY: 'Denda manual driver', BONUS: 'Bonus / kompensasi driver', SALAH_CATAT: 'Penyesuaian salah catat saldo driver', CORRECTION: 'Koreksi potongan dikembalikan ke driver', WRITEOFF: 'Tunggakan driver dihapus (tidak ada kabar)', ADJUSTMENT: 'Penyesuaian saldo driver (belum berjenis)',
+  COLLECTOR_FEE: 'Fee collector data', COMMISSION_ADJ: 'Koreksi komisi order selesai', LEAVE_DUES: 'Izin: iuran harian dibebaskan/ditagih ulang', LEAVE_PENALTY: 'Izin: denda target dibebaskan/ditagih ulang', LEAVE_ABSENCE: 'Izin: denda bolos dibebaskan/ditagih ulang', LEAVE_BPJSTK: 'Izin: potongan BPJS driver dibebaskan/ditagih ulang', PENALTY: 'Denda manual driver', BONUS: 'Bonus / kompensasi driver', SALAH_CATAT: 'Penyesuaian salah catat saldo driver', CORRECTION: 'Koreksi potongan dikembalikan ke driver', WRITEOFF: 'Tunggakan driver dihapus (tidak ada kabar)', ADJUSTMENT: 'Penyesuaian saldo driver (belum berjenis)',
 };
 const INCOME_ACCOUNT: Record<string, AccountCode> = { MODAL: '3-1000', BUNGA_BANK: '7-1100', LAIN: '7-1900', IKLAN_BANNER: '4-1400' };
 const INCOME_LABEL: Record<string, string> = { MODAL: 'Setoran modal', BUNGA_BANK: 'Bunga bank', LAIN: 'Pendapatan lain', IKLAN_BANNER: 'Iklan banner' };
@@ -55,13 +55,13 @@ export async function journalEntries(db: Database, since: string | null, until: 
   }
 
   // Driver ledger, grouped per day and type. ADJUSTMENT is split by its tag: correction, write-off, or untyped.
-  const tag = sql<string>`case when ${driverBalanceEntries.entryType} <> 'ADJUSTMENT' then ${driverBalanceEntries.entryType} when ${driverBalanceEntries.metadata} ? 'correction' then 'CORRECTION' when ${driverBalanceEntries.metadata} ? 'writeoff' then 'WRITEOFF' when ${driverBalanceEntries.metadata} ? 'penalty' then 'PENALTY' when ${driverBalanceEntries.metadata} ? 'bonus' then 'BONUS' when ${driverBalanceEntries.metadata}->>'kind' = 'SALAH_CATAT' then 'SALAH_CATAT' else 'ADJUSTMENT' end`;
+  const tag = sql<string>`case when ${driverBalanceEntries.entryType} <> 'ADJUSTMENT' then ${driverBalanceEntries.entryType} when ${driverBalanceEntries.metadata} ? 'commission_before' then 'COMMISSION_ADJ' when ${driverBalanceEntries.metadata} ? 'leave_id' and ${driverBalanceEntries.metadata}->>'charge' in ('dues', 'penalty', 'absence', 'bpjstk') then 'LEAVE_' || upper(${driverBalanceEntries.metadata}->>'charge') when ${driverBalanceEntries.metadata} ? 'correction' then 'CORRECTION' when ${driverBalanceEntries.metadata} ? 'writeoff' then 'WRITEOFF' when ${driverBalanceEntries.metadata} ? 'penalty' then 'PENALTY' when ${driverBalanceEntries.metadata} ? 'bonus' then 'BONUS' when ${driverBalanceEntries.metadata}->>'kind' = 'SALAH_CATAT' then 'SALAH_CATAT' else 'ADJUSTMENT' end`;
   const driverRows = await db.select({ date: driverBalanceEntries.businessDate, tag, amount: sql<string>`sum(${driverBalanceEntries.amount})::bigint`, count: sql<number>`count(*)::int` })
     .from(driverBalanceEntries).where(and(gte(driverBalanceEntries.businessDate, dateFloor), lte(driverBalanceEntries.businessDate, until))).groupBy(driverBalanceEntries.businessDate, tag);
   for (const row of driverRows) {
     const amount = Number(row.amount);
     if (!amount) continue;
-    const counter: AccountCode = row.tag === 'CORRECTION' ? '4-1900' : row.tag === 'WRITEOFF' ? '6-1600' : row.tag === 'PENALTY' ? '4-1300' : row.tag === 'BONUS' ? '6-1700' : DRIVER_COUNTER[row.tag] ?? '9-1000';
+    const counter: AccountCode = row.tag === 'COMMISSION_ADJ' ? '4-1000' : row.tag === 'LEAVE_DUES' ? '4-1100' : row.tag === 'LEAVE_PENALTY' || row.tag === 'LEAVE_ABSENCE' ? '4-1300' : row.tag === 'LEAVE_BPJSTK' ? '2-1400' : row.tag === 'CORRECTION' ? '4-1900' : row.tag === 'WRITEOFF' ? '6-1600' : row.tag === 'PENALTY' ? '4-1300' : row.tag === 'BONUS' ? '6-1700' : DRIVER_COUNTER[row.tag] ?? '9-1000';
     // Positive amount = the company owes the driver more (credit 2-1100); negative = the driver's saldo pays something.
     push(row.date, 'SALDO_DRIVER', (DRIVER_LABEL[row.tag] ?? row.tag) + ' (' + row.count + ' transaksi)', pair(counter, '2-1100', amount));
   }

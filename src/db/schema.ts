@@ -458,7 +458,7 @@ export const additionalCharges = pgTable('additional_charges', {
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
 }, (t) => [
-  check('additional_charges_code_valid', sql`${t.code} in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP', 'PARKING')`),
+  check('additional_charges_code_valid', sql`${t.code} in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP', 'PARKING', 'SPECIAL_FEE')`),
   check('additional_charges_calculation_valid', sql`${t.calculation} in ('RATIO', 'FIXED')`),
   check('additional_charges_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('additional_charges_amounts_valid', sql`${t.minimumAmount} >= 0 and (${t.ratioPercent} is null or ${t.ratioPercent} between 0 and 100)`),
@@ -475,7 +475,7 @@ export const serviceUnits = pgTable('service_units', {
   ...timestamps(),
 }, (t) => [
   uniqueIndex('service_units_family_name_unique').on(t.serviceFamily, t.nameNormalized).where(sql`${t.deletedAt} is null`),
-  check('service_units_family_valid', sql`${t.serviceFamily} in ('FOOD', 'SHOP', 'DELIVERY', 'BIKE', 'CAR', 'HEWAN')`),
+  check('service_units_family_valid', sql`${t.serviceFamily} in ('FOOD', 'SHOP', 'DELIVERY', 'BIKE', 'CAR', 'HEWAN', 'RANDOM_SARAN', 'RANDOM_LARANG')`),
   check('service_units_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
 ]);
 
@@ -1721,11 +1721,14 @@ export const merchantBranches = pgTable('merchant_branches', {
    * between "Operating Hours" and "temporary close". Null on either means no schedule is enforced (always open). */
   opensAt: text('opens_at'),
   closesAt: text('closes_at'),
+  /** Hari libur rutin (Cak Ed, 12 Des 2026): 0=Minggu..6=Sabtu, WIB. Pada hari itu cabang tampil Tutup dan tidak bisa dipesan; kosong = buka tiap hari. */
+  closedDays: integer('closed_days').array().notNull().default(sql`'{}'::integer[]`),
   ...timestamps(),
 }, (t) => [
   index('merchant_branches_merchant_index').on(t.merchantId),
   index('merchant_branches_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
   index('merchant_branches_address_trgm_index').using('gin', t.address.op('gin_trgm_ops')),
+  check('merchant_branches_closed_days_valid', sql`${t.closedDays} <@ array[0,1,2,3,4,5,6]`),
   check('merchant_branches_operating_valid', sql`${t.operatingStatus} in ('OPEN', 'CLOSED')`),
   check('merchant_branches_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
   check('merchant_branches_tariff_valid', sql`${t.tariffType} is null or ${t.tariffType} in ('LAMKOT', 'NO_LAMKOT')`),

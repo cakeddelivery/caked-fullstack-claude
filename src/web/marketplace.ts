@@ -22,8 +22,8 @@ import { customerPushCard } from './ui/push-card.js';
 import { gacorBadge, gacorInfoButton } from './ui/gacor-badge.js';
 import { openCustomerCatalogDialog } from './ui/store-catalog.js';
 
-type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null; featured_photo_url?: string | null; category_name?: string | null; is_open_now?: boolean; opens_at?: string | null };
-type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
+type Merchant = { closed_today?: boolean; id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null; featured_photo_url?: string | null; category_name?: string | null; is_open_now?: boolean; opens_at?: string | null };
+type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean; closed_today?: boolean };
 type OptionChoice = { id: string; name: string; price_delta: number };
 type OptionGroup = { id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: OptionChoice[] };
 type Product = { id: string; name: string; category: string | null; price: number; description: string | null; option_groups: OptionGroup[]; photo_urls: string[]; variants: Variants | null; from_price: number | null };
@@ -129,6 +129,7 @@ function hero(title: string, options: { accent?: Accent; onBack?: () => void; in
 function padded(...children: Child[]): HTMLElement { return h('div', { class: 'ce-mp-body ce-stack' }, ...children); }
 
 function hoursBadge(branch: Branch): ReturnType<typeof badge> | null {
+  if (branch.closed_today) return badge('Libur Hari Ini', 'neutral', 'more');
   if (!branch.opens_at || !branch.closes_at) return null;
   return branch.is_open_now ? badge('Buka · ' + branch.opens_at + '–' + branch.closes_at, 'success', 'check') : badge('Tutup · Buka ' + branch.opens_at, 'neutral', 'more');
 }
@@ -201,7 +202,6 @@ const SERVICES = [
 function serviceGrid(): HTMLElement {
   const open = (code: (typeof SERVICES)[number]['code']) => {
     if (code === 'FOOD' || code === 'SHOP') void showJelajah(code);
-    else if (code === 'RANDOM') toast('Layanan Random Segera Hadir.', 'info'); // the service itself is still being designed
     else void showServiceOrder(code);
   };
   return h('section', { class: 'ce-mp-services', 'aria-label': 'Layanan' },
@@ -236,7 +236,7 @@ function merchantCard(merchant: Merchant, showType = true): HTMLElement {
   const closed = merchant.is_open_now === false; // Cak Ed, 9 Des 2026: a closed outlet stays visible, greyed, with a "Tutup" label.
   return h('article', { class: 'ce-mp-pcard ce-tappable-row' + (closed ? ' is-closed' : ''), role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); }, onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void showMerchant(merchant); } } },
     h('div', { class: 'ce-mp-pcard-media', 'data-accent': accentOf(type) }, photo ? h('img', { src: photo, alt: '', loading: 'lazy' }) : icon(type === 'FOOD' ? 'l-utensils' : 'l-store', { size: 34 }),
-      closed ? h('span', { class: 'ce-mp-closed-tag' }, 'Tutup' + (merchant.opens_at ? ' · Buka ' + merchant.opens_at.replace(':', '.') : '')) : null),
+      closed ? h('span', { class: 'ce-mp-closed-tag' }, merchant.closed_today ? 'Libur Hari Ini' : 'Tutup' + (merchant.opens_at ? ' · Buka ' + merchant.opens_at.replace(':', '.') : '')) : null),
     h('div', { class: 'ce-mp-pcard-meta' }, h('strong', null, merchant.name),
       h('div', { class: 'ce-mp-pcard-sub' }, showType ? h('span', { class: 'ce-mp-type' + (type === 'SHOP' ? ' is-shop' : '') }, type === 'FOOD' ? 'Ed Food' : 'Ed Shop') : null,
         rated ? h('span', { class: 'ce-mp-rate' }, icon('star', { size: 13, filled: true }), merchant.rating_summary.average.toFixed(1).replace('.', ',')) : h('small', null, 'Belum Ada Ulasan'))));
@@ -412,7 +412,7 @@ async function loadProducts(merchant: Merchant, branch: Branch, body: HTMLElemen
   mount(body, skeleton(4));
   try {
     const { data } = await cachedGet<{ merchant: Merchant; products: Product[] }>('marketplace/branches/' + branch.id + '/products', 20_000);
-    const open = branch.is_open_now || !branch.opens_at || !branch.closes_at; // no hours set = always open
+    const open = !branch.closed_today && (branch.is_open_now || !branch.opens_at || !branch.closes_at); // no hours set = always open
     let term = '';
     let activeCategory: string | null = null;
     const categories = groupProducts(data.products, '').map((group) => group.category);
@@ -436,7 +436,7 @@ async function loadProducts(merchant: Merchant, branch: Branch, body: HTMLElemen
       storeHeader(data.merchant, branch),
       padded(
         h('div', { class: 'ce-mp2-info' }, h('span', { class: 'ce-mp2-addr' }, icon('pin', { size: 15 }), h('span', null, branch.address)), hoursBadge(branch)),
-        open ? null : h('div', { class: 'ce-inline-notice ce-mp2-closed', role: 'status' }, 'Toko Sedang Tutup' + (branch.opens_at ? ' · Buka Pukul ' + branch.opens_at : '') + '. Produk Bisa Dilihat, Tapi Belum Bisa Dipesan.'),
+        open ? null : h('div', { class: 'ce-inline-notice ce-mp2-closed', role: 'status' }, (branch.closed_today ? 'Toko Libur Hari Ini' : 'Toko Sedang Tutup' + (branch.opens_at ? ' · Buka Pukul ' + branch.opens_at : '')) + '. Produk Bisa Dilihat, Tapi Belum Bisa Dipesan.'),
         h('div', { class: 'ce-mp2-tools' },
           h('label', { class: 'ce-mp-search ce-mp2-search' }, icon('search', { size: 18 }), searchInput),
           button('Katalog', { size: 'sm', icon: 'download', onClick: () => openCustomerCatalogDialog(data.merchant, branch) })),
@@ -975,6 +975,7 @@ const SERVICE_ORDER = {
   BIKE: { code: 'ED_BIKE', label: 'Ed Bike', intro: 'Antar Jemput Naik Motor.' },
   SEND: { code: 'ED_SEND', label: 'Ed Send', intro: 'Kirim Barang Ke Penerima.' },
   CAR: { code: 'ED_CAR', label: 'Ed Car', intro: 'Booking Mobil, Bisa Dijadwalkan.' },
+  RANDOM: { code: 'ED_RANDOM', label: 'Ed-Random', intro: 'Bantuan Harian Dikerjakan Driver Kami.' },
 } as const;
 
 /** The map point behind an address (searched place, saved address or pin), as order coordinates; nothing when there is none. */
@@ -1005,26 +1006,36 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   let role: 'sender' | 'receiver' = 'sender';
   const recipientName = field({ name: 'recipient_name', label: 'Nama Penerima (Opsional)', maxlength: 120, capitalize: true });
   const recipientPhone = field({ name: 'recipient_whatsapp', label: 'WhatsApp Penerima (Opsional)', type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
-  const itemDescription = field({ name: 'item_description', label: 'Detail Barang', required: true, multiline: true, maxlength: 1000, capitalize: true, hint: 'Jenis, Ukuran, Dan Berat Perkiraan Barang.' });
+  const itemDescription = kind === 'RANDOM'
+    ? field({ name: 'item_description', label: 'Butuh Bantuan Apa?', required: true, multiline: true, maxlength: 300, capitalize: true, placeholder: 'Tulis Bantuan Yang Dibutuhkan…', hint: 'Pilih Saran Di Bawah Atau Tulis Sendiri.' })
+    : field({ name: 'item_description', label: 'Detail Barang', required: true, multiline: true, maxlength: 1000, capitalize: true, hint: 'Jenis, Ukuran, Dan Berat Perkiraan Barang.' });
+  // Ed-Random: suggestions come from Master Data > Saran Bantuan; tapping one fills the request, which can still be edited.
+  const suggestionHost = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': 'Saran Bantuan' });
+  if (kind === 'RANDOM') {
+    void get<{ suggestions: string[] }>('marketplace/random-options', { anonymous: true }).then(({ data }) => {
+      mount(suggestionHost, data.suggestions.map((text) => h('button', { type: 'button', class: 'ce-mp-pill', onClick: () => { itemDescription.input.value = text; itemDescription.setError(null); itemDescription.input.focus(); } }, text)));
+    }, () => { suggestionHost.hidden = true; });
+  }
   const passengers = field({ name: 'passenger_count', label: 'Jumlah Penumpang', required: true, options: [1, 2, 3, 4, 5, 6].map((count) => ({ value: String(count), label: count + ' orang' })) });
-  const schedule = field({ name: 'scheduled_pickup_at', label: 'Jadwal Jemput (Opsional)', type: 'datetime-local', hint: 'Kosongkan Bila Ingin Dijemput Secepatnya. Admin Akan Menyesuaikan Penugasan Driver Dengan Jadwal Ini.' });
+  const schedule = field({ name: 'scheduled_pickup_at', label: kind === 'RANDOM' ? 'Jadwal Bantuan (Opsional)' : 'Jadwal Jemput (Opsional)', type: 'datetime-local', hint: kind === 'RANDOM' ? 'Kosongkan Bila Ingin Dibantu Secepatnya.' : 'Kosongkan Bila Ingin Dijemput Secepatnya. Admin Akan Menyesuaikan Penugasan Driver Dengan Jadwal Ini.' });
   const notes = field({ name: 'notes', label: 'Catatan (Opsional)', maxlength: 1000, capitalize: true });
-  const quoteBox = h('div', { class: 'ce-mp-quote', role: 'status' }, h('small', { class: 'ce-hint' }, 'Pilih Wilayah Tujuan Untuk Melihat Estimasi Ongkir.'));
+  const quoteBox = h('div', { class: 'ce-mp-quote', role: 'status' }, h('small', { class: 'ce-hint' }, kind === 'RANDOM' ? 'Pilih Wilayah Untuk Melihat Estimasi Biaya.' : 'Pilih Wilayah Tujuan Untuk Melihat Estimasi Ongkir.'));
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const submit = button('Buat Pesanan', { variant: 'primary', type: 'submit', icon: 'check', full: true });
-  const all: Field[] = [...(needsIdentity ? [name, phone] : []), pickupAddress, pickupRegion, destAddress, region,
+  const all: Field[] = [...(needsIdentity ? [name, phone] : []), ...(kind === 'RANDOM' ? [itemDescription, destAddress, region] : [pickupAddress, pickupRegion, destAddress, region]),
     ...(kind === 'SEND' ? [itemDescription] : []), ...(kind === 'CAR' ? [passengers, schedule] : []), notes];
 
   async function refreshQuote(): Promise<void> {
     if (!region.value()) return;
     try {
-      const from = regionLocator(pickupRegion).point(); const to = regionLocator(region).point();
+      // Ed-Random is priced from the region of the place only (Cak Ed, 9 Des 2026).
+      const from = kind === 'RANDOM' ? null : regionLocator(pickupRegion).point(); const to = kind === 'RANDOM' ? null : regionLocator(region).point();
       const { data } = await post<{ delivery_fee: number; additional_charge: number; total_amount: number; basis?: 'ROUTE' | 'REGION'; distance_km?: number }>('marketplace/service-quote', {
         service_code: service.code, destination_region: region.value(),
-        ...(pickupRegion.value() ? { pickup_region_name: pickupRegion.value() } : {}),
+        ...(kind !== 'RANDOM' && pickupRegion.value() ? { pickup_region_name: pickupRegion.value() } : {}),
         ...(from && to ? { pickup_point: { latitude: Number(from.latitude.toFixed(6)), longitude: Number(from.longitude.toFixed(6)) }, destination_point: { latitude: Number(to.latitude.toFixed(6)), longitude: Number(to.longitude.toFixed(6)) } } : {}),
       }, { anonymous: true });
-      mount(quoteBox, keyValues([...(data.basis === 'ROUTE' && data.distance_km ? [['Jarak Rute', data.distance_km.toLocaleString('id-ID') + ' km'] as const] : []), ['Ongkos', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [['Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ['Total', rupiah(data.total_amount)]]));
+      mount(quoteBox, keyValues([...(data.basis === 'ROUTE' && data.distance_km ? [['Jarak Rute', data.distance_km.toLocaleString('id-ID') + ' km'] as const] : []), ['Ongkos', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [[kind === 'RANDOM' ? 'Fee Khusus' : 'Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ['Total', rupiah(data.total_amount)]]));
     } catch (error) { mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
   }
   for (const part of [region, pickupRegion]) { part.input.addEventListener('change', () => { void refreshQuote(); }); part.input.addEventListener('pointchange', () => { void refreshQuote(); }); }
@@ -1047,6 +1058,10 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
           section('Dikirim Ke Alamat Saya', addressPicker({ label: 'Alamat Saya (Penerima)', address: destAddress, region }))]);
       return;
     }
+    if (kind === 'RANDOM') {
+      mount(routeHost, section('Butuh Bantuan Apa?', itemDescription.root, suggestionHost), section('Lokasi Bantuan', addressPicker({ label: 'Bantuan Di Alamat Mana?', address: destAddress, region, manualFirst: true })));
+      return;
+    }
     mount(routeHost,
       section('Posisi Kamu Sekarang', addressPicker({ label: 'Dijemput Dari Alamat Mana?', address: pickupAddress, region: pickupRegion })),
       section('Tujuan', addressPicker({ label: 'Diantar Ke Alamat Mana?', address: destAddress, region, manualFirst: true })));
@@ -1057,7 +1072,7 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
     summary, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null,
     routeHost,
     ...(kind === 'SEND' ? [itemDescription.root] : []),
-    ...(kind === 'CAR' ? [passengers.root, schedule.root] : []),
+    ...(kind === 'CAR' || kind === 'RANDOM' ? [...(kind === 'CAR' ? [passengers.root] : []), schedule.root] : []),
     notes.root, h('section', { class: 'ce-mp-card' }, h('h2', null, 'Estimasi'), quoteBox), submit);
 
   form.addEventListener('submit', (event) => {
@@ -1072,9 +1087,10 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
       if (needsIdentity) await ensureCustomerSession(name, phone);
       const { data } = await post<{ order_code: string; total_amount: number; delivery_fee: number; portal_url: string; scheduled_pickup_at: string | null }>('customer/service-orders', {
         service_code: service.code,
-        pickup: { address: pickupAddress.value(), region_name: pickupRegion.value(), ...pointOf(pickupRegion), ...(kind === 'SEND' && role === 'receiver' && (senderName.value() || senderPhone.value()) ? { notes: ('Pengirim: ' + senderName.value() + ' ' + senderPhone.value()).trim().slice(0, 300) } : {}) },
+        pickup: kind === 'RANDOM' ? { address: destAddress.value(), region_name: region.value(), ...pointOf(region) } : { address: pickupAddress.value(), region_name: pickupRegion.value(), ...pointOf(pickupRegion), ...(kind === 'SEND' && role === 'receiver' && (senderName.value() || senderPhone.value()) ? { notes: ('Pengirim: ' + senderName.value() + ' ' + senderPhone.value()).trim().slice(0, 300) } : {}) },
         destination: { address: destAddress.value(), region_name: region.value(), ...pointOf(region) },
         ...(kind === 'SEND' ? { ...(role === 'sender' && recipientName.value() ? { recipient: { name: recipientName.value(), whatsapp: recipientPhone.value() } } : {}), item_description: itemDescription.value() } : {}),
+        ...(kind === 'RANDOM' ? { item_description: itemDescription.value(), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
         ...(kind === 'CAR' ? { passenger_count: Number(passengers.value()) || undefined, ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
         ...(notes.value() ? { notes: notes.value() } : {}),
         payment_method: 'CASH_COD',

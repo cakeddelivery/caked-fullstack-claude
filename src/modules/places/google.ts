@@ -14,6 +14,8 @@ const WEEK_MS = 7 * 24 * 3_600_000;
 /** Senin 7 Des 2026 00.00 WIB: the first rotation week starts here. */
 const ROTATION_EPOCH = Date.parse('2026-12-06T17:00:00Z');
 const TIMEOUT_MS = 4000;
+/** Most Google calls (autocomplete + details) per WIB day, all clients together. */
+export const DAILY_CAP = 3000;
 export const SKU = { autocomplete: 'AUTOCOMPLETE', details: 'DETAILS', photon: 'PHOTON' } as const;
 
 export type GoogleSuggestion = { label: string; place_id: string };
@@ -28,6 +30,13 @@ export const keyOrder = (keys: readonly string[], now: Date): string[] => { cons
 
 export function createGoogleSuggester(config: { keys: string[]; monthlyLimit: number }, db: Database, fetcher: typeof fetch = fetch, clock: () => Date = () => new Date()) {
   const blockedUntil = new Map<string, number>(); // key hash -> epoch ms; a key Google refused rests until the next hour
+  // Global daily cap across all clients: many IPs cannot burn the paid quota; beyond it callers fall back to Photon.
+  const daily = { day: '', count: 0 };
+  const underDailyCap = (): boolean => {
+    const day = new Date(clock().getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+    if (daily.day !== day) { daily.day = day; daily.count = 0; }
+    return daily.count < DAILY_CAP;
+  };
 
   async function counts(hash: string, period: string): Promise<{ details: number; autocomplete: number }> {
     const rows = await db.select({ sku: placesUsage.sku, count: placesUsage.count }).from(placesUsage).where(and(eq(placesUsage.keyHash, hash), eq(placesUsage.period, period)));
@@ -66,12 +75,14 @@ export function createGoogleSuggester(config: { keys: string[]; monthlyLimit: nu
     /** Suggestions for a typed text, Lamongan biased; null when no key could answer (the caller falls back to Photon). */
     async search(q: string, session: string, limit: number): Promise<GoogleSuggestion[] | null> {
       const [west, south, east, north] = LAMONGAN_BBOX.split(',').map(Number) as [number, number, number, number];
+      if (!underDailyCap()) return null;
       for (const key of await usable()) {
         const response = await call(key, 'https://places.googleapis.com/v1/places:autocomplete', { method: 'POST', body: JSON.stringify({
           input: q, sessionToken: session, languageCode: 'id', regionCode: 'ID',
           locationBias: { rectangle: { low: { latitude: south, longitude: west }, high: { latitude: north, longitude: east } } },
         }) });
         if (!response) continue;
+        daily.count += 1;
         await bump(keyHash(key), SKU.autocomplete);
         const body = (await response.json()) as { suggestions?: { placePrediction?: { placeId?: string; text?: { text?: string } } }[] };
         return (body.suggestions ?? []).flatMap((item) => item.placePrediction?.placeId && item.placePrediction.text?.text ? [{ label: item.placePrediction.text.text, place_id: item.placePrediction.placeId }] : []).slice(0, limit);
@@ -83,6 +94,8 @@ export function createGoogleSuggester(config: { keys: string[]; monthlyLimit: nu
       for (const key of await usable()) {
         const response = await call(key, 'https://places.googleapis.com/v1/places/' + encodeURIComponent(placeId) + '?sessionToken=' + encodeURIComponent(session), { method: 'GET', headers: { 'x-goog-fieldmask': 'location' } });
         if (!response) continue;
+        underDailyCap();
+        daily.count += 1;
         await bump(keyHash(key), SKU.details);
         const body = (await response.json()) as { location?: { latitude?: number; longitude?: number } };
         if (typeof body.location?.latitude === 'number' && typeof body.location.longitude === 'number') return { latitude: body.location.latitude, longitude: body.location.longitude };

@@ -245,3 +245,31 @@ describe('pricing: charges follow the ongkir subtotal and Boncengan rules (Owner
     expect(quote.lines.find((line) => line.code === 'OUT_OF_OPERATION')?.amount).toBeGreaterThanOrEqual(5000);
   });
 });
+
+describe('pricing: Ed-Random (bantuan harian)', () => {
+  const random = (over: Partial<PricingRules['service']> = {}): PricingRules => {
+    const base = rules({ code: 'ED_RANDOM', name: 'Ed-Random', fareRatio: 1, minimumFare: 7000, sameDirectionSurcharge: 0, ...over });
+    return { ...base, charges: { ...base.charges, SPECIAL_FEE: charge('SPECIAL_FEE', { name: 'Fee Khusus', calculation: 'FIXED', fixedAmount: 10000 }) } };
+  };
+  it('prices the region of the place at 1x, minimum Rp7.000, plus Fee Khusus', () => {
+    const quote = computeQuote(input({ destination_region: 'Deket' }), RATES, random());
+    expect(quote.deliveryFee).toBe(12000);
+    expect(quote.additionalCharge).toBe(10000);
+    expect(quote.lines.map((line) => [line.label, line.amount])).toEqual([['Ongkos kirim', 12000], ['Fee Khusus', 10000]]);
+    expect(computeQuote(input({ destination_region: 'Sukodadi', tariff_type: 'LAMKOT' }), [rate('Sukodadi', 'LAMKOT', 3000)], random()).deliveryFee).toBe(7000);
+  });
+  it('lets Admin change Fee Khusus and keeps it out of other services', () => {
+    const changed = random();
+    changed.charges.SPECIAL_FEE = charge('SPECIAL_FEE', { name: 'Fee Khusus', calculation: 'FIXED', fixedAmount: 15000 });
+    expect(computeQuote(input(), RATES, changed).additionalCharge).toBe(15000);
+    expect(computeQuote(input(), RATES, { ...rules(), charges: { ...CHARGES, SPECIAL_FEE: charge('SPECIAL_FEE', { calculation: 'FIXED', fixedAmount: 10000 }) } }).additionalCharge).toBe(0);
+  });
+  it('charges Biaya Tambahan Durasi only after the first 30 minutes of work, per started 30 minute block', () => {
+    const duration = (minutes: number) => computeQuote(input({ waiting_minutes: minutes }), RATES, random()).lines.find((line) => line.code === 'WAITING');
+    expect([duration(30), duration(31)?.amount, duration(61)?.amount]).toEqual([undefined, 5000, 10000]);
+    expect(duration(31)?.label).toBe('Biaya tambahan durasi (1 blok)');
+  });
+  it('takes commission on ongkir plus Fee Khusus plus duration like every biaya tambahan', () => {
+    expect(computeQuote(input({ waiting_minutes: 31 }), RATES, random()).commissionAmount).toBe(Math.round((10000 + 10000 + 5000) * 0.15));
+  });
+});
