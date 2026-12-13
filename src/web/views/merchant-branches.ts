@@ -29,7 +29,7 @@ function openWeeklyHours(branch: Branch, onSaved: () => void): void {
         opens.root.hidden = closes.root.hidden = !existing;
         checkbox.addEventListener('change', () => { opens.root.hidden = closes.root.hidden = !checkbox.checked; });
         rows.push({ checkbox, opens, closes });
-        return h('div', { class: 'ce-list-item' }, h('label', { class: 'ce-qty-stepper' }, checkbox, h('span', null, label)), h('div', { class: 'ce-row' }, opens.root, closes.root));
+        return h('div', { class: 'ce-list-item ce-day-row' }, h('label', { class: 'ce-qty-stepper' }, checkbox, h('span', null, label)), h('div', { class: 'ce-day-times' }, opens.root, closes.root));
       }));
   }, (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Jadwal Tidak Dapat Dimuat.')));
 
@@ -89,7 +89,7 @@ export function renderMerchantBranches(host: HTMLElement, _app: AppContext): voi
       const list = h('div', { class: 'ce-list' },
         data.length ? data.map((row) => h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.name), h('small', null, row.address), row.opens_at && row.closes_at ? h('small', null, 'Jam Buka: ' + row.opens_at + '–' + row.closes_at) : null, row.closed_days?.length ? h('small', null, 'Libur: ' + row.closed_days.map((day) => DAY_LABEL[day]).join(', ')) : null),
-          h('div', { class: 'ce-row' }, badge(row.operating_status === 'OPEN' ? 'Buka' : 'Tutup Sementara', row.operating_status === 'OPEN' ? 'success' : 'neutral'),
+          h('div', { class: 'ce-branch-actions' }, badge(row.operating_status === 'OPEN' ? 'Buka' : 'Tutup Sementara', row.operating_status === 'OPEN' ? 'success' : 'neutral'),
             button('Jadwal', { size: 'sm', icon: 'history', onClick: () => openWeeklyHours(row, load) }),
             button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openBranch(row, load) })),
         )) : emptyState('pin', 'Belum Ada Cabang', 'Tambah Cabang Pertama Supaya Bisa Mulai Isi Produk.'));
