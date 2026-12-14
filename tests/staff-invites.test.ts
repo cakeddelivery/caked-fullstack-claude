@@ -67,9 +67,9 @@ describe.skipIf(!databaseUrl)('One permanent staff registration link (PostgreSQL
     // No password was chosen at registration: a random starting password is created, queued by WhatsApp, and must be changed at first login.
     const initial = approved.json().data.initial_password as string;
     expect(initial).toMatch(/^Ed[A-Za-z2-9]{8}\d$/);
-    const [sent] = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, row.id), eq(notificationOutbox.kind, 'STAFF_APPROVED')));
-    expect(sent!.body).toContain(initial);
-    expect(sent!.body).toContain(input.email);
+    const [queued] = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, row.id), eq(notificationOutbox.kind, 'STAFF_APPROVED')));
+    expect(queued!.body).toContain(initial);
+    expect(queued!.body).toContain(input.email);
     expect((await app.inject(attempt(initial))).statusCode).toBe(200);
     const me = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: authHeader(await issueSession(resources.db, approved.json().data.user_id)) });
     expect(me.json().data.must_change_password).toBe(true);
