@@ -254,12 +254,13 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
   void (async () => {
     try {
       const { data } = await get<Detail>('admin/orders/' + row.id);
+      const isRandom = data.service_name === 'Ed-Random';
       mount(body,
         h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[data.status] ?? data.status, statusTone(data.status), STATUS_ICON[data.status] ?? 'package'), data.auto_completed ? badge('Selesai Otomatis', 'warning') : null, data.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, data.invoice ? badge(data.invoice.number + ' · ' + data.invoice.status, 'brand', 'file') : null),
         card('Ringkasan', keyValues([
           ['Driver', (data.driver_name ?? '—') + (data.driver_code ? ' (' + data.driver_code + ')' : '')], ['Pelanggan', data.customer_name + ' · ' + data.customer_whatsapp],
-          ['Jemput', data.pickup.address], ...extraPlaceRows(data.pickup), ['Tujuan', data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')], ...extraDestinationRows(data.destination),
-          ['Barang', data.item_description ?? '—'], ...(data.pickup.goods ? [['Jumlah Barang', data.pickup.goods.count + ' ' + data.pickup.goods.unit] as const] : []), ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
+          ...(isRandom ? [] : [['Jemput', data.pickup.address] as const, ...extraPlaceRows(data.pickup)]), [isRandom ? 'Lokasi Bantuan' : 'Tujuan', data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')], ...extraDestinationRows(data.destination),
+          [isRandom ? 'Bantuan' : 'Barang', data.item_description ?? '—'], ...(data.pickup.goods ? [['Jumlah Barang', data.pickup.goods.count + ' ' + data.pickup.goods.unit] as const] : []), ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [[isRandom ? 'Jadwal Bantuan' : 'Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
         regionCheckCard(data),
         ...itemCheckCards(data.item_checks, data.item_check),

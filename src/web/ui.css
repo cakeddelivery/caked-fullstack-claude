@@ -2790,12 +2790,13 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-branch-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); flex: 1 1 100%; }
 .ce-branch-actions > .ce-badge { grid-column: 1 / -1; justify-self: start; }
 .ce-branch-actions > .ce-btn { min-width: 0; white-space: nowrap; }
-.ce-day-row { display: grid; gap: var(--space-2); padding: var(--space-3); }
+.ce-day-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--space-2); padding: 6px var(--space-3); }
 .ce-day-row > label { justify-self: start; }
-.ce-day-times { display: grid !important; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
-.ce-day-times[hidden] { display: none; }
+.ce-day-times { display: contents; }
 .ce-day-times > * { min-width: 0; }
-.ce-day-times:not(:has(> :not([hidden]))) { display: none !important; }
+.ce-day-times .ce-field { gap: 0; }
+.ce-day-times .ce-field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ce-day-times .ce-field input { min-height: 38px; padding-inline: 8px; }
 /* Grafik Laporan yang bisa diklik (13 Des 2026): area sentuh penuh per titik/batang, fokus keyboard terlihat, dan baris yang bisa diketuk. */
 .ce-chart-click { max-width: 640px; margin-inline: auto; }
 .ce-chart-hit { fill: transparent; cursor: pointer; outline: none; }
@@ -2842,4 +2843,53 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 @media (prefers-reduced-motion: reduce) {
   .ce-shell-admin .ce-admin-content { transition: none; }
   .ce-dialog-push.is-leaving { animation-duration: 1ms; }
+
+/* ---- Launch splash and illustrated login (Owner, 14 Des 2026) ----
+   Splash: the stage keeps the artwork's 1512:2688 ratio so every percentage below maps onto the picture; the driver is a
+   cut-out scaled about the road's vanishing point (50% / 46.7%) to ride towards the camera. Transform/opacity only. */
+.ce-splash { position: fixed; z-index: 10000; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #1b0a3a; cursor: pointer; transition: opacity .5s ease-in; }
+.ce-splash.is-leaving { opacity: 0; pointer-events: none; }
+.ce-splash-stage { position: relative; flex: none; overflow: hidden; height: 100dvh; aspect-ratio: 1512 / 2688; background: #8ccbf2; }
+.ce-splash-bg { position: absolute; inset: 0; background: url('/brand/splash-bg.jpg') center / 100% 100% no-repeat; transform-origin: 50% 46.7%; animation: ce-splash-zoom 5s ease-out both; }
+@keyframes ce-splash-zoom { from { transform: scale(1); } to { transform: scale(1.05); } }
+.ce-splash-rays { position: absolute; inset: 0; opacity: 0; background: repeating-conic-gradient(from 0deg at 50% 46.7%, rgba(255, 255, 255, 0) 0 5deg, rgba(255, 255, 255, .33) 5.4deg 5.8deg, rgba(255, 255, 255, 0) 6.2deg 9deg); -webkit-mask: radial-gradient(circle at 50% 46.7%, transparent 8%, #000 55%, transparent 80%); mask: radial-gradient(circle at 50% 46.7%, transparent 8%, #000 55%, transparent 80%); animation: ce-splash-rays 3.2s ease-in-out both; }
+@keyframes ce-splash-rays { 0% { opacity: 0; } 45% { opacity: .5; } 85% { opacity: .35; } 100% { opacity: 0; } }
+.ce-splash-rider { position: absolute; left: 28.44%; top: 36.46%; width: 44.3%; height: 54.7%; transform-origin: 48.7% 18.7%; animation: ce-splash-approach 3.4s linear both; will-change: transform; }
+@keyframes ce-splash-approach { 0% { transform: scale(.06); } 20% { transform: scale(.11); } 40% { transform: scale(.2); } 58% { transform: scale(.36); } 72% { transform: scale(.6); } 84% { transform: scale(.95); } 91% { transform: scale(1.045); } 100% { transform: scale(1); } }
+.ce-splash-bob { position: absolute; inset: 0; animation: ce-splash-bob .34s ease-in-out infinite alternate; }
+@keyframes ce-splash-bob { from { transform: translateY(0) rotate(-.5deg); } to { transform: translateY(-1.1%) rotate(.5deg); } }
+.ce-splash-bob img { display: block; width: 100%; height: 100%; }
+.ce-splash-shadow { position: absolute; left: 12%; right: 12%; bottom: -1.5%; height: 5%; background: radial-gradient(ellipse, rgba(0, 0, 0, .6) 0, rgba(0, 0, 0, .3) 45%, transparent 72%); }
+.ce-splash-glow { position: absolute; left: 38%; top: 46%; width: 24%; height: 12%; opacity: 0; background: radial-gradient(circle, #fff 0, rgba(255, 255, 255, .5) 25%, transparent 70%); animation: ce-splash-glow 3.4s both; }
+@keyframes ce-splash-glow { 0%, 60% { opacity: 0; } 80% { opacity: .9; } 100% { opacity: .25; } }
+.ce-splash-vig { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 55%, transparent 55%, rgba(27, 10, 58, .33) 100%); }
+/* #adaCakED sits where the logo would: a safe distance below the notch / status bar, and the same width as the login logo block. */
+.ce-splash-tag { position: absolute; z-index: 2; top: calc(11.5% + env(safe-area-inset-top, 0px)); left: 0; right: 0; animation: ce-splash-in .9s .2s ease-out both; pointer-events: none; }
+.ce-splash-tagbox { width: min(62vw, calc(62dvh * 1512 / 2688)); margin: 0 auto; aspect-ratio: 600 / 226; display: flex; align-items: center; }
+.ce-splash-tagbox img { display: block; width: 100%; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .35)); }
+@keyframes ce-splash-in { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+.ce-splash-load { position: absolute; left: 50%; bottom: calc(5% + env(safe-area-inset-bottom, 0px)); width: 34vmin; max-width: 160px; height: 5px; transform: translateX(-50%); overflow: hidden; border-radius: 9px; background: rgba(255, 255, 255, .4); }
+.ce-splash-load i { display: block; width: 0; height: 100%; background: #fff; animation: ce-splash-load 4s .2s ease-in-out forwards; }
+@keyframes ce-splash-load { to { width: 100%; } }
+/* The reduced-motion rule at the top of this file collapses animations; the splash is not even started then (splashWanted). */
+
+/* Login: illustrated header on phones, split layout on wide screens. One brand colour for every portal. */
+.ce-auth-hero { --brand-primary: #51159b; --brand-primary-hover: #430f82; --brand-primary-soft: #f3ecfb; }
+.ce-auth-logo { display: block; width: 180px; max-width: 60%; height: auto; }
+.ce-auth-art { position: relative; width: 100%; height: 240px; overflow: hidden; background: #bfe3f8; }
+.ce-auth-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 8%; }
+.ce-auth-pane { display: grid; align-content: start; justify-items: center; gap: var(--space-4); }
+.ce-auth-hero .ce-auth-card { position: relative; }
+@media (max-width: 860px) {
+  .ce-auth-hero { display: block; padding: 0; background: var(--surface-card); }
+  .ce-auth-hero .ce-auth-pane { display: block; }
+  .ce-auth-hero .ce-auth-card { width: 100%; margin-top: -26px; border: 0; border-radius: 26px 26px 0 0; box-shadow: 0 -8px 24px rgba(40, 10, 80, .12); }
+  .ce-auth-hero .ce-auth-note { padding: var(--space-4) var(--space-5) var(--space-6); }
+}
+@media (min-width: 861px) {
+  .ce-auth-hero { grid-template-columns: minmax(320px, 1fr) minmax(420px, 1fr); align-content: stretch; justify-items: stretch; gap: 0; padding: 0; background: var(--surface-card); }
+  .ce-auth-art { height: auto; min-height: 100vh; }
+  .ce-auth-art img { position: absolute; inset: 0; object-position: center 10%; }
+  .ce-auth-hero .ce-auth-pane { align-content: center; justify-items: center; padding: var(--space-6) var(--space-5); }
+  .ce-auth-hero .ce-auth-card { width: min(100%, 420px); border: 0; box-shadow: none; }
 }

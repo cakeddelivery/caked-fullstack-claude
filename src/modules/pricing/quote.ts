@@ -260,7 +260,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   if (waitingBlocks > 0 && waitingRule) add('WAITING', waitingBlocks * (waitingRule.fixedAmount ?? 0), ' (' + waitingBlocks + ' blok)', isRandom ? 'Biaya tambahan durasi (' + waitingBlocks + ' blok)' : undefined);
   // Fee Khusus Ed-Random: a fixed amount from Master Data (default Rp10.000); it is part of the commission base like every biaya tambahan.
   const specialRule = usable('SPECIAL_FEE');
-  if (isRandom && specialRule) add('SPECIAL_FEE', specialRule.fixedAmount ?? 0, '', 'Fee Khusus');
+  if (isRandom && specialRule) add('SPECIAL_FEE', specialRule.fixedAmount ?? 0, '', 'Biaya Layanan');
   const nightRule = usable('NIGHT');
   if (input.night && nightRule && chargeBase >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, chargeBase));
   for (const [flag, code] of [[input.rain, 'RAIN'], [input.out_of_operation, 'OUT_OF_OPERATION'], [input.round_trip, 'ROUND_TRIP']] as const) {

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { fileAssets, roles, staffApplications, staffInviteLinks, userPasswords, userRoles, users } from '../../db/schema.js';
@@ -11,23 +11,24 @@ import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { normalizeWhatsapp, safeHash, hashSecret } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
+import { queueStaffApprovedNotice } from '../notifications/triggers.js';
 import { authorize } from './policy.js';
 
 /**
  * Permanent staff registration links (Cak Ed, 14 Des 2026). Each staff role has ONE link whose token never expires; only the Owner
  * can reset it. A registrant lands as a PENDING applicant and becomes an account only when the Owner approves (same idea as driver
- * and merchant registration). The password the registrant picks is stored hashed and is the login once approved.
+ * and merchant registration). Registration asks for no password: on approval a random starting password is created, sent by WhatsApp
+ * with the login link, and the first sign-in forces a new one (Cak Ed, 14 Des 2026).
  */
 export const STAFF_INVITE_ROLES = ['OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'] as const;
 type StaffRole = (typeof STAFF_INVITE_ROLES)[number];
 export const STAFF_ROLE_NAME: Record<StaffRole, string> = { OPS_ADMIN: 'Admin OPS', HRD: 'HRD', FINANCE_ADMIN: 'Admin Keuangan' };
 
 const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
-const password = z.string().min(8, 'Kata sandi minimal 8 karakter.').max(128).regex(/[A-Za-z]/, 'Kata sandi harus memuat huruf dan angka.').regex(/\d/, 'Kata sandi harus memuat huruf dan angka.');
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Isi tanggal dengan benar.').refine((value) => !Number.isNaN(Date.parse(value)), 'Isi tanggal dengan benar.');
 const roleCode = z.enum(STAFF_INVITE_ROLES);
 export const staffApplicationSchema = z.object({
-  role_code: roleCode, display_name: z.string().trim().min(2).max(120), whatsapp_number: phone, email: z.string().trim().toLowerCase().email().max(200), password,
+  role_code: roleCode, display_name: z.string().trim().min(2).max(120), nickname: z.string().trim().min(2).max(40), whatsapp_number: phone, email: z.string().trim().toLowerCase().email().max(200),
   address_text: z.string().trim().min(5).max(500), birth_place: z.string().trim().min(2).max(80),
   birth_date: isoDate.refine((value) => value < new Date().toISOString().slice(0, 10) && value > '1900-01-01', 'Tanggal lahir tidak masuk akal.'),
   nik: z.string().regex(/^\d{16}$/, 'NIK harus 16 digit angka.'),
@@ -39,6 +40,9 @@ const rejectSchema = z.object({ note: z.string().trim().min(3).max(500) }).stric
 const tokenParam = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/) });
 
 const newToken = () => randomBytes(24).toString('base64url');
+/** One-time starting password: random per person (letters and digits, no look-alike characters). The first login forces a new one. */
+const ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const startingPassword = () => 'Ed' + Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('') + String(randomInt(10));
 const NOT_FOUND = () => new AppError(404, 'NOT_FOUND', 'Link pendaftaran ini tidak dikenal atau sudah diganti. Minta link terbaru ke Owner.');
 const IDENTITY_TAKEN = () => new AppError(409, 'APPLICATION_NOT_ALLOWED', 'Pendaftaran tidak dapat diproses. Pastikan nomor WhatsApp dan email belum dipakai akun lain atau pendaftaran lain yang masih menunggu.');
 
@@ -51,7 +55,7 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
   }
   const rolesList = STAFF_INVITE_ROLES.map((code) => ({ code, name: STAFF_ROLE_NAME[code] }));
   const shapeApplication = (row: typeof staffApplications.$inferSelect) => ({
-    id: row.id, role_code: row.roleCode, role_name: STAFF_ROLE_NAME[row.roleCode as StaffRole] ?? row.roleCode, status: row.status, display_name: row.displayName, whatsapp_number: row.whatsappNumber, email: row.email,
+    id: row.id, role_code: row.roleCode, role_name: STAFF_ROLE_NAME[row.roleCode as StaffRole] ?? row.roleCode, status: row.status, display_name: row.displayName, nickname: row.nickname, whatsapp_number: row.whatsappNumber, email: row.email,
     submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, user_id: row.userId,
     address_text: row.addressText, birth_place: row.birthPlace, birth_date: row.birthDate, nik: row.nik, sim_file_id: row.simAssetId, sim_expires_on: row.simExpiresOn,
   });
@@ -77,11 +81,8 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
       return { roles: rolesList };
     },
     async submit(token: string, input: z.infer<typeof staffApplicationSchema>, requestId: string) {
-      const passwordHash = await hashSecret(input.password);
       const decoded = decodeImageDataUrl(input.sim_photo, 'sim_photo');
       const stored = await storage.put(decoded.bytes, decoded.extension, 'staff-applications');
-      const lowered = input.password.toLowerCase();
-      if (lowered === input.email || input.password.replace(/\D/g, '') === input.whatsapp_number.replace(/\D/g, '')) throw new AppError(422, 'PASSWORD_TOO_WEAK', 'Kata sandi tidak boleh sama dengan email atau nomor WhatsApp.');
       return db.transaction(async (tx) => {
         const [link] = await tx.select({ roleCode: staffInviteLinks.roleCode }).from(staffInviteLinks).where(eq(staffInviteLinks.token, token));
         if (!link) throw NOT_FOUND();
@@ -93,7 +94,7 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
         const applicationId = randomUUID();
         // The SIM photo is private: only a person who may manage users can open it (see readFile in drivers/service.ts).
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'STAFF_APPLICATION', ownerId: applicationId, uploadedBy: null }).returning({ id: fileAssets.id });
-        const [created] = await tx.insert(staffApplications).values({ id: applicationId, roleCode: input.role_code, displayName: input.display_name, whatsappNumber: input.whatsapp_number, email: input.email, passwordHash,
+        const [created] = await tx.insert(staffApplications).values({ id: applicationId, roleCode: input.role_code, displayName: input.display_name, nickname: input.nickname, whatsappNumber: input.whatsapp_number, email: input.email,
           addressText: input.address_text, birthPlace: input.birth_place, birthDate: input.birth_date, nik: input.nik, simAssetId: asset!.id, simExpiresOn: input.sim_expires_on }).returning({ id: staffApplications.id, status: staffApplications.status });
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'staff_application.submitted', entityType: 'staff_application', entityId: created!.id, after: { role: input.role_code, display_name: input.display_name } });
         return { id: created!.id, status: created!.status, role_name: STAFF_ROLE_NAME[input.role_code] };
@@ -118,13 +119,16 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
         if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Role belum tersedia. Jalankan seed RBAC.');
         const now = new Date();
         const [user] = await tx.insert(users).values({ userType: finalRole, displayName: application.displayName, whatsappNumber: application.whatsappNumber, email: application.email.toLowerCase() }).returning();
-        await tx.insert(userRoles).values({ userId: user!.id, roleId: role.id, scopeType: 'GLOBAL', scopeId: null, assignedBy: actor.user.id, reason: 'Pendaftaran staf lewat link disetujui Owner', effectiveFrom: now });
-        await tx.insert(userPasswords).values({ userId: user!.id, passwordHash: application.passwordHash, mustChange: false });
+        await tx.insert(userRoles).values({ userId: user!.id, roleId: role.id, scopeType: 'GLOBAL', scopeId: null, assignedBy: actor.user.id, reason: 'Pendaftaran staf lewat link disetujui', effectiveFrom: now });
+        const initialPassword = startingPassword();
+        await tx.insert(userPasswords).values({ userId: user!.id, passwordHash: await hashSecret(initialPassword), mustChange: true });
         await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, user!.id));
         await tx.update(staffApplications).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, roleCode: finalRole, userId: user!.id }).where(eq(staffApplications.id, application.id));
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'staff_application.approved', entityType: 'staff_application', entityId: application.id, before: { status: 'PENDING' }, after: { status: 'APPROVED', user_id: user!.id, role: finalRole, applied_as: application.roleCode } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: user!.id, after: { role: finalRole, scope: 'GLOBAL' } });
-        return { application_id: application.id, status: 'APPROVED', user_id: user!.id, role: finalRole };
+        await queueStaffApprovedNotice(tx, { userId: user!.id, phone: application.whatsappNumber, name: application.nickname ?? application.displayName, roleName: STAFF_ROLE_NAME[finalRole], email: application.email.toLowerCase(), password: initialPassword, applicationId: application.id });
+        // The starting password is shown to the approver once, as a fallback if the WhatsApp message does not arrive.
+        return { application_id: application.id, status: 'APPROVED', user_id: user!.id, role: finalRole, login_email: application.email.toLowerCase(), initial_password: initialPassword };
       });
     },
     /** Owner may change the Jabatan of an applicant (still PENDING) or of an account already accepted: the old staff role is revoked and the new one granted on the same login. */
@@ -200,7 +204,7 @@ export function registerStaffInviteRoutes(app: FastifyInstance, db: Database, au
   app.post('/api/v1/public/staff-invites/:token/applications', { bodyLimit: 2_000_000, config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (request, reply) => {
     const { token } = tokenParam.parse(request.params);
     const input = staffApplicationSchema.parse(request.body);
-    const result = await withIdempotency(db, { actorKey: 'public', path: '/public/staff-invites/applications', key: key(request), payload: safeHash(JSON.stringify({ token, ...input, password: undefined, sim_photo: undefined })) }, async () => ({
+    const result = await withIdempotency(db, { actorKey: 'public', path: '/public/staff-invites/applications', key: key(request), payload: safeHash(JSON.stringify({ token, ...input, sim_photo: undefined })) }, async () => ({
       status: 201, body: envelope(request, await service.submit(token, input, request.id)),
     }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');

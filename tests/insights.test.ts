@@ -42,6 +42,14 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
     rmSync(storageDir, { recursive: true, force: true });
   });
 
+  it('compares a running today with the same elapsed time of the previous period, and a finished day with the whole previous day', async () => {
+    const live = (await call('GET', '/admin/reports/ringkasan?period=harian', owner.token)).json().data;
+    expect(live.partial).toBe(true);
+    const past = (await call('GET', '/admin/reports/ringkasan?period=harian&date=2020-01-02', owner.token)).json().data;
+    expect(past.partial).toBe(false);
+    expect(past.previous_from).toBe('2020-01-01');
+  });
+
   it('has no score at all for a driver with no history (Owner decision, 29 Sep 2026), then scores with neutral values once there is some data', async () => {
     const fresh = await createDriver(resources.db, areaId);
     const empty = (await call('GET', '/driver/rating', fresh.token)).json().data;

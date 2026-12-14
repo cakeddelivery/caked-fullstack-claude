@@ -18,7 +18,7 @@ function deviceName(): string {
 export function brandHeader(title: string, subtitle: string): HTMLElement {
   return h(
     'header', { class: 'ce-auth-head' },
-    h('span', { class: 'ce-brand', 'aria-label': 'Cak Ed Indonesia' }, h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }, 'ce'), h('span', { class: 'ce-brand-name' }, 'CAK ED', h('small', null, 'INDONESIA'))),
+    h('img', { class: 'ce-auth-logo', src: '/brand/logo-cak-ed-ungu.png', alt: 'Cak Ed Indonesia', width: '180', height: '55' }),
     h('h1', null, title),
     h('p', null, subtitle),
   );
@@ -264,21 +264,27 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
   const kinds = registrationKinds();
   const registerPrompt = kinds.length === 1 && kinds[0] === 'merchant' ? 'Belum Terdaftar Sebagai Merchant?' : kinds.length === 1 ? 'Belum Terdaftar Sebagai Mitra Kurir?' : 'Belum Terdaftar Sebagai Mitra?';
 
+  // Illustrated header (phones) or left half (wide screens): the same Lamongan scene as the splash.
+  const art = h('div', { class: 'ce-auth-art', 'aria-hidden': 'true' }, h('img', { src: '/brand/login-hero.jpg', alt: '', decoding: 'async' }));
   mount(
     root,
     h(
-      'main', { class: 'ce-auth', id: 'main' },
+      'main', { class: 'ce-auth ce-auth-hero', id: 'main' },
+      art,
       h(
-        'section', { class: 'ce-auth-card' },
-        head,
+        'div', { class: 'ce-auth-pane' },
         h(
-          'div', { class: 'ce-auth-body' },
-          notice, form, googleBlock,
-          installLoginButton(),
-          kinds.length ? h('div', { class: 'ce-auth-foot' }, h('p', null, registerPrompt), kinds.map((kind) => button(registerLabel[kind], { icon: 'users', onClick: () => goRegister(kind) }))) : null,
+          'section', { class: 'ce-auth-card' },
+          head,
+          h(
+            'div', { class: 'ce-auth-body' },
+            notice, form, googleBlock,
+            installLoginButton(),
+            kinds.length ? h('div', { class: 'ce-auth-foot' }, h('p', null, registerPrompt), kinds.map((kind) => button(registerLabel[kind], { icon: 'users', onClick: () => goRegister(kind) }))) : null,
+          ),
         ),
+        googleNote,
       ),
-      googleNote,
     ),
   );
   identifier.input.focus();
