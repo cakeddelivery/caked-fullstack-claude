@@ -18,6 +18,9 @@ type PickerMap = {
   addSource(id: string, source: unknown): void;
   addLayer(layer: unknown): void;
   getSource(id: string): { setData(data: unknown): void } | undefined;
+  project(position: [number, number]): { x: number; y: number };
+  getZoom(): number;
+  getContainer(): HTMLElement;
 };
 type OriginMarker = { setLngLat(position: [number, number]): OriginMarker; addTo(map: unknown): OriginMarker; remove(): void };
 
@@ -33,6 +36,7 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
   let originMarker: OriginMarker | null = null;
   let route: { line: [number, number][] | null; origin: LatLng | null } = { line: null, origin: null };
   let routeReady = false;
+  let fitPending = false; // zoom out once to show the whole route: after a new origin or after the pin is placed (search, saved address)
   const status = h('small', { class: 'ce-hint', role: 'status' }, 'Titik Lokasi Belum Dipilih.');
   const errorNode = h('small', { class: 'ce-field-error' });
   const hidden = h('input', { type: 'hidden', name: 'pin' }) as HTMLInputElement;
@@ -59,6 +63,7 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
 
   const moveTo = (point: LatLng): void => {
     if (map) map.jumpTo({ center: [point.longitude, point.latitude], zoom: 16 });
+    fitPending = true;
     setCurrent(point);
     latBox.value = String(point.latitude); lngBox.value = String(point.longitude);
   };
@@ -74,6 +79,22 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
   };
   const locateButton = button('Pakai Lokasi Saya', { variant: 'secondary', icon: 'pin', full: true, onClick: () => useMyLocation() });
 
+  // Zooms out (never in) until the whole route fits, keeping the centre where it is: the centre is the destination pin, so it must not move.
+  const fitRoute = (target: PickerMap, line: [number, number][]): boolean => {
+    const box = target.getContainer();
+    const halfWidth = box.clientWidth / 2 - 36; const halfHeight = box.clientHeight / 2 - 36;
+    if (halfWidth <= 0 || halfHeight <= 0) return false; // map not visible yet: try again on the next draw
+    const centre = target.getCenter();
+    const middle = target.project([centre.lng, centre.lat]);
+    let ratio = 1;
+    for (const position of line) {
+      const at = target.project(position);
+      ratio = Math.max(ratio, Math.abs(at.x - middle.x) / halfWidth, Math.abs(at.y - middle.y) / halfHeight);
+    }
+    if (ratio > 1) target.jumpTo({ center: [centre.lng, centre.lat], zoom: Math.max(3, target.getZoom() - Math.log2(ratio)) });
+    return true;
+  };
+
   const drawRoute = (): void => {
     if (!map || !routeReady || !markerClass) return;
     const { line, origin } = route;
@@ -81,6 +102,7 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
     if (origin && line && line.length > 1) {
       if (originMarker) originMarker.setLngLat([origin.longitude, origin.latitude]);
       else originMarker = new markerClass({ element: markerElement('origin'), anchor: 'center' }).setLngLat([origin.longitude, origin.latitude]).addTo(map);
+      if (fitPending && fitRoute(map, line)) fitPending = false;
     } else if (originMarker) { originMarker.remove(); originMarker = null; }
   };
 
@@ -123,7 +145,11 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
     value: () => hidden.value,
     current: () => current,
     setPoint: (point: LatLng) => { moveTo(point); },
-    setRoute: (line, origin) => { route = { line, origin }; drawRoute(); },
+    setRoute: (line, origin) => {
+      const before = route.origin;
+      if (origin && (!before || before.latitude !== origin.latitude || before.longitude !== origin.longitude)) fitPending = true;
+      route = { line, origin }; drawRoute();
+    },
     setError(message) { errorNode.textContent = message ?? ''; },
   } as LocationPickerField;
 }
