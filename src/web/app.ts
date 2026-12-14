@@ -9,6 +9,7 @@ import { locationReporter } from './ui/location-reporter.js';
 import { pruneCache, recallIdentity, rememberIdentity } from './ui/offline-cache.js';
 import { clear as clearOfflineQueue, discard, list, retry, setOwner as setQueueOwner, startAutoFlush, subscribe, type QueuedAction } from './ui/offline-queue.js';
 import { brandHeader, renderLogin } from './views/login.js';
+import { playSplash, splashWanted } from './ui/splash.js';
 import { renderRegister } from './views/register.js';
 import { renderRegisterMerchant } from './views/register-merchant.js';
 import { portalKind, portalName, registrationRoute, staffRegistrationToken } from './ui/portal.js';
@@ -63,7 +64,9 @@ function showLogin(notice?: string, keepRoute = false): void {
   credentials.clear();
   // A link that needs a sign-in (WhatsApp notice) keeps its screen, so signing in lands there instead of on the home screen.
   window.history.replaceState(null, '', keepRoute ? window.location.pathname + window.location.hash : window.location.pathname);
-  renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: enter, onRegister: (kind) => showRegister(kind) });
+  const draw = () => renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: enter, onRegister: (kind) => showRegister(kind) });
+  // The launch splash plays once per session and only on a plain start (not after a logout notice or a Google error).
+  if (!notice && splashWanted()) void playSplash().then(draw); else draw();
 }
 
 /** On the customer host the registration pages are entered from the marketplace and lead back to it; elsewhere back means the login page. */
