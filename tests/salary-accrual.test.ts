@@ -96,6 +96,16 @@ describe.skipIf(!databaseUrl)('Gaji dicatat per bulan kerja (Owner, 11 Nov 2026)
     expect(withSlip.every((item) => !item.description.includes('Estimasi'))).toBe(true);
   });
 
+  it('a manual Gaji expense in the person\'s name stops the estimate, so the salary is not counted twice', async () => {
+    const name = 'Ops Manual ' + Date.now();
+    const ops = await createActor(db, 'OPS_ADMIN', name, { type: 'GLOBAL' });
+    await db.insert(staffProfiles).values({ userId: ops.userId, dailyRate: 100_000, bpjstkMonthly: 0 });
+    await db.insert(staffAttendance).values(['01', '02'].map((day) => ({ userId: ops.userId, attendanceType: 'CHECK_IN', businessDate: period + '-' + day })));
+    expect((await unpaidSalaryOf(db, today)).filter((item) => item.party === name).reduce((sum, item) => sum + item.amount, 0)).toBe(200_000);
+    await db.insert(operatingExpenses).values({ category: 'Gaji', amount: 200_000, expenseDate: today, accrualDate: monthEndOf(period), description: 'Gaji ' + name + ' periode ' + period });
+    expect((await unpaidSalaryOf(db, today)).filter((item) => item.party === name)).toHaveLength(0);
+  });
+
   it('a salary paid later still lands in its work month, not the month the cash left', async () => {
     const workDay = '2026-11-03';
     if (today <= workDay) return; // only meaningful once that work month is in the past

@@ -32,6 +32,12 @@ async function sumEntryMagnitude(db: Database, types: readonly string[], since: 
 export const revenueAdjustmentWhere = (since: string, until: string) => and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'),
   sql`(${driverBalanceEntries.metadata} ? 'correction' or ${driverBalanceEntries.metadata} ? 'penalty' or ${driverBalanceEntries.metadata} ? 'commission_before' or (${driverBalanceEntries.metadata} ? 'leave_id' and ${driverBalanceEntries.metadata}->>'charge' in ('dues', 'penalty', 'absence')))`,
   gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until));
+/** Koreksi komisi order selesai (kredit ADJUSTMENT dengan `commission_before`) pada rentang tanggal: mengurangi komisi yang jadi dasar insentif HRD. */
+export async function commissionCorrectionOf(db: Database, since: string, until: string): Promise<number> {
+  const [row] = await db.select({ total: sql<string>`coalesce(sum(${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries)
+    .where(and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'), sql`${driverBalanceEntries.metadata} ? 'commission_before'`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until)));
+  return Number(row?.total ?? 0);
+}
 export async function feeCorrectionOf(db: Database, since: string, until: string): Promise<number> {
   const [row] = await db.select({ total: sql<string>`coalesce(sum(${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries).where(revenueAdjustmentWhere(since, until));
   return Number(row?.total ?? 0);
