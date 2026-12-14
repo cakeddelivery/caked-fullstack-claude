@@ -68,6 +68,8 @@ describe('Pantau Rilis: snapshot', () => {
     expect(buildReleaseSnapshot(empty({ runs: [done, waiting] }), NOW).stalled_minutes).toBe(15);
     expect(buildReleaseSnapshot(empty({ runs: [done, waiting] }), Date.parse('2026-12-14T13:10:00Z')).stalled_minutes).toBeNull();
     expect(buildReleaseSnapshot(empty({ runs: [done] }), NOW).stalled_minutes).toBeNull();
+    // A busy runner is never stuck, whatever the run list says.
+    expect(buildReleaseSnapshot(empty({ runs: [done, waiting], runners: [{ name: 'caked-vps', status: 'online', busy: true }] }), NOW).stalled_minutes).toBeNull();
   });
   it('sorts the queue: testing, queued, ready, broken, waiting', () => {
     const pulls = [1, 2, 3, 4, 5].map((number) => ({ number, title: 'PR ' + number, draft: number !== 2, head: { sha: sha(String(number)) } }));
@@ -88,7 +90,9 @@ describe.skipIf(!databaseUrl)('Pantau Rilis: Owner-only endpoint', () => {
     calls.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : null });
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     if (init?.method === 'POST') return new Response(null, { status: 204 });
-    if (url.includes('/actions/runs?')) return json({ workflow_runs: [] });
+    // GitHub keeps a CI run "queued" while its browser job waits, even though its verify job is already on the runner.
+    if (url.includes('/actions/runs?')) return json({ workflow_runs: [run('ci.yml', { id: 9100, status: 'queued', conclusion: null, head_sha: sha('c'), display_title: 'Form staf (#386)', created_at: '2026-12-14T11:50:00Z', run_started_at: '2026-12-14T11:50:00Z' })] });
+    if (url.includes('/actions/runs/9100/jobs')) return json({ jobs: [{ name: 'verify', status: 'in_progress', conclusion: null, started_at: '2026-12-14T12:05:00Z', steps: [{ name: 'Tests', status: 'in_progress', conclusion: null, number: 4 }] }, { name: 'browser', status: 'queued', conclusion: null, started_at: null }] });
     if (url.includes('/workflows/staging.yml/runs')) return json({ workflow_runs: [run('staging.yml', { id: 9001, display_title: 'Deploy staging ' + main })] });
     if (url.includes('/workflows/production.yml/runs')) return json({ workflow_runs: [run('production.yml', { id: 9002, display_title: 'Deploy production ' + sha('a') })] });
     if (url.includes('/workflows/ci.yml/runs')) return json({ workflow_runs: [] });
@@ -116,6 +120,8 @@ describe.skipIf(!databaseUrl)('Pantau Rilis: Owner-only endpoint', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().data).toMatchObject({ configured: true, actions: { deploy_production: { available: true, sha: main } }, pending: { numbers: [388] } });
     expect(response.body).not.toContain('ghp_test');
+    // The half-started CI run counts as running: no "runner stuck" warning, and the clock starts when its job reached the runner.
+    expect(response.json().data).toMatchObject({ working: { run_id: 9100, pr_number: 386, started_at: '2026-12-14T12:05:00Z', step_name: 'Tes otomatis' }, stalled_minutes: null, waiting_runs: 0 });
     expect(calls.every((call) => call.method === 'GET')).toBe(true);
   });
   it('asks the Owner for extra verification before starting a deploy', async () => {

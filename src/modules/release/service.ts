@@ -51,13 +51,18 @@ export function createRelease(options: ReleaseOptions) {
     ]);
     const byId = new Map<number, GhRun>();
     for (const run of [...(runsBody?.workflow_runs ?? []), ...(stagingBody?.workflow_runs ?? []), ...(prodBody?.workflow_runs ?? []), ...(prCiBody?.workflow_runs ?? [])]) byId.set(run.id, run);
-    const runs = [...byId.values()];
+    let runs = [...byId.values()];
     const main = mainBody ? { sha: mainBody.sha, title: mainBody.commit.message.split('\n')[0]!.replace(/\s*\(#\d+\)\s*$/, '') } : null;
     const live = runs.filter((run) => run.status === 'in_progress').slice(0, 2);
+    // GitHub keeps a run "queued" while any of its jobs waits, even when another of its jobs is already on the runner
+    // (CI: verify running, browser waiting). With nothing in progress, look inside the oldest queued runs.
+    const queuedRuns = live.length ? [] : runs.filter((run) => run.status === 'queued' || run.status === 'waiting' || run.status === 'pending').sort((a, b) => a.created_at.localeCompare(b.created_at)).slice(0, 3);
     const lastFailedStaging = runs.find((run) => run.path.endsWith('/staging.yml') && run.status === 'completed' && run.conclusion === 'failure');
-    const wanted = [...live, ...(lastFailedStaging ? [lastFailedStaging] : [])];
+    const wanted = [...live, ...queuedRuns, ...(lastFailedStaging ? [lastFailedStaging] : [])];
     const jobsByRun: Record<number, GhJob[]> = {};
     await Promise.all(wanted.map(async (run) => { try { jobsByRun[run.id] = (await github<{ jobs: GhJob[] }>('GET', '/actions/runs/' + run.id + '/jobs?per_page=20'))?.jobs ?? []; } catch { jobsByRun[run.id] = []; } }));
+    for (const run of queuedRuns) if ((jobsByRun[run.id] ?? []).some((job) => job.status === 'in_progress')) byId.set(run.id, { ...run, status: 'in_progress' });
+    runs = [...byId.values()];
     const lastProd = runs.find((run) => run.path.endsWith('/production.yml') && run.status === 'completed' && run.conclusion === 'success');
     const prodSha = lastProd ? (/[0-9a-f]{40}/.exec(lastProd.display_title)?.[0] ?? lastProd.head_sha) : null;
     let pendingMessages: string[] | null = null;

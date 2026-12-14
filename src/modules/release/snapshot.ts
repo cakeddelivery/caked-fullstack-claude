@@ -7,7 +7,7 @@ export type GhRun = {
   display_title: string; created_at: string; run_started_at?: string | null; updated_at: string; html_url: string; pull_requests?: { number: number }[];
 };
 export type GhStep = { name: string; status: string; conclusion: string | null; number: number };
-export type GhJob = { name: string; status: string; conclusion: string | null; steps?: GhStep[] };
+export type GhJob = { name: string; status: string; conclusion: string | null; started_at?: string | null; steps?: GhStep[] };
 export type GhPull = { number: number; title: string; draft: boolean; head: { sha: string } };
 export type GhRunner = { name: string; status: string; busy: boolean };
 export type RawRelease = {
@@ -84,8 +84,11 @@ export function buildReleaseSnapshot(raw: RawRelease, now = Date.now()): Release
   if (first) {
     const kind = kindOf(first);
     const progress = progressOf(raw.jobsByRun[first.id] ?? []);
-    const percent = progress.total ? Math.min(99, Math.round((progress.done / progress.total) * 100)) : avg ? Math.min(95, Math.round((seconds(startedAt(first), now) / avg) * 100)) : 0;
-    working = { kind, run_id: first.id, title: cleanTitle(first.display_title), pr_number: kind === 'ci' ? prNumberOf(first) : null, sha: deployedSha(first), started_at: startedAt(first), step_done: progress.done, step_total: progress.total, step_name: plainStep(progress.current), percent, avg_seconds: kind === 'ci' ? avg : null, url: first.html_url };
+    // A run can wait in the queue long after GitHub stamps run_started_at; the first job that reached the runner is the real start.
+    const jobStarts = (raw.jobsByRun[first.id] ?? []).filter((job) => job.status !== 'queued' && job.started_at).map((job) => job.started_at!).sort();
+    const began = jobStarts[0] ?? startedAt(first);
+    const percent = progress.total ? Math.min(99, Math.round((progress.done / progress.total) * 100)) : avg ? Math.min(95, Math.round((seconds(began, now) / avg) * 100)) : 0;
+    working = { kind, run_id: first.id, title: cleanTitle(first.display_title), pr_number: kind === 'ci' ? prNumberOf(first) : null, sha: deployedSha(first), started_at: began, step_done: progress.done, step_total: progress.total, step_name: plainStep(progress.current), percent, avg_seconds: kind === 'ci' ? avg : null, url: first.html_url };
   }
 
   const staged = runs.filter((run) => kindOf(run) === 'staging');
@@ -125,14 +128,14 @@ export function buildReleaseSnapshot(raw: RawRelease, now = Date.now()): Release
     return { at: clock, tone, text: what + ' ' + verb };
   });
 
+  const runner = raw.runners?.find((item) => item.name === 'caked-vps') ?? raw.runners?.[0] ?? null;
   let stalledMinutes: number | null = null;
-  if (!first && active.length) {
+  if (!first && active.length && !runner?.busy) {
     const lastDone = Math.max(0, ...runs.filter((run) => stateOf(run) === 'ok' || stateOf(run) === 'failed').map((run) => Date.parse(run.updated_at)));
     const oldestWaiting = Math.min(...active.map((run) => Date.parse(run.created_at)));
     const idleMinutes = Math.floor((now - Math.max(lastDone, oldestWaiting)) / 60_000);
     if (idleMinutes >= 10) stalledMinutes = idleMinutes;
   }
-  const runner = raw.runners?.find((item) => item.name === 'caked-vps') ?? raw.runners?.[0] ?? null;
   const runnerKnown = Boolean(runner);
   const stagingIsMain = Boolean(mainSha && stagingSha && mainSha === stagingSha);
 
