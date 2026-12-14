@@ -99,6 +99,7 @@ import { registerRealtimeRoutes } from './modules/realtime/routes.js';
 import { configureCustomerPush } from './modules/notifications/customer-push.js';
 import { registerRbacRoutes } from './modules/rbac/routes.js';
 import { registerStaffAccountRoutes } from './modules/rbac/staff.js';
+import { registerStaffInviteRoutes } from './modules/rbac/staff-invites.js';
 import { registerPersonDataRoutes } from './modules/rbac/person-data.js';
 import { AppError } from './shared/errors.js';
 import { ProviderError } from './adapters/otp-provider.js';
@@ -149,7 +150,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // spurious 429s that have nothing to do with the behavior under test.
   // One page load fetches 100+ script modules, so counting static files in this budget made a plain refresh return
   // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
-  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/gabung/', '/pratinjau/', '/game/'];
+  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/gabung/', '/daftar-staf/', '/pratinjau/', '/game/'];
   const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/push-handlers.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/game', '/riwayat', '/masuk', '/daftar']);
   // Signed-in requests are counted per session (a hash of the bearer token), not per address: drivers and staff who share one
   // office/base network or one mobile-carrier address (CGNAT) used to share a single 100/min bucket. The token is only an
@@ -335,6 +336,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerStepUpPinRoutes(app, createStepUpPinService(resources.db, config, service), authenticate);
   registerRbacRoutes(app, resources.db, authenticate);
   registerStaffAccountRoutes(app, resources.db, authenticate);
+  registerStaffInviteRoutes(app, resources.db, authenticate);
   registerPersonDataRoutes(app, resources.db, authenticate);
   const storage = config.objectStorage
     ? createObjectStorage({ bucket: config.objectStorage.bucket, client: createR2Client(config.objectStorage) })
@@ -546,6 +548,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     return reply.type('text/html; charset=utf-8').header('cache-control', 'public, max-age=300').send(renderLanding(params.kind, area));
   });
   const daftarKind = z.object({ kind: z.enum(['driver', 'merchant']) });
+  const tokenPage = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/) });
   app.get('/daftar/:kind', async (request, reply) => {
     const { kind } = daftarKind.parse(request.params);
     const hostKind = portalKindOf(config, request.headers.host);
@@ -562,6 +565,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     const hostKind = portalKindOf(config, request.headers.host);
     return hostKind === 'driver' || hostKind === 'merchant' || hostKind === 'other' ? sendPage(request, reply, 'index.html') : reply.redirect(appOrigin + '/daftar/driver');
   });
+  // Permanent staff registration link (Cak Ed, 14 Des 2026): /daftar-staf/<token>, any host; the page asks the API which role the token is for.
+  app.get('/daftar-staf/:token', async (request, reply) => { tokenPage.parse(request.params); return sendPage(request, reply, 'index.html'); });
   // Portal sign-in on the customer host exists only while some portal has no host of its own yet (see signInRoles).
   app.get('/masuk', async (request, reply) => {
     const kind = portalKindOf(config, request.headers.host);

@@ -39,6 +39,12 @@ export function registrationRoute(): 'driver' | 'merchant' | null {
   return window.location.hash.startsWith('#/daftar') ? 'driver' : null;
 }
 
+/** Permanent staff registration link (/daftar-staf/<token>): returns the token, or null on any other page. */
+export function staffRegistrationToken(): string | null {
+  const match = /^\/daftar-staf\/([A-Za-z0-9_-]{20,64})\/?$/.exec(window.location.pathname);
+  return match ? match[1]! : null;
+}
+
 /** The public company profile (caked.id) for a customer host such as app.caked.id (staging: staging-app. -> staging.); null when the host does not follow that pattern. */
 export function companyUrl(): string | null {
   const host = window.location.hostname.toLowerCase();
