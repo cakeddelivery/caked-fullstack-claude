@@ -2843,6 +2843,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 @media (prefers-reduced-motion: reduce) {
   .ce-shell-admin .ce-admin-content { transition: none; }
   .ce-dialog-push.is-leaving { animation-duration: 1ms; }
+}
 
 }
 /* ---- Launch splash and illustrated login (Owner, 14 Des 2026) ----

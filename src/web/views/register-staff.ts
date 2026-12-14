@@ -6,7 +6,7 @@ import { photoField } from './register.js';
 
 type RoleOption = { code: string; name: string };
 
-/** Public sign-up page behind the one permanent staff link (/daftar-staf/<token>). The applicant picks the Jabatan; the Owner verifies, may change it, then approves. */
+/** Public sign-up page behind the one permanent staff link (/daftar-staf/<token>). The applicant picks the Posisi; HRD or Owner verifies, may change it, then approves. */
 export function renderRegisterStaff(root: HTMLElement, token: string, options: { onBack: () => void }): void {
   const shell = (title: string, subtitle: string, ...body: (HTMLElement | null)[]) => mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader(title, subtitle), h('div', { class: 'ce-auth-body' }, ...body))));
   shell('Pendaftaran Staf', 'Memeriksa Link…');
@@ -15,7 +15,7 @@ export function renderRegisterStaff(root: HTMLElement, token: string, options: {
   });
 
   function form(roleOptions: RoleOption[]): void {
-    const role = field({ name: 'role_code', label: 'Jabatan', required: true, options: roleOptions.map((item) => ({ value: item.code, label: item.name })), hint: 'Owner Akan Memeriksa Dan Bisa Menyesuaikan Jabatan Ini.' });
+    const role = field({ name: 'role_code', label: 'Posisi', required: true, buttons: true, options: roleOptions.map((item) => ({ value: item.code, label: item.name })), hint: 'HRD Akan Memeriksa Dan Bisa Menyesuaikan Posisi Ini.' });
     const name = field({ name: 'display_name', label: 'Nama Lengkap', required: true, maxlength: 120, autocomplete: 'name', capitalize: true });
     const nickname = field({ name: 'nickname', label: 'Nama Panggilan', required: true, maxlength: 40, capitalize: true });
     const nik = field({ name: 'nik', label: 'NIK (16 Digit)', required: true, inputmode: 'numeric', maxlength: 16, minlength: 16 });
@@ -29,7 +29,7 @@ export function renderRegisterStaff(root: HTMLElement, token: string, options: {
     const consentError = h('small', { id: 'f-consent-error', class: 'ce-field-error' });
     const consentInput = h('input', { id: 'f-consent', name: 'consent', type: 'checkbox', required: true, 'aria-describedby': 'f-consent-error' });
     const consent: Field = {
-      root: h('div', { class: 'ce-field ce-field-consent' }, h('label', { for: 'f-consent' }, consentInput, ' Data Saya Benar Dan Boleh Diperiksa Owner Cak Ed.'), consentError),
+      root: h('div', { class: 'ce-field ce-field-consent' }, h('label', { for: 'f-consent' }, consentInput, ' Data Saya Benar Dan Boleh Diperiksa HRD Cak Ed.'), consentError),
       input: consentInput, name: 'consent', value: () => (consentInput.checked ? 'yes' : ''),
       setError: (message) => { consentError.textContent = message ?? ''; consentInput.setAttribute('aria-invalid', message ? 'true' : 'false'); },
     };
@@ -38,7 +38,7 @@ export function renderRegisterStaff(root: HTMLElement, token: string, options: {
     const submit = button('Kirim Pendaftaran', { variant: 'primary', full: true, type: 'submit' });
     const idempotencyKey = crypto.randomUUID();
     const formNode = h('form', { class: 'ce-stack', novalidate: true },
-      card('Jabatan', role.root), card('Data Diri', [name.root, nickname.root, nik.root, birthPlace.root, birthDate.root, address.root, phone.root, email.root]),
+      card('Posisi', role.root), card('Data Diri', [name.root, nickname.root, nik.root, birthPlace.root, birthDate.root, address.root, phone.root, email.root]),
       card('SIM', [simPhoto.root, simExpires.root]), consent.root, summary, submit);
     formNode.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -51,14 +51,14 @@ export function renderRegisterStaff(root: HTMLElement, token: string, options: {
           role_code: role.value(), display_name: name.value(), nickname: nickname.value(), nik: nik.value(), birth_place: birthPlace.value(), birth_date: birthDate.value(), address_text: address.value(),
           whatsapp_number: phone.value(), email: email.value(), sim_photo: simPhoto.value(), sim_expires_on: simExpires.value(), consent: true,
         }, { anonymous: true, idempotencyKey, timeoutMs: 90_000 });
-        shell('Pendaftaran Terkirim', 'Terima Kasih. Owner Akan Memeriksa Pendaftaran Anda.',
-          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Setelah Disetujui, Anda Menerima Pesan WhatsApp Berisi Link Masuk Dan Kata Sandi Awal, Lalu Diminta Memasang Kata Sandi Baru. Hubungi Owner Bila Belum Ada Kabar.')),
+        shell('Pendaftaran Terkirim', 'Terima Kasih. HRD Akan Memeriksa Pendaftaran Anda.',
+          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Setelah Disetujui, Anda Menerima Pesan WhatsApp Berisi Link Masuk Dan Kata Sandi Awal, Lalu Diminta Memasang Kata Sandi Baru. Hubungi HRD Bila Belum Ada Kabar.')),
           button('Ke Halaman Masuk', { variant: 'ghost', full: true, onClick: options.onBack }));
       }, (error) => {
         if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; }
         else { summary.hidden = false; summary.textContent = error.message; toast(error.message, 'error'); }
       });
     });
-    shell('Pendaftaran Staf', 'Isi Data Anda Dengan Lengkap. Akun Aktif Setelah Disetujui Owner.', formNode, button('Sudah Punya Akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }));
+    shell('Pendaftaran Staf', 'Isi Data Anda Dengan Lengkap. Akun Aktif Setelah Disetujui HRD.', formNode, button('Sudah Punya Akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }));
   }
 }
