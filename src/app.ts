@@ -67,6 +67,7 @@ import { createMessagingSettings, registerMessagingRoutes, type MessagingSetting
 import { createSystemStatus, registerSystemRoutes } from './modules/settings/system.js';
 import { createMonitoring, registerMonitoringRoutes, type Monitoring } from './modules/monitoring/service.js';
 import { createRequestMetrics } from './modules/monitoring/metrics.js';
+import { createRelease, registerReleaseRoutes, type Release } from './modules/release/service.js';
 import { registerInsightRoutes } from './modules/insights/service.js';
 import { registerDriverChangeRoutes } from './modules/drivers/changes.js';
 import { registerDriverRoutes } from './modules/drivers/routes.js';
@@ -119,12 +120,13 @@ const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch };
+export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl, config.dbPoolMax);
   const messaging = options.messaging ?? createMessagingSettings(resources.db, config);
   const monitoring = options.monitoring ?? createMonitoring({ db: resources.db, config, messaging, metrics: createRequestMetrics() });
+  const release = options.release ?? createRelease({ db: resources.db });
   const service = createAuthService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const stepUp = createStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const selfStepUp = createSelfStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
@@ -362,6 +364,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerMessagingRoutes(app, messaging, authenticate);
   registerSystemRoutes(app, createSystemStatus(resources.db, storage, config, messaging), authenticate);
   registerMonitoringRoutes(app, monitoring, authenticate);
+  registerReleaseRoutes(app, release, authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);
   registerReportRoutes(app, resources.db, authenticate);
   registerInsightReportRoutes(app, resources.db, authenticate);
