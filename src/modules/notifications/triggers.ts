@@ -184,3 +184,15 @@ export async function queueDriverNotice(store: Store, input: { driverId: string;
     ...(input.entityType ? { entityType: input.entityType } : {}), ...(input.entityId ? { entityId: input.entityId } : {}), ttlHours: 24,
   });
 }
+
+/** Tells a newly approved staff member how to sign in: link, email, and the one-time starting password (the first login forces a new one). Sent to the number given at registration. */
+export async function queueStaffApprovedNotice(store: Store, input: { userId: string; phone: string; name: string; roleName: string; email: string; password: string; applicationId: string }): Promise<void> {
+  const usaha = await businessName(store);
+  const link = adminBase();
+  const body = await renderMessage(store, 'STAFF_APPROVED', { nama: input.name, jabatan: input.roleName, email: input.email, password: input.password, link, usaha });
+  await notify(store, { type: 'USER', id: input.userId, phone: input.phone }, {
+    kind: 'STAFF_APPROVED', dedupeKey: 'staff-approved:' + input.applicationId, whatsappBody: body,
+    pushTitle: 'Pendaftaran Disetujui', pushBody: 'Pendaftaran Anda disetujui. Masuk lalu segera pasang password baru.', pushUrl: link,
+    entityType: 'staff_application', entityId: input.applicationId, ttlHours: 72,
+  });
+}

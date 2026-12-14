@@ -9,7 +9,7 @@ type RoleOption = { code: string; name: string };
 type Invite = { token: string; path: string; rotated_at: string | null; roles: RoleOption[] };
 type Application = {
   id: string; role_code: string; role_name: string; status: string; display_name: string; whatsapp_number: string; email: string; submitted_at: string; reviewed_at: string | null; review_note: string | null;
-  address_text: string | null; birth_place: string | null; birth_date: string | null; nik: string | null; sim_file_id: string | null; sim_expires_on: string | null;
+  nickname: string | null; address_text: string | null; birth_place: string | null; birth_date: string | null; nik: string | null; sim_file_id: string | null; sim_expires_on: string | null;
 };
 type Tab = 'PENDING' | 'APPROVED';
 
@@ -46,7 +46,7 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
   function detail(row: Application, mode: 'review' | 'view'): void {
     const jabatan = roleField(row.role_code);
     const note = field({ name: 'note', label: row.status === 'PENDING' ? 'Catatan (Wajib Saat Menolak)' : 'Catatan', multiline: true, maxlength: 500 });
-    const info = card('Data Pelamar', keyValues([['Nama', row.display_name], ['NIK', row.nik ?? '—'], ['Tempat, Tanggal Lahir', (row.birth_place ?? '—') + ', ' + (row.birth_date ? dateOnly(row.birth_date) : '—')], ['Alamat Lengkap', row.address_text ?? '—'], ['WhatsApp', row.whatsapp_number], ['Email', row.email], ['Mendaftar', dateTime(row.submitted_at)]]));
+    const info = card('Data Pelamar', keyValues([['Nama', row.display_name], ['Nama Panggilan', row.nickname ?? '—'], ['NIK', row.nik ?? '—'], ['Tempat, Tanggal Lahir', (row.birth_place ?? '—') + ', ' + (row.birth_date ? dateOnly(row.birth_date) : '—')], ['Alamat Lengkap', row.address_text ?? '—'], ['WhatsApp', row.whatsapp_number], ['Email', row.email], ['Mendaftar', dateTime(row.submitted_at)]]));
     const sim = card('SIM', [keyValues([['Masa Berlaku', row.sim_expires_on ? dateOnly(row.sim_expires_on) : '—']]), row.sim_file_id ? authImage(row.sim_file_id, 'Foto SIM ' + row.display_name) : h('p', { class: 'ce-muted' }, 'Foto SIM Tidak Ada.')]);
     const footer = row.status === 'PENDING' ? [
       button('Tolak', { variant: 'danger', onClick: (_event, target) => {
@@ -56,8 +56,9 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
       } }),
       button('Setujui', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
         void withBusy(target, async () => {
-          await post('owner/staff-applications/' + row.id + '/approve', { role_code: jabatan.value(), ...(note.value().trim() ? { note: note.value().trim() } : {}) });
+          const { data } = await post<{ login_email: string; initial_password: string }>('owner/staff-applications/' + row.id + '/approve', { role_code: jabatan.value(), ...(note.value().trim() ? { note: note.value().trim() } : {}) });
           dialog.close(); toast('Akun Staf Dibuat Sebagai ' + (roles.find((role) => role.code === jabatan.value())?.name ?? '') + '.', 'success'); await loadList();
+          showCredentials(row, data.login_email, data.initial_password);
         }, (error) => toast(error.message, 'error'));
       } }),
     ] : [
@@ -69,6 +70,16 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
     const dialog = openDialog({ title: (mode === 'review' ? 'Verifikasi ' : 'Detail ') + row.display_name, variant: 'drawer', body: h('div', { class: 'ce-stack' }, info, sim,
       h('p', { class: 'ce-hint' }, row.status === 'PENDING' ? 'Periksa Data Dan Foto SIM, Sesuaikan Jabatan Bila Perlu, Lalu Setujui Atau Tolak.' : 'Mengubah Jabatan Mencabut Jabatan Lama Dan Memberi Jabatan Baru Pada Akun Yang Sama.'),
       jabatan.root, row.status === 'PENDING' ? note.root : null), footer });
+  }
+
+  /** Shown once after approval: the WhatsApp message with the same details was queued, this is the fallback if it does not arrive. */
+  function showCredentials(row: Application, email: string, password: string): void {
+    const dialog = openDialog({ title: 'Akun Dibuat: ' + row.display_name, body: h('div', { class: 'ce-stack' },
+      h('p', null, 'Pesan WhatsApp Berisi Link Masuk Dan Kata Sandi Awal Sudah Dikirim Ke ' + row.whatsapp_number + '. Bila Belum Sampai, Berikan Data Ini Langsung. Kata Sandi Awal Hanya Tampil Sekali Ini; Staf Wajib Memasang Kata Sandi Baru Saat Masuk Pertama.'),
+      keyValues([['Link Masuk', window.location.origin], ['Email', email], ['Kata Sandi Awal', password]])), footer: [
+      button('Salin Data Masuk', { onClick: () => { void navigator.clipboard.writeText('Link: ' + window.location.origin + '\nEmail: ' + email + '\nKata sandi awal: ' + password).then(() => toast('Data Masuk Disalin.', 'success'), () => toast('Salin Manual Dari Layar.', 'info')); } }),
+      button('Selesai', { variant: 'primary', onClick: () => dialog.close() }),
+    ] });
   }
 
   function paintTabs(): void {

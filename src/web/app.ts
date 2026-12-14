@@ -100,7 +100,7 @@ async function enter(remembered?: Identity): Promise<void> {
       button('Keluar', { onClick: () => { void logout(); } })))));
     return;
   }
-  if (kind === 'driver' && identity.must_change_password && !remembered) {
+  if ((kind === 'driver' || kind === 'admin') && identity.must_change_password && !remembered) {
     const { renderForcePasswordChange } = await import('./views/force-password.js');
     renderForcePasswordChange(root!, { onDone: () => { void enter(); }, onLogout: () => { void logout(); } });
     return;

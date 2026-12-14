@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { roles, userRoles, users } from '../src/db/schema.js';
-import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { notificationOutbox, roles, userRoles, users } from '../src/db/schema.js';
+import { authHeader, createActor, idem, issueSession, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -22,7 +22,7 @@ describe.skipIf(!databaseUrl)('One permanent staff registration link (PostgreSQL
   const link = (token: string) => app.inject({ method: 'GET', url: '/api/v1/owner/staff-invite', headers: authHeader(token) });
   const apply = (token: string, payload: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/v1/public/staff-invites/${token}/applications`, remoteAddress: ip(), headers: idem(), payload });
   const person = (overrides: Record<string, unknown> = {}) => ({
-    role_code: 'HRD', display_name: 'Calon Staf', whatsapp_number: uniquePhone(), email: 'staf-' + randomUUID() + '@example.com', password: 'sandi-aman123', consent: true,
+    role_code: 'HRD', display_name: 'Calon Staf', nickname: 'Calon', whatsapp_number: uniquePhone(), email: 'staf-' + randomUUID() + '@example.com', consent: true,
     address_text: 'Jl. Sunan Giri No. 3, Tumenggungan, Lamongan', birth_place: 'Lamongan', birth_date: '1995-05-17', nik: '3524' + String(Math.floor(Math.random() * 1e12)).padStart(12, '0'),
     sim_photo: tinyJpeg(), sim_expires_on: '2030-01-31', ...overrides,
   });
@@ -47,7 +47,7 @@ describe.skipIf(!databaseUrl)('One permanent staff registration link (PostgreSQL
     const sent = await apply(token, input);
     expect(sent.statusCode).toBe(201);
     expect((await apply(token, { ...person(), whatsapp_number: input.whatsapp_number })).statusCode).toBe(409);
-    expect((await apply(token, person({ password: 'hurufsaja' }))).statusCode).toBe(400);
+    expect((await apply(token, { ...person(), nickname: undefined })).statusCode).toBe(400);
     expect((await apply(token, person({ nik: '123' }))).statusCode).toBe(400);
     expect((await apply(token, { ...person(), sim_photo: undefined })).statusCode).toBe(400);
 
@@ -58,13 +58,21 @@ describe.skipIf(!databaseUrl)('One permanent staff registration link (PostgreSQL
     const other = await createActor(resources.db, 'OPS_ADMIN', 'Bukan Owner Foto', { type: 'GLOBAL' });
     expect((await app.inject({ method: 'GET', url: `/api/v1/files/${row.sim_file_id}`, headers: authHeader(other.token) })).statusCode).toBe(404);
 
-    const login = { method: 'POST' as const, url: '/api/v1/auth/password/login', payload: { email: input.email, password: input.password, device: { name: 'x', platform: 'test' } } };
-    expect((await app.inject(login)).statusCode).not.toBe(200);
+    const attempt = (password: string) => ({ method: 'POST' as const, url: '/api/v1/auth/password/login', payload: { email: input.email, password, device: { name: 'x', platform: 'test' } } });
+    expect((await app.inject(attempt('Apapun12345'))).statusCode).not.toBe(200);
     // Applied as HRD, the Owner approves the account as Admin OPS instead.
     const approved = await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/approve`, headers: authHeader(owner.token), payload: { role_code: 'OPS_ADMIN' } });
     expect(approved.statusCode).toBe(200);
     expect(approved.json().data.role).toBe('OPS_ADMIN');
-    expect((await app.inject(login)).statusCode).toBe(200);
+    // No password was chosen at registration: a random starting password is created, queued by WhatsApp, and must be changed at first login.
+    const initial = approved.json().data.initial_password as string;
+    expect(initial).toMatch(/^Ed[A-Za-z2-9]{8}\d$/);
+    const [sent] = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, row.id), eq(notificationOutbox.kind, 'STAFF_APPROVED')));
+    expect(sent!.body).toContain(initial);
+    expect(sent!.body).toContain(input.email);
+    expect((await app.inject(attempt(initial))).statusCode).toBe(200);
+    const me = await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: authHeader(await issueSession(resources.db, approved.json().data.user_id)) });
+    expect(me.json().data.must_change_password).toBe(true);
     expect((await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/approve`, headers: authHeader(owner.token), payload: {} })).statusCode).toBe(422);
 
     // Even after acceptance the Owner can change the Jabatan: the old staff role is revoked, the new one granted.
