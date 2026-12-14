@@ -59,6 +59,18 @@ describe.skipIf(!databaseUrl)('/health/ready: outbox backlog and daily-close sta
     expect(response.json().checks.outbox).toMatchObject({ status: 'fail', detail: { stuck_pending: 21 } });
   });
 
+  it('only reports, never fails on, an outbox backlog on a staging host (no scheduled jobs there)', async () => {
+    for (let i = 0; i < 21; i++) await outboxRow({ status: 'PENDING', createdAt: new Date(Date.now() - 20 * 60_000) });
+    const before = process.env.ALLOWED_ORIGIN;
+    process.env.ALLOWED_ORIGIN = 'https://staging-app.caked.id';
+    try {
+      const response = await app.inject('/api/v1/health/ready');
+      expect(response.json().checks.outbox).toMatchObject({ status: 'ok', detail: { stuck_pending: 21 } });
+    } finally {
+      if (before === undefined) delete process.env.ALLOWED_ORIGIN; else process.env.ALLOWED_ORIGIN = before;
+    }
+  });
+
   it('does not flag freshly queued pending messages as stuck', async () => {
     for (let i = 0; i < 21; i++) await outboxRow({ status: 'PENDING' });
     const response = await app.inject('/api/v1/health/ready');
