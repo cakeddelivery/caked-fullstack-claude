@@ -8,9 +8,19 @@ import { createDatabase } from '../src/db/client.js';
 import { operatingExpenses, payrollSlips, staffAttendance, staffProfiles } from '../src/db/schema.js';
 import { monthEndOf } from '../src/modules/hr/payroll-rules.js';
 import { netIncomeOf, operatingExpenseOf } from '../src/modules/reports/accounting.js';
-import { unpaidSalaryOf } from '../src/modules/reports/salary-accrual.js';
+import { manualPeriodOf, unpaidSalaryOf } from '../src/modules/reports/salary-accrual.js';
 import { businessDate } from '../src/shared/time.js';
 import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+describe('manual Gaji expense: which work month it pays', () => {
+  it('reads the period from the description, else treats a payday-week payment as last month', () => {
+    expect(manualPeriodOf('Gaji Budi periode 2026-11', '2026-12-02')).toBe('2026-11');
+    expect(manualPeriodOf('Gaji Budi November 2026', '2026-12-20')).toBe('2026-11');
+    expect(manualPeriodOf('Gaji Budi', '2026-12-02')).toBe('2026-11');
+    expect(manualPeriodOf('Gaji Budi', '2027-01-03')).toBe('2026-12');
+    expect(manualPeriodOf('Gaji Budi', '2026-12-20')).toBe('2026-12');
+  });
+});
 
 const databaseUrl = requireTestDatabase();
 

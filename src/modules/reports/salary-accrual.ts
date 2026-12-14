@@ -53,6 +53,24 @@ export async function unpaidSalaryOf(db: Database, today: string): Promise<Unpai
   return found;
 }
 
+const MONTH_NAMES = ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'];
+/** Bulan kerja sebuah biaya "Gaji" yang dicatat manual: periode yang ditulis di keterangan ("2026-11" atau "November 2026");
+ * bila tidak ada, gaji yang dibayar tanggal 1-10 dianggap gaji bulan sebelumnya (gajian tanggal 2), selain itu bulan tanggalnya. */
+export function manualPeriodOf(description: string, date: string): string {
+  const text = description.toLowerCase();
+  const iso = /\b(20\d{2})-(0[1-9]|1[0-2])\b/.exec(text);
+  if (iso) return iso[1] + '-' + iso[2];
+  const named = new RegExp('\\b(' + MONTH_NAMES.join('|') + ')\\s+(20\\d{2})\\b').exec(text);
+  if (named) return named[2] + '-' + String(MONTH_NAMES.indexOf(named[1]!) + 1).padStart(2, '0');
+  const month = date.slice(0, 7);
+  return Number(date.slice(8, 10)) <= 10 ? previousMonth(month) : month;
+}
+
+function previousMonth(period: string): string {
+  const [year, month] = period.split('-').map(Number) as [number, number];
+  return month === 1 ? (year - 1) + '-12' : year + '-' + String(month - 1).padStart(2, '0');
+}
+
 function nextMonth(period: string): string {
   const [year, month] = period.split('-').map(Number) as [number, number];
   return month === 12 ? (year + 1) + '-01' : year + '-' + String(month + 1).padStart(2, '0');
@@ -82,7 +100,10 @@ async function estimatedStaffSalary(db: Database, today: string): Promise<Unpaid
   // Gaji yang sudah dicatat manual sebagai biaya "Gaji" (tanpa slip) atas nama orang itu di bulan kerja tersebut tidak boleh diestimasi lagi.
   const manual = await db.select({ description: operatingExpenses.description, accrual: operatingExpenses.accrualDate, date: operatingExpenses.expenseDate }).from(operatingExpenses)
     .where(and(eq(operatingExpenses.category, 'Gaji'), isNull(operatingExpenses.voidedAt)));
-  const paidManually = (name: string, period: string) => manual.some((row) => (row.accrual ?? row.date).startsWith(period) && (row.description ?? '').toLowerCase().includes(name.toLowerCase()));
+  const paidManually = (name: string, period: string) => manual.some((row) => {
+    const text = (row.description ?? '').toLowerCase();
+    return text.includes(name.toLowerCase()) && manualPeriodOf(text, row.accrual ?? row.date) === period;
+  });
   const found: UnpaidSalary[] = [];
   for (let period = SALARY_ACCRUAL_FROM; period <= currentMonth; period = nextMonth(period)) {
     const attendance = await db.select({ user_id: staffAttendance.userId, total: sql<number>`count(*)::int` }).from(staffAttendance)
