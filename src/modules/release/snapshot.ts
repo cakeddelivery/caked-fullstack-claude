@@ -23,13 +23,15 @@ export type RawRelease = {
 export type RunKind = 'ci' | 'staging' | 'production' | 'other';
 export type RunState = 'running' | 'queued' | 'ok' | 'failed' | 'skipped';
 export type WorkingNow = { kind: RunKind; run_id: number; title: string; pr_number: number | null; sha: string; started_at: string; step_done: number; step_total: number; step_name: string | null; percent: number; avg_seconds: number | null; url: string };
-export type QueueItem = { number: number; title: string; draft: boolean; state: 'testing' | 'ready' | 'waiting' | 'broken' };
+export type QueueItem = { number: number; title: string; draft: boolean; state: 'testing' | 'queued' | 'ready' | 'waiting' | 'broken' };
 export type EventItem = { at: string; tone: 'ok' | 'bad' | 'info' | 'neutral'; text: string };
 export type ReleaseSnapshot = {
   generated_at: string;
   runner: { known: boolean; online: boolean | null; busy: boolean | null; name: string | null };
   working: WorkingNow | null;
   waiting_runs: number;
+  /** Minutes the runner has done nothing while work is waiting (a dead or stuck runner); null when it is working or there is nothing to do. */
+  stalled_minutes: number | null;
   staging: { sha: string | null; at: string | null; state: 'ok' | 'running' | 'failed' | 'none'; failed_step: string | null; is_main: boolean };
   production: { sha: string | null; at: string | null; state: 'ok' | 'running' | 'failed' | 'none' };
   main: { sha: string; title: string } | null;
@@ -69,6 +71,8 @@ function progressOf(jobs: readonly GhJob[]): { done: number; total: number; curr
 const stepLabels: [RegExp, string][] = [[/checkout|clean workspace|setup node|install/i, 'Menyiapkan kode'], [/lint/i, 'Memeriksa penulisan kode'], [/typecheck/i, 'Memeriksa tipe data'], [/test/i, 'Tes otomatis'], [/build/i, 'Membangun aplikasi'], [/browser|playwright/i, 'Uji di peramban'], [/image|docker|push/i, 'Membuat paket aplikasi'], [/deploy|ssh|migrat|restart|health|ready|verify/i, 'Memasang aplikasi']];
 export const plainStep = (name: string | null): string | null => name ? stepLabels.find(([pattern]) => pattern.test(name))?.[1] ?? name : null;
 
+const ORDER: Record<QueueItem['state'], number> = { testing: 0, queued: 1, ready: 2, broken: 3, waiting: 4 };
+
 export function buildReleaseSnapshot(raw: RawRelease, now = Date.now()): ReleaseSnapshot {
   const runs = [...raw.runs].sort((a, b) => b.created_at.localeCompare(a.created_at));
   const active = runs.filter((run) => stateOf(run) === 'running' || stateOf(run) === 'queued');
@@ -107,9 +111,9 @@ export function buildReleaseSnapshot(raw: RawRelease, now = Date.now()): Release
   const queue: QueueItem[] = raw.pulls.map((pull) => {
     const ci = ciByHead.get(pull.head.sha);
     const ciState = ci ? stateOf(ci) : null;
-    const state: QueueItem['state'] = ciState === 'running' || ciState === 'queued' ? 'testing' : ciState === 'failed' ? 'broken' : !pull.draft && ciState === 'ok' ? 'ready' : 'waiting';
+    const state: QueueItem['state'] = ciState === 'running' ? 'testing' : ciState === 'queued' ? 'queued' : ciState === 'failed' ? 'broken' : !pull.draft && ciState === 'ok' ? 'ready' : 'waiting';
     return { number: pull.number, title: pull.title, draft: pull.draft, state };
-  }).sort((a, b) => ({ testing: 0, ready: 1, broken: 2, waiting: 3 })[a.state] - ({ testing: 0, ready: 1, broken: 2, waiting: 3 })[b.state] || a.number - b.number);
+  }).sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.number - b.number);
 
   const events: EventItem[] = runs.filter((run) => stateOf(run) !== 'skipped').slice(0, 7).map((run) => {
     const kind = kindOf(run); const state = stateOf(run);
@@ -121,6 +125,13 @@ export function buildReleaseSnapshot(raw: RawRelease, now = Date.now()): Release
     return { at: clock, tone, text: what + ' ' + verb };
   });
 
+  let stalledMinutes: number | null = null;
+  if (!first && active.length) {
+    const lastDone = Math.max(0, ...runs.filter((run) => stateOf(run) === 'ok' || stateOf(run) === 'failed').map((run) => Date.parse(run.updated_at)));
+    const oldestWaiting = Math.min(...active.map((run) => Date.parse(run.created_at)));
+    const idleMinutes = Math.floor((now - Math.max(lastDone, oldestWaiting)) / 60_000);
+    if (idleMinutes >= 10) stalledMinutes = idleMinutes;
+  }
   const runner = raw.runners?.find((item) => item.name === 'caked-vps') ?? raw.runners?.[0] ?? null;
   const runnerKnown = Boolean(runner);
   const stagingIsMain = Boolean(mainSha && stagingSha && mainSha === stagingSha);
@@ -137,6 +148,7 @@ export function buildReleaseSnapshot(raw: RawRelease, now = Date.now()): Release
     runner: { known: runnerKnown, online: runner ? runner.status === 'online' : null, busy: runner ? runner.busy : null, name: runner?.name ?? null },
     working,
     waiting_runs: Math.max(0, active.length - (first ? 1 : 0)),
+    stalled_minutes: stalledMinutes,
     staging: { sha: stagingSha, at: lastStagingOk?.updated_at ?? null, state: stagingState, failed_step: failedStep, is_main: stagingIsMain },
     production: { sha: prodSha, at: lastProdOk?.updated_at ?? null, state: productionState },
     main: raw.main,

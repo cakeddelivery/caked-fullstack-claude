@@ -62,11 +62,18 @@ describe('Pantau Rilis: snapshot', () => {
     expect(buildReleaseSnapshot(empty({ runs: [failed, mainCi, newer], jobsByRun: jobs, main: { sha: sha('c'), title: 't' } }), NOW).actions.retry_staging).toMatchObject({ available: false, reason: 'Masih ada proses yang berjalan untuk versi terbaru.' });
     expect(buildReleaseSnapshot(empty({ runs: [run('staging.yml', { display_title: 'Deploy staging ' + sha('a') }), mainCi], main: { sha: sha('b'), title: 't' } }), NOW).actions.retry_staging.available).toBe(false);
   });
-  it('sorts the queue: testing, ready, broken, waiting', () => {
-    const pulls = [1, 2, 3, 4].map((number) => ({ number, title: 'PR ' + number, draft: number !== 2, head: { sha: sha(String(number)) } }));
+  it('says the runner is stuck when work waits and nothing ran for 10 minutes', () => {
+    const done = run('ci.yml', { updated_at: '2026-12-14T13:05:00Z', created_at: '2026-12-14T12:55:00Z' });
+    const waiting = run('ci.yml', { status: 'queued', conclusion: null, created_at: '2026-12-14T13:02:00Z' });
+    expect(buildReleaseSnapshot(empty({ runs: [done, waiting] }), NOW).stalled_minutes).toBe(15);
+    expect(buildReleaseSnapshot(empty({ runs: [done, waiting] }), Date.parse('2026-12-14T13:10:00Z')).stalled_minutes).toBeNull();
+    expect(buildReleaseSnapshot(empty({ runs: [done] }), NOW).stalled_minutes).toBeNull();
+  });
+  it('sorts the queue: testing, queued, ready, broken, waiting', () => {
+    const pulls = [1, 2, 3, 4, 5].map((number) => ({ number, title: 'PR ' + number, draft: number !== 2, head: { sha: sha(String(number)) } }));
     const pr = (number: number, patch: Partial<GhRun>): GhRun => run('ci.yml', { event: 'pull_request', head_sha: sha(String(number)), ...patch });
-    const snapshot = buildReleaseSnapshot(empty({ pulls, runs: [pr(1, { conclusion: 'failure' }), pr(2, {}), pr(3, { status: 'in_progress', conclusion: null })] }), NOW);
-    expect(snapshot.queue.map((item) => [item.number, item.state])).toEqual([[3, 'testing'], [2, 'ready'], [1, 'broken'], [4, 'waiting']]);
+    const snapshot = buildReleaseSnapshot(empty({ pulls, runs: [pr(1, { conclusion: 'failure' }), pr(2, {}), pr(3, { status: 'in_progress', conclusion: null }), pr(5, { status: 'queued', conclusion: null })] }), NOW);
+    expect(snapshot.queue.map((item) => [item.number, item.state])).toEqual([[3, 'testing'], [5, 'queued'], [2, 'ready'], [1, 'broken'], [4, 'waiting']]);
   });
 });
 

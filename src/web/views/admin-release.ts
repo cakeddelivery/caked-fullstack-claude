@@ -8,12 +8,12 @@ type Working = { kind: 'ci' | 'staging' | 'production' | 'other'; run_id: number
 type Snapshot = {
   configured: true; generated_at: string;
   runner: { known: boolean; online: boolean | null; busy: boolean | null; name: string | null };
-  working: Working | null; waiting_runs: number;
+  working: Working | null; waiting_runs: number; stalled_minutes: number | null;
   staging: { sha: string | null; at: string | null; state: 'ok' | 'running' | 'failed' | 'none'; failed_step: string | null; is_main: boolean };
   production: { sha: string | null; at: string | null; state: 'ok' | 'running' | 'failed' | 'none' };
   main: { sha: string; title: string } | null;
   pending: { numbers: number[]; count: number };
-  queue: { number: number; title: string; draft: boolean; state: 'testing' | 'ready' | 'waiting' | 'broken' }[];
+  queue: { number: number; title: string; draft: boolean; state: 'testing' | 'queued' | 'ready' | 'waiting' | 'broken' }[];
   events: { at: string; tone: 'ok' | 'bad' | 'info' | 'neutral'; text: string }[];
   actions: { deploy_production: { available: boolean; reason: string | null; sha: string | null }; retry_staging: { available: boolean; reason: string | null; sha: string | null } };
 };
@@ -21,7 +21,7 @@ type View = Snapshot | { configured: false; message: string };
 
 const REFRESH_MS = 15_000;
 const KIND_LABEL: Record<Working['kind'], string> = { ci: 'Sedang dites', staging: 'Sedang dipasang ke Staging', production: 'Sedang dipasang ke aplikasi asli', other: 'Sedang berjalan' };
-const QUEUE_LABEL: Record<Snapshot['queue'][number]['state'], [string, Tone]> = { testing: ['Sedang dites', 'info'], ready: ['Siap digabung', 'success'], waiting: ['Menunggu giliran', 'neutral'], broken: ['Perlu perbaikan', 'danger'] };
+const QUEUE_LABEL: Record<Snapshot['queue'][number]['state'], [string, Tone]> = { testing: ['Sedang dites', 'info'], queued: ['Antre dites', 'neutral'], ready: ['Siap digabung', 'success'], waiting: ['Menunggu giliran', 'neutral'], broken: ['Perlu perbaikan', 'danger'] };
 const wibTime = (iso: string): string => new Date(iso).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(/\./g, '.');
 const clock = (iso: string): string => new Date(iso).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).replace(':', '.');
 export const spoken = (totalSeconds: number): string => { const s = Math.max(0, Math.round(totalSeconds)); const m = Math.floor(s / 60); return m ? m + ' menit ' + (s % 60) + ' detik' : s + ' detik'; };
@@ -29,6 +29,11 @@ const short = (sha: string | null): string => (sha ? sha.slice(0, 7) : '-');
 
 function hero(data: Snapshot, tickers: (() => void)[]): HTMLElement {
   const work = data.working;
+  if (!work && data.stalled_minutes !== null) {
+    return h('section', { class: 'ce-rel-hero is-stalled', role: 'alert' }, h('div', { class: 'ce-rel-hero-top' }, h('span', { class: 'ce-rel-hero-ico' }, '⚠️'), h('div', null,
+      h('div', { class: 'ce-rel-hero-title' }, 'Runner diam ' + data.stalled_minutes + ' menit'),
+      h('div', { class: 'ce-rel-hero-sub' }, data.waiting_runs + ' proses menunggu, tetapi tidak ada yang dikerjakan. Komputer pekerja (runner caked-vps) kemungkinan mati atau macet. Kabari Claude di chat proyek.'))));
+  }
   if (!work) {
     return h('section', { class: 'ce-rel-hero is-idle' }, h('div', { class: 'ce-rel-hero-top' }, h('span', { class: 'ce-rel-hero-ico' }, '✓'), h('div', null, h('div', { class: 'ce-rel-hero-title' }, 'Tidak ada proses yang berjalan'), h('div', { class: 'ce-rel-hero-sub' }, data.waiting_runs ? data.waiting_runs + ' proses menunggu giliran.' : 'Runner menganggur, siap menerima pekerjaan berikutnya.'))));
   }
@@ -78,14 +83,14 @@ function decisions(data: Snapshot, reload: () => void): HTMLElement | null {
 }
 
 function road(data: Snapshot): HTMLElement {
-  const queued = data.queue.filter((item) => item.state === 'testing' || item.state === 'ready').length;
+  const queued = data.queue.filter((item) => item.state === 'testing' || item.state === 'queued').length;
   const stop = (label: string, note: string | null, tone: Tone, badgeText: string, detail: string, extra = ''): HTMLElement =>
     h('div', { class: 'ce-rel-stop ' + extra }, h('span', { class: 'ce-rel-stop-label' }, label, note ? h('i', null, ' ' + note) : null), badge(badgeText, tone), h('small', null, detail));
   const s = data.staging; const p = data.production;
   const stageText = s.state === 'failed' ? 'Gagal dipasang' : s.state === 'running' ? 'Sedang dipasang' : s.state === 'none' ? 'Belum ada' : s.is_main ? 'Sudah versi terbaru' : 'Menunggu versi terbaru';
   const stageTone: Tone = s.state === 'failed' ? 'danger' : s.state === 'running' ? 'info' : s.state === 'ok' && s.is_main ? 'success' : 'warning';
   return h('div', { class: 'ce-rel-road' },
-    stop('Antre Dites', null, 'neutral', queued + ' perubahan', 'Perubahan yang sedang atau siap dites'),
+    stop('Antre Dites', null, 'neutral', queued + ' perubahan', 'Perubahan yang sedang dites atau menunggu giliran tes'),
     h('span', { class: 'ce-rel-arrow', 'aria-hidden': 'true' }, '→'),
     stop('Staging', '(uji coba)', stageTone, stageText, 'Versi ' + short(s.sha) + (s.at ? ' · ' + wibTime(s.at) : ''), s.state === 'failed' ? 'is-bad' : ''),
     h('span', { class: 'ce-rel-arrow', 'aria-hidden': 'true' }, '→'),

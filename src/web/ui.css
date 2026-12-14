@@ -2899,6 +2899,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-rel-tabs { margin-bottom: var(--space-3); }
 .ce-rel-hero { background: linear-gradient(135deg, #51159b, #6834a6); color: #fff; border-radius: 22px; padding: var(--space-5); display: grid; gap: var(--space-3); }
 .ce-rel-hero.is-idle { background: var(--surface-card); color: var(--text-primary); border: 1px solid var(--border-default); }
+.ce-rel-hero.is-stalled { background: var(--status-danger-soft); color: var(--status-danger); border: 1px solid var(--status-danger); }
 .ce-rel-hero-top { display: flex; gap: var(--space-3); align-items: center; }
 .ce-rel-hero-ico { font-size: 32px; line-height: 1; }
 .ce-rel-hero-title { font-size: 20px; font-weight: 800; }
