@@ -14,7 +14,8 @@ const FRAME_ALLOW = 'geolocation; camera; microphone; clipboard-write; fullscree
 /** Four frames (one per staging app), already signed in as the test accounts. They share one staging database and one realtime stream, so what happens in one shows up in the others. */
 function frames(host: HTMLElement): void {
   const frameBoxes = new Map<Ticket['role'], { box: HTMLElement; frame: HTMLIFrameElement; ticket: Ticket }>();
-  let mode: 'grid' | 'single' = 'grid';
+  // Four live apps stacked on a phone are a long scroll away from the checklist; start a phone on one app at a time.
+  let mode: 'grid' | 'single' = window.matchMedia('(max-width: 700px)').matches ? 'single' : 'grid';
   let current: Ticket['role'] = 'customer';
   const grid = h('div', { class: 'ce-stg-grid is-grid' });
   const modeButtons = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Tampilan aplikasi' });
