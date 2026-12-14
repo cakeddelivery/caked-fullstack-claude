@@ -649,14 +649,5 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   const paintPills = () => mount(pills, ([7, 30, 90] as const).map((value) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(days === value), onClick: () => { days = value; paintPills(); hub?.refresh(); } }, value + ' hari')));
   paintPills();
 
-  const kpis = async (): Promise<HTMLElement | null> => {
-    const [{ data: omset }, { data: profit }] = await Promise.all([get<Omset>('admin/reports?type=omset&days=' + days), get<LabaRugi>('admin/reports?type=laba-rugi&days=' + days)]);
-    return kpiGrid([
-      kpiCard('purple', 'package', 'Order Selesai', String(omset.total.completed), days + ' Hari Terakhir', () => openOrderList('Order Selesai · ' + days + ' Hari Terakhir', 'basis=completed&days=' + days)),
-      kpiCard('mint', 'chart', 'Omset (Ongkir + Charge)', rupiah(omset.total.omset), 'Nilai Order ' + rupiah(omset.total.revenue), () => hub?.select('omset')),
-      kpiCard('orange', 'wallet', 'Komisi', rupiah(omset.total.commission), 'Dari Ongkos Kirim', () => openOrderList('Komisi · ' + days + ' Hari Terakhir', 'basis=completed&days=' + days)),
-      kpiCard('skin', 'gauge', 'Laba Bersih', rupiah(profit.net), 'Pendapatan Dikurangi Biaya', () => hub?.select('laba-rugi')),
-    ]);
-  };
-  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections, toolbar: pills, kpis, phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections, toolbar: pills, phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
 }
