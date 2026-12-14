@@ -1016,7 +1016,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('small', { class: 'ce-hint' }, 'Anda Ikut Membonceng. Driver Utama Yang Memperbarui Progress Dan Menyelesaikan Order; Pembagian Tunai Dilakukan Antar Driver.')]),
       boncenganSplitCard(order),
       progressCard(order),
-      card('Alamat', [keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination), [goodsWord(order), goodsText(order)]])]),
+      card('Alamat', [keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ...(order.service_code === 'ED_RANDOM' ? [] : [['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')] as const, ...extraDestinationRows(order.destination)]), [goodsWord(order), goodsText(order)]])]),
       card('Pelanggan', keyValues([['Nama', order.customer_name]]))));
   }
 
