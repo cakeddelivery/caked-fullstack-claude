@@ -31,6 +31,7 @@ import type { PermissionKey } from '../rbac/registry.js';
 import { loadPricingContext, loadServiceTiers } from '../pricing/context.js';
 import { serviceWindow } from '../pricing/window.js';
 import { routeFareBasis, type RouteBasis } from '../pricing/route-quote.js';
+import { loadRouteFareConfig } from '../pricing/route-fare.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
 import { pushOrderProgress } from '../notifications/customer-push.js';
@@ -411,6 +412,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   /** The road-route fare of a marketplace service order, or null (no points, flat LAMKOT trip, no titik nol, OSRM down) so the region tariff applies. Runs before any transaction: it waits on the network. */
   async function serviceRouteBasis(areaId: string, serviceCode: string, pickup: { region_name?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }, destination: { region_name?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }): Promise<RouteBasis | null> {
     if (pickup.latitude === undefined || pickup.longitude === undefined || destination.latitude === undefined || destination.longitude === undefined) return null;
+    // Marketplace ongkir stays on the region tariff until Cak Ed switches the road route on (Pengaturan Tarif Rute, 14 Des 2026).
+    if (!(await loadRouteFareConfig(db)).marketplace_route) return null;
     const context = await loadPricingContext(db, areaId, serviceCode);
     return routeFareBasis(db, areaId, serviceCode, context.rates, { pickup: { latitude: pickup.latitude, longitude: pickup.longitude, region_name: pickup.region_name }, destination: { latitude: destination.latitude, longitude: destination.longitude, region_name: destination.region_name } });
   }

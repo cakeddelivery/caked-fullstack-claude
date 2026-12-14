@@ -116,3 +116,10 @@ describe.skipIf(!databaseUrl)('Ongkir Rute OSRM: layar uji Cek Ongkir', () => {
     osrmDown = false;
   });
 });
+
+describe('Ongkir rute marketplace switch', () => {
+  it('is off by default so the marketplace keeps the region tariff', async () => {
+    const { DEFAULT_ROUTE_FARE } = await import('../src/modules/pricing/route-fare.js');
+    expect(DEFAULT_ROUTE_FARE.marketplace_route).toBe(false);
+  });
+});
