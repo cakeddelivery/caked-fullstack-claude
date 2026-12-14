@@ -1632,7 +1632,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
         const recipientNote = input.recipient ? 'Penerima: ' + input.recipient.name + ' (' + input.recipient.whatsapp + ')' : null;
         const orderNotes = [recipientNote, input.notes].filter(Boolean).join(' — ') || null;
-        const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
+        const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
 
         const orderCode = await nextCode(tx, 'CED');
         const [order] = await tx.insert(orders).values({

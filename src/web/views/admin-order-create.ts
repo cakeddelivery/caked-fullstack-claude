@@ -18,8 +18,8 @@ type Parsed = {
 };
 type Quote = { delivery_fee: number; additional_charge: number; product_subtotal: number; total_amount: number };
 
-const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_CAR', label: 'Ed Car' }];
-const PICKUP_LABEL: Record<string, string> = { ED_FOOD: 'Alamat Pembelian (Toko/Resto)', ED_SHOP: 'Alamat Pembelian (Toko)', ED_BIKE: 'Alamat Jemput', ED_CAR: 'Alamat Jemput', ED_SEND: 'Alamat Pengambilan Barang' };
+const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_CAR', label: 'Ed Car' }, { value: 'ED_RANDOM', label: 'Ed-Random' }];
+const PICKUP_LABEL: Record<string, string> = { ED_FOOD: 'Alamat Pembelian (Toko/Resto)', ED_SHOP: 'Alamat Pembelian (Toko)', ED_BIKE: 'Alamat Jemput', ED_CAR: 'Alamat Jemput', ED_SEND: 'Alamat Pengambilan Barang', ED_RANDOM: 'Lokasi Bantuan' };
 
 /**
  * "Order manual" (Owner request, 28 Sep 2026): an admin keys in an order that arrived by WhatsApp or phone. It becomes an
@@ -111,8 +111,19 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     const label = pickup.root.querySelector('label');
     if (label) label.firstChild!.textContent = PICKUP_LABEL[code] ?? 'Alamat Jemput';
     purchase.root.hidden = !(code === 'ED_FOOD' || code === 'ED_SHOP');
-    for (const part of [recipientName, recipientWhatsapp, item]) part.root.hidden = code !== 'ED_SEND';
-    for (const part of [passengers, schedule]) part.root.hidden = code !== 'ED_CAR';
+    for (const part of [recipientName, recipientWhatsapp]) part.root.hidden = code !== 'ED_SEND';
+    item.root.hidden = code !== 'ED_SEND' && code !== 'ED_RANDOM';
+    const itemLabel = item.root.querySelector('label');
+    if (itemLabel) itemLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Butuh Bantuan Apa?' : 'Detail Barang';
+    const destinationLabel = destination.root.querySelector('label');
+    if (destinationLabel) destinationLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Lokasi Bantuan' : 'Alamat Tujuan';
+    passengers.root.hidden = code !== 'ED_CAR';
+    schedule.root.hidden = code !== 'ED_CAR' && code !== 'ED_RANDOM';
+    // Ed-Random is done at one place (Cak Ed, 13 Des 2026): the form asks only for the Lokasi Bantuan, which doubles as the pickup.
+    const single = code === 'ED_RANDOM';
+    pickup.root.hidden = single; pickupRegion.root.hidden = single;
+    pickup.input.required = !single;
+    destination.input.required = true;
     void refreshQuote();
   }
   service.input.addEventListener('change', syncService);
@@ -136,7 +147,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const all: Field[] = [service, whatsapp, name, pickup, destination, region, ...(service.value() === 'ED_SEND' ? [item] : []), ...(service.value() === 'ED_CAR' ? [passengers] : [])];
+    const all: Field[] = [service, whatsapp, name, ...(service.value() === 'ED_RANDOM' ? [] : [pickup]), destination, region, ...(service.value() === 'ED_SEND' || service.value() === 'ED_RANDOM' ? [item] : []), ...(service.value() === 'ED_CAR' ? [passengers] : [])];
     for (const part of all) part.setError(null);
     summary.hidden = true;
     const missing = all.filter((part) => part.input.required && part.value() === '');
@@ -145,12 +156,13 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     const hasRecipient = code === 'ED_SEND' && recipientName.value() && recipientWhatsapp.value();
     const payload = {
       service_code: code, customer_name: name.value(), customer_whatsapp: whatsapp.value(),
-      pickup: { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
+      pickup: code === 'ED_RANDOM' ? { address: destination.value(), region_name: region.value() } : { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
       destination: { address: destination.value(), region_name: region.value(), ...(point.point() ? { latitude: Number(point.point()!.latitude.toFixed(6)), longitude: Number(point.point()!.longitude.toFixed(6)) } : {}) },
       ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}),
       ...(driver.value() ? { driver_id: driver.value() } : {}),
       ...(rain.on() ? { rain: true, ...(rain.reason() ? { rain_reason: rain.reason() } : {}) } : {}),
-      ...(code === 'ED_SEND' ? { item_description: item.value() } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
+      ...(code === 'ED_SEND' || code === 'ED_RANDOM' ? { item_description: item.value() } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
+      ...(code === 'ED_RANDOM' && schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}),
       ...(code === 'ED_CAR' ? { passenger_count: Number(passengers.value()), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
       payment_method: payment.value(), ...(proof.value() ? { payment_proof: proof.value() } : {}), ...(notes.value() ? { notes: notes.value() } : {}),
     };
