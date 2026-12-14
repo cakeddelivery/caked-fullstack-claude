@@ -1081,6 +1081,8 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
     for (const part of all) part.setError(null);
     const missing = all.filter((part) => part.input.required && part.value() === '');
     if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib.'; missing[0]!.input.focus(); return; }
+    // Jadwal harus di masa depan (server menolak dengan "Input tidak valid"), jadi tolak lebih dulu dengan pesan jelas.
+    if ((kind === 'RANDOM' || kind === 'CAR') && schedule.value() && new Date(schedule.value()).getTime() <= Date.now()) { schedule.setError('Jadwal Harus Di Masa Depan, Atau Kosongkan Bila Ingin Secepatnya.'); schedule.input.focus(); return; }
     // Recipient is optional, but a half-filled recipient is not accepted by the server: both or neither.
     if (kind === 'SEND' && role === 'sender' && (recipientName.value() === '') !== (recipientPhone.value() === '')) { const empty = recipientName.value() === '' ? recipientName : recipientPhone; empty.setError('Isi Nama Dan WhatsApp Penerima, Atau Kosongkan Keduanya.'); empty.input.focus(); return; }
     void withBusy(submit, async () => {
