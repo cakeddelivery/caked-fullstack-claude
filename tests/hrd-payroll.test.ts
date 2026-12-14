@@ -39,7 +39,9 @@ describe.skipIf(!databaseUrl)('HRD role: OPS Admin authority, base salary + 3% c
     const grantsOf = async (code: string) => (await db.select({ key: permissions.code }).from(rolePermissions).innerJoin(roles, eq(roles.id, rolePermissions.roleId)).innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId)).where(eq(roles.code, code))).map((row) => row.key).sort();
     const hrd = await grantsOf('HRD');
     expect(hrd.length).toBeGreaterThan(5);
-    expect(hrd).toEqual(await grantsOf('OPS_ADMIN'));
+    // HRD = OPS Admin plus the right to verify staff registrations (Cak Ed, 14 Des 2026).
+    expect(hrd).toEqual([...(await grantsOf('OPS_ADMIN')), 'staff.applications.review'].sort());
+    expect(await grantsOf('OPS_ADMIN')).not.toContain('staff.applications.review');
     expect(hrd).toContain('drivers.applications.review');
     expect(hrd).not.toContain('payroll.manage');
   });
