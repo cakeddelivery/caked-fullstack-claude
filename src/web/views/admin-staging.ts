@@ -43,7 +43,7 @@ function frames(host: HTMLElement): void {
   const build = (tickets: Ticket[]): void => {
     for (const ticket of tickets) {
       const frame = h('iframe', { class: 'ce-stg-frame', title: 'Staging ' + ticket.label, src: ticket.url, allow: FRAME_ALLOW, loading: 'eager' });
-      const full = button('⛶ Layar Penuh', { variant: 'ghost', size: 'sm', onClick: () => { leaveFull(); box.classList.add('is-full'); document.body.classList.add('ce-stg-locked'); } });
+      const full = button('⛶', { variant: 'ghost', size: 'sm', label: 'Layar penuh ' + ticket.label, onClick: () => { leaveFull(); box.classList.add('is-full'); document.body.classList.add('ce-stg-locked'); } });
       const close = button('Tutup (Esc)', { variant: 'secondary', size: 'sm', onClick: leaveFull });
       close.classList.add('ce-stg-close');
       const box = h('div', { class: 'ce-stg-box is-' + ticket.role },

@@ -2953,15 +2953,16 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 @media (prefers-reduced-motion: reduce) { .ce-account-menu { animation: none; } }
 
 /* Uji Staging (Owner): the four staging apps in frames, the checklist beside them, the decision under them. */
-.ce-stg-split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-4); align-items: start; }
+.ce-stg-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-4); align-items: start; }
 .ce-stg-modes { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
 .ce-stg-grid { display: grid; gap: var(--space-3); }
-.ce-stg-grid.is-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Phone-first apps need about 360 px to be usable, so the grid only adds columns when they fit. */
+.ce-stg-grid.is-grid { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
 .ce-stg-grid.is-single { grid-template-columns: minmax(0, 1fr); }
 .ce-stg-box { background: var(--surface-card); border: 1px solid var(--border-default); border-radius: 18px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; min-width: 0; }
 .ce-stg-box.is-admin { grid-column: 1 / -1; }
-.ce-stg-head { display: flex; gap: var(--space-2); align-items: center; padding: 6px var(--space-3); border-bottom: 1px solid var(--border-default); flex-wrap: wrap; }
-.ce-stg-head small { color: var(--text-tertiary); flex: 1; }
+.ce-stg-head { display: flex; gap: var(--space-2); align-items: center; padding: 6px var(--space-3); border-bottom: 1px solid var(--border-default); white-space: nowrap; }
+.ce-stg-head small { color: var(--text-tertiary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ce-stg-frame { width: 100%; height: 560px; border: 0; background: var(--surface-section); display: block; }
 .ce-stg-box.is-admin .ce-stg-frame { height: 520px; }
 .ce-stg-grid.is-single .ce-stg-frame { height: 70vh; }
@@ -2983,5 +2984,5 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-stg-summary { margin: 0; font-weight: 700; }
 .ce-stg-summary.is-ok { color: var(--status-success); }
 .ce-stg-summary.is-bad { color: var(--status-danger); }
-@media (max-width: 1100px) { .ce-stg-split { grid-template-columns: minmax(0, 1fr); } .ce-stg-grid.is-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 700px) { .ce-stg-grid.is-grid { grid-template-columns: minmax(0, 1fr); } .ce-stg-frame { height: 480px; } }
+@media (max-width: 1100px) { .ce-stg-split { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .ce-stg-grid.is-grid { grid-template-columns: minmax(0, 1fr); } .ce-stg-frame { height: 560px; } }
