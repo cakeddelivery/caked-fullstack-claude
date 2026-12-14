@@ -2843,6 +2843,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 @media (prefers-reduced-motion: reduce) {
   .ce-shell-admin .ce-admin-content { transition: none; }
   .ce-dialog-push.is-leaving { animation-duration: 1ms; }
+}
 
 /* ---- Launch splash and illustrated login (Owner, 14 Des 2026) ----
    Splash: the stage keeps the artwork's 1512:2688 ratio so every percentage below maps onto the picture; the driver is a
