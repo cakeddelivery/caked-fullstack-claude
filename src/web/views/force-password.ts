@@ -31,7 +31,7 @@ export function renderForcePasswordChange(root: HTMLElement, options: { onDone: 
   mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
     brandHeader('GANTI KATA SANDI', 'Wajib Dilakukan Sebelum Memakai Aplikasi.'),
     h('div', { class: 'ce-auth-body' },
-      h('p', { class: 'ce-muted' }, 'Demi Keamanan Data Driver, Kata Sandi Awal Harus Diganti Sekarang. Jangan Bagikan Kata Sandi Ke Siapa Pun.'),
+      h('p', { class: 'ce-muted' }, 'Demi Keamanan Data, Kata Sandi Awal Harus Diganti Sekarang. Jangan Bagikan Kata Sandi Ke Siapa Pun.'),
       form,
       button('Keluar', { onClick: options.onLogout })))));
 }

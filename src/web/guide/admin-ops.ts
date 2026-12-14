@@ -188,6 +188,26 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
+    id: 'pendaftaran-staf', title: 'Pendaftaran Staf Baru', summary: 'Membagikan satu link pendaftaran staf, memeriksa data pelamar, mengatur jabatan, lalu menyetujui.', routes: ['/pendaftaran-staf'], checked: '2026-12-14', permission: 'staff.applications.review',
+    features: ['Satu link pendaftaran staf yang tetap (Salin Link)', 'Daftar pelamar Menunggu Verifikasi dan Sudah Diterima', 'Periksa data diri, NIK, alamat, foto SIM, dan masa berlaku SIM', 'Atur Jabatan: Admin OPS, HRD, atau Admin Keuangan', 'Setujui, Tolak, dan Ubah Jabatan setelah diterima'],
+    blocks: [
+      { kind: 'steps', title: 'Menerima staf baru', items: [
+        'Buka Pendaftaran Staf lalu ketuk Salin Link, dan kirim link itu ke calon staf. Link ini tetap dan sama untuk semua jabatan.',
+        'Calon staf memilih Jabatan sendiri, mengisi data lengkap, dan mengunggah foto SIM. Tidak perlu membuat kata sandi.',
+        'Pelamar tampil di tab Menunggu Verifikasi. Ketuk Verifikasi, periksa data dan foto SIM, lalu sesuaikan Jabatan bila perlu.',
+        'Ketuk Setujui. Akun dibuat dan staf menerima WhatsApp berisi link masuk, email, dan kata sandi awal; saat masuk pertama ia wajib memasang kata sandi baru. Untuk menolak, tulis alasan lalu ketuk Tolak.',
+      ] },
+      { kind: 'steps', title: 'Mengubah jabatan staf yang sudah diterima', items: [
+        'Buka tab Sudah Diterima lalu ketuk Ubah Jabatan pada stafnya.',
+        'Pilih Jabatan baru lalu ketuk Simpan Jabatan. Jabatan lama dicabut dan jabatan baru berlaku pada akun yang sama.',
+      ] },
+    ],
+    faq: [
+      { q: 'Apakah link pendaftaran bisa kedaluwarsa?', a: 'Tidak. Link tetap sama sampai Owner menekan Ganti Link, lalu link lama langsung tidak berlaku.' },
+      { q: 'Apakah pendaftar langsung punya akun?', a: 'Belum. Akun baru dibuat setelah Owner atau HRD menyetujui pendaftarannya.' },
+    ],
+  },
+  {
     id: 'verifikasi', title: 'Verifikasi Pendaftaran Dan Interview', summary: 'Meninjau pelamar, mengundang interview, menyetujui, dan membuat akun driver.', routes: ['/driver/verifikasi', '/interview'], checked: '2026-11-16', permission: 'drivers.applications.review',
     features: ['Daftar pelamar dengan saringan Perlu Diverifikasi, Interview, Disetujui, Ditolak', 'Jadwal Interview dan Kirim Undangan Interview', 'Kirim Ulang undangan', 'Konfirmasi pelamar (Hadir, Tidak Bisa Hadir, Minta Jadwal Lain)', 'Tandai Datang dan Tandai Tidak Datang', 'Tinjau Pendaftaran: data diri, kendaraan, rekening, dokumen', 'Setujui dan Buat Akun Driver (Area Operasional, Nama Stay, Mulai Sebagai)', 'Tolak Pendaftaran'],
     blocks: [
