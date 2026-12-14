@@ -24,8 +24,8 @@ function openWeeklyHours(branch: Branch, onSaved: () => void): void {
       DAY_LABEL.map((label, day) => {
         const existing = byDay.get(day);
         const checkbox = h('input', { type: 'checkbox', checked: Boolean(existing) });
-        const opens = field({ name: 'opens_' + day, label: 'Buka', type: 'time', value: existing?.opens_at ?? '08:00' });
-        const closes = field({ name: 'closes_' + day, label: 'Tutup', type: 'time', value: existing?.closes_at ?? '20:00' });
+        const opens = field({ name: 'opens_' + day, label: 'Buka ' + label, type: 'time', value: existing?.opens_at ?? '08:00' });
+        const closes = field({ name: 'closes_' + day, label: 'Tutup ' + label, type: 'time', value: existing?.closes_at ?? '20:00' });
         opens.root.hidden = closes.root.hidden = !existing;
         checkbox.addEventListener('change', () => { opens.root.hidden = closes.root.hidden = !checkbox.checked; });
         rows.push({ checkbox, opens, closes });
