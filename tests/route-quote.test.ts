@@ -5,7 +5,7 @@ import { appSettings, geofenceConfigs, setupCharges } from '../src/db/schema.js'
 import { loadPricingContext } from '../src/modules/pricing/context.js';
 import { computeQuote } from '../src/modules/pricing/quote.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { routeFareBasis } from '../src/modules/pricing/route-quote.js';
+import { routeFareBasis, tripRouteLine } from '../src/modules/pricing/route-quote.js';
 import { ROUTE_FARE_KEY } from '../src/modules/pricing/route-fare.js';
 import { createArea, prepareDatabase, requireTestDatabase } from './helpers.js';
 
@@ -91,5 +91,13 @@ describe.skipIf(!databaseUrl)('Ongkir rute marketplace: titik nol, asal, tujuan'
     down = false;
     const withoutZero = await createArea(resources.db, 'ZRQU');
     expect(await routeFareBasis(resources.db, withoutZero, 'ED_CAR', context.rates, points, fetcher)).toBeNull();
+  });
+  it('draws the trip line on the map whatever the fare basis, and gives null when the route server is down', async () => {
+    const line = await tripRouteLine(resources.db, 'ED_BIKE', at(-7.15, 112.45), at(-7.2, 112.5), fetcher);
+    expect(line).toMatchObject({ distance_km: 10 });
+    expect(line!.geometry.length).toBeGreaterThan(1);
+    down = true;
+    expect(await tripRouteLine(resources.db, 'ED_BIKE', at(-7.15, 112.45), at(-7.2, 112.5), fetcher)).toBeNull();
+    down = false;
   });
 });
