@@ -98,6 +98,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     { label: 'Driver', items: [
       { path: '/driver', label: 'Data Driver', hint: 'Daftar, Saldo, Dan Status Driver', icon: 'users', permission: 'drivers.read.all', heading: 'Data Dan Verifikasi' },
       { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran Driver Baru', icon: 'shield', permission: 'drivers.applications.review' },
+      { path: '/pendaftaran-staf', label: 'Pendaftaran Staf', hint: 'Link Dan Verifikasi Staf Baru', icon: 'users', permission: 'staff.applications.review' },
       { path: '/interview', label: 'Jadwal Interview', hint: 'Undangan Interview Pelamar Driver', icon: 'chat', permission: 'drivers.applications.review' },
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan Ubah Data Driver', icon: 'file', permission: 'drivers.changes.review' },
       { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen Dan Jaket Driver', icon: 'history', permission: 'drivers.attendance.read.all', heading: 'Absensi Dan Izin' },
@@ -481,6 +482,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/order': guarded('/order', 'orders.read.all', (host) => renderAdminOrders(host, app)),
       '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),
+      '/pendaftaran-staf': guarded('/pendaftaran-staf', 'staff.applications.review', (host) => { const inner = h('section', { class: 'ce-stack' }); mount(host, inner); renderOwnerStaffInvites(inner, app); }),
       '/interview': guarded('/interview', 'drivers.applications.review', (host) => renderDriverApplications(host, app, { initial: 'INTERVIEW', title: 'Jadwal Interview Pelamar Driver' })),
       '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', (host) => renderDriverChanges(host, app)),
       '/driver/anomali': guarded('/driver/anomali', 'drivers.read.all', (host) => renderAdminAnomalies(host, app, (path) => router.navigate(path))),

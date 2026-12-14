@@ -1,66 +1,94 @@
-import { get, post } from '../ui/api.js';
+import { get, patch, post } from '../ui/api.js';
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { dateTime } from '../ui/format.js';
+import { authImage } from '../ui/files.js';
+import { dateOnly, dateTime } from '../ui/format.js';
 import type { AppContext } from '../session.js';
 
-type Invite = { role_code: string; role_name: string; token: string; path: string; rotated_at: string | null };
-type Application = { id: string; role_code: string; role_name: string; status: string; display_name: string; whatsapp_number: string; email: string; submitted_at: string; reviewed_at: string | null; review_note: string | null };
+type RoleOption = { code: string; name: string };
+type Invite = { token: string; path: string; rotated_at: string | null; roles: RoleOption[] };
+type Application = {
+  id: string; role_code: string; role_name: string; status: string; display_name: string; whatsapp_number: string; email: string; submitted_at: string; reviewed_at: string | null; review_note: string | null;
+  address_text: string | null; birth_place: string | null; birth_date: string | null; nik: string | null; sim_file_id: string | null; sim_expires_on: string | null;
+};
+type Tab = 'PENDING' | 'APPROVED';
 
-const fullLink = (invite: Invite) => window.location.origin + invite.path;
-
-/** Owner panel: one permanent registration link per staff role (Admin OPS, HRD, Admin Keuangan) and the applicants waiting for approval. */
-export function renderOwnerStaffInvites(host: HTMLElement, _app: AppContext): void {
-  const linksHost = h('div', { class: 'ce-stack' }, skeleton(3));
+/** Owner panel: the one permanent staff registration link, the applicants waiting for verification, and accepted staff whose Jabatan the Owner can still change. */
+export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): void {
+  const isOwner = app.identity.permissions.includes('owner.users.manage');
+  let roles: RoleOption[] = [{ code: 'OPS_ADMIN', name: 'Admin OPS' }, { code: 'HRD', name: 'HRD' }, { code: 'FINANCE_ADMIN', name: 'Admin Keuangan' }];
+  let tab: Tab = 'PENDING';
+  const linkHost = h('div', { class: 'ce-stack' }, skeleton(2));
   const listHost = h('div', { class: 'ce-stack' }, skeleton(2));
+  const tabsHost = h('div', { class: 'ce-row' });
 
-  async function loadLinks(): Promise<void> {
+  async function loadLink(): Promise<void> {
     try {
-      const { data } = await get<Invite[]>('owner/staff-invites');
-      mount(linksHost, data.map((invite) => {
-        const url = fullLink(invite);
-        const box = field({ name: 'link-' + invite.role_code, label: 'Link Pendaftaran', value: url, hint: invite.rotated_at ? 'Terakhir Diganti ' + dateTime(invite.rotated_at) + '.' : 'Link Tetap — Tidak Kedaluwarsa Dan Tidak Berubah Kecuali Anda Menggantinya.' });
-        (box.input as HTMLInputElement).readOnly = true;
-        return card(invite.role_name, [box.root, h('div', { class: 'ce-row' },
-          button('Salin Link', { variant: 'primary', icon: 'file', onClick: () => { void navigator.clipboard.writeText(url).then(() => toast('Link ' + invite.role_name + ' Disalin.', 'success'), () => { (box.input as HTMLInputElement).select(); toast('Salin Manual Dari Kotak Link.', 'info'); }); } }),
-          button('Ganti Link', { variant: 'ghost', icon: 'refresh', onClick: (_event, target) => { void resetLink(invite, target); } }))]);
-      }));
-    } catch (error) { mount(linksHost, errorState(error instanceof Error ? error.message : 'Link Belum Dapat Dimuat.', () => { void loadLinks(); })); }
+      const { data } = await get<Invite>('owner/staff-invite');
+      roles = data.roles;
+      const url = window.location.origin + data.path;
+      const box = field({ name: 'staff-link', label: 'Link Pendaftaran Staf', value: url, hint: data.rotated_at ? 'Terakhir Diganti ' + dateTime(data.rotated_at) + '.' : 'Link Tetap — Tidak Kedaluwarsa Dan Tidak Berubah Kecuali Anda Menggantinya.' });
+      (box.input as HTMLInputElement).readOnly = true;
+      mount(linkHost, card('Satu Link Untuk Semua Staf', [box.root, h('div', { class: 'ce-row' },
+        button('Salin Link', { variant: 'primary', icon: 'file', onClick: () => { void navigator.clipboard.writeText(url).then(() => toast('Link Pendaftaran Disalin.', 'success'), () => { (box.input as HTMLInputElement).select(); toast('Salin Manual Dari Kotak Link.', 'info'); }); } }),
+        isOwner ? button('Ganti Link', { variant: 'ghost', icon: 'refresh', onClick: (_event, target) => { void resetLink(target); } }) : null)]));
+    } catch (error) { mount(linkHost, errorState(error instanceof Error ? error.message : 'Link Belum Dapat Dimuat.', () => { void loadLink(); })); }
   }
 
-  async function resetLink(invite: Invite, target: HTMLButtonElement): Promise<void> {
-    const ok = await confirmDialog('Ganti Link ' + invite.role_name + '?', 'Link Yang Lama Langsung Tidak Berlaku. Pelamar Yang Sudah Mendaftar Tetap Ada Di Daftar Menunggu.', 'Ganti Link', true);
+  async function resetLink(target: HTMLButtonElement): Promise<void> {
+    const ok = await confirmDialog('Ganti Link Pendaftaran?', 'Link Yang Lama Langsung Tidak Berlaku. Pelamar Yang Sudah Mendaftar Tetap Ada Di Daftar.', 'Ganti Link', true);
     if (!ok) return;
-    await withBusy(target, async () => { await post('owner/staff-invites/' + invite.role_code + '/reset', {}); toast('Link Baru Dibuat. Bagikan Link Yang Baru.', 'success'); await loadLinks(); }, (error) => toast(error.message, 'error'));
+    await withBusy(target, async () => { await post('owner/staff-invite/reset', {}); toast('Link Baru Dibuat. Bagikan Link Yang Baru.', 'success'); await loadLink(); }, (error) => toast(error.message, 'error'));
   }
 
-  function decide(row: Application, mode: 'approve' | 'reject'): void {
-    const note = field({ name: 'note', label: mode === 'reject' ? 'Alasan Penolakan' : 'Catatan (Opsional)', multiline: true, maxlength: 500, required: mode === 'reject' });
-    const dialog = openDialog({ title: (mode === 'approve' ? 'Setujui ' : 'Tolak ') + row.display_name, body: h('div', { class: 'ce-stack' }, h('p', null, mode === 'approve' ? 'Akun ' + row.role_name + ' Dibuat. Pelamar Masuk Dengan Email Dan Kata Sandi Yang Ia Pilih.' : 'Pendaftaran Ditolak Dan Tidak Membuat Akun.'), note.root), footer: [
-      button('Batal', { onClick: () => dialog.close() }),
-      button(mode === 'approve' ? 'Setujui' : 'Tolak', { variant: mode === 'approve' ? 'primary' : 'danger', onClick: (_event, target) => {
+  const roleField = (value: string) => { const item = field({ name: 'role_code', label: 'Jabatan', required: true, options: roles.map((role) => ({ value: role.code, label: role.name })) }); item.input.value = value; return item; };
+
+  function detail(row: Application, mode: 'review' | 'view'): void {
+    const jabatan = roleField(row.role_code);
+    const note = field({ name: 'note', label: row.status === 'PENDING' ? 'Catatan (Wajib Saat Menolak)' : 'Catatan', multiline: true, maxlength: 500 });
+    const info = card('Data Pelamar', keyValues([['Nama', row.display_name], ['NIK', row.nik ?? '—'], ['Tempat, Tanggal Lahir', (row.birth_place ?? '—') + ', ' + (row.birth_date ? dateOnly(row.birth_date) : '—')], ['Alamat Lengkap', row.address_text ?? '—'], ['WhatsApp', row.whatsapp_number], ['Email', row.email], ['Mendaftar', dateTime(row.submitted_at)]]));
+    const sim = card('SIM', [keyValues([['Masa Berlaku', row.sim_expires_on ? dateOnly(row.sim_expires_on) : '—']]), row.sim_file_id ? authImage(row.sim_file_id, 'Foto SIM ' + row.display_name) : h('p', { class: 'ce-muted' }, 'Foto SIM Tidak Ada.')]);
+    const footer = row.status === 'PENDING' ? [
+      button('Tolak', { variant: 'danger', onClick: (_event, target) => {
         note.setError(null);
-        if (mode === 'reject' && note.value().trim().length < 3) { note.setError('Isi Alasan Penolakan.'); return; }
+        if (note.value().trim().length < 3) { note.setError('Isi Alasan Penolakan.'); return; }
+        void withBusy(target, async () => { await post('owner/staff-applications/' + row.id + '/reject', { note: note.value().trim() }); dialog.close(); toast('Pendaftaran Ditolak.', 'success'); await loadList(); }, (error) => toast(error.message, 'error'));
+      } }),
+      button('Setujui', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
         void withBusy(target, async () => {
-          await post('owner/staff-applications/' + row.id + '/' + mode, note.value().trim() ? { note: note.value().trim() } : {});
-          dialog.close(); toast(mode === 'approve' ? 'Akun Staf Dibuat.' : 'Pendaftaran Ditolak.', 'success'); await loadList();
+          await post('owner/staff-applications/' + row.id + '/approve', { role_code: jabatan.value(), ...(note.value().trim() ? { note: note.value().trim() } : {}) });
+          dialog.close(); toast('Akun Staf Dibuat Sebagai ' + (roles.find((role) => role.code === jabatan.value())?.name ?? '') + '.', 'success'); await loadList();
         }, (error) => toast(error.message, 'error'));
       } }),
-    ] });
+    ] : [
+      button('Simpan Jabatan', { variant: 'primary', onClick: (_event, target) => {
+        if (jabatan.value() === row.role_code) { dialog.close(); return; }
+        void withBusy(target, async () => { await patch('owner/staff-applications/' + row.id + '/role', { role_code: jabatan.value() }); dialog.close(); toast('Jabatan Diubah.', 'success'); await loadList(); }, (error) => toast(error.message, 'error'));
+      } }),
+    ];
+    const dialog = openDialog({ title: (mode === 'review' ? 'Verifikasi ' : 'Detail ') + row.display_name, variant: 'drawer', body: h('div', { class: 'ce-stack' }, info, sim,
+      h('p', { class: 'ce-hint' }, row.status === 'PENDING' ? 'Periksa Data Dan Foto SIM, Sesuaikan Jabatan Bila Perlu, Lalu Setujui Atau Tolak.' : 'Mengubah Jabatan Mencabut Jabatan Lama Dan Memberi Jabatan Baru Pada Akun Yang Sama.'),
+      jabatan.root, row.status === 'PENDING' ? note.root : null), footer });
+  }
+
+  function paintTabs(): void {
+    mount(tabsHost, [['PENDING', 'Menunggu Verifikasi'], ['APPROVED', 'Sudah Diterima']].map(([key, label]) => button(label!, { variant: tab === key ? 'primary' : 'ghost', onClick: () => { tab = key as Tab; void loadList(); } })));
   }
 
   async function loadList(): Promise<void> {
+    paintTabs();
+    mount(listHost, skeleton(2));
     try {
-      const { data } = await get<Application[]>('owner/staff-applications?status=PENDING');
-      if (!data.length) { mount(listHost, emptyState('users', 'Belum Ada Pelamar', 'Pendaftar Dari Link Di Atas Muncul Di Sini Untuk Anda Setujui.')); return; }
+      const { data } = await get<Application[]>('owner/staff-applications?status=' + tab);
+      if (!data.length) { mount(listHost, emptyState('users', tab === 'PENDING' ? 'Belum Ada Pelamar' : 'Belum Ada Staf Diterima', tab === 'PENDING' ? 'Pendaftar Dari Link Di Atas Muncul Di Sini Untuk Diverifikasi.' : 'Staf Yang Disetujui Tampil Di Sini; Jabatannya Masih Bisa Diubah.')); return; }
       mount(listHost, data.map((row) => h('article', { class: 'ce-list-item' },
-        h('div', null, h('strong', null, row.display_name), badge(row.role_name, 'neutral'), keyValues([['WhatsApp', row.whatsapp_number], ['Email', row.email], ['Mendaftar', dateTime(row.submitted_at)]])),
-        h('div', { class: 'ce-row' }, button('Setujui', { size: 'sm', variant: 'primary', icon: 'check', onClick: () => decide(row, 'approve') }), button('Tolak', { size: 'sm', variant: 'ghost', onClick: () => decide(row, 'reject') })))));
-    } catch (error) { mount(listHost, errorState(error instanceof Error ? error.message : 'Daftar Pelamar Belum Dapat Dimuat.', () => { void loadList(); })); }
+        h('div', null, h('strong', null, row.display_name), badge(row.role_name, 'neutral'), h('small', { class: 'ce-block' }, row.whatsapp_number + ' · ' + row.email), h('small', { class: 'ce-block' }, 'Mendaftar ' + dateTime(row.submitted_at))),
+        button(tab === 'PENDING' ? 'Verifikasi' : 'Ubah Jabatan', { size: 'sm', variant: tab === 'PENDING' ? 'primary' : 'secondary', icon: tab === 'PENDING' ? 'check' : 'sliders', onClick: () => detail(row, tab === 'PENDING' ? 'review' : 'view') }))));
+    } catch (error) { mount(listHost, errorState(error instanceof Error ? error.message : 'Daftar Belum Dapat Dimuat.', () => { void loadList(); })); }
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-hint' }, 'Bagikan Link Sesuai Peran. Link Bersifat Tetap. Pendaftar Tidak Langsung Punya Akun: Anda Menyetujuinya Dulu Di Bawah.'),
-    linksHost, card('Pelamar Menunggu Persetujuan', listHost)));
-  void loadLinks(); void loadList();
+    h('p', { class: 'ce-hint' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Jabatan Sendiri Dan Mengisi Data Lengkap; Owner Atau HRD Memverifikasi, Boleh Mengubah Jabatan, Lalu Menyetujui.'),
+    linkHost, card('Pelamar Dan Staf', [tabsHost, listHost])));
+  void loadLink(); void loadList();
 }
