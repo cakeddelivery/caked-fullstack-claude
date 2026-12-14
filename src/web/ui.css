@@ -2893,3 +2893,14 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
   .ce-auth-hero .ce-auth-pane { align-content: center; justify-items: center; padding: var(--space-6) var(--space-5); }
   .ce-auth-hero .ce-auth-card { width: min(100%, 420px); border: 0; box-shadow: none; }
 }
+
+/* ---- Admin, menu akun (Cak Ed, 14 Des 2026): ikon profil membuka menu kecil di bawahnya ------------------------------ */
+.ce-account-wrap { position: relative; flex: none; }
+.ce-account-wrap > .ce-user-chip { margin-left: 0; }
+.ce-account-menu { position: absolute; z-index: 60; top: calc(100% + 8px); right: 0; display: grid; gap: 2px; min-width: 220px; padding: 6px; border: 1px solid var(--border-default); border-radius: 14px; background: var(--surface-card); box-shadow: 0 12px 32px rgba(20, 10, 40, .16); transform-origin: top right; animation: ce-account-in 160ms cubic-bezier(.2, .8, .2, 1); }
+.ce-account-menu[hidden] { display: none; }
+.ce-account-item { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-small); font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
+.ce-account-item:hover { background: var(--surface-section); }
+.ce-account-item.is-danger { color: var(--status-danger, #c62828); }
+@keyframes ce-account-in { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ce-account-menu { animation: none; } }
