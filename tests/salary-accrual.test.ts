@@ -8,9 +8,19 @@ import { createDatabase } from '../src/db/client.js';
 import { operatingExpenses, payrollSlips, staffAttendance, staffProfiles } from '../src/db/schema.js';
 import { monthEndOf } from '../src/modules/hr/payroll-rules.js';
 import { netIncomeOf, operatingExpenseOf } from '../src/modules/reports/accounting.js';
-import { unpaidSalaryOf } from '../src/modules/reports/salary-accrual.js';
+import { manualPeriodOf, unpaidSalaryOf } from '../src/modules/reports/salary-accrual.js';
 import { businessDate } from '../src/shared/time.js';
 import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+describe('manual Gaji expense: which work month it pays', () => {
+  it('reads the period from the description, else treats a payday-week payment as last month', () => {
+    expect(manualPeriodOf('Gaji Budi periode 2026-11', '2026-12-02')).toBe('2026-11');
+    expect(manualPeriodOf('Gaji Budi November 2026', '2026-12-20')).toBe('2026-11');
+    expect(manualPeriodOf('Gaji Budi', '2026-12-02')).toBe('2026-11');
+    expect(manualPeriodOf('Gaji Budi', '2027-01-03')).toBe('2026-12');
+    expect(manualPeriodOf('Gaji Budi', '2026-12-20')).toBe('2026-12');
+  });
+});
 
 const databaseUrl = requireTestDatabase();
 
@@ -94,6 +104,16 @@ describe.skipIf(!databaseUrl)('Gaji dicatat per bulan kerja (Owner, 11 Nov 2026)
     const withSlip = (await unpaidSalaryOf(db, today)).filter((item) => item.party === name);
     expect(withSlip.reduce((sum, item) => sum + item.amount, 0)).toBe(300_000);
     expect(withSlip.every((item) => !item.description.includes('Estimasi'))).toBe(true);
+  });
+
+  it('a manual Gaji expense in the person\'s name stops the estimate, so the salary is not counted twice', async () => {
+    const name = 'Ops Manual ' + Date.now();
+    const ops = await createActor(db, 'OPS_ADMIN', name, { type: 'GLOBAL' });
+    await db.insert(staffProfiles).values({ userId: ops.userId, dailyRate: 100_000, bpjstkMonthly: 0 });
+    await db.insert(staffAttendance).values(['01', '02'].map((day) => ({ userId: ops.userId, attendanceType: 'CHECK_IN', businessDate: period + '-' + day })));
+    expect((await unpaidSalaryOf(db, today)).filter((item) => item.party === name).reduce((sum, item) => sum + item.amount, 0)).toBe(200_000);
+    await db.insert(operatingExpenses).values({ category: 'Gaji', amount: 200_000, expenseDate: today, accrualDate: monthEndOf(period), description: 'Gaji ' + name + ' periode ' + period });
+    expect((await unpaidSalaryOf(db, today)).filter((item) => item.party === name)).toHaveLength(0);
   });
 
   it('a salary paid later still lands in its work month, not the month the cash left', async () => {

@@ -2790,13 +2790,14 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-branch-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); flex: 1 1 100%; }
 .ce-branch-actions > .ce-badge { grid-column: 1 / -1; justify-self: start; }
 .ce-branch-actions > .ce-btn { min-width: 0; white-space: nowrap; }
-.ce-day-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--space-2); padding: 6px var(--space-3); }
-.ce-day-row > label { justify-self: start; }
-.ce-day-times { display: contents; }
-.ce-day-times > * { min-width: 0; }
-.ce-day-times .ce-field { gap: 0; }
-.ce-day-times .ce-field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.ce-day-times .ce-field input { min-height: 38px; padding-inline: 8px; }
+.ce-list-item.ce-day-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px; padding: 3px var(--space-3); }
+.ce-day-row > label { justify-self: start; min-width: 0; white-space: nowrap; }
+.ce-day-row > .ce-day-times { display: contents; }
+.ce-day-row > .ce-day-times > .ce-field { gap: 0; min-width: 0; }
+.ce-day-row > .ce-day-times > .ce-field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ce-stack:has(> .ce-day-row) { gap: 6px; }
+.ce-day-row > .ce-day-times > .ce-field input { min-height: 36px; padding: 0 6px; font-size: 15px; }
+.ce-day-row > .ce-day-times > .ce-field input::-webkit-calendar-picker-indicator { display: none; }
 /* Grafik Laporan yang bisa diklik (13 Des 2026): area sentuh penuh per titik/batang, fokus keyboard terlihat, dan baris yang bisa diketuk. */
 .ce-chart-click { max-width: 640px; margin-inline: auto; }
 .ce-chart-hit { fill: transparent; cursor: pointer; outline: none; }
@@ -2836,9 +2837,10 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-dialog-push { z-index: 40; box-shadow: -8px 0 24px rgba(20, 10, 40, .10); }
 .ce-dialog-push.is-leaving { animation: ce-drawer-out 280ms cubic-bezier(.2, .8, .2, 1) forwards; }
 @keyframes ce-drawer-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(48px); } }
-@media (min-width: 1100px) {
+@media (min-width: 1440px) {
   .ce-shell-admin .ce-admin-content { transition: padding-right 280ms cubic-bezier(.2, .8, .2, 1); }
   body.ce-drawer-pushed .ce-shell-admin .ce-admin-content { padding-right: calc(36px + 480px); }
+  body.ce-drawer-pushed .ce-shell-admin .ce-admin-top { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ce-shell-admin .ce-admin-content { transition: none; }
@@ -2894,3 +2896,14 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
   .ce-auth-hero .ce-auth-pane { align-content: center; justify-items: center; padding: var(--space-6) var(--space-5); }
   .ce-auth-hero .ce-auth-card { width: min(100%, 420px); border: 0; box-shadow: none; }
 }
+
+/* ---- Admin, menu akun (Cak Ed, 14 Des 2026): ikon profil membuka menu kecil di bawahnya ------------------------------ */
+.ce-account-wrap { position: relative; flex: none; }
+.ce-account-wrap > .ce-user-chip { margin-left: 0; }
+.ce-account-menu { position: absolute; z-index: 60; top: calc(100% + 8px); right: 0; display: grid; gap: 2px; min-width: 220px; padding: 6px; border: 1px solid var(--border-default); border-radius: 14px; background: var(--surface-card); box-shadow: 0 12px 32px rgba(20, 10, 40, .16); transform-origin: top right; animation: ce-account-in 160ms cubic-bezier(.2, .8, .2, 1); }
+.ce-account-menu[hidden] { display: none; }
+.ce-account-item { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-small); font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
+.ce-account-item:hover { background: var(--surface-section); }
+.ce-account-item.is-danger { color: var(--status-danger, #c62828); }
+@keyframes ce-account-in { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ce-account-menu { animation: none; } }

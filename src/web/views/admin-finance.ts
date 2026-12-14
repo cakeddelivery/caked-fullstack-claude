@@ -757,5 +757,5 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
         grid)
       : grid;
   };
-  hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['accounts'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
 }
