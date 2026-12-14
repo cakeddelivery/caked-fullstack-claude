@@ -14,6 +14,7 @@ import { renderDriverApplications, renderDriverDirectory } from '../views/admin-
 import { renderAdminCustomers } from '../views/admin-customers.js';
 import { renderAdminShippingCheck } from '../views/admin-shipping-check.js';
 import { renderOwnerPeople } from '../views/owner-people.js';
+import { renderOwnerStaffInvites } from '../views/owner-staff-invites.js';
 import { renderOwnerApiKeys } from '../views/owner-api-keys.js';
 import { renderOwnerPlacesUsage } from '../views/owner-places-usage.js';
 import { renderOwnerAiActions } from '../views/owner-ai-actions.js';
@@ -529,6 +530,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
           title: 'Data Pengguna', subtitle: 'Ubah Data Akun, Driver, Dan Kendaraan, Atau Atur Peran Dan Persetujuan Akses.',
           sections: [
             { id: 'people', label: 'Data Pengguna', group: 'Pengguna', icon: 'users', render: (panel) => { mount(panel, ownerPeopleHost); renderOwnerPeople(ownerPeopleHost, app); } },
+            { id: 'staff-links', label: 'Link Pendaftaran Staf', group: 'Pengguna', icon: 'key', render: (panel) => { const inner = h('section', { class: 'ce-stack' }); mount(panel, inner); renderOwnerStaffInvites(inner, app); } },
             { id: 'access', label: 'Peran Dan Persetujuan Akses', group: 'Pengguna', icon: 'shield', render: (panel) => { mount(panel, ownerAccessHost); setOwnerAccessIdentity(); } },
           ],
         });

@@ -11,7 +11,8 @@ import { clear as clearOfflineQueue, discard, list, retry, setOwner as setQueueO
 import { brandHeader, renderLogin } from './views/login.js';
 import { renderRegister } from './views/register.js';
 import { renderRegisterMerchant } from './views/register-merchant.js';
-import { portalKind, portalName, registrationRoute } from './ui/portal.js';
+import { portalKind, portalName, registrationRoute, staffRegistrationToken } from './ui/portal.js';
+import { renderRegisterStaff } from './views/register-staff.js';
 
 document.title = portalName();
 const root = document.getElementById('app');
@@ -143,6 +144,8 @@ async function enterOffline(): Promise<boolean> {
 
 /** Reopening the app, or reloading it, restores the session from the refresh cookie instead of asking for a new OTP. */
 async function boot(): Promise<void> {
+  const staffToken = staffRegistrationToken();
+  if (staffToken) { renderRegisterStaff(root!, staffToken, { onBack: () => { window.location.href = '/'; } }); return; }
   const registering = registrationRoute();
   if (registering === 'merchant') { renderRegisterMerchant(root!, { onBack: backFromRegister, ...backLabelOption }); return; }
   if (registering === 'driver') { renderRegister(root!, { onBack: backFromRegister, ...backLabelOption }); return; }
