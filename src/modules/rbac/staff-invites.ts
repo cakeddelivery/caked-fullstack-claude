@@ -1,9 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { roles, staffApplications, staffInviteLinks, userPasswords, userRoles, users } from '../../db/schema.js';
+import { fileAssets, roles, staffApplications, staffInviteLinks, userPasswords, userRoles, users } from '../../db/schema.js';
+import type { FileStorage } from '../../adapters/storage.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
@@ -22,10 +24,17 @@ export const STAFF_ROLE_NAME: Record<StaffRole, string> = { OPS_ADMIN: 'Admin OP
 
 const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
 const password = z.string().min(8, 'Kata sandi minimal 8 karakter.').max(128).regex(/[A-Za-z]/, 'Kata sandi harus memuat huruf dan angka.').regex(/\d/, 'Kata sandi harus memuat huruf dan angka.');
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Isi tanggal dengan benar.').refine((value) => !Number.isNaN(Date.parse(value)), 'Isi tanggal dengan benar.');
+const roleCode = z.enum(STAFF_INVITE_ROLES);
 export const staffApplicationSchema = z.object({
-  display_name: z.string().trim().min(2).max(120), whatsapp_number: phone, email: z.string().trim().toLowerCase().email().max(200), password, consent: z.literal(true),
+  role_code: roleCode, display_name: z.string().trim().min(2).max(120), whatsapp_number: phone, email: z.string().trim().toLowerCase().email().max(200), password,
+  address_text: z.string().trim().min(5).max(500), birth_place: z.string().trim().min(2).max(80),
+  birth_date: isoDate.refine((value) => value < new Date().toISOString().slice(0, 10) && value > '1900-01-01', 'Tanggal lahir tidak masuk akal.'),
+  nik: z.string().regex(/^\d{16}$/, 'NIK harus 16 digit angka.'),
+  sim_photo: z.string().min(64).max(700_000), sim_expires_on: isoDate, consent: z.literal(true),
 }).strict();
-const decideSchema = z.object({ note: z.string().trim().min(3).max(500).optional() }).strict();
+const decideSchema = z.object({ note: z.string().trim().min(3).max(500).optional(), role_code: roleCode.optional() }).strict();
+const roleChangeSchema = z.object({ role_code: roleCode }).strict();
 const rejectSchema = z.object({ note: z.string().trim().min(3).max(500) }).strict();
 const tokenParam = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/) });
 
@@ -33,39 +42,44 @@ const newToken = () => randomBytes(24).toString('base64url');
 const NOT_FOUND = () => new AppError(404, 'NOT_FOUND', 'Link pendaftaran ini tidak dikenal atau sudah diganti. Minta link terbaru ke Owner.');
 const IDENTITY_TAKEN = () => new AppError(409, 'APPLICATION_NOT_ALLOWED', 'Pendaftaran tidak dapat diproses. Pastikan nomor WhatsApp dan email belum dipakai akun lain atau pendaftaran lain yang masih menunggu.');
 
-export function createStaffInviteService(db: Database) {
-  /** Makes sure every role has its link (created once, the first time the Owner opens the panel). */
-  async function ensureLinks() {
-    for (const role of STAFF_INVITE_ROLES) await db.insert(staffInviteLinks).values({ roleCode: role, token: newToken() }).onConflictDoNothing();
-    return db.select().from(staffInviteLinks);
+export function createStaffInviteService(db: Database, storage: FileStorage) {
+  /** The single link is created once, the first time the Owner opens the panel. */
+  async function ensureLink() {
+    await db.insert(staffInviteLinks).values({ roleCode: 'STAFF', token: newToken() }).onConflictDoNothing();
+    const [row] = await db.select().from(staffInviteLinks).where(eq(staffInviteLinks.roleCode, 'STAFF'));
+    return row!;
   }
+  const rolesList = STAFF_INVITE_ROLES.map((code) => ({ code, name: STAFF_ROLE_NAME[code] }));
   const shapeApplication = (row: typeof staffApplications.$inferSelect) => ({
     id: row.id, role_code: row.roleCode, role_name: STAFF_ROLE_NAME[row.roleCode as StaffRole] ?? row.roleCode, status: row.status, display_name: row.displayName, whatsapp_number: row.whatsappNumber, email: row.email,
     submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, user_id: row.userId,
+    address_text: row.addressText, birth_place: row.birthPlace, birth_date: row.birthDate, nik: row.nik, sim_file_id: row.simAssetId, sim_expires_on: row.simExpiresOn,
   });
   return {
-    async links(principal: Principal) {
-      await authorize(db, principal.userId, principal.sessionId, 'owner.users.manage');
-      const rows = await ensureLinks();
-      return STAFF_INVITE_ROLES.map((role) => { const row = rows.find((item) => item.roleCode === role)!; return { role_code: role, role_name: STAFF_ROLE_NAME[role], token: row.token, path: '/daftar-staf/' + row.token, rotated_at: row.rotatedAt }; });
+    async link(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'staff.applications.review');
+      const row = await ensureLink();
+      return { token: row.token, path: '/daftar-staf/' + row.token, rotated_at: row.rotatedAt, roles: rolesList };
     },
-    async reset(principal: Principal, role: StaffRole, requestId: string) {
+    async reset(principal: Principal, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
         const now = new Date();
         const token = newToken();
-        await tx.insert(staffInviteLinks).values({ roleCode: role, token, rotatedAt: now }).onConflictDoUpdate({ target: staffInviteLinks.roleCode, set: { token, rotatedAt: now } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'owner.staff_invite.reset', entityType: 'staff_invite_link', entityId: actor.user.id, after: { role } });
-        return { role_code: role, role_name: STAFF_ROLE_NAME[role], token, path: '/daftar-staf/' + token, rotated_at: now };
+        await tx.insert(staffInviteLinks).values({ roleCode: 'STAFF', token, rotatedAt: now }).onConflictDoUpdate({ target: staffInviteLinks.roleCode, set: { token, rotatedAt: now } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'owner.staff_invite.reset', entityType: 'staff_invite_link', entityId: actor.user.id, after: { link: 'STAFF' } });
+        return { token, path: '/daftar-staf/' + token, rotated_at: now, roles: rolesList };
       });
     },
     async describe(token: string) {
       const [row] = await db.select({ roleCode: staffInviteLinks.roleCode }).from(staffInviteLinks).where(eq(staffInviteLinks.token, token));
       if (!row) throw NOT_FOUND();
-      return { role_code: row.roleCode, role_name: STAFF_ROLE_NAME[row.roleCode as StaffRole] };
+      return { roles: rolesList };
     },
     async submit(token: string, input: z.infer<typeof staffApplicationSchema>, requestId: string) {
       const passwordHash = await hashSecret(input.password);
+      const decoded = decodeImageDataUrl(input.sim_photo, 'sim_photo');
+      const stored = await storage.put(decoded.bytes, decoded.extension, 'staff-applications');
       const lowered = input.password.toLowerCase();
       if (lowered === input.email || input.password.replace(/\D/g, '') === input.whatsapp_number.replace(/\D/g, '')) throw new AppError(422, 'PASSWORD_TOO_WEAK', 'Kata sandi tidak boleh sama dengan email atau nomor WhatsApp.');
       return db.transaction(async (tx) => {
@@ -76,41 +90,75 @@ export function createStaffInviteService(db: Database) {
         const [userHit] = await tx.select({ id: users.id }).from(users).where(and(isNull(users.deletedAt), sql`(${users.whatsappNumber} = ${input.whatsapp_number} or lower(${users.email}) = ${input.email})`)).limit(1);
         const [pendingHit] = await tx.select({ id: staffApplications.id }).from(staffApplications).where(and(eq(staffApplications.status, 'PENDING'), sql`(${staffApplications.whatsappNumber} = ${input.whatsapp_number} or lower(${staffApplications.email}) = ${input.email})`)).limit(1);
         if (userHit || pendingHit) throw IDENTITY_TAKEN();
-        const [created] = await tx.insert(staffApplications).values({ roleCode: link.roleCode, displayName: input.display_name, whatsappNumber: input.whatsapp_number, email: input.email, passwordHash }).returning({ id: staffApplications.id, status: staffApplications.status });
-        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'staff_application.submitted', entityType: 'staff_application', entityId: created!.id, after: { role: link.roleCode, display_name: input.display_name } });
-        return { id: created!.id, status: created!.status, role_name: STAFF_ROLE_NAME[link.roleCode as StaffRole] };
+        const applicationId = randomUUID();
+        // The SIM photo is private: only a person who may manage users can open it (see readFile in drivers/service.ts).
+        const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'STAFF_APPLICATION', ownerId: applicationId, uploadedBy: null }).returning({ id: fileAssets.id });
+        const [created] = await tx.insert(staffApplications).values({ id: applicationId, roleCode: input.role_code, displayName: input.display_name, whatsappNumber: input.whatsapp_number, email: input.email, passwordHash,
+          addressText: input.address_text, birthPlace: input.birth_place, birthDate: input.birth_date, nik: input.nik, simAssetId: asset!.id, simExpiresOn: input.sim_expires_on }).returning({ id: staffApplications.id, status: staffApplications.status });
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'staff_application.submitted', entityType: 'staff_application', entityId: created!.id, after: { role: input.role_code, display_name: input.display_name } });
+        return { id: created!.id, status: created!.status, role_name: STAFF_ROLE_NAME[input.role_code] };
       });
     },
     async list(principal: Principal, status: 'PENDING' | 'APPROVED' | 'REJECTED') {
-      await authorize(db, principal.userId, principal.sessionId, 'owner.users.manage');
+      await authorize(db, principal.userId, principal.sessionId, 'staff.applications.review');
       const rows = await db.select().from(staffApplications).where(eq(staffApplications.status, status)).orderBy(desc(staffApplications.submittedAt)).limit(100);
       return rows.map(shapeApplication);
     },
-    async approve(principal: Principal, applicationId: string, note: string | undefined, requestId: string) {
+    async approve(principal: Principal, applicationId: string, input: { note?: string | undefined; role_code?: StaffRole | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'staff.applications.review', true);
         const [application] = await tx.select().from(staffApplications).where(eq(staffApplications.id, applicationId)).for('update');
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
         if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${application.whatsappNumber}))`);
         const [taken] = await tx.select({ id: users.id }).from(users).where(and(isNull(users.deletedAt), sql`(${users.whatsappNumber} = ${application.whatsappNumber} or lower(${users.email}) = ${application.email.toLowerCase()})`)).limit(1);
         if (taken) throw new AppError(409, 'IDENTITY_TAKEN', 'Nomor WhatsApp atau email pendaftar kini sudah dipakai akun lain. Tolak pendaftaran ini.');
-        const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, application.roleCode), isNull(roles.deletedAt), eq(roles.status, 'ACTIVE')));
+        const finalRole = input.role_code ?? (application.roleCode as StaffRole);
+        const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, finalRole), isNull(roles.deletedAt), eq(roles.status, 'ACTIVE')));
         if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Role belum tersedia. Jalankan seed RBAC.');
         const now = new Date();
-        const [user] = await tx.insert(users).values({ userType: application.roleCode, displayName: application.displayName, whatsappNumber: application.whatsappNumber, email: application.email.toLowerCase() }).returning();
+        const [user] = await tx.insert(users).values({ userType: finalRole, displayName: application.displayName, whatsappNumber: application.whatsappNumber, email: application.email.toLowerCase() }).returning();
         await tx.insert(userRoles).values({ userId: user!.id, roleId: role.id, scopeType: 'GLOBAL', scopeId: null, assignedBy: actor.user.id, reason: 'Pendaftaran staf lewat link disetujui Owner', effectiveFrom: now });
         await tx.insert(userPasswords).values({ userId: user!.id, passwordHash: application.passwordHash, mustChange: false });
         await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, user!.id));
-        await tx.update(staffApplications).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: note ?? null, userId: user!.id }).where(eq(staffApplications.id, application.id));
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'staff_application.approved', entityType: 'staff_application', entityId: application.id, before: { status: 'PENDING' }, after: { status: 'APPROVED', user_id: user!.id, role: application.roleCode } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: user!.id, after: { role: application.roleCode, scope: 'GLOBAL' } });
-        return { application_id: application.id, status: 'APPROVED', user_id: user!.id, role: application.roleCode };
+        await tx.update(staffApplications).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, roleCode: finalRole, userId: user!.id }).where(eq(staffApplications.id, application.id));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'staff_application.approved', entityType: 'staff_application', entityId: application.id, before: { status: 'PENDING' }, after: { status: 'APPROVED', user_id: user!.id, role: finalRole, applied_as: application.roleCode } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: user!.id, after: { role: finalRole, scope: 'GLOBAL' } });
+        return { application_id: application.id, status: 'APPROVED', user_id: user!.id, role: finalRole };
       });
     },
+    /** Owner may change the Jabatan of an applicant (still PENDING) or of an account already accepted: the old staff role is revoked and the new one granted on the same login. */
+    async changeRole(principal: Principal, applicationId: string, newRole: StaffRole, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'staff.applications.review', true);
+        const [application] = await tx.select().from(staffApplications).where(eq(staffApplications.id, applicationId)).for('update');
+        if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
+        if (application.status === 'REJECTED') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran yang ditolak tidak bisa diubah jabatannya.');
+        if (application.roleCode === newRole) throw new AppError(409, 'NO_CHANGE', 'Jabatan sudah seperti itu.');
+        const now = new Date();
+        if (application.status === 'APPROVED' && application.userId) {
+          const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, newRole), isNull(roles.deletedAt), eq(roles.status, 'ACTIVE')));
+          if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Role belum tersedia. Jalankan seed RBAC.');
+          const held = await tx.select({ grantId: userRoles.id, code: roles.code }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
+            .where(and(eq(userRoles.userId, application.userId), eq(userRoles.scopeType, 'GLOBAL'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.revokedAt), isNull(userRoles.deletedAt), inArray(roles.code, [...STAFF_INVITE_ROLES])));
+          for (const grant of held) if (grant.code !== newRole) await tx.update(userRoles).set({ status: 'REVOKED', revokedAt: now, reason: 'Jabatan diubah Owner', updatedAt: now }).where(eq(userRoles.id, grant.grantId));
+          if (!held.some((grant) => grant.code === newRole)) {
+            const [previous] = await tx.select({ id: userRoles.id }).from(userRoles).where(and(eq(userRoles.userId, application.userId), eq(userRoles.roleId, role.id), eq(userRoles.scopeType, 'GLOBAL'), isNull(userRoles.scopeId), isNull(userRoles.deletedAt)));
+            const data = { userId: application.userId, roleId: role.id, scopeType: 'GLOBAL', scopeId: null, status: 'ACTIVE', revokedAt: null, assignedBy: actor.user.id, reason: 'Jabatan diubah Owner', effectiveFrom: now, effectiveUntil: null, updatedAt: now };
+            if (previous) await tx.update(userRoles).set(data).where(eq(userRoles.id, previous.id)); else await tx.insert(userRoles).values(data);
+          }
+          await tx.update(users).set({ userType: newRole, permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, application.userId));
+        }
+        await tx.update(staffApplications).set({ roleCode: newRole }).where(eq(staffApplications.id, applicationId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'staff_application.role_changed', entityType: 'staff_application', entityId: applicationId, before: { role: application.roleCode }, after: { role: newRole, status: application.status } });
+        if (application.userId) await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: application.userId, before: { role: application.roleCode }, after: { role: newRole, scope: 'GLOBAL' } });
+        return { application_id: applicationId, status: application.status, role: newRole, role_name: STAFF_ROLE_NAME[newRole] };
+      });
+    },
+
     async reject(principal: Principal, applicationId: string, note: string, requestId: string) {
       return db.transaction(async (tx) => {
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'staff.applications.review', true);
         const [application] = await tx.select({ id: staffApplications.id, status: staffApplications.status }).from(staffApplications).where(eq(staffApplications.id, applicationId)).for('update');
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
         if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
@@ -122,18 +170,14 @@ export function createStaffInviteService(db: Database) {
   };
 }
 
-export function registerStaffInviteRoutes(app: FastifyInstance, db: Database, authenticate: (request: FastifyRequest) => Promise<Principal>): void {
-  const service = createStaffInviteService(db);
+export function registerStaffInviteRoutes(app: FastifyInstance, db: Database, authenticate: (request: FastifyRequest) => Promise<Principal>, storage: FileStorage): void {
+  const service = createStaffInviteService(db, storage);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const key = (request: FastifyRequest): string | undefined => { const value = request.headers['idempotency-key']; return typeof value === 'string' ? value : undefined; };
   const idParam = (params: unknown) => z.object({ application_id: z.string().uuid() }).parse(params).application_id;
 
-  app.get('/api/v1/owner/staff-invites', async (request) => envelope(request, await service.links(await authenticate(request))));
-  app.post('/api/v1/owner/staff-invites/:role_code/reset', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
-    const principal = await authenticate(request);
-    const { role_code } = z.object({ role_code: z.enum(STAFF_INVITE_ROLES) }).parse(request.params);
-    return envelope(request, await service.reset(principal, role_code, request.id));
-  });
+  app.get('/api/v1/owner/staff-invite', async (request) => envelope(request, await service.link(await authenticate(request))));
+  app.post('/api/v1/owner/staff-invite/reset', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => envelope(request, await service.reset(await authenticate(request), request.id)));
   app.get('/api/v1/owner/staff-applications', async (request) => {
     const principal = await authenticate(request);
     const { status } = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING') }).parse(request.query);
@@ -141,17 +185,22 @@ export function registerStaffInviteRoutes(app: FastifyInstance, db: Database, au
   });
   app.post('/api/v1/owner/staff-applications/:application_id/approve', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
     const principal = await authenticate(request);
-    return envelope(request, await service.approve(principal, idParam(request.params), decideSchema.parse(request.body ?? {}).note, request.id));
+    const input = decideSchema.parse(request.body ?? {});
+    return envelope(request, await service.approve(principal, idParam(request.params), input, request.id));
   });
   app.post('/api/v1/owner/staff-applications/:application_id/reject', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.reject(principal, idParam(request.params), rejectSchema.parse(request.body).note, request.id));
   });
+  app.patch('/api/v1/owner/staff-applications/:application_id/role', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.changeRole(principal, idParam(request.params), roleChangeSchema.parse(request.body).role_code, request.id));
+  });
   app.get('/api/v1/public/staff-invites/:token', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request) => envelope(request, await service.describe(tokenParam.parse(request.params).token)));
-  app.post('/api/v1/public/staff-invites/:token/applications', { config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (request, reply) => {
+  app.post('/api/v1/public/staff-invites/:token/applications', { bodyLimit: 2_000_000, config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (request, reply) => {
     const { token } = tokenParam.parse(request.params);
     const input = staffApplicationSchema.parse(request.body);
-    const result = await withIdempotency(db, { actorKey: 'public', path: '/public/staff-invites/applications', key: key(request), payload: safeHash(JSON.stringify({ token, ...input, password: undefined })) }, async () => ({
+    const result = await withIdempotency(db, { actorKey: 'public', path: '/public/staff-invites/applications', key: key(request), payload: safeHash(JSON.stringify({ token, ...input, password: undefined, sim_photo: undefined })) }, async () => ({
       status: 201, body: envelope(request, await service.submit(token, input, request.id)),
     }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');

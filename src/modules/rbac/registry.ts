@@ -45,14 +45,15 @@ export const PERMISSION_KEYS = [
   'payroll.read.own',
   'payroll.rates.manage',
   'game.manage',
+  'staff.applications.review',
 ] as const;
 export type PermissionKey = typeof PERMISSION_KEYS[number];
-export const POLICY_VERSION = 'rbac-mvp-v11';
+export const POLICY_VERSION = 'rbac-mvp-v12';
 const GRANTS: Record<Exclude<(typeof ROLE_CODES)[number], 'OWNER'>, PermissionKey[]> = {
   DRIVER: ['orders.create.own', 'orders.read.own', 'orders.progress.own', 'orders.cancel.own', 'settlements.read.own', 'settlements.submit.own', 'settlements.claim.own', 'drivers.profile.read.own', 'drivers.status.update.own', 'drivers.attendance.submit.own', 'drivers.changes.submit.own', 'drivers.location.report.own'],
   OPS_ADMIN: ['orders.read.all', 'orders.cancel.all', 'orders.correct', 'drivers.applications.review', 'drivers.changes.review', 'drivers.manage', 'drivers.read.all', 'drivers.attendance.read.all', 'masterdata.read', 'catalog.manage', 'notifications.manage', 'operations.read', 'game.manage', 'staff.attendance.submit.own', 'payroll.read.own'],
   // Owner, 2 Nov 2026: HRD holds exactly the authority of OPS_ADMIN (and is paid base salary + a commission incentive).
-  HRD: ['orders.read.all', 'orders.cancel.all', 'orders.correct', 'drivers.applications.review', 'drivers.changes.review', 'drivers.manage', 'drivers.read.all', 'drivers.attendance.read.all', 'masterdata.read', 'catalog.manage', 'notifications.manage', 'operations.read', 'game.manage', 'staff.attendance.submit.own', 'payroll.read.own'],
+  HRD: ['orders.read.all', 'orders.cancel.all', 'orders.correct', 'drivers.applications.review', 'drivers.changes.review', 'drivers.manage', 'drivers.read.all', 'drivers.attendance.read.all', 'masterdata.read', 'catalog.manage', 'notifications.manage', 'operations.read', 'game.manage', 'staff.attendance.submit.own', 'payroll.read.own', 'staff.applications.review'],
   FINANCE_ADMIN: ['orders.read.all', 'settlements.read.all', 'settlements.verify', 'settlements.adjust', 'finance.rules.manage', 'drivers.read.all', 'masterdata.read', 'notifications.manage', 'staff.attendance.read.all', 'payroll.manage'],
   MERCHANT: ['merchant.manage.own'],
   CUSTOMER: ['orders.read.own'],
