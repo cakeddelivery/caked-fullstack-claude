@@ -2,9 +2,10 @@ import { button, type Field } from './components.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { loadLibrary } from './live-map.js';
+import { markerElement } from './route-trial-map.js';
 
 export type LatLng = { latitude: number; longitude: number };
-export type LocationPickerField = Field & { input: HTMLInputElement; value: () => string; current: () => LatLng | null; /** Moves the map (and the pin under it) to a point, e.g. a searched place; the customer can still drag the map afterwards. */ setPoint: (point: LatLng) => void };
+export type LocationPickerField = Field & { input: HTMLInputElement; value: () => string; current: () => LatLng | null; /** Moves the map (and the pin under it) to a point, e.g. a searched place; the customer can still drag the map afterwards. */ setPoint: (point: LatLng) => void; /** Draws the road route of the trip on this map (Cak Ed, 14 Des 2026): a purple line plus the origin dot. The pin under the centre stays the destination and the map does not move. */ setRoute: (line: [number, number][] | null, origin: LatLng | null) => void };
 
 // Lamongan is the default view when the phone gives no location (Owner, 5 Okt 2026: the pin starts at the phone's location).
 const FALLBACK_CENTER: LatLng = { latitude: -7.1194, longitude: 112.4094 };
@@ -14,7 +15,11 @@ type PickerMap = {
   getCenter(): { lat: number; lng: number };
   jumpTo(options: { center: [number, number]; zoom?: number }): void;
   remove(): void;
+  addSource(id: string, source: unknown): void;
+  addLayer(layer: unknown): void;
+  getSource(id: string): { setData(data: unknown): void } | undefined;
 };
+type OriginMarker = { setLngLat(position: [number, number]): OriginMarker; addTo(map: unknown): OriginMarker; remove(): void };
 
 /**
  * Pin on a map: the map moves under a fixed centre pin, and the centre is the outlet's location. It starts at the phone's
@@ -24,6 +29,10 @@ type PickerMap = {
 export function locationPicker(options: { label: string; hint: string; styleUrl: string | null; attribution: string | null; onChange?: (point: LatLng | null) => void; simple?: boolean }): LocationPickerField {
   let current: LatLng | null = null;
   let map: PickerMap | null = null;
+  let markerClass: (new (options: unknown) => OriginMarker) | null = null;
+  let originMarker: OriginMarker | null = null;
+  let route: { line: [number, number][] | null; origin: LatLng | null } = { line: null, origin: null };
+  let routeReady = false;
   const status = h('small', { class: 'ce-hint', role: 'status' }, 'Titik Lokasi Belum Dipilih.');
   const errorNode = h('small', { class: 'ce-field-error' });
   const hidden = h('input', { type: 'hidden', name: 'pin' }) as HTMLInputElement;
@@ -65,6 +74,16 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
   };
   const locateButton = button('Pakai Lokasi Saya', { variant: 'secondary', icon: 'pin', full: true, onClick: () => useMyLocation() });
 
+  const drawRoute = (): void => {
+    if (!map || !routeReady || !markerClass) return;
+    const { line, origin } = route;
+    map.getSource('lp-route')?.setData({ type: 'FeatureCollection', features: line && line.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line } }] : [] });
+    if (origin && line && line.length > 1) {
+      if (originMarker) originMarker.setLngLat([origin.longitude, origin.latitude]);
+      else originMarker = new markerClass({ element: markerElement('origin'), anchor: 'center' }).setLngLat([origin.longitude, origin.latitude]).addTo(map);
+    } else if (originMarker) { originMarker.remove(); originMarker = null; }
+  };
+
   // Start at the phone's location; without permission the map still opens at the fallback centre.
   const start = async (): Promise<void> => {
     try {
@@ -73,6 +92,14 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
       const center = current ?? FALLBACK_CENTER;
       const created = new library.Map({ container: mapHost, style: options.styleUrl, center: [center.longitude, center.latitude], zoom: current ? 16 : 14, attributionControl: { compact: true, customAttribution: options.attribution ?? undefined } }) as unknown as PickerMap;
       map = created;
+      markerClass = library.Marker as unknown as new (options: unknown) => OriginMarker;
+      created.on('load', () => {
+        created.addSource('lp-route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+        created.addLayer({ id: 'lp-route-casing', type: 'line', source: 'lp-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.9 } });
+        created.addLayer({ id: 'lp-route-line', type: 'line', source: 'lp-route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#51159b', 'line-width': 5 } });
+        routeReady = true;
+        drawRoute();
+      });
       created.on('moveend', () => { const point = created.getCenter(); setCurrent({ latitude: point.lat, longitude: point.lng }); latBox.value = String(point.lat); lngBox.value = String(point.lng); });
       if (!current) useMyLocation(); // a searched place or saved address already set the pin
     } catch {
@@ -96,6 +123,7 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
     value: () => hidden.value,
     current: () => current,
     setPoint: (point: LatLng) => { moveTo(point); },
+    setRoute: (line, origin) => { route = { line, origin }; drawRoute(); },
     setError(message) { errorNode.textContent = message ?? ''; },
   } as LocationPickerField;
 }
