@@ -2836,16 +2836,16 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-dialog-push { z-index: 40; box-shadow: -8px 0 24px rgba(20, 10, 40, .10); }
 .ce-dialog-push.is-leaving { animation: ce-drawer-out 280ms cubic-bezier(.2, .8, .2, 1) forwards; }
 @keyframes ce-drawer-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(48px); } }
-@media (min-width: 1100px) {
+@media (min-width: 1440px) {
   .ce-shell-admin .ce-admin-content { transition: padding-right 280ms cubic-bezier(.2, .8, .2, 1); }
   body.ce-drawer-pushed .ce-shell-admin .ce-admin-content { padding-right: calc(36px + 480px); }
+  body.ce-drawer-pushed .ce-shell-admin .ce-admin-top { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ce-shell-admin .ce-admin-content { transition: none; }
   .ce-dialog-push.is-leaving { animation-duration: 1ms; }
 }
 
-}
 /* ---- Launch splash and illustrated login (Owner, 14 Des 2026) ----
    Splash: the stage keeps the artwork's 1512:2688 ratio so every percentage below maps onto the picture; the driver is a
    cut-out scaled about the road's vanishing point (50% / 46.7%) to ride towards the camera. Transform/opacity only. */

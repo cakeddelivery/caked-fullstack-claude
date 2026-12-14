@@ -81,13 +81,18 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     window.dispatchEvent(new Event('ce-hub-tab'));
     paintNav();
     paintToolbar();
-    void paintKpis();
+    showKpis();
     void paintPanel();
   }
+  // The strip is fetched on load and on refresh only; switching sections just hides or shows the last one fetched.
+  let kpiNode: HTMLElement | null = null;
+  let kpiToken = 0;
+  const kpiHidden = (): boolean => !!options.kpiHiddenOn?.includes(active);
+  function showKpis(): void { if (kpiHidden() || !kpiNode) mount(kpiHost); else if (kpiHost.firstChild !== kpiNode) mount(kpiHost, kpiNode); }
   async function paintKpis(): Promise<void> {
     if (!options.kpis) return;
-    if (options.kpiHiddenOn?.includes(active)) { mount(kpiHost); return; }
-    try { const node = await options.kpis(); mount(kpiHost, node); paintNav(); } catch { mount(kpiHost); }
+    const mine = ++kpiToken;
+    try { const node = await options.kpis(); if (mine !== kpiToken) return; kpiNode = node; showKpis(); paintNav(); } catch { if (mine === kpiToken) { kpiNode = null; mount(kpiHost); } }
   }
   function refresh(): void { paintNav(); void paintKpis(); void paintPanel(); }
 

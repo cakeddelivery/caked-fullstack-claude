@@ -165,8 +165,10 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     accountItem('logout', 'Keluar', () => { void confirmDialog('Keluar', 'Anda Akan Keluar Dari Akun Ini Di Perangkat Ini.', 'Keluar', true).then((ok) => { if (ok) void app.logout(); }); }, true),
   );
   userButton.addEventListener('click', () => setAccountMenu(accountMenu.hidden));
-  document.addEventListener('click', (event) => { if (!accountMenu.hidden && !userChip.contains(event.target as Node)) setAccountMenu(false); });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !accountMenu.hidden) { setAccountMenu(false); userButton.focus(); } });
+  const onOutsideClick = (event: MouseEvent): void => { if (!accountMenu.hidden && !userChip.contains(event.target as Node)) setAccountMenu(false); };
+  const onMenuEscape = (event: KeyboardEvent): void => { if (event.key === 'Escape' && !accountMenu.hidden) { setAccountMenu(false); userButton.focus(); } };
+  document.addEventListener('click', onOutsideClick);
+  document.addEventListener('keydown', onMenuEscape);
   const userChip = h('div', { class: 'ce-account-wrap' }, userButton, accountMenu);
   const tools = createAdminTools({ can, navigate: (path) => router.navigate(path) });
   const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, crumb, tools.root, userChip), body);
@@ -579,5 +581,5 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   window.addEventListener('ce-elevation-required', onElevation);
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
-  return () => { window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }
