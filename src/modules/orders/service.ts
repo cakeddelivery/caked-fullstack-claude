@@ -30,7 +30,8 @@ import { accessContext, authorize } from '../rbac/policy.js';
 import type { PermissionKey } from '../rbac/registry.js';
 import { loadPricingContext, loadServiceTiers } from '../pricing/context.js';
 import { serviceWindow } from '../pricing/window.js';
-import { routeFareBasis, type RouteBasis } from '../pricing/route-quote.js';
+import { routeFareBasis, tripRouteLine, type RouteBasis } from '../pricing/route-quote.js';
+import { loadRouteFareConfig } from '../pricing/route-fare.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
 import { pushOrderProgress } from '../notifications/customer-push.js';
@@ -411,6 +412,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   /** The road-route fare of a marketplace service order, or null (no points, flat LAMKOT trip, no titik nol, OSRM down) so the region tariff applies. Runs before any transaction: it waits on the network. */
   async function serviceRouteBasis(areaId: string, serviceCode: string, pickup: { region_name?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }, destination: { region_name?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }): Promise<RouteBasis | null> {
     if (pickup.latitude === undefined || pickup.longitude === undefined || destination.latitude === undefined || destination.longitude === undefined) return null;
+    // Marketplace ongkir stays on the region tariff until Cak Ed switches the road route on (Pengaturan Tarif Rute, 14 Des 2026).
+    if (!(await loadRouteFareConfig(db)).marketplace_route) return null;
     const context = await loadPricingContext(db, areaId, serviceCode);
     return routeFareBasis(db, areaId, serviceCode, context.rates, { pickup: { latitude: pickup.latitude, longitude: pickup.longitude, region_name: pickup.region_name }, destination: { latitude: destination.latitude, longitude: destination.longitude, region_name: destination.region_name } });
   }
@@ -1508,7 +1511,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       // Ed-Random is priced from the region of the place only (Cak Ed, 9 Des 2026), never from a road route.
       const route = input.service_code === 'ED_RANDOM' ? null : await serviceRouteBasis(area.id, input.service_code, { region_name: input.pickup_region_name, ...input.pickup_point }, { region_name: input.destination_region, ...input.destination_point });
       const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region, false, route);
-      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge, lines: quote.lines, basis: route ? 'ROUTE' : 'REGION', ...(route ? { distance_km: route.info.distance_km } : {}) };
+      // The road line pickup -> destination for the customer's map, whatever the fare basis (Cak Ed, 14 Des 2026).
+      const line = input.service_code !== 'ED_RANDOM' && input.pickup_point && input.destination_point ? await tripRouteLine(db, input.service_code, input.pickup_point, input.destination_point) : null;
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge, lines: quote.lines, basis: route ? 'ROUTE' : 'REGION', ...(route ? { distance_km: route.info.distance_km } : {}), ...(line ? { route_line: line } : {}) };
     },
 
     /** Customer portal orders start at WAITING_ADMIN (AGENTS.md §5.2). Ed Car's scheduled_pickup_at is informational

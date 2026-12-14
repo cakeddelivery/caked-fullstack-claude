@@ -2227,16 +2227,17 @@ export const placesUsage = pgTable('places_usage', {
   keyHash: text('key_hash').notNull(), period: text('period').notNull(), sku: text('sku').notNull(), count: integer('count').notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.keyHash, t.period, t.sku], name: 'places_usage_pk' })]);
 
-/** One permanent registration link per staff role (Owner, 14 Des 2026). The token only changes when the Owner resets it. */
+/** One permanent registration link for all staff (Owner, 14 Des 2026; one link, the applicant picks the Jabatan). The token only changes when the Owner resets it. */
 export const staffInviteLinks = pgTable('staff_invite_links', {
   roleCode: text('role_code').primaryKey(), token: text('token').notNull().unique(), createdAt: time('created_at').notNull().defaultNow(), rotatedAt: time('rotated_at'),
-}, (t) => [check('staff_invite_links_role_valid', sql`${t.roleCode} in ('OPS_ADMIN', 'HRD', 'FINANCE_ADMIN')`)]);
+}, (t) => [check('staff_invite_links_role_valid', sql`${t.roleCode} = 'STAFF'`)]);
 
 /** A staff registrant waiting for the Owner. The chosen password is kept hashed and becomes the login only on approval. */
 export const staffApplications = pgTable('staff_applications', {
   id: uuid('id').primaryKey().defaultRandom(), roleCode: text('role_code').notNull(), status: text('status').notNull().default('PENDING'),
-  displayName: text('display_name').notNull(), whatsappNumber: text('whatsapp_number').notNull(), email: text('email').notNull(), passwordHash: text('password_hash').notNull(),
+  displayName: text('display_name').notNull(), nickname: text('nickname'), whatsappNumber: text('whatsapp_number').notNull(), email: text('email').notNull(), passwordHash: text('password_hash'),
   submittedAt: time('submitted_at').notNull().defaultNow(), reviewedBy: uuid('reviewed_by').references(() => users.id), reviewedAt: time('reviewed_at'), reviewNote: text('review_note'), userId: uuid('user_id').references(() => users.id),
+  addressText: text('address_text'), birthPlace: text('birth_place'), birthDate: text('birth_date'), nik: text('nik'), simAssetId: uuid('sim_asset_id').references(() => fileAssets.id), simExpiresOn: text('sim_expires_on'),
 }, (t) => [
   check('staff_applications_role_valid', sql`${t.roleCode} in ('OPS_ADMIN', 'HRD', 'FINANCE_ADMIN')`), check('staff_applications_status_valid', sql`${t.status} in ('PENDING', 'APPROVED', 'REJECTED')`),
   uniqueIndex('staff_applications_pending_phone').on(t.whatsappNumber).where(sql`${t.status} = 'PENDING'`), uniqueIndex('staff_applications_pending_email').on(sql`lower(${t.email})`).where(sql`${t.status} = 'PENDING'`),

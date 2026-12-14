@@ -18,8 +18,8 @@ import { serviceWindow } from './window.js';
  * tarif region yang ada (79% region selisih <= 10%). Tahap ini hanya layar uji di Cek Ongkir; order nyata tetap memakai tarif region.
  */
 export const ROUTE_FARE_KEY = 'ongkir_route';
-export type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string; osrm_car_url?: string | undefined; osrm_motor_url?: string | undefined };
-export const DEFAULT_ROUTE_FARE: RouteFareConfig = { per_km: 1950, minimum: 7000, osrm_url: 'https://router.project-osrm.org' };
+export type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string; osrm_car_url?: string | undefined; osrm_motor_url?: string | undefined; /** Ongkir rute di marketplace (Send/Bike/Car). Mati bawaan: Cak Ed 14 Des 2026, marketplace memakai ongkir region sampai Admin selesai memvalidasi rute. */ marketplace_route: boolean };
+export const DEFAULT_ROUTE_FARE: RouteFareConfig = { per_km: 1950, minimum: 7000, osrm_url: 'https://router.project-osrm.org', marketplace_route: false };
 export type LatLng = { latitude: number; longitude: number };
 export type RouteLeg = { distance_km: number; duration_minutes: number; /** [lng, lat] points of the road, thinned to at most ~1.200 points for the map. */ geometry: [number, number][] };
 
@@ -29,6 +29,7 @@ const configSchema = z.object({
   osrm_url: z.string().trim().url().max(200).refine((value) => /^https?:\/\//.test(value), 'Alamat harus http atau https.'),
   osrm_car_url: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().trim().url().max(200).refine((value) => /^https?:\/\//.test(value), 'Alamat harus http atau https.').optional()),
   osrm_motor_url: z.preprocess((v) => (v === '' || v === null ? undefined : v), z.string().trim().url().max(200).refine((value) => /^https?:\/\//.test(value), 'Alamat harus http atau https.').optional()),
+  marketplace_route: z.boolean().default(false),
 }).strict();
 const point = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
 const testSchema = z.object({

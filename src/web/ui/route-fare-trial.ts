@@ -12,7 +12,7 @@ type TrialResult = {
   region_fee: number | null; region_note: string | null; difference: number | null; difference_percent: number | null;
   geometry: [number, number][]; origin: PointRegion; destination: PointRegion;
 };
-type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string; osrm_car_url?: string; osrm_motor_url?: string };
+type RouteFareConfig = { per_km: number; minimum: number; osrm_url: string; osrm_car_url?: string; osrm_motor_url?: string; marketplace_route?: boolean };
 type Located = { match: 'NONE' | 'INSIDE' | 'OVERLAP'; regions: { region_name: string }[] };
 
 const regionText = (region: PointRegion): string => {
@@ -33,6 +33,7 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
   const osrm = field({ name: 'osrm_url', label: 'Alamat Server OSRM', maxlength: 200, value: 'https://router.project-osrm.org' });
   const osrmCar = field({ name: 'osrm_car_url', label: 'Server OSRM Mobil (Layanan Car)', maxlength: 200, placeholder: 'Kosong = pakai alamat di atas' });
   const osrmMotor = field({ name: 'osrm_motor_url', label: 'Server OSRM Motor (Layanan Lain)', maxlength: 200, placeholder: 'Kosong = pakai alamat di atas' });
+  const marketplaceRoute = field({ name: 'marketplace_route', label: 'Ongkir Rute Di Marketplace', options: [{ value: 'false', label: 'Mati (Ongkir Region)' }, { value: 'true', label: 'Nyala (Ongkir Jarak Jalan)' }], value: 'false' });
   const settingsNote = h('small', { class: 'ce-hint' }, 'Ongkir = jarak jalan x tarif per km, dibulatkan ke atas Rp1.000, lalu dikali pengali layanan.');
   const chips: Record<PointKey, HTMLElement> = { origin: h('span', null, '-'), via: h('span', null, '-'), to: h('span', null, '-') };
   const chipRow = h('div', { class: 'ce-route-chips' }, ...(['origin', 'via', 'to'] as PointKey[]).map((key) => h('div', { class: 'ce-route-chip ce-route-chip-' + key }, h('b', null, POINT_LABEL[key] + ': '), chips[key])));
@@ -56,7 +57,7 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
     trial.onChange((key, point) => { showRegion(key, point); });
     mount(mapHost, trial.root);
   });
-  void get<RouteFareConfig>('admin/settings/route-fare').then(({ data }) => { perKm.input.value = String(data.per_km); minimum.input.value = String(data.minimum); osrm.input.value = data.osrm_url; osrmCar.input.value = data.osrm_car_url ?? ''; osrmMotor.input.value = data.osrm_motor_url ?? ''; }, () => undefined);
+  void get<RouteFareConfig>('admin/settings/route-fare').then(({ data }) => { perKm.input.value = String(data.per_km); minimum.input.value = String(data.minimum); osrm.input.value = data.osrm_url; osrmCar.input.value = data.osrm_car_url ?? ''; osrmMotor.input.value = data.osrm_motor_url ?? ''; marketplaceRoute.input.value = String(data.marketplace_route === true); }, () => undefined);
 
   const run = async (): Promise<void> => {
     const origin = trial?.point('origin') ?? null;
@@ -103,7 +104,7 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
   };
   const save = async (): Promise<void> => {
     try {
-      await put('admin/settings/route-fare', { per_km: Number(perKm.value()), minimum: Number(minimum.value()), osrm_url: osrm.value().trim(), osrm_car_url: osrmCar.value().trim(), osrm_motor_url: osrmMotor.value().trim() });
+      await put('admin/settings/route-fare', { per_km: Number(perKm.value()), minimum: Number(minimum.value()), osrm_url: osrm.value().trim(), osrm_car_url: osrmCar.value().trim(), osrm_motor_url: osrmMotor.value().trim(), marketplace_route: marketplaceRoute.value() === 'true' });
       settingsNote.textContent = 'Pengaturan Tersimpan.';
     } catch (error) {
       settingsNote.textContent = error instanceof Error ? error.message : 'Pengaturan Belum Tersimpan.';
@@ -113,5 +114,5 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
   return card('Uji Ongkir Rute (Percobaan)', h('div', { class: 'ce-stack' },
     h('p', { class: 'ce-muted' }, 'Percobaan Staging: Ongkir Dari Titik Asal Ke Tujuan Mengikuti Jarak Jalan, Bukan Garis Lurus. Tidak Membuat Order.'),
     mapHost, chipRow, button('Hitung Rute', { icon: 'route', onClick: () => { void run(); } }), result,
-    h('details', { class: 'ce-stack' }, h('summary', null, 'Pengaturan Tarif Rute'), perKm.root, minimum.root, osrm.root, osrmCar.root, osrmMotor.root, button('Simpan Pengaturan', { variant: 'ghost', onClick: () => { void save(); } }), settingsNote)));
+    h('details', { class: 'ce-stack' }, h('summary', null, 'Pengaturan Tarif Rute'), perKm.root, minimum.root, osrm.root, osrmCar.root, osrmMotor.root, marketplaceRoute.root, button('Simpan Pengaturan', { variant: 'ghost', onClick: () => { void save(); } }), settingsNote)));
 }
