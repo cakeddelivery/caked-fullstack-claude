@@ -2830,3 +2830,16 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
   .ce-shell-admin .ce-kpi { padding: 12px 14px; }
   .ce-shell-admin .ce-kpi-grid > .ce-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; text-align: center; }
 }
+
+/* ---- Admin desktop (Cak Ed, 14 Des 2026): drawer tidak menutupi halaman, halaman bergeser memberi ruang ------------- */
+.ce-dialog-push { z-index: 40; box-shadow: -8px 0 24px rgba(20, 10, 40, .10); }
+.ce-dialog-push.is-leaving { animation: ce-drawer-out 280ms cubic-bezier(.2, .8, .2, 1) forwards; }
+@keyframes ce-drawer-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(48px); } }
+@media (min-width: 1100px) {
+  .ce-shell-admin .ce-admin-content { transition: padding-right 280ms cubic-bezier(.2, .8, .2, 1); }
+  body.ce-drawer-pushed .ce-shell-admin .ce-admin-content { padding-right: calc(36px + 480px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ce-shell-admin .ce-admin-content { transition: none; }
+  .ce-dialog-push.is-leaving { animation-duration: 1ms; }
+}
