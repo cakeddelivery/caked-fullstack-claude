@@ -4,6 +4,7 @@ import { badge, button, card, dataTable, errorState, field, friendlyError, keyVa
 import { h, mount } from '../ui/dom.js';
 import { dateOnly, dateTime } from '../ui/format.js';
 import { renderAdminRelease } from './admin-release.js';
+import { renderAdminStaging } from './admin-staging.js';
 
 type Win = { requests: number; errors_5xx: number; errors_4xx: number; avg_ms: number | null; p95_ms: number | null };
 type Renewal = { expires_on: string; days_left: number; source: 'manual' | 'fonnte' } | null;
@@ -200,16 +201,16 @@ function renderSystemMonitoring(host: HTMLElement, _app: AppContext): void {
 }
 
 /** Two tabs on one page: the server health view and the release monitor (Pantau Rilis). Each tab gets its own host so the other tab's timers stop by themselves. */
-export function renderAdminMonitoring(host: HTMLElement, app: AppContext, initial: 'system' | 'release' = 'system'): void {
+export function renderAdminMonitoring(host: HTMLElement, app: AppContext, initial: 'system' | 'release' | 'staging' = 'system'): void {
   const panel = h('div');
   const tabs = h('div', { class: 'ce-tabs ce-rel-tabs', role: 'group', 'aria-label': 'Bagian monitoring' });
-  const show = (which: 'system' | 'release'): void => {
+  const show = (which: 'system' | 'release' | 'staging'): void => {
     for (const node of Array.from(tabs.children)) node.setAttribute('aria-pressed', String((node as HTMLElement).dataset.tab === which));
     const inner = h('div');
     mount(panel, inner);
-    if (which === 'release') renderAdminRelease(inner, app); else renderSystemMonitoring(inner, app);
+    if (which === 'release') renderAdminRelease(inner, app); else if (which === 'staging') renderAdminStaging(inner, app); else renderSystemMonitoring(inner, app);
   };
-  for (const [key, label] of [['system', 'Sistem'], ['release', 'Pantau Rilis']] as const) tabs.append(h('button', { type: 'button', class: 'ce-tab', 'data-tab': key, 'aria-pressed': 'false', onClick: () => show(key) }, label));
+  for (const [key, label] of [['system', 'Sistem'], ['release', 'Pantau Rilis'], ['staging', 'Uji Staging']] as const) tabs.append(h('button', { type: 'button', class: 'ce-tab', 'data-tab': key, 'aria-pressed': 'false', onClick: () => show(key) }, label));
   mount(host, h('div', { class: 'ce-stack' }, tabs, panel));
   show(initial);
 }

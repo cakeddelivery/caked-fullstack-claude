@@ -2951,3 +2951,37 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-account-item.is-danger { color: var(--status-danger, #c62828); }
 @keyframes ce-account-in { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ce-account-menu { animation: none; } }
+
+/* Uji Staging (Owner): the four staging apps in frames, the checklist beside them, the decision under them. */
+.ce-stg-split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-4); align-items: start; }
+.ce-stg-modes { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
+.ce-stg-grid { display: grid; gap: var(--space-3); }
+.ce-stg-grid.is-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ce-stg-grid.is-single { grid-template-columns: minmax(0, 1fr); }
+.ce-stg-box { background: var(--surface-card); border: 1px solid var(--border-default); border-radius: 18px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+.ce-stg-box.is-admin { grid-column: 1 / -1; }
+.ce-stg-head { display: flex; gap: var(--space-2); align-items: center; padding: 6px var(--space-3); border-bottom: 1px solid var(--border-default); flex-wrap: wrap; }
+.ce-stg-head small { color: var(--text-tertiary); flex: 1; }
+.ce-stg-frame { width: 100%; height: 560px; border: 0; background: var(--surface-section); display: block; }
+.ce-stg-box.is-admin .ce-stg-frame { height: 520px; }
+.ce-stg-grid.is-single .ce-stg-frame { height: 70vh; }
+.ce-stg-close { display: none; }
+.ce-stg-box.is-full { position: fixed; inset: 0; z-index: 1000; border-radius: 0; border: 0; }
+.ce-stg-box.is-full .ce-stg-frame, .ce-stg-box.is-full.is-admin .ce-stg-frame { height: 100%; }
+.ce-stg-box.is-full .ce-stg-close { display: inline-flex; }
+.ce-stg-locked { overflow: hidden; }
+.ce-stg-group { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-default); }
+.ce-stg-group > b { font-size: 13.5px; color: var(--brand-hero); }
+.ce-stg-item { display: flex; gap: var(--space-2); justify-content: space-between; align-items: flex-start; font-size: 13.5px; }
+.ce-stg-text small { display: block; color: var(--text-tertiary); margin-top: 2px; }
+.ce-stg-item.is-ok .ce-stg-text { color: var(--status-success); }
+.ce-stg-item.is-bad .ce-stg-text { color: var(--status-danger); }
+.ce-stg-marks { display: flex; gap: 6px; flex: none; }
+.ce-stg-mark { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--surface-card); cursor: pointer; font-size: 16px; }
+.ce-stg-mark.ok[aria-pressed='true'] { background: var(--status-success-soft); border-color: var(--status-success); color: var(--status-success); }
+.ce-stg-mark.bad[aria-pressed='true'] { background: var(--status-danger-soft); border-color: var(--status-danger); color: var(--status-danger); }
+.ce-stg-summary { margin: 0; font-weight: 700; }
+.ce-stg-summary.is-ok { color: var(--status-success); }
+.ce-stg-summary.is-bad { color: var(--status-danger); }
+@media (max-width: 1100px) { .ce-stg-split { grid-template-columns: minmax(0, 1fr); } .ce-stg-grid.is-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .ce-stg-grid.is-grid { grid-template-columns: minmax(0, 1fr); } .ce-stg-frame { height: 480px; } }

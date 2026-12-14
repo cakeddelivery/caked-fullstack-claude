@@ -78,8 +78,8 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'pantau-rilis', title: 'Pantau Rilis', summary: 'Memantau tes, pemasangan Staging, dan aplikasi asli, lalu memutuskan Deploy Production.', routes: ['/pantau-rilis'], checked: '2026-12-14', permission: 'owner.users.manage',
-    features: ['Kartu proses yang sedang berjalan dengan waktu berjalan dan sisa waktu', 'Menunggu Keputusan: Deploy Production dan Coba Ulang', 'Posisi Antre Dites, Staging, dan Produksi', 'Antrean perubahan, kejadian terbaru, dan arti istilah', 'Terbarui langsung tanpa memuat ulang'],
+    id: 'pantau-rilis', title: 'Pantau Rilis', summary: 'Memantau tes, pemasangan Staging, dan aplikasi asli, lalu memutuskan Deploy Production.', routes: ['/pantau-rilis', '/uji-staging'], checked: '2026-12-14', permission: 'owner.users.manage',
+    features: ['Kartu proses yang sedang berjalan dengan waktu berjalan dan sisa waktu', 'Menunggu Keputusan: Deploy Production dan Coba Ulang', 'Posisi Antre Dites, Staging, dan Produksi', 'Antrean perubahan, kejadian terbaru, dan arti istilah', 'Uji Staging: empat aplikasi staging dalam satu layar, layar penuh, daftar cek, dan keputusan', 'Terbarui langsung tanpa memuat ulang'],
     blocks: [
       { kind: 'p', text: 'Pantau Rilis menjawab satu pertanyaan: perubahan aplikasi sedang sampai di mana. Halaman terbarui sendiri, jadi cukup dibiarkan terbuka.' },
       { kind: 'list', title: 'Isi halaman', items: [
@@ -87,6 +87,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Menunggu Keputusan: tombol Deploy Production muncul hanya bila Staging sudah memakai versi terbaru dan aplikasi asli masih tertinggal. Tombol Coba Ulang muncul bila pemasangan Staging gagal.',
         'Posisi Aplikasi: Antre Dites, Staging (uji coba), dan Produksi (aplikasi asli) beserta versinya.',
         'Lihat rincian: antrean perubahan, kejadian terbaru, dan arti istilah.',
+        'Uji Staging: aplikasi Pelanggan, Merchant, Driver, dan Admin staging tampil berdampingan dan sudah login sebagai akun uji. Tiap kotak bisa dibuat layar penuh. Daftar Cek di kanan diambil dari deskripsi tiap perubahan; tandai ✓ atau ✗, lalu putuskan di bagian bawah.',
       ] },
       { kind: 'note', tone: 'info', title: 'Deploy Production meminta verifikasi', text: 'Menekan Deploy Production atau Coba Ulang meminta verifikasi tambahan dan konfirmasi, lalu tercatat di Log Audit. Semua perubahan yang sudah ada di Staging ikut terpasang bersamaan.' },
     ],

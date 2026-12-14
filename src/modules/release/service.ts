@@ -1,12 +1,16 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { createHash } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { appSettings } from '../../db/schema.js';
+import { signTicket, STAGING_ROLES, type StagingRole } from '../auth/staging-login.js';
 import type { Database } from '../../db/client.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { emit, keys } from '../realtime/hub.js';
-import { buildReleaseSnapshot, type GhJob, type GhPull, type GhRun, type GhRunner, type RawRelease, type ReleaseSnapshot } from './snapshot.js';
+import { buildReleaseSnapshot, parseChecklist, type CheckItem, type GhJob, type GhPull, type GhRun, type GhRunner, type RawRelease, type ReleaseSnapshot } from './snapshot.js';
 
 type Env = Record<string, string | undefined>;
 export type ReleaseOptions = { db: Database; env?: Env; fetcher?: typeof fetch };
@@ -18,6 +22,15 @@ const WATCH_MS = 10_000;
 /** The page counts as "being watched" for this long after its last request; the background check stops after that. */
 const WATCH_IDLE_MS = 90_000;
 const SHA = /^[0-9a-f]{40}$/;
+const CHECKS_KEY = 'release.checks';
+export type CheckStatus = 'ok' | 'bad';
+export const STAGING_APPS: Record<StagingRole, { label: string; origin: string; account: string }> = {
+  customer: { label: 'Pelanggan', origin: 'https://staging-app.caked.id', account: 'akun uji pelanggan' },
+  merchant: { label: 'Merchant', origin: 'https://staging-merchant.caked.id', account: 'stg-merchant' },
+  driver: { label: 'Driver', origin: 'https://staging-driver.caked.id', account: 'rhafa' },
+  admin: { label: 'Admin / Owner', origin: 'https://staging-admin.caked.id', account: 'stg-owner' },
+};
+export type ChecklistGroup = { number: number; title: string; items: (CheckItem & { key: string; status: CheckStatus | null })[] };
 
 export function createRelease(options: ReleaseOptions) {
   const { db } = options;
@@ -99,6 +112,20 @@ export function createRelease(options: ReleaseOptions) {
     timer.unref();
   }
 
+  const pulls = new Map<number, { at: number; value: { title: string; body: string } | null }>();
+  async function pullInfo(number: number): Promise<{ title: string; body: string } | null> {
+    const known = pulls.get(number);
+    if (known && Date.now() - known.at < 5 * 60_000) return known.value;
+    let value: { title: string; body: string } | null = null;
+    try { const pull = await github<{ title: string; body: string | null }>('GET', '/pulls/' + number); value = pull ? { title: pull.title, body: pull.body ?? '' } : null; } catch { value = known?.value ?? null; }
+    pulls.set(number, { at: Date.now(), value });
+    return value;
+  }
+  async function savedChecks(): Promise<Record<string, CheckStatus>> {
+    const [row] = await db.select().from(appSettings).where(eq(appSettings.key, CHECKS_KEY));
+    const value = (row?.value ?? {}) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(value).filter(([, status]) => status === 'ok' || status === 'bad')) as Record<string, CheckStatus>;
+  }
   async function requireOwner(principal: Principal, elevated = false) { return authorize(db, principal.userId, principal.sessionId, 'owner.users.manage', elevated); }
 
   return {
@@ -135,6 +162,40 @@ export function createRelease(options: ReleaseOptions) {
       setTimeout(() => emit('release', [keys.staff]), 3_000).unref();
       return { sha: check.sha };
     },
+    /** One one-time sign-in ticket per staging app, so the frames open already signed in as the test accounts. */
+    async embedTickets(principal: Principal): Promise<{ enabled: boolean; apps: { role: StagingRole; label: string; account: string; url: string }[] }> {
+      await requireOwner(principal);
+      const secret = env.STAGING_LOGIN_SECRET?.trim();
+      if (!secret) return { enabled: false, apps: [] };
+      return { enabled: true, apps: STAGING_ROLES.map((role) => ({ role, label: STAGING_APPS[role].label, account: STAGING_APPS[role].account, url: STAGING_APPS[role].origin + '/api/v1/auth/staging-login?t=' + encodeURIComponent(signTicket(secret, role)) })) };
+    },
+    /** The checks to try on staging: the "Daftar cek staging" of every change that is on staging but not yet in production. */
+    async checklist(principal: Principal): Promise<{ groups: ChecklistGroup[]; missing: { number: number; title: string }[]; total: number; done: number; failed: number }> {
+      await requireOwner(principal);
+      if (!token) return { groups: [], missing: [], total: 0, done: 0, failed: 0 };
+      const snapshot = await refresh();
+      const saved = await savedChecks();
+      const groups: ChecklistGroup[] = [];
+      const missing: { number: number; title: string }[] = [];
+      for (const number of snapshot.pending.numbers) {
+        const pull = await pullInfo(number);
+        if (!pull) continue;
+        const items = parseChecklist(pull.body).map((item, index) => ({ ...item, key: number + ':' + index, status: saved[number + ':' + index] ?? null }));
+        if (items.length) groups.push({ number, title: pull.title, items }); else missing.push({ number, title: pull.title });
+      }
+      const all = groups.flatMap((group) => group.items);
+      return { groups, missing, total: all.length, done: all.filter((item) => item.status === 'ok').length, failed: all.filter((item) => item.status === 'bad').length };
+    },
+    async setCheck(principal: Principal, input: { key: string; status: CheckStatus | null }, requestId: string): Promise<{ key: string; status: CheckStatus | null }> {
+      const actor = await requireOwner(principal);
+      const before = await savedChecks();
+      const after = { ...before };
+      if (input.status) after[input.key] = input.status; else delete after[input.key];
+      await db.insert(appSettings).values({ key: CHECKS_KEY, value: after, updatedBy: actor.user.id }).onConflictDoUpdate({ target: appSettings.key, set: { value: after, updatedBy: actor.user.id, updatedAt: new Date() } });
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'release.check_updated', entityType: 'release', entityId: null, metadata: { key: input.key, status: input.status } });
+      emit('release', [keys.staff]);
+      return input;
+    },
     stop(): void { if (timer) clearInterval(timer); timer = null; },
   };
 }
@@ -145,5 +206,8 @@ export function registerReleaseRoutes(app: FastifyInstance, release: Release, au
   app.get('/api/v1/admin/release', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request) => envelope(request, await release.view(await authenticate(request))));
   app.post('/api/v1/admin/release/deploy-production', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request) => envelope(request, await release.deployProduction(await authenticate(request), request.id)));
   app.post('/api/v1/admin/release/retry-staging', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request) => envelope(request, await release.retryStaging(await authenticate(request), request.id)));
+  app.post('/api/v1/admin/release/embed-tickets', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => envelope(request, await release.embedTickets(await authenticate(request))));
+  app.get('/api/v1/admin/release/checklist', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request) => envelope(request, await release.checklist(await authenticate(request))));
+  app.put('/api/v1/admin/release/checklist', async (request) => envelope(request, await release.setCheck(await authenticate(request), z.object({ key: z.string().regex(/^\d{1,6}:\d{1,2}$/), status: z.enum(['ok', 'bad']).nullable() }).strict().parse(request.body), request.id)));
   app.addHook('onClose', async () => { release.stop(); });
 }
