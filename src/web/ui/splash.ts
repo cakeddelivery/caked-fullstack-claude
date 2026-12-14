@@ -2,7 +2,7 @@ import { h } from './dom.js';
 
 const SEEN_KEY = 'ce-splash-seen';
 const SHOW_MS = 4300;
-const FADE_MS = 500;
+const FADE_MS = 900;
 
 /** The launch splash plays once per browser session, never for people who asked for reduced motion. */
 export function splashWanted(): boolean {
@@ -16,9 +16,10 @@ export function splashWanted(): boolean {
 /**
  * Full-screen launch splash (Owner, 14 Des 2026): the Cak Ed driver rides from the end of the Lamongan road towards the
  * camera under the #adaCakED tagline. Everything is class-driven (CSP forbids inline styles); a tap skips it.
- * Resolves when it has faded out, so the caller draws the login screen only afterwards.
+ * `onLeaving` fires when the fade-out starts, so the login screen can already be drawn underneath and be revealed smoothly.
+ * Resolves when it has faded out.
  */
-export function playSplash(): Promise<void> {
+export function playSplash(onLeaving?: () => void): Promise<void> {
   try { window.sessionStorage.setItem(SEEN_KEY, '1'); } catch { /* storage may be blocked; the splash then simply plays again next time */ }
   return new Promise((resolve) => {
     const overlay = h('div', { class: 'ce-splash', role: 'img', 'aria-label': 'Cak Ed Indonesia, Ada Cak Ed' },
@@ -37,6 +38,7 @@ export function playSplash(): Promise<void> {
       if (done) return;
       done = true;
       overlay.classList.add('is-leaving');
+      onLeaving?.();
       window.setTimeout(() => { overlay.remove(); resolve(); }, FADE_MS);
     };
     overlay.addEventListener('click', finish);
