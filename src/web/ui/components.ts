@@ -155,7 +155,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
   document.body.appendChild(root);
   // Desktop Admin: a drawer does not cover the page. It opens non-modal and the page makes room (padding on the content,
   // see `ce-drawer-pushed` in ui.css). A non-modal dialog has no backdrop and no Esc, so Esc is wired here.
-  pushed = options.variant === 'drawer' && !root.querySelector('.ce-om-form') && !!document.querySelector('.ce-shell-admin .ce-admin-content') && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1100px)').matches;
+  pushed = options.variant === 'drawer' && !root.querySelector('.ce-om-form') && !!document.querySelector('.ce-shell-admin .ce-admin-content') && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1440px)').matches;
   if (pushed) {
     root.classList.add('ce-dialog-push');
     document.body.classList.add('ce-drawer-pushed');

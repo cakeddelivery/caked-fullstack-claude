@@ -15,6 +15,10 @@ type HubOptions = {
   title: string; subtitle: string; sections: HubSection[]; initial?: string; toolbar?: Child;
   /** Summary cards above the sections; re-run on every refresh. */
   kpis?: () => Promise<HTMLElement | null>;
+  /** Sections that already show their own summary cards: the hub strip is hidden there so the same numbers never appear twice (Cak Ed, 14 Des 2026). */
+  kpiHiddenOn?: readonly string[];
+  /** Sections with their own period control: the hub's toolbar (period pills) is hidden there so the page never shows two time filters. */
+  toolbarHiddenOn?: readonly string[];
   /** Phone only: the section list lives in the Menu page, so no dropdown here; show a way back to it instead. */
   phoneMenu?: { path: string; label: string };
   /** Desktop and tablet: the sections are submenus of the sidebar group, so the pills are not drawn on the page. */
@@ -36,6 +40,8 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
   const panel = h('section', { class: 'ce-hub-panel' });
   const kpiHost = h('div', null);
+  const toolbarHost = h('div', { class: 'ce-hub-toolbar' }, options.toolbar ?? null);
+  const paintToolbar = (): void => { toolbarHost.hidden = !!options.toolbarHiddenOn?.includes(active); };
   let token = 0;
   let open = false;
 
@@ -74,20 +80,29 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     // replaceState raises no hashchange, so the sidebar is told which section is now open.
     window.dispatchEvent(new Event('ce-hub-tab'));
     paintNav();
+    paintToolbar();
+    showKpis();
     void paintPanel();
   }
+  // The strip is fetched on load and on refresh only; switching sections just hides or shows the last one fetched.
+  let kpiNode: HTMLElement | null = null;
+  let kpiToken = 0;
+  const kpiHidden = (): boolean => !!options.kpiHiddenOn?.includes(active);
+  function showKpis(): void { if (kpiHidden() || !kpiNode) mount(kpiHost); else if (kpiHost.firstChild !== kpiNode) mount(kpiHost, kpiNode); }
   async function paintKpis(): Promise<void> {
     if (!options.kpis) return;
-    try { const node = await options.kpis(); mount(kpiHost, node); paintNav(); } catch { mount(kpiHost); }
+    const mine = ++kpiToken;
+    try { const node = await options.kpis(); if (mine !== kpiToken) return; kpiNode = node; showKpis(); paintNav(); } catch { if (mine === kpiToken) { kpiNode = null; mount(kpiHost); } }
   }
   function refresh(): void { paintNav(); void paintKpis(); void paintPanel(); }
 
   mount(host, root);
   mount(root,
     options.phoneMenu ? h('a', { class: 'ce-hub-back', href: '#' + options.phoneMenu.path }, icon('chevron', { size: 16 }), options.phoneMenu.label) : null,
-    h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, options.title), h('p', { class: 'ce-muted' }, options.subtitle)), options.toolbar ?? null),
+    h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, options.title), h('p', { class: 'ce-muted' }, options.subtitle)), options.toolbar ? toolbarHost : null),
     kpiHost, h('div', { class: 'ce-hub-body' }, nav, panel));
   paintNav();
+  paintToolbar();
   void paintKpis();
   void paintPanel();
   return { select, refresh };

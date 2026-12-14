@@ -658,5 +658,5 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
       kpiCard('skin', 'gauge', 'Laba Bersih', rupiah(profit.net), 'Pendapatan Dikurangi Biaya', () => hub?.select('laba-rugi')),
     ]);
   };
-  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections, toolbar: pills, kpis, phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections, toolbar: pills, kpis, toolbarHiddenOn: ['ringkasan', 'bulanan', 'tahunan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor'], kpiHiddenOn: ['omset', 'ringkasan', 'reward', 'bulanan', 'tahunan', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
 }
