@@ -5,7 +5,7 @@ import type { MapConfig } from './live-map.js';
 import { locationPicker, type LatLng, type LocationPickerField } from './location-picker.js';
 
 type Located = { match: 'NONE' | 'INSIDE' | 'OVERLAP'; regions: { region_name: string }[] };
-export type RegionLocator = { root: HTMLElement; point: () => LatLng | null; showManual: () => void; /** Forgets the pin (e.g. the customer switches to another address). */ clear: () => void; /** Puts the pin on a place (searched, saved or typed); with lookup the region is read from it again. */ setPoint: (at: LatLng, lookup?: boolean) => void };
+export type RegionLocator = { root: HTMLElement; point: () => LatLng | null; showManual: () => void; /** Forgets the pin (e.g. the customer switches to another address). */ clear: () => void; /** Puts the pin on a place (searched, saved or typed); with lookup the region is read from it again. */ setPoint: (at: LatLng, lookup?: boolean) => void; /** Draws the trip's road route on this locator's map (kept until the map exists). */ setRoute: (line: [number, number][] | null, origin: LatLng | null) => void };
 
 const made = new WeakMap<Field, RegionLocator>();
 
@@ -25,6 +25,7 @@ export function regionLocator(region: Field, options: { mineHint?: string; addre
   const mapHost = h('div', { class: 'ce-stack' });
   let picker: LocationPickerField | null = null;
   let quietUntil = 0;
+  let tripRoute: { line: [number, number][] | null; origin: LatLng | null } = { line: null, origin: null };
 
   const choose = (name: string): void => {
     region.input.value = name; region.setError(null);
@@ -67,6 +68,7 @@ export function regionLocator(region: Field, options: { mineHint?: string; addre
       picker = locationPicker({ label: 'Geser Peta Sampai Pin Tepat Di Lokasi', hint: 'Wilayah Terisi Otomatis Dari Titik Pin.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null,
         onChange: (next) => { point = next; announce(); if (Date.now() < quietUntil) return; window.clearTimeout(timer); if (next) timer = window.setTimeout(() => { void lookup(next); }, 500); } });
       mount(mapHost, picker.root);
+      picker.setRoute(tripRoute.line, tripRoute.origin);
       if (initial) picker.setPoint(initial);
     }, () => { say('Peta Tidak Bisa Dimuat. Pilih Wilayah Sendiri Di Bawah.'); showManual(); });
   }
@@ -97,7 +99,7 @@ export function regionLocator(region: Field, options: { mineHint?: string; addre
     options.mineHint ? h('small', { class: 'ce-hint' }, options.mineHint) : null,
     mapHost, status, region.root);
   sync();
-  const locator = { root, point: () => point, showManual, setPoint, clear: () => { point = null; announce(); } };
+  const locator = { root, point: () => point, showManual, setPoint, clear: () => { point = null; announce(); }, setRoute: (line: [number, number][] | null, origin: LatLng | null) => { tripRoute = { line, origin }; picker?.setRoute(line, origin); } };
   made.set(region, locator);
   return locator;
 }
