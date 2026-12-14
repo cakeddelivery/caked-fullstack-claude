@@ -39,12 +39,19 @@ export function createRelease(options: ReleaseOptions) {
   }
 
   async function load(): Promise<RawRelease> {
-    const [runsBody, pullsBody, mainBody] = await Promise.all([
+    // The newest runs of every workflow show what is happening now; the deploy workflows and PR CI are read on their own
+    // because 40 runs can be only a few hours of CI, and the last production deploy may be days old.
+    const [runsBody, stagingBody, prodBody, prCiBody, pullsBody, mainBody] = await Promise.all([
       github<{ workflow_runs: GhRun[] }>('GET', '/actions/runs?per_page=40'),
+      github<{ workflow_runs: GhRun[] }>('GET', '/actions/workflows/staging.yml/runs?per_page=30'),
+      github<{ workflow_runs: GhRun[] }>('GET', '/actions/workflows/production.yml/runs?per_page=10'),
+      github<{ workflow_runs: GhRun[] }>('GET', '/actions/workflows/ci.yml/runs?event=pull_request&per_page=50'),
       github<GhPull[]>('GET', '/pulls?state=open&per_page=30'),
       github<{ sha: string; commit: { message: string } }>('GET', '/commits/main'),
     ]);
-    const runs = runsBody?.workflow_runs ?? [];
+    const byId = new Map<number, GhRun>();
+    for (const run of [...(runsBody?.workflow_runs ?? []), ...(stagingBody?.workflow_runs ?? []), ...(prodBody?.workflow_runs ?? []), ...(prCiBody?.workflow_runs ?? [])]) byId.set(run.id, run);
+    const runs = [...byId.values()];
     const main = mainBody ? { sha: mainBody.sha, title: mainBody.commit.message.split('\n')[0]!.replace(/\s*\(#\d+\)\s*$/, '') } : null;
     const live = runs.filter((run) => run.status === 'in_progress').slice(0, 2);
     const lastFailedStaging = runs.find((run) => run.path.endsWith('/staging.yml') && run.status === 'completed' && run.conclusion === 'failure');

@@ -52,9 +52,15 @@ describe('Pantau Rilis: snapshot', () => {
   });
   it('offers a retry when the latest staging deploy failed and names the failing step', () => {
     const failed = run('staging.yml', { conclusion: 'failure', display_title: 'Deploy staging ' + sha('b'), created_at: '2026-12-14T12:49:00Z' });
-    const snapshot = buildReleaseSnapshot(empty({ runs: [failed], jobsByRun: { [failed.id]: [{ name: 'deploy', status: 'completed', conclusion: 'failure', steps: [{ name: 'Verify staging health', status: 'completed', conclusion: 'failure', number: 5 }] }] }, main: { sha: sha('b'), title: 't' } }), NOW);
+    const mainCi = run('ci.yml', { head_sha: sha('b'), created_at: '2026-12-14T12:30:00Z' });
+    const jobs = { [failed.id]: [{ name: 'deploy', status: 'completed', conclusion: 'failure', steps: [{ name: 'Verify staging health', status: 'completed', conclusion: 'failure', number: 5 }] }] };
+    const snapshot = buildReleaseSnapshot(empty({ runs: [failed, mainCi], jobsByRun: jobs, main: { sha: sha('b'), title: 't' } }), NOW);
     expect(snapshot.staging).toMatchObject({ state: 'failed', failed_step: 'Verify staging health' });
     expect(snapshot.actions.retry_staging).toMatchObject({ available: true, sha: sha('b') });
+    // Not while the newest main commit is still being tested (its image does not exist yet), and not when staging did not fail.
+    const newer = run('ci.yml', { head_sha: sha('c'), status: 'in_progress', conclusion: null, created_at: '2026-12-14T13:00:00Z' });
+    expect(buildReleaseSnapshot(empty({ runs: [failed, mainCi, newer], jobsByRun: jobs, main: { sha: sha('c'), title: 't' } }), NOW).actions.retry_staging).toMatchObject({ available: false, reason: 'Masih ada proses yang berjalan untuk versi terbaru.' });
+    expect(buildReleaseSnapshot(empty({ runs: [run('staging.yml', { display_title: 'Deploy staging ' + sha('a') }), mainCi], main: { sha: sha('b'), title: 't' } }), NOW).actions.retry_staging.available).toBe(false);
   });
   it('sorts the queue: testing, ready, broken, waiting', () => {
     const pulls = [1, 2, 3, 4].map((number) => ({ number, title: 'PR ' + number, draft: number !== 2, head: { sha: sha(String(number)) } }));
@@ -75,7 +81,10 @@ describe.skipIf(!databaseUrl)('Pantau Rilis: Owner-only endpoint', () => {
     calls.push({ method: init?.method ?? 'GET', url, body: init?.body ? JSON.parse(String(init.body)) : null });
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
     if (init?.method === 'POST') return new Response(null, { status: 204 });
-    if (url.includes('/actions/runs?')) return json({ workflow_runs: [run('staging.yml', { display_title: 'Deploy staging ' + main }), run('production.yml', { display_title: 'Deploy production ' + sha('a') })] });
+    if (url.includes('/actions/runs?')) return json({ workflow_runs: [] });
+    if (url.includes('/workflows/staging.yml/runs')) return json({ workflow_runs: [run('staging.yml', { id: 9001, display_title: 'Deploy staging ' + main })] });
+    if (url.includes('/workflows/production.yml/runs')) return json({ workflow_runs: [run('production.yml', { id: 9002, display_title: 'Deploy production ' + sha('a') })] });
+    if (url.includes('/workflows/ci.yml/runs')) return json({ workflow_runs: [] });
     if (url.includes('/pulls?')) return json([]);
     if (url.endsWith('/commits/main')) return json({ sha: main, commit: { message: 'Perbaiki login (#388)' } });
     if (url.includes('/compare/')) return json({ commits: [{ commit: { message: 'Perbaiki login (#388)' } }] });

@@ -127,7 +127,10 @@ export function buildReleaseSnapshot(raw: RawRelease, now = Date.now()): Release
 
   const prodBusy = prods.some((run) => stateOf(run) === 'running' || stateOf(run) === 'queued');
   const deployReason = !mainSha ? 'Versi utama belum terbaca.' : prodBusy ? 'Pemasangan ke aplikasi asli sedang berjalan.' : !stagingIsMain ? 'Staging belum memakai versi terbaru.' : stagingState !== 'ok' ? 'Staging belum berhasil dipasang.' : mainSha === prodSha ? 'Aplikasi asli sudah memakai versi terbaru.' : null;
-  const retryReason = !mainSha ? 'Versi utama belum terbaca.' : stagingState === 'running' ? 'Pemasangan ke Staging sedang berjalan.' : stagingState === 'ok' && stagingIsMain ? 'Staging sudah memakai versi terbaru.' : null;
+  // A staging retry deploys the image CI built for the newest main commit, so that CI must have passed and nothing may still be running for it.
+  const mainCiOk = Boolean(mainSha && runs.some((run) => kindOf(run) === 'ci' && run.event === 'push' && run.head_sha === mainSha && stateOf(run) === 'ok'));
+  const busyForMain = active.some((run) => kindOf(run) === 'staging' || (kindOf(run) === 'ci' && run.head_sha === mainSha));
+  const retryReason = !mainSha ? 'Versi utama belum terbaca.' : stagingState !== 'failed' ? 'Pemasangan Staging terakhir tidak gagal.' : busyForMain ? 'Masih ada proses yang berjalan untuk versi terbaru.' : !mainCiOk ? 'Tes versi terbaru belum lulus.' : null;
 
   return {
     generated_at: new Date(now).toISOString(),
