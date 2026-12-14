@@ -57,7 +57,7 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
   });
   return {
     async link(principal: Principal) {
-      await authorize(db, principal.userId, principal.sessionId, 'owner.users.manage');
+      await authorize(db, principal.userId, principal.sessionId, 'staff.applications.review');
       const row = await ensureLink();
       return { token: row.token, path: '/daftar-staf/' + row.token, rotated_at: row.rotatedAt, roles: rolesList };
     },
@@ -100,13 +100,13 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
       });
     },
     async list(principal: Principal, status: 'PENDING' | 'APPROVED' | 'REJECTED') {
-      await authorize(db, principal.userId, principal.sessionId, 'owner.users.manage');
+      await authorize(db, principal.userId, principal.sessionId, 'staff.applications.review');
       const rows = await db.select().from(staffApplications).where(eq(staffApplications.status, status)).orderBy(desc(staffApplications.submittedAt)).limit(100);
       return rows.map(shapeApplication);
     },
     async approve(principal: Principal, applicationId: string, input: { note?: string | undefined; role_code?: StaffRole | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'staff.applications.review', true);
         const [application] = await tx.select().from(staffApplications).where(eq(staffApplications.id, applicationId)).for('update');
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
         if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
@@ -130,7 +130,7 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
     /** Owner may change the Jabatan of an applicant (still PENDING) or of an account already accepted: the old staff role is revoked and the new one granted on the same login. */
     async changeRole(principal: Principal, applicationId: string, newRole: StaffRole, requestId: string) {
       return db.transaction(async (tx) => {
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'staff.applications.review', true);
         const [application] = await tx.select().from(staffApplications).where(eq(staffApplications.id, applicationId)).for('update');
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
         if (application.status === 'REJECTED') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran yang ditolak tidak bisa diubah jabatannya.');
@@ -158,7 +158,7 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
 
     async reject(principal: Principal, applicationId: string, note: string, requestId: string) {
       return db.transaction(async (tx) => {
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'staff.applications.review', true);
         const [application] = await tx.select({ id: staffApplications.id, status: staffApplications.status }).from(staffApplications).where(eq(staffApplications.id, applicationId)).for('update');
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
         if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });

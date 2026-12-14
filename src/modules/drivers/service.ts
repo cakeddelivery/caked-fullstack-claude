@@ -300,7 +300,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
       const has = (key: string) => context.permissionKeys.includes(key as never);
       let allowed = false;
       if (asset.ownerType === 'DRIVER_APPLICATION') allowed = has('drivers.applications.review');
-      else if (asset.ownerType === 'STAFF_APPLICATION') allowed = has('owner.users.manage');
+      else if (asset.ownerType === 'STAFF_APPLICATION') allowed = has('staff.applications.review');
       else if (asset.ownerType === 'DRIVER' && asset.ownerId) {
         const [owner] = await db.select({ userId: drivers.userId }).from(drivers).where(eq(drivers.id, asset.ownerId));
         allowed = has('drivers.read.all') || has('drivers.applications.review') || owner?.userId === userId;

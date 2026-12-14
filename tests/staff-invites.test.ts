@@ -78,6 +78,22 @@ describe.skipIf(!databaseUrl)('One permanent staff registration link (PostgreSQL
     expect((await app.inject({ method: 'PATCH', url: `/api/v1/owner/staff-applications/${row.id}/role`, headers: authHeader(owner.token), payload: { role_code: 'FINANCE_ADMIN' } })).statusCode).toBe(409);
   });
 
+  it('lets HRD (not Admin OPS) read the link, verify and approve applicants', async () => {
+    const owner = await createActor(resources.db, 'OWNER', 'Owner Untuk HRD', { type: 'GLOBAL' });
+    const { token } = (await link(owner.token)).json().data as { token: string };
+    const input = person({ role_code: 'OPS_ADMIN' });
+    expect((await apply(token, input)).statusCode).toBe(201);
+    const hrd = await createActor(resources.db, 'HRD', 'HRD Verifikator', { type: 'GLOBAL' }, { elevated: true });
+    const ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Bukan Verifikator', { type: 'GLOBAL' }, { elevated: true });
+    expect((await link(hrd.token)).statusCode).toBe(200);
+    expect((await link(ops.token)).statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: '/api/v1/owner/staff-invite/reset', headers: authHeader(hrd.token), payload: {} })).statusCode).toBe(403);
+    const row = (await pending(hrd.token)).find((item) => item.email === input.email)!;
+    expect(row).toBeDefined();
+    expect((await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/approve`, headers: authHeader(ops.token), payload: {} })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/approve`, headers: authHeader(hrd.token), payload: {} })).statusCode).toBe(200);
+  });
+
   it('rejects an applicant, and a reset link kills the old token but keeps the new one stable', async () => {
     const owner = await createActor(resources.db, 'OWNER', 'Owner Tolak', { type: 'GLOBAL' }, { elevated: true });
     const { token } = (await link(owner.token)).json().data as { token: string };

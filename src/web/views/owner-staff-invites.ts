@@ -14,7 +14,8 @@ type Application = {
 type Tab = 'PENDING' | 'APPROVED';
 
 /** Owner panel: the one permanent staff registration link, the applicants waiting for verification, and accepted staff whose Jabatan the Owner can still change. */
-export function renderOwnerStaffInvites(host: HTMLElement, _app: AppContext): void {
+export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): void {
+  const isOwner = app.identity.permissions.includes('owner.users.manage');
   let roles: RoleOption[] = [{ code: 'OPS_ADMIN', name: 'Admin OPS' }, { code: 'HRD', name: 'HRD' }, { code: 'FINANCE_ADMIN', name: 'Admin Keuangan' }];
   let tab: Tab = 'PENDING';
   const linkHost = h('div', { class: 'ce-stack' }, skeleton(2));
@@ -30,7 +31,7 @@ export function renderOwnerStaffInvites(host: HTMLElement, _app: AppContext): vo
       (box.input as HTMLInputElement).readOnly = true;
       mount(linkHost, card('Satu Link Untuk Semua Staf', [box.root, h('div', { class: 'ce-row' },
         button('Salin Link', { variant: 'primary', icon: 'file', onClick: () => { void navigator.clipboard.writeText(url).then(() => toast('Link Pendaftaran Disalin.', 'success'), () => { (box.input as HTMLInputElement).select(); toast('Salin Manual Dari Kotak Link.', 'info'); }); } }),
-        button('Ganti Link', { variant: 'ghost', icon: 'refresh', onClick: (_event, target) => { void resetLink(target); } }))]));
+        isOwner ? button('Ganti Link', { variant: 'ghost', icon: 'refresh', onClick: (_event, target) => { void resetLink(target); } }) : null)]));
     } catch (error) { mount(linkHost, errorState(error instanceof Error ? error.message : 'Link Belum Dapat Dimuat.', () => { void loadLink(); })); }
   }
 
@@ -87,7 +88,7 @@ export function renderOwnerStaffInvites(host: HTMLElement, _app: AppContext): vo
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-hint' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Jabatan Sendiri Dan Mengisi Data Lengkap; Anda Memverifikasi, Boleh Mengubah Jabatan, Lalu Menyetujui.'),
+    h('p', { class: 'ce-hint' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Jabatan Sendiri Dan Mengisi Data Lengkap; Owner Atau HRD Memverifikasi, Boleh Mengubah Jabatan, Lalu Menyetujui.'),
     linkHost, card('Pelamar Dan Staf', [tabsHost, listHost])));
   void loadLink(); void loadList();
 }
