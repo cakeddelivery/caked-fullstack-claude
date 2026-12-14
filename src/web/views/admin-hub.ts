@@ -15,6 +15,8 @@ type HubOptions = {
   title: string; subtitle: string; sections: HubSection[]; initial?: string; toolbar?: Child;
   /** Summary cards above the sections; re-run on every refresh. */
   kpis?: () => Promise<HTMLElement | null>;
+  /** Sections that already show their own summary cards: the hub strip is hidden there so the same numbers never appear twice (Cak Ed, 14 Des 2026). */
+  kpiHiddenOn?: readonly string[];
   /** Phone only: the section list lives in the Menu page, so no dropdown here; show a way back to it instead. */
   phoneMenu?: { path: string; label: string };
   /** Desktop and tablet: the sections are submenus of the sidebar group, so the pills are not drawn on the page. */
@@ -74,10 +76,12 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     // replaceState raises no hashchange, so the sidebar is told which section is now open.
     window.dispatchEvent(new Event('ce-hub-tab'));
     paintNav();
+    void paintKpis();
     void paintPanel();
   }
   async function paintKpis(): Promise<void> {
     if (!options.kpis) return;
+    if (options.kpiHiddenOn?.includes(active)) { mount(kpiHost); return; }
     try { const node = await options.kpis(); mount(kpiHost, node); paintNav(); } catch { mount(kpiHost); }
   }
   function refresh(): void { paintNav(); void paintKpis(); void paintPanel(); }
