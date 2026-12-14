@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { and, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { roles, userRoles, users } from '../src/db/schema.js';
+import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
-describe.skipIf(!databaseUrl)('Permanent staff registration links (PostgreSQL integration)', () => {
+describe.skipIf(!databaseUrl)('One permanent staff registration link (PostgreSQL integration)', () => {
   const resources = createDatabase(databaseUrl!);
   let app: Awaited<ReturnType<typeof buildApp>>;
   beforeAll(async () => {
@@ -17,65 +19,80 @@ describe.skipIf(!databaseUrl)('Permanent staff registration links (PostgreSQL in
 
   let counter = 0;
   const ip = () => `10.71.${Math.floor(++counter / 250)}.${counter % 250}`;
-  const links = (token: string) => app.inject({ method: 'GET', url: '/api/v1/owner/staff-invites', headers: authHeader(token) });
+  const link = (token: string) => app.inject({ method: 'GET', url: '/api/v1/owner/staff-invite', headers: authHeader(token) });
   const apply = (token: string, payload: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/v1/public/staff-invites/${token}/applications`, remoteAddress: ip(), headers: idem(), payload });
-  const person = (overrides: Record<string, unknown> = {}) => ({ display_name: 'Calon Staf', whatsapp_number: uniquePhone(), email: 'staf-' + randomUUID() + '@example.com', password: 'sandi-aman123', consent: true, ...overrides });
+  const person = (overrides: Record<string, unknown> = {}) => ({
+    role_code: 'HRD', display_name: 'Calon Staf', whatsapp_number: uniquePhone(), email: 'staf-' + randomUUID() + '@example.com', password: 'sandi-aman123', consent: true,
+    address_text: 'Jl. Sunan Giri No. 3, Tumenggungan, Lamongan', birth_place: 'Lamongan', birth_date: '1995-05-17', nik: '3524' + String(Math.floor(Math.random() * 1e12)).padStart(12, '0'),
+    sim_photo: tinyJpeg(), sim_expires_on: '2030-01-31', ...overrides,
+  });
+  const pending = async (owner: string) => (await app.inject({ method: 'GET', url: '/api/v1/owner/staff-applications', headers: authHeader(owner) })).json().data as { id: string; email: string; sim_file_id: string }[];
 
-  it('shows one stable link per role to the Owner only, and the link survives repeated reads', async () => {
+  it('shows one stable link to the Owner only', async () => {
     const owner = await createActor(resources.db, 'OWNER', 'Owner Link', { type: 'GLOBAL' });
-    const first = (await links(owner.token)).json().data as { role_code: string; token: string; path: string }[];
-    expect(first.map((row) => row.role_code)).toEqual(['OPS_ADMIN', 'HRD', 'FINANCE_ADMIN']);
-    expect(first.every((row) => row.path === '/daftar-staf/' + row.token)).toBe(true);
-    const second = (await links(owner.token)).json().data as { token: string }[];
-    expect(second.map((row) => row.token)).toEqual(first.map((row) => row.token));
+    const first = (await link(owner.token)).json().data as { token: string; path: string; roles: { code: string }[] };
+    expect(first.path).toBe('/daftar-staf/' + first.token);
+    expect(first.roles.map((row) => row.code)).toEqual(['OPS_ADMIN', 'HRD', 'FINANCE_ADMIN']);
+    expect(((await link(owner.token)).json().data as { token: string }).token).toBe(first.token);
     const other = await createActor(resources.db, 'OPS_ADMIN', 'Bukan Owner', { type: 'GLOBAL' });
-    expect((await links(other.token)).statusCode).toBe(403);
+    expect((await link(other.token)).statusCode).toBe(403);
   });
 
-  it('registers a pending applicant, then the Owner approves and the applicant can sign in with the chosen password', async () => {
+  it('applicant picks the Jabatan, Owner changes it, approves, and the applicant signs in with the chosen password', async () => {
     const owner = await createActor(resources.db, 'OWNER', 'Owner Setuju', { type: 'GLOBAL' }, { elevated: true });
-    const hrd = ((await links(owner.token)).json().data as { role_code: string; token: string }[]).find((row) => row.role_code === 'HRD')!;
-    const info = await app.inject({ method: 'GET', url: `/api/v1/public/staff-invites/${hrd.token}`, remoteAddress: ip() });
-    expect(info.json().data).toMatchObject({ role_code: 'HRD', role_name: 'HRD' });
+    const { token } = (await link(owner.token)).json().data as { token: string };
+    expect((await app.inject({ method: 'GET', url: `/api/v1/public/staff-invites/${token}`, remoteAddress: ip() })).json().data.roles).toHaveLength(3);
 
     const input = person();
-    const sent = await apply(hrd.token, input);
+    const sent = await apply(token, input);
     expect(sent.statusCode).toBe(201);
-    expect(sent.json().data.status).toBe('PENDING');
-    // The same number cannot apply twice while pending.
-    expect((await apply(hrd.token, { ...person(), whatsapp_number: input.whatsapp_number })).statusCode).toBe(409);
-    // A weak password is refused.
-    expect((await apply(hrd.token, person({ password: 'hurufsaja' }))).statusCode).toBe(400);
+    expect((await apply(token, { ...person(), whatsapp_number: input.whatsapp_number })).statusCode).toBe(409);
+    expect((await apply(token, person({ password: 'hurufsaja' }))).statusCode).toBe(400);
+    expect((await apply(token, person({ nik: '123' }))).statusCode).toBe(400);
+    expect((await apply(token, { ...person(), sim_photo: undefined })).statusCode).toBe(400);
 
-    const pending = (await app.inject({ method: 'GET', url: '/api/v1/owner/staff-applications', headers: authHeader(owner.token) })).json().data as { id: string; email: string }[];
-    const row = pending.find((item) => item.email === input.email)!;
-    expect(row).toBeDefined();
-    const login = await app.inject({ method: 'POST', url: '/api/v1/auth/password/login', payload: { email: input.email, password: input.password, device: { name: 'x', platform: 'test' } } });
-    expect(login.statusCode).not.toBe(200);
+    const row = (await pending(owner.token)).find((item) => item.email === input.email)!;
+    expect(row.sim_file_id).toBeTruthy();
+    const photo = await app.inject({ method: 'GET', url: `/api/v1/files/${row.sim_file_id}`, headers: authHeader(owner.token) });
+    expect(photo.statusCode).toBe(200);
+    const other = await createActor(resources.db, 'OPS_ADMIN', 'Bukan Owner Foto', { type: 'GLOBAL' });
+    expect((await app.inject({ method: 'GET', url: `/api/v1/files/${row.sim_file_id}`, headers: authHeader(other.token) })).statusCode).toBe(403);
 
-    const approved = await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/approve`, headers: authHeader(owner.token), payload: {} });
+    const login = { method: 'POST' as const, url: '/api/v1/auth/password/login', payload: { email: input.email, password: input.password, device: { name: 'x', platform: 'test' } } };
+    expect((await app.inject(login)).statusCode).not.toBe(200);
+    // Applied as HRD, the Owner approves the account as Admin OPS instead.
+    const approved = await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/approve`, headers: authHeader(owner.token), payload: { role_code: 'OPS_ADMIN' } });
     expect(approved.statusCode).toBe(200);
-    const signIn = await app.inject({ method: 'POST', url: '/api/v1/auth/password/login', payload: { email: input.email, password: input.password, device: { name: 'x', platform: 'test' } } });
-    expect(signIn.statusCode).toBe(200);
+    expect(approved.json().data.role).toBe('OPS_ADMIN');
+    expect((await app.inject(login)).statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/approve`, headers: authHeader(owner.token), payload: {} })).statusCode).toBe(422);
+
+    // Even after acceptance the Owner can change the Jabatan: the old staff role is revoked, the new one granted.
+    const change = await app.inject({ method: 'PATCH', url: `/api/v1/owner/staff-applications/${row.id}/role`, headers: authHeader(owner.token), payload: { role_code: 'FINANCE_ADMIN' } });
+    expect(change.statusCode).toBe(200);
+    const [user] = await resources.db.select().from(users).where(and(eq(users.email, input.email), isNull(users.deletedAt)));
+    expect(user!.userType).toBe('FINANCE_ADMIN');
+    const grants = await resources.db.select({ code: roles.code, status: userRoles.status }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(eq(userRoles.userId, user!.id));
+    expect(grants.filter((grant) => grant.status === 'ACTIVE').map((grant) => grant.code)).toEqual(['FINANCE_ADMIN']);
+    expect(grants.find((grant) => grant.code === 'OPS_ADMIN')?.status).toBe('REVOKED');
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/owner/staff-applications/${row.id}/role`, headers: authHeader(owner.token), payload: { role_code: 'FINANCE_ADMIN' } })).statusCode).toBe(409);
   });
 
   it('rejects an applicant, and a reset link kills the old token but keeps the new one stable', async () => {
     const owner = await createActor(resources.db, 'OWNER', 'Owner Tolak', { type: 'GLOBAL' }, { elevated: true });
-    const ops = ((await links(owner.token)).json().data as { role_code: string; token: string }[]).find((row) => row.role_code === 'OPS_ADMIN')!;
-    const input = person();
-    expect((await apply(ops.token, input)).statusCode).toBe(201);
-    const row = ((await app.inject({ method: 'GET', url: '/api/v1/owner/staff-applications', headers: authHeader(owner.token) })).json().data as { id: string; email: string }[]).find((item) => item.email === input.email)!;
+    const { token } = (await link(owner.token)).json().data as { token: string };
+    const input = person({ role_code: 'OPS_ADMIN' });
+    expect((await apply(token, input)).statusCode).toBe(201);
+    const row = (await pending(owner.token)).find((item) => item.email === input.email)!;
     expect((await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/reject`, headers: authHeader(owner.token), payload: {} })).statusCode).toBe(400);
     expect((await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/reject`, headers: authHeader(owner.token), payload: { note: 'Data tidak lengkap' } })).statusCode).toBe(200);
 
-    const reset = await app.inject({ method: 'POST', url: '/api/v1/owner/staff-invites/OPS_ADMIN/reset', headers: authHeader(owner.token), payload: {} });
+    const reset = await app.inject({ method: 'POST', url: '/api/v1/owner/staff-invite/reset', headers: authHeader(owner.token), payload: {} });
     expect(reset.statusCode).toBe(200);
     const fresh = reset.json().data.token as string;
-    expect(fresh).not.toBe(ops.token);
-    expect((await app.inject({ method: 'GET', url: `/api/v1/public/staff-invites/${ops.token}`, remoteAddress: ip() })).statusCode).toBe(404);
+    expect(fresh).not.toBe(token);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/public/staff-invites/${token}`, remoteAddress: ip() })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: `/api/v1/public/staff-invites/${fresh}`, remoteAddress: ip() })).statusCode).toBe(200);
-    const after = ((await links(owner.token)).json().data as { role_code: string; token: string }[]).find((item) => item.role_code === 'OPS_ADMIN')!;
-    expect(after.token).toBe(fresh);
+    expect(((await link(owner.token)).json().data as { token: string }).token).toBe(fresh);
   });
 });

@@ -855,6 +855,13 @@
       "when": 1797200000000,
       "tag": "0121_link_pendaftaran_staf",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1797300000000,
+      "tag": "0122_staf_satu_link_form_lengkap",
+      "breakpoints": true
     }
   ]
 }

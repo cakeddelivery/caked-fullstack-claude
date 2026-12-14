@@ -336,7 +336,6 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerStepUpPinRoutes(app, createStepUpPinService(resources.db, config, service), authenticate);
   registerRbacRoutes(app, resources.db, authenticate);
   registerStaffAccountRoutes(app, resources.db, authenticate);
-  registerStaffInviteRoutes(app, resources.db, authenticate);
   registerPersonDataRoutes(app, resources.db, authenticate);
   const storage = config.objectStorage
     ? createObjectStorage({ bucket: config.objectStorage.bucket, client: createR2Client(config.objectStorage) })
@@ -384,6 +383,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerAnnouncementRoutes(app, resources.db, storage, authenticate);
   registerMerchantRoutes(app, resources.db, storage, authenticate);
   registerMerchantApplicationRoutes(app, resources.db, authenticate, storage);
+  registerStaffInviteRoutes(app, resources.db, authenticate, storage);
   // Map style for the public registration pin (no login needed; the style itself is public).
   app.get('/api/v1/public/map-config', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request) => ({ data: config.map ? { style_url: config.map.styleUrl, attribution: config.map.attribution } : null, meta: { request_id: request.id } }));
   registerMarketplaceRoutes(app, resources.db);
