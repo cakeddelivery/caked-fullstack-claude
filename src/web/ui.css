@@ -2790,13 +2790,13 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-branch-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); flex: 1 1 100%; }
 .ce-branch-actions > .ce-badge { grid-column: 1 / -1; justify-self: start; }
 .ce-branch-actions > .ce-btn { min-width: 0; white-space: nowrap; }
-.ce-day-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--space-2); padding: 6px var(--space-3); }
+.ce-list-item.ce-day-row { display: grid; grid-template-columns: 82px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px; padding: 4px var(--space-3); }
 .ce-day-row > label { justify-self: start; }
-.ce-day-times { display: contents; }
-.ce-day-times > * { min-width: 0; }
-.ce-day-times .ce-field { gap: 0; }
-.ce-day-times .ce-field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.ce-day-times .ce-field input { min-height: 38px; padding-inline: 8px; }
+.ce-day-row > .ce-day-times { display: contents; }
+.ce-day-row > .ce-day-times > .ce-field { gap: 0; min-width: 0; }
+.ce-day-row > .ce-day-times > .ce-field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ce-day-row > .ce-day-times > .ce-field input { min-height: 38px; padding: 0 6px; font-size: 15px; }
+.ce-day-row > .ce-day-times > .ce-field input::-webkit-calendar-picker-indicator { display: none; }
 /* Grafik Laporan yang bisa diklik (13 Des 2026): area sentuh penuh per titik/batang, fokus keyboard terlihat, dan baris yang bisa diketuk. */
 .ce-chart-click { max-width: 640px; margin-inline: auto; }
 .ce-chart-hit { fill: transparent; cursor: pointer; outline: none; }
