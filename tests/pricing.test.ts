@@ -207,6 +207,14 @@ describe('pricing: order that mixes services (Owner, 21 Okt 2026)', () => {
     const quote = computeQuote(input({ destination_region: 'Sukodadi', parts: [parts[0]!, { ...parts[1]!, order_count: 3, item_count: 2 }] }), RATES, mixedRules());
     expect(quote.additionalCharge).toBe(5000);
   });
+  it('Send/Shop (Cak Ed, 14 Des 2026): ukuran/berat dibandingkan hanya dengan jumlah order bagian Shop; Food dan jumlah item tetap', () => {
+    const quote = computeQuote(input({ destination_region: 'Sukodadi', parts, item_size_charge: 7000, item_size_parts: [{ amount: 7000, ratio_percent: 0 }] }), RATES, mixedRules());
+    const lines = quote.lines.filter((line) => line.kind === 'ADDITIONAL_CHARGE');
+    expect(lines.map((line) => [line.label, line.amount])).toEqual([
+      ['Biaya jumlah order — Ed Food (11)', 5000], ['Biaya jumlah item — Ed Shop (8 item)', 3000], ['Charge ukuran/berat barang', 7000],
+    ]);
+    expect(quote.additionalCharge).toBe(15000);
+  });
 });
 
 describe('pricing: commission and snapshot', () => {
