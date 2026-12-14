@@ -105,7 +105,7 @@ export function createReportService(db: Database) {
       await requireAccess(principal);
       const { sinceDate, today } = windowOf(days);
       const perDriver = await db.select({
-        driver_id: driverBalanceEntries.driverId, entry_type: driverBalanceEntries.entryType, total: sql<number>`coalesce(sum(${driverBalanceEntries.amount}), 0)::int`,
+        driver_id: driverBalanceEntries.driverId, entry_type: driverBalanceEntries.entryType, total: sql<number>`coalesce(sum(${driverBalanceEntries.amount}), 0)::float8`,
       }).from(driverBalanceEntries).where(and(sql`${driverBalanceEntries.entryType} in ('DAILY_DUES','DAILY_PENALTY','DAILY_BPJSTK','DAILY_REWARD','WEEKLY_ABSENCE_PENALTY')`, gte(driverBalanceEntries.businessDate, sinceDate), lte(driverBalanceEntries.businessDate, today)))
         .groupBy(driverBalanceEntries.driverId, driverBalanceEntries.entryType);
 
@@ -138,12 +138,12 @@ export function createReportService(db: Database) {
       await requireAccess(principal);
       const { since, end } = windowOf(days);
       const depositStatuses = ['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const;
-      const depositRows = await db.select({ status: driverDeposits.status, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` })
+      const depositRows = await db.select({ status: driverDeposits.status, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::float8` })
         .from(driverDeposits).where(and(gte(driverDeposits.submittedAt, since), lt(driverDeposits.submittedAt, end))).groupBy(driverDeposits.status);
       const deposits = Object.fromEntries(depositStatuses.map((status) => [status, depositRows.find((row) => row.status === status) ?? { count: 0, amount: 0 }]));
 
       const claimStatuses = ['SUBMITTED', 'PAID_OUT', 'REJECTED'] as const;
-      const claimRows = await db.select({ status: transferClaims.status, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${transferClaims.totalAmount}), 0)::int` })
+      const claimRows = await db.select({ status: transferClaims.status, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${transferClaims.totalAmount}), 0)::float8` })
         .from(transferClaims).where(and(gte(transferClaims.submittedAt, since), lt(transferClaims.submittedAt, end))).groupBy(transferClaims.status);
       const claims = Object.fromEntries(claimStatuses.map((status) => [status, claimRows.find((row) => row.status === status) ?? { count: 0, amount: 0 }]));
 
@@ -155,12 +155,12 @@ export function createReportService(db: Database) {
       const { since, end } = windowOf(days);
       const stats = await db.select({
         driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName,
-        completed: sql<number>`count(${orders.id})::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int`,
+        completed: sql<number>`count(${orders.id})::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::float8`,
       }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
         .leftJoin(orders, and(eq(orders.assignedDriverId, drivers.id), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)))
         .where(isNull(drivers.deletedAt)).groupBy(drivers.id, drivers.driverCode, users.displayName);
       // The boncengan driver earns their share of the omset of the orders they rode along on (Owner, 1 Nov 2026).
-      const partnerRows = await db.select({ driver_id: orders.boncenganDriverId, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders)
+      const partnerRows = await db.select({ driver_id: orders.boncenganDriverId, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::float8` }).from(orders)
         .where(and(isNotNull(orders.boncenganDriverId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(orders.boncenganDriverId);
       const partnerOmset = new Map(partnerRows.map((row) => [row.driver_id, row]));
 
