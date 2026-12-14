@@ -836,7 +836,7 @@
       "breakpoints": true
     },
     {
-"idx": 120,
+      "idx": 120,
       "version": "7",
       "when": 1797000000000,
       "tag": "0119_hari_libur_cabang",
@@ -854,6 +854,13 @@
       "version": "7",
       "when": 1797200000000,
       "tag": "0121_link_pendaftaran_staf",
+      "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1797300000000,
+      "tag": "0122_ed_random_data_dasar",
       "breakpoints": true
     }
   ]
