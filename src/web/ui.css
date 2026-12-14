@@ -2815,6 +2815,35 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 button.ce-heat-cell { border: 0; font: inherit; cursor: pointer; }
 button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 1px; }
 
+/* ---- Admin, redesain ringkasan (Cak Ed, 14 Des 2026): kartu ringkasan jadi satu strip rapat ------------------------
+   Satu kartu putih berisi sel-sel yang dipisah garis tipis (bukan kartu terpisah dengan ikon besar), supaya tidak
+   terkesan banyak data. Jumlah ganjil di layar sempit: sel terakhir melebar penuh dan isinya di tengah. */
+.ce-shell-admin .ce-kpi-grid { gap: 1px; overflow: hidden; border: 1px solid var(--border-default); border-radius: 14px; background: var(--border-default); box-shadow: var(--shadow-card, none); }
+.ce-shell-admin .ce-kpi { padding: 14px 18px; border: 0; border-radius: 0; background: var(--surface-card); }
+.ce-shell-admin button.ce-kpi:hover { transform: none; background: var(--brand-primary-soft); }
+.ce-shell-admin .ce-kpi-icon { display: none; }
+.ce-shell-admin .ce-kpi-in { display: block; }
+.ce-shell-admin .ce-kpi-label { display: block; font-size: var(--text-caption); font-weight: 600; }
+.ce-shell-admin .ce-kpi-value { margin-top: 2px; font-size: clamp(20px, calc(100cqi / (var(--kpi-chars, 4) * .62)), 28px); }
+.ce-shell-admin .ce-kpi-text small { display: block; }
+@container (max-width: 479px) {
+  .ce-shell-admin .ce-kpi-grid { grid-template-columns: 1fr 1fr; }
+  .ce-shell-admin .ce-kpi { padding: 12px 14px; }
+  .ce-shell-admin .ce-kpi-grid > .ce-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; text-align: center; }
+}
+
+/* ---- Admin desktop (Cak Ed, 14 Des 2026): drawer tidak menutupi halaman, halaman bergeser memberi ruang ------------- */
+.ce-dialog-push { z-index: 40; box-shadow: -8px 0 24px rgba(20, 10, 40, .10); }
+.ce-dialog-push.is-leaving { animation: ce-drawer-out 280ms cubic-bezier(.2, .8, .2, 1) forwards; }
+@keyframes ce-drawer-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(48px); } }
+@media (min-width: 1100px) {
+  .ce-shell-admin .ce-admin-content { transition: padding-right 280ms cubic-bezier(.2, .8, .2, 1); }
+  body.ce-drawer-pushed .ce-shell-admin .ce-admin-content { padding-right: calc(36px + 480px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ce-shell-admin .ce-admin-content { transition: none; }
+  .ce-dialog-push.is-leaving { animation-duration: 1ms; }
+
 /* ---- Launch splash and illustrated login (Owner, 14 Des 2026) ----
    Splash: the stage keeps the artwork's 1512:2688 ratio so every percentage below maps onto the picture; the driver is a
    cut-out scaled about the road's vanishing point (50% / 46.7%) to ride towards the camera. Transform/opacity only. */

@@ -120,7 +120,22 @@ export function openDialog(options: DialogOptions): DialogHandle {
   function close(): void {
     window.clearTimeout(persistTimer);
     if (options.draftKey) clearDraft(options.draftKey);
-    if (root.open) root.close();
+    if (!root.open) return;
+    if (pushed) {
+      // Desktop Admin (Cak Ed, 14 Des 2026): the drawer slides out while the page slides back, then the dialog closes.
+      if (root.classList.contains('is-leaving')) return;
+      root.classList.add('is-leaving');
+      releasePush();
+      window.setTimeout(() => { if (root.open) root.close(); }, 280);
+      return;
+    }
+    root.close();
+  }
+  let pushed = false;
+  function releasePush(): void {
+    if (!pushed) return;
+    pushed = false;
+    if (!document.querySelector('dialog.ce-dialog-push:not(.is-leaving)')) document.body.classList.remove('ce-drawer-pushed');
   }
   let baseline: Record<string, string> = {};
   const unsaved = (): boolean => options.guard !== false && (isDirty(root, baseline) || (options.dirty?.() ?? false));
@@ -131,14 +146,22 @@ export function openDialog(options: DialogOptions): DialogHandle {
     asking = true;
     void confirmDialog('Tutup Form Ini?', 'Data Yang Sudah Anda Isi Belum Tersimpan Dan Akan Hilang Jika Form Ditutup.', 'Ya, Tutup Form', true).then((discard) => { asking = false; if (discard) close(); });
   }
-  root.addEventListener('close', () => { root.remove(); options.onClose?.(); });
+  root.addEventListener('close', () => { releasePush(); root.remove(); options.onClose?.(); });
   root.addEventListener('cancel', (event) => {
     if (!dismissible) { event.preventDefault(); return; }
     if (unsaved()) { event.preventDefault(); requestClose(); } else if (options.draftKey) { window.clearTimeout(persistTimer); clearDraft(options.draftKey); }
   });
   root.addEventListener('click', (event) => { if (dismissible && event.target === root) requestClose(); });
   document.body.appendChild(root);
-  root.showModal();
+  // Desktop Admin: a drawer does not cover the page. It opens non-modal and the page makes room (padding on the content,
+  // see `ce-drawer-pushed` in ui.css). A non-modal dialog has no backdrop and no Esc, so Esc is wired here.
+  pushed = options.variant === 'drawer' && !root.querySelector('.ce-om-form') && !!document.querySelector('.ce-shell-admin .ce-admin-content') && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1100px)').matches;
+  if (pushed) {
+    root.classList.add('ce-dialog-push');
+    document.body.classList.add('ce-drawer-pushed');
+    root.show();
+    root.addEventListener('keydown', (event) => { if (event.key === 'Escape' && dismissible) { event.preventDefault(); requestClose(); } });
+  } else root.showModal();
   baseline = collectValues(root);
   if (options.draftKey) {
     const key = options.draftKey;
