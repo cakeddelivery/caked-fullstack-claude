@@ -20,7 +20,7 @@ function openWeeklyHours(branch: Branch, onSaved: () => void): void {
   void get<DayHours[]>('merchant/branches/' + branch.id + '/hours').then(({ data }) => {
     const byDay = new Map(data.map((row) => [row.day_of_week, row]));
     mount(body,
-      h('p', { class: 'ce-muted' }, 'Centang Hari Yang Jamnya Berbeda Dari Jadwal Harian Di Atas (' + (branch.opens_at ?? '—') + '–' + (branch.closes_at ?? '—') + '). Hari Yang Tidak Dicentang Tetap Memakai Jadwal Harian Itu.'),
+      h('p', { class: 'ce-muted' }, 'Centang Hari Yang Jamnya Berbeda Dari Jadwal Harian (' + (branch.opens_at ?? '—') + '–' + (branch.closes_at ?? '—') + '). Hari Lain Memakai Jadwal Harian.'),
       DAY_LABEL.map((label, day) => {
         const existing = byDay.get(day);
         const checkbox = h('input', { type: 'checkbox', checked: Boolean(existing) });
