@@ -15,8 +15,8 @@ import { queueStaffApprovedNotice } from '../notifications/triggers.js';
 import { authorize } from './policy.js';
 
 /**
- * Permanent staff registration links (Cak Ed, 14 Des 2026). Each staff role has ONE link whose token never expires; only the Owner
- * can reset it. A registrant lands as a PENDING applicant and becomes an account only when the Owner approves (same idea as driver
+ * Permanent staff registration link (Cak Ed, 14 Des 2026). ONE link for every staff Posisi whose token never expires; only the Owner
+ * can reset it. A registrant picks the Posisi and lands as a PENDING applicant; it becomes an account only when HRD or the Owner approves (same idea as driver
  * and merchant registration). Registration asks for no password: on approval a random starting password is created, sent by WhatsApp
  * with the login link, and the first sign-in forces a new one (Cak Ed, 14 Des 2026).
  */
@@ -43,7 +43,7 @@ const newToken = () => randomBytes(24).toString('base64url');
 /** One-time starting password: random per person (letters and digits, no look-alike characters). The first login forces a new one. */
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const startingPassword = () => 'Ed' + Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('') + String(randomInt(10));
-const NOT_FOUND = () => new AppError(404, 'NOT_FOUND', 'Link pendaftaran ini tidak dikenal atau sudah diganti. Minta link terbaru ke Owner.');
+const NOT_FOUND = () => new AppError(404, 'NOT_FOUND', 'Link pendaftaran ini tidak dikenal atau sudah diganti. Minta link terbaru ke HRD.');
 const IDENTITY_TAKEN = () => new AppError(409, 'APPLICATION_NOT_ALLOWED', 'Pendaftaran tidak dapat diproses. Pastikan nomor WhatsApp dan email belum dipakai akun lain atau pendaftaran lain yang masih menunggu.');
 
 export function createStaffInviteService(db: Database, storage: FileStorage) {
@@ -131,24 +131,24 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
         return { application_id: application.id, status: 'APPROVED', user_id: user!.id, role: finalRole, login_email: application.email.toLowerCase(), initial_password: initialPassword };
       });
     },
-    /** Owner may change the Jabatan of an applicant (still PENDING) or of an account already accepted: the old staff role is revoked and the new one granted on the same login. */
+    /** HRD or the Owner may change the Posisi of an applicant (still PENDING) or of an account already accepted: the old staff role is revoked and the new one granted on the same login. */
     async changeRole(principal: Principal, applicationId: string, newRole: StaffRole, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'staff.applications.review', true);
         const [application] = await tx.select().from(staffApplications).where(eq(staffApplications.id, applicationId)).for('update');
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
         if (application.status === 'REJECTED') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran yang ditolak tidak bisa diubah jabatannya.');
-        if (application.roleCode === newRole) throw new AppError(409, 'NO_CHANGE', 'Jabatan sudah seperti itu.');
+        if (application.roleCode === newRole) throw new AppError(409, 'NO_CHANGE', 'Posisi sudah seperti itu.');
         const now = new Date();
         if (application.status === 'APPROVED' && application.userId) {
           const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, newRole), isNull(roles.deletedAt), eq(roles.status, 'ACTIVE')));
           if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Role belum tersedia. Jalankan seed RBAC.');
           const held = await tx.select({ grantId: userRoles.id, code: roles.code }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
             .where(and(eq(userRoles.userId, application.userId), eq(userRoles.scopeType, 'GLOBAL'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.revokedAt), isNull(userRoles.deletedAt), inArray(roles.code, [...STAFF_INVITE_ROLES])));
-          for (const grant of held) if (grant.code !== newRole) await tx.update(userRoles).set({ status: 'REVOKED', revokedAt: now, reason: 'Jabatan diubah Owner', updatedAt: now }).where(eq(userRoles.id, grant.grantId));
+          for (const grant of held) if (grant.code !== newRole) await tx.update(userRoles).set({ status: 'REVOKED', revokedAt: now, reason: 'Posisi diubah lewat Pendaftaran Staf', updatedAt: now }).where(eq(userRoles.id, grant.grantId));
           if (!held.some((grant) => grant.code === newRole)) {
             const [previous] = await tx.select({ id: userRoles.id }).from(userRoles).where(and(eq(userRoles.userId, application.userId), eq(userRoles.roleId, role.id), eq(userRoles.scopeType, 'GLOBAL'), isNull(userRoles.scopeId), isNull(userRoles.deletedAt)));
-            const data = { userId: application.userId, roleId: role.id, scopeType: 'GLOBAL', scopeId: null, status: 'ACTIVE', revokedAt: null, assignedBy: actor.user.id, reason: 'Jabatan diubah Owner', effectiveFrom: now, effectiveUntil: null, updatedAt: now };
+            const data = { userId: application.userId, roleId: role.id, scopeType: 'GLOBAL', scopeId: null, status: 'ACTIVE', revokedAt: null, assignedBy: actor.user.id, reason: 'Posisi diubah lewat Pendaftaran Staf', effectiveFrom: now, effectiveUntil: null, updatedAt: now };
             if (previous) await tx.update(userRoles).set(data).where(eq(userRoles.id, previous.id)); else await tx.insert(userRoles).values(data);
           }
           await tx.update(users).set({ userType: newRole, permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, application.userId));
