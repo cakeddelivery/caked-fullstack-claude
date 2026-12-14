@@ -254,7 +254,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
   void (async () => {
     try {
       const { data } = await get<Detail>('admin/orders/' + row.id);
-      const isRandom = data.service_name === 'Ed-Random';
+      const isRandom = (data.service_name ?? row.service_name) === 'Ed-Random';
       mount(body,
         h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[data.status] ?? data.status, statusTone(data.status), STATUS_ICON[data.status] ?? 'package'), data.auto_completed ? badge('Selesai Otomatis', 'warning') : null, data.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, data.invoice ? badge(data.invoice.number + ' · ' + data.invoice.status, 'brand', 'file') : null),
         card('Ringkasan', keyValues([
