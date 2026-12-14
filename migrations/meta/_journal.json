@@ -862,6 +862,13 @@
       "when": 1797300000000,
       "tag": "0122_ed_random_data_dasar",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1797400000000,
+      "tag": "0123_biaya_layanan_random",
+      "breakpoints": true
     }
   ]
 }

@@ -163,8 +163,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   // GPS, a queued (offline) step or a point outside the map lets it through as Belum Divalidasi, so a driver is never stuck.
   type Target = 'ASAL' | 'TUJUAN';
   type ServerCheck = { target: Target; result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; order_regions: string[]; found: string[]; at: string };
-  const targetOf = (order: Detail): Target => (['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status) ? 'TUJUAN' : 'ASAL');
-  const wordOf = (target: Target): string => (target === 'ASAL' ? 'Asal' : 'Tujuan');
+  // Ed-Random has one place only (Lokasi Bantuan): no Asal and Tujuan (Cak Ed, 14 Des 2026).
+  let randomPlace = false;
+  const targetOf = (order: Detail): Target => (order.service_code === 'ED_RANDOM' ? 'ASAL' : ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status) ? 'TUJUAN' : 'ASAL');
+  const wordOf = (target: Target): string => (randomPlace ? 'Lokasi Bantuan' : target === 'ASAL' ? 'Asal' : 'Tujuan');
   const regionOf = (order: Detail, target: Target): string => (target === 'ASAL' ? order.pickup.region_name : order.destination.region_name) ?? '';
   const checkText = (check: ServerCheck): string => check.result === 'SESUAI' ? 'Region ' + wordOf(check.target) + ' Sesuai: ' + check.found.join(' / ')
     : check.result === 'TIDAK_DI_PETA' ? 'Lokasi Ini Belum Ada Di Peta Region. Tetap Tercatat.' : 'Region ' + wordOf(check.target) + ' Belum Divalidasi.';
@@ -199,6 +201,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function validationCard(order: Detail): HTMLElement | null {
     // Akun Uji Coba (Owner, Admin OPS, HRD testing from the office): no region is validated, so the card stays away.
     if (order.region_check_exempt) return null;
+    randomPlace = order.service_code === 'ED_RANDOM';
     if (!['ACCEPTED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status)) return null;
     const target = targetOf(order);
     const saved = order.region_checks ?? {};
@@ -211,7 +214,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     };
     const done = saved[target]?.result === 'SESUAI';
     const go = button('Validasi Region ' + wordOf(target), { icon: 'pin', variant: done ? 'secondary' : 'primary', full: true, onClick: () => { void withBusy(go, () => validateNow(order, target)); } });
-    return card('Validasi Region', [row('ASAL'), row('TUJUAN'), h('small', { class: 'ce-hint' }, 'Tekan Saat Sudah Di Lokasi ' + wordOf(target) + '. Bila Lupa, Region Ikut Divalidasi Saat Menekan Progress. Region Berbeda Perlu Konfirmasi Anda.'), go]);
+    return card('Validasi Region', [row('ASAL'), ...(randomPlace ? [] : [row('TUJUAN')]), h('small', { class: 'ce-hint' }, 'Tekan Saat Sudah Di Lokasi ' + wordOf(target) + '. Bila Lupa, Region Ikut Divalidasi Saat Menekan Progress. Region Berbeda Perlu Konfirmasi Anda.'), go]);
   }
 
   async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails, regionChoice = '', regionPoint?: { latitude: number; longitude: number }): Promise<void> {
@@ -708,13 +711,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const pickups = [order.pickup, ...(order.pickup.additional ?? [])].map((place, index) => index === 0 && order.pickup.outlet_pending
       ? row('Outlet Terserah (Belum Ditetapkan)', 'Mencari Di Region ' + (order.pickup.search_region ?? order.pickup.region_name ?? '—'), undefined)
       : row(place.outlet_name || word + (index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'PICKUP' && item.index === index)));
-    const destinations = [order.destination as { address: string; region_name: string | null; recipient_name?: string | null }, ...(order.destination.additional ?? [])].map((place, index) => row('Tujuan' + (place.recipient_name ? ': ' + place.recipient_name : index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'DESTINATION' && item.index === index)));
+    const destinations = [order.destination as { address: string; region_name: string | null; recipient_name?: string | null }, ...(order.destination.additional ?? [])].map((place, index) => row((order.service_code === 'ED_RANDOM' ? 'Lokasi Bantuan' : 'Tujuan') + (place.recipient_name ? ': ' + place.recipient_name : index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'DESTINATION' && item.index === index)));
     // Cak Ed, 1 Des 2026: after the second outlet change the driver can reach the customer at once, with words the Admin edits (Pesan Otomatis).
     const contact = (order.outlet_changes ?? 0) >= (order.outlet_change_free ?? 2) && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
       ? [h('div', { class: 'ce-inline-notice', role: 'status' }, h('span', null, 'Outlet Sudah Diganti ' + order.outlet_changes + ' Kali. Ganti Outlet Ketiga Dan Seterusnya Dikenakan ' + rupiah(order.outlet_change_fee ?? 2000) + ' Per Tempat. Bila Pelanggan Membatalkan Setelah Outlet Kedua, Berlaku Biaya Pembatalan ' + rupiah(order.cancel_fee_two_places ?? 3000) + '.')),
         button('Hubungi Pelanggan', { variant: 'primary', icon: 'whatsapp', full: true, onClick: () => { void openOutletContact(order); } })]
       : [];
-    return h('div', { class: 'ce-place-list' }, ...pickups, ...destinations, ...contact);
+    return h('div', { class: 'ce-place-list' }, ...(order.service_code === 'ED_RANDOM' ? [] : pickups), ...destinations, ...contact);
   }
   async function openOutletContact(order: Detail): Promise<void> {
     try {
@@ -1075,7 +1078,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       outletSearchCard(order),
       progressCard(order),
       card('Pelanggan', [
-        keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),
+        keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], [order.service_code === 'ED_RANDOM' ? 'Lokasi Bantuan' : 'Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),
         h('div', { class: 'ce-actions ce-actions-row' },
           chatButton(order),
           order.has_merchant ? merchantChatButton(order) : null,
