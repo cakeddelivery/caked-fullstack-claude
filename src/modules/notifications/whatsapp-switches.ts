@@ -27,7 +27,7 @@ const fromTemplates: Entry[] = Object.keys(MESSAGE_TEMPLATES)
   .map((code): Entry => {
     const group: WhatsappGroup = code.startsWith(ADMIN_PREFIX) ? 'Admin Dan Owner'
       : code === 'ORDER_ASSIGNED' || code === 'ORDER_OUTLET_PRICE_RISE' || code === 'ORDER_OUTLET_SECOND_CHANGE' || code === 'SUPPORT_REPLY' ? 'Pelanggan'
-        : code.startsWith('DRIVER_INTERVIEW') || code === 'DRIVER_APPROVED' ? 'Pendaftar Driver' : 'Driver';
+        : code.startsWith('DRIVER_INTERVIEW') || code === 'DRIVER_APPROVED' || code === 'STAFF_APPROVED' ? 'Pendaftar Driver' : 'Driver';
     return { kind: code, label: templateLabel(code), group, ...(code === 'DEPOSIT_APPROVED' || code === 'DEPOSIT_REJECTED' || code === 'CLAIM_PAID' || code === 'CLAIM_REJECTED' || code === 'REFUND_APPROVED' || code === 'REFUND_REJECTED' ? { keepOn: true as const } : {}) };
   });
 

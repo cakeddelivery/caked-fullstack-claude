@@ -2235,7 +2235,7 @@ export const staffInviteLinks = pgTable('staff_invite_links', {
 /** A staff registrant waiting for the Owner. The chosen password is kept hashed and becomes the login only on approval. */
 export const staffApplications = pgTable('staff_applications', {
   id: uuid('id').primaryKey().defaultRandom(), roleCode: text('role_code').notNull(), status: text('status').notNull().default('PENDING'),
-  displayName: text('display_name').notNull(), whatsappNumber: text('whatsapp_number').notNull(), email: text('email').notNull(), passwordHash: text('password_hash').notNull(),
+  displayName: text('display_name').notNull(), nickname: text('nickname'), whatsappNumber: text('whatsapp_number').notNull(), email: text('email').notNull(), passwordHash: text('password_hash'),
   submittedAt: time('submitted_at').notNull().defaultNow(), reviewedBy: uuid('reviewed_by').references(() => users.id), reviewedAt: time('reviewed_at'), reviewNote: text('review_note'), userId: uuid('user_id').references(() => users.id),
   addressText: text('address_text'), birthPlace: text('birth_place'), birthDate: text('birth_date'), nik: text('nik'), simAssetId: uuid('sim_asset_id').references(() => fileAssets.id), simExpiresOn: text('sim_expires_on'),
 }, (t) => [
