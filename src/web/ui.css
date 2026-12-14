@@ -2813,3 +2813,20 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-stack-end { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
 button.ce-heat-cell { border: 0; font: inherit; cursor: pointer; }
 button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 1px; }
+
+/* ---- Admin, redesain ringkasan (Cak Ed, 14 Des 2026): kartu ringkasan jadi satu strip rapat ------------------------
+   Satu kartu putih berisi sel-sel yang dipisah garis tipis (bukan kartu terpisah dengan ikon besar), supaya tidak
+   terkesan banyak data. Jumlah ganjil di layar sempit: sel terakhir melebar penuh dan isinya di tengah. */
+.ce-shell-admin .ce-kpi-grid { gap: 1px; overflow: hidden; border: 1px solid var(--border-default); border-radius: 14px; background: var(--border-default); box-shadow: var(--shadow-card, none); }
+.ce-shell-admin .ce-kpi { padding: 14px 18px; border: 0; border-radius: 0; background: var(--surface-card); }
+.ce-shell-admin button.ce-kpi:hover { transform: none; background: var(--brand-primary-soft); }
+.ce-shell-admin .ce-kpi-icon { display: none; }
+.ce-shell-admin .ce-kpi-in { display: block; }
+.ce-shell-admin .ce-kpi-label { display: block; font-size: var(--text-caption); font-weight: 600; }
+.ce-shell-admin .ce-kpi-value { margin-top: 2px; font-size: clamp(20px, calc(100cqi / (var(--kpi-chars, 4) * .62)), 28px); }
+.ce-shell-admin .ce-kpi-text small { display: block; }
+@container (max-width: 479px) {
+  .ce-shell-admin .ce-kpi-grid { grid-template-columns: 1fr 1fr; }
+  .ce-shell-admin .ce-kpi { padding: 12px 14px; }
+  .ce-shell-admin .ce-kpi-grid > .ce-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; text-align: center; }
+}
