@@ -56,7 +56,7 @@ describe.skipIf(!databaseUrl)('One permanent staff registration link (PostgreSQL
     const photo = await app.inject({ method: 'GET', url: `/api/v1/files/${row.sim_file_id}`, headers: authHeader(owner.token) });
     expect(photo.statusCode).toBe(200);
     const other = await createActor(resources.db, 'OPS_ADMIN', 'Bukan Owner Foto', { type: 'GLOBAL' });
-    expect((await app.inject({ method: 'GET', url: `/api/v1/files/${row.sim_file_id}`, headers: authHeader(other.token) })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: `/api/v1/files/${row.sim_file_id}`, headers: authHeader(other.token) })).statusCode).toBe(404);
 
     const login = { method: 'POST' as const, url: '/api/v1/auth/password/login', payload: { email: input.email, password: input.password, device: { name: 'x', platform: 'test' } } };
     expect((await app.inject(login)).statusCode).not.toBe(200);
