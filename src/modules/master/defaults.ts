@@ -29,7 +29,7 @@ export const CHARGE_DEFAULTS = [
   { code: 'OUT_OF_OPERATION', name: 'Luar jam operasional', calculation: 'RATIO', ratioPercent: '30', minimumAmount: 5000, fixedAmount: null, thresholdAmount: null },
   { code: 'ROUND_TRIP', name: 'Pulang-pergi (PP)', calculation: 'RATIO', ratioPercent: '50', minimumAmount: 4000, fixedAmount: null, thresholdAmount: null },
   // Fee Khusus Ed-Random (Cak Ed, 9 Des 2026): tetap Rp10.000, Admin bisa mengganti di Master Data.
-  { code: 'SPECIAL_FEE', name: 'Fee Khusus (Ed-Random)', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 10000, thresholdAmount: null },
+  { code: 'SPECIAL_FEE', name: 'Biaya Layanan (Ed-Random)', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 10000, thresholdAmount: null },
 ] as const;
 
 export const DEFAULT_COMMISSION_PERCENT = '15';

@@ -249,18 +249,18 @@ describe('pricing: charges follow the ongkir subtotal and Boncengan rules (Owner
 describe('pricing: Ed-Random (bantuan harian)', () => {
   const random = (over: Partial<PricingRules['service']> = {}): PricingRules => {
     const base = rules({ code: 'ED_RANDOM', name: 'Ed-Random', fareRatio: 1, minimumFare: 7000, sameDirectionSurcharge: 0, ...over });
-    return { ...base, charges: { ...base.charges, SPECIAL_FEE: charge('SPECIAL_FEE', { name: 'Fee Khusus', calculation: 'FIXED', fixedAmount: 10000 }) } };
+    return { ...base, charges: { ...base.charges, SPECIAL_FEE: charge('SPECIAL_FEE', { name: 'Biaya Layanan', calculation: 'FIXED', fixedAmount: 10000 }) } };
   };
   it('prices the region of the place at 1x, minimum Rp7.000, plus Fee Khusus', () => {
     const quote = computeQuote(input({ destination_region: 'Deket' }), RATES, random());
     expect(quote.deliveryFee).toBe(12000);
     expect(quote.additionalCharge).toBe(10000);
-    expect(quote.lines.map((line) => [line.label, line.amount])).toEqual([['Ongkos kirim', 12000], ['Fee Khusus', 10000]]);
+    expect(quote.lines.map((line) => [line.label, line.amount])).toEqual([['Ongkos kirim', 12000], ['Biaya Layanan', 10000]]);
     expect(computeQuote(input({ destination_region: 'Sukodadi', tariff_type: 'LAMKOT' }), [rate('Sukodadi', 'LAMKOT', 3000)], random()).deliveryFee).toBe(7000);
   });
   it('lets Admin change Fee Khusus and keeps it out of other services', () => {
     const changed = random();
-    changed.charges.SPECIAL_FEE = charge('SPECIAL_FEE', { name: 'Fee Khusus', calculation: 'FIXED', fixedAmount: 15000 });
+    changed.charges.SPECIAL_FEE = charge('SPECIAL_FEE', { name: 'Biaya Layanan', calculation: 'FIXED', fixedAmount: 15000 });
     expect(computeQuote(input(), RATES, changed).additionalCharge).toBe(15000);
     expect(computeQuote(input(), RATES, { ...rules(), charges: { ...CHARGES, SPECIAL_FEE: charge('SPECIAL_FEE', { calculation: 'FIXED', fixedAmount: 10000 }) } }).additionalCharge).toBe(0);
   });
