@@ -49,3 +49,22 @@ export async function routeFareBasis(db: Database, areaId: string, serviceCode: 
     throw error;
   }
 }
+
+export type TripLine = { distance_km: number; geometry: [number, number][] };
+
+/**
+ * The road line pickup -> destination drawn on the customer's map (Cak Ed, 14 Des 2026). It does not depend on the fare basis nor on the
+ * marketplace route switch: the line is shown whenever both points exist, while the fare may still follow the region tariff. Car uses the car
+ * profile, every other service the motor profile. Only distance and the line are returned, never a duration. Any OSRM failure gives null
+ * and the map falls back to a straight line.
+ */
+export async function tripRouteLine(db: Database, serviceCode: string, pickup: Point, destination: Point, fetcher: typeof fetch = fetch): Promise<TripLine | null> {
+  const config = await loadRouteFareConfig(db);
+  const url = (serviceCode === 'ED_CAR' ? config.osrm_car_url : config.osrm_motor_url) ?? config.osrm_url;
+  try {
+    const leg = await fetchRouteLeg(url, pickup, destination, fetcher);
+    return { distance_km: leg.distance_km, geometry: leg.geometry };
+  } catch {
+    return null;
+  }
+}

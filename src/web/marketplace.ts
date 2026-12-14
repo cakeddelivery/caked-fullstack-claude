@@ -12,6 +12,7 @@ import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js
 import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
 import { regionLocator } from './ui/region-locator.js';
 import { locationPicker, type LocationPickerField } from './ui/location-picker.js';
+import { routePreviewMap, type RoutePreviewMap } from './ui/route-preview-map.js';
 import type { MapConfig } from './ui/live-map.js';
 import { numberStepper } from './ui/number-stepper.js';
 import { companyUrl } from './ui/portal.js';
@@ -1025,16 +1026,35 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   const all: Field[] = [...(needsIdentity ? [name, phone] : []), ...(kind === 'RANDOM' ? [itemDescription, destAddress, region] : [pickupAddress, pickupRegion, destAddress, region]),
     ...(kind === 'SEND' ? [itemDescription] : []), ...(kind === 'CAR' ? [passengers, schedule] : []), notes];
 
+  // The trip on the map (Cak Ed, 14 Des 2026): the road route between the two points, or a straight line when the route server cannot answer; the fare itself stays on the region tariff. Redrawn whenever a pin moves.
+  const tripMapHost = h('section', { class: 'ce-mp-card', hidden: true });
+  let tripMap: RoutePreviewMap | null = null;
+  let tripMapLoading = false;
+  const showTripMap = (from: { latitude: number; longitude: number } | null, to: { latitude: number; longitude: number } | null, road: [number, number][] | null): void => {
+    if (kind === 'RANDOM') return;
+    const line: [number, number][] | null = road && road.length > 1 ? road : from && to ? [[from.longitude, from.latitude], [to.longitude, to.latitude]] : null;
+    if (tripMap) { tripMap.update(from, to, line); tripMapHost.hidden = !(from && to); return; }
+    if (!from || !to || tripMapLoading) return;
+    tripMapLoading = true;
+    void get<MapConfig | null>('public/map-config', { anonymous: true }).then(({ data }) => data, () => null).then((config) => {
+      tripMap = routePreviewMap({ styleUrl: config?.style_url ?? null, attribution: config?.attribution ?? null });
+      mount(tripMapHost, h('h2', null, 'Rute Perjalanan'), tripMap.root);
+      tripMapHost.hidden = false;
+      tripMap.update(from, to, line);
+    });
+  };
+
   async function refreshQuote(): Promise<void> {
     if (!region.value()) return;
     try {
       // Ed-Random is priced from the region of the place only (Cak Ed, 9 Des 2026).
       const from = kind === 'RANDOM' ? null : regionLocator(pickupRegion).point(); const to = kind === 'RANDOM' ? null : regionLocator(region).point();
-      const { data } = await post<{ delivery_fee: number; additional_charge: number; total_amount: number; basis?: 'ROUTE' | 'REGION'; distance_km?: number }>('marketplace/service-quote', {
+      const { data } = await post<{ delivery_fee: number; additional_charge: number; total_amount: number; basis?: 'ROUTE' | 'REGION'; distance_km?: number; route_line?: { distance_km: number; geometry: [number, number][] } }>('marketplace/service-quote', {
         service_code: service.code, destination_region: region.value(),
         ...(kind !== 'RANDOM' && pickupRegion.value() ? { pickup_region_name: pickupRegion.value() } : {}),
         ...(from && to ? { pickup_point: { latitude: Number(from.latitude.toFixed(6)), longitude: Number(from.longitude.toFixed(6)) }, destination_point: { latitude: Number(to.latitude.toFixed(6)), longitude: Number(to.longitude.toFixed(6)) } } : {}),
       }, { anonymous: true });
+      showTripMap(from && to ? from : null, from && to ? to : null, data.route_line?.geometry ?? null);
       mount(quoteBox, keyValues([...(data.basis === 'ROUTE' && data.distance_km ? [['Jarak Rute', data.distance_km.toLocaleString('id-ID') + ' km'] as const] : []), ['Ongkos', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [[kind === 'RANDOM' ? 'Biaya Layanan' : 'Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ['Total', rupiah(data.total_amount)]]));
     } catch (error) { mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
   }
@@ -1071,6 +1091,7 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
     summary, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null,
     routeHost,
+    tripMapHost,
     ...(kind === 'SEND' ? [itemDescription.root] : []),
     ...(kind === 'CAR' || kind === 'RANDOM' ? [...(kind === 'CAR' ? [passengers.root] : []), schedule.root] : []),
     notes.root, h('section', { class: 'ce-mp-card' }, h('h2', null, 'Estimasi'), quoteBox), submit);
