@@ -142,8 +142,14 @@ export function createAdminTools(options: { can: (permission: string) => boolean
   document.addEventListener('click', outsideBell);
   document.addEventListener('keydown', keydownBell);
   cleanups.push(() => { document.removeEventListener('click', outsideBell); document.removeEventListener('keydown', keydownBell); });
-  const muteButton = h('button', { type: 'button', class: 'ce-btn ce-btn-ghost ce-btn-sm', title: 'Suara Notifikasi Di Perangkat Ini' }) as HTMLButtonElement;
-  const paintMute = (): void => { muteButton.textContent = soundsMuted() ? 'Suara: Senyap' : 'Suara: Nyala'; };
+  const muteButton = h('button', { type: 'button', class: 'ce-bell ce-sound-btn', title: 'Suara Notifikasi Di Perangkat Ini' }) as HTMLButtonElement;
+  const paintMute = (): void => {
+    const muted = soundsMuted();
+    muteButton.setAttribute('aria-label', muted ? 'Suara senyap, ketuk untuk menyalakan' : 'Suara nyala, ketuk untuk membisukan');
+    muteButton.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    muteButton.classList.toggle('is-muted', muted);
+    muteButton.replaceChildren(icon(muted ? 'volume-off' : 'volume', { size: 20 }));
+  };
   paintMute();
   muteButton.addEventListener('click', () => { setSoundsMuted(!soundsMuted()); paintMute(); });
   root.append(muteButton, wrap);
