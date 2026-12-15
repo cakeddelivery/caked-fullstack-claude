@@ -2790,13 +2790,14 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-branch-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); flex: 1 1 100%; }
 .ce-branch-actions > .ce-badge { grid-column: 1 / -1; justify-self: start; }
 .ce-branch-actions > .ce-btn { min-width: 0; white-space: nowrap; }
-.ce-day-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--space-2); padding: 6px var(--space-3); }
-.ce-day-row > label { justify-self: start; }
-.ce-day-times { display: contents; }
-.ce-day-times > * { min-width: 0; }
-.ce-day-times .ce-field { gap: 0; }
-.ce-day-times .ce-field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.ce-day-times .ce-field input { min-height: 38px; padding-inline: 8px; }
+.ce-list-item.ce-day-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 6px; padding: 3px var(--space-3); }
+.ce-day-row > label { justify-self: start; min-width: 0; white-space: nowrap; }
+.ce-day-row > .ce-day-times { display: contents; }
+.ce-day-row > .ce-day-times > .ce-field { gap: 0; min-width: 0; }
+.ce-day-row > .ce-day-times > .ce-field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ce-stack:has(> .ce-day-row) { gap: 6px; }
+.ce-day-row > .ce-day-times > .ce-field input { min-height: 36px; padding: 0 6px; font-size: 15px; }
+.ce-day-row > .ce-day-times > .ce-field input::-webkit-calendar-picker-indicator { display: none; }
 /* Grafik Laporan yang bisa diklik (13 Des 2026): area sentuh penuh per titik/batang, fokus keyboard terlihat, dan baris yang bisa diketuk. */
 .ce-chart-click { max-width: 640px; margin-inline: auto; }
 .ce-chart-hit { fill: transparent; cursor: pointer; outline: none; }
@@ -2836,9 +2837,10 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-dialog-push { z-index: 40; box-shadow: -8px 0 24px rgba(20, 10, 40, .10); }
 .ce-dialog-push.is-leaving { animation: ce-drawer-out 280ms cubic-bezier(.2, .8, .2, 1) forwards; }
 @keyframes ce-drawer-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(48px); } }
-@media (min-width: 1100px) {
+@media (min-width: 1440px) {
   .ce-shell-admin .ce-admin-content { transition: padding-right 280ms cubic-bezier(.2, .8, .2, 1); }
   body.ce-drawer-pushed .ce-shell-admin .ce-admin-content { padding-right: calc(36px + 480px); }
+  body.ce-drawer-pushed .ce-shell-admin .ce-admin-top { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ce-shell-admin .ce-admin-content { transition: none; }
@@ -2908,3 +2910,137 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
   .ce-auth-pane::before { content: ""; position: absolute; z-index: 2; top: 0; bottom: 0; left: -40px; width: 41px; pointer-events: none; background: radial-gradient(circle at 100% 50%, var(--cloud) 0 38px, transparent 38.5px) 0 -30px / 41px 150px repeat-y, radial-gradient(circle at 100% 50%, var(--cloud) 0 28px, transparent 28.5px) 0 45px / 41px 150px repeat-y, radial-gradient(circle at 100% 50%, var(--cloud) 0 22px, transparent 22.5px) 0 110px / 41px 150px repeat-y; }
   .ce-auth-hero .ce-auth-card { width: min(100%, 400px); }
 }
+
+/* Pantau Rilis (Owner): one big status card, the decision card, three stops and a folded detail list. */
+.ce-rel-tabs { margin-bottom: var(--space-3); }
+.ce-rel-hero { background: linear-gradient(135deg, #51159b, #6834a6); color: #fff; border-radius: 22px; padding: var(--space-5); display: grid; gap: var(--space-3); }
+.ce-rel-hero.is-idle { background: var(--surface-card); color: var(--text-primary); border: 1px solid var(--border-default); }
+.ce-rel-hero.is-stalled { background: var(--status-danger-soft); color: var(--status-danger); border: 1px solid var(--status-danger); }
+.ce-rel-hero-top { display: flex; gap: var(--space-3); align-items: center; }
+.ce-rel-hero-ico { font-size: 32px; line-height: 1; }
+.ce-rel-hero-title { font-size: 20px; font-weight: 800; }
+.ce-rel-hero-sub { opacity: 0.85; font-size: var(--text-body-sm, 14px); margin-top: 2px; overflow-wrap: anywhere; }
+.ce-rel-bar { height: 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
+.ce-rel-bar > span { display: block; height: 100%; background: #ffd29b; border-radius: 999px; transition: width 1s linear; }
+.ce-rel-hero-meta { display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; font-size: 14px; }
+.ce-rel-hero-note { font-size: 13px; opacity: 0.85; }
+.ce-rel-decide { border: 2px solid var(--brand-hero); }
+.ce-rel-ask { display: flex; gap: var(--space-3); justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.ce-rel-ask b { display: block; }
+.ce-rel-ask small { display: block; color: var(--text-secondary); margin-top: 2px; max-width: 560px; }
+.ce-rel-h3 { font-size: 16px; margin: 0; }
+.ce-rel-road { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: var(--space-2); align-items: stretch; }
+.ce-rel-stop { background: var(--surface-card); border: 1px solid var(--border-default); border-radius: 18px; padding: var(--space-3); display: grid; gap: var(--space-2); align-content: start; }
+.ce-rel-stop.is-ok { border-color: #9fd3b9; }
+.ce-rel-stop.is-bad { border-color: #e6a6b0; }
+.ce-rel-stop-label { font-weight: 800; font-size: 14px; }
+.ce-rel-stop-label i { font-weight: 400; color: var(--text-tertiary); font-style: normal; }
+.ce-rel-stop small { color: var(--text-secondary); }
+.ce-rel-stop .ce-badge { justify-self: start; }
+.ce-rel-arrow { align-self: center; color: var(--text-tertiary); font-size: 20px; }
+.ce-rel-details > summary { cursor: pointer; font-weight: 700; padding: var(--space-3) var(--space-4); }
+.ce-rel-details h4 { margin: 0; font-size: 14px; }
+.ce-rel-list, .ce-rel-time { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 14px; }
+.ce-rel-list li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; }
+.ce-rel-list li b { color: var(--brand-hero); }
+.ce-rel-list li .ce-badge { grid-column: 2; justify-self: start; }
+.ce-rel-time li { display: flex; gap: 8px; align-items: baseline; }
+.ce-rel-time time { color: var(--text-tertiary); font-size: 12.5px; min-width: 44px; }
+.ce-rel-dot { width: 9px; height: 9px; border-radius: 50%; background: #bbb; flex: none; display: inline-block; }
+.ce-rel-dot.is-ok { background: var(--status-success); }
+.ce-rel-dot.is-bad { background: var(--status-danger); }
+.ce-rel-dot.is-info { background: var(--brand-hero); }
+@media (max-width: 760px) {
+  .ce-rel-road { grid-template-columns: 1fr; }
+  .ce-rel-arrow { transform: rotate(90deg); justify-self: center; }
+}
+
+/* ---- Admin, menu akun (Cak Ed, 14 Des 2026): ikon profil membuka menu kecil di bawahnya ------------------------------ */
+.ce-account-wrap { position: relative; flex: none; }
+.ce-account-wrap > .ce-user-chip { margin-left: 0; }
+.ce-account-menu { position: absolute; z-index: 60; top: calc(100% + 8px); right: 0; display: grid; gap: 2px; min-width: 220px; padding: 6px; border: 1px solid var(--border-default); border-radius: 14px; background: var(--surface-card); box-shadow: 0 12px 32px rgba(20, 10, 40, .16); transform-origin: top right; animation: ce-account-in 160ms cubic-bezier(.2, .8, .2, 1); }
+.ce-account-menu[hidden] { display: none; }
+.ce-account-item { display: flex; align-items: center; gap: var(--space-3); min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-small); font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
+.ce-account-item:hover { background: var(--surface-section); }
+.ce-account-item.is-danger { color: var(--status-danger, #c62828); }
+@keyframes ce-account-in { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ce-account-menu { animation: none; } }
+
+/* ---- Admin, rel + panel menu (Cak Ed, 15 Des 2026, sesuai artefak redesain) ------------------------------------------
+   Rel ikon grup (84 px) selalu tampil di desktop dan tablet. Mulai 1100 px submenu grup terpilih tampil di panel 260 px di
+   sebelahnya; grup satu menu (Dashboard) tanpa panel. 768-1099 px panel membuka ke samping saat grup diketuk dan mendorong
+   halaman dengan animasi. Topbar (pencarian, lonceng, profil) menempel di atas saat halaman digulir. */
+.ce-rail { display: none; }
+@media (min-width: 768px) {
+  .ce-shell-admin.has-rail, .ce-shell-admin.has-rail.is-sidebar-collapsed { grid-template-columns: 84px 260px minmax(0, 1fr); transition: grid-template-columns 300ms cubic-bezier(.2, .8, .2, 1); }
+  .ce-shell-admin.has-rail.is-nav-solo { grid-template-columns: 84px 0 minmax(0, 1fr); }
+  .ce-rail { position: sticky; top: 0; align-self: start; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100vh; padding: 16px 8px; overflow-y: auto; border-right: 1px solid var(--border-default); background: var(--surface-card); }
+  .ce-rail-brand { width: 44px; height: 44px; margin-bottom: 10px; border-radius: 12px; }
+  .ce-rail-item { position: relative; display: grid; justify-items: center; gap: 3px; width: 68px; padding: 8px 2px; border: 0; border-radius: 12px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 11px; font-weight: 600; line-height: 1.2; cursor: pointer; transition: background var(--motion-fast), color var(--motion-fast); }
+  .ce-rail-item span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .ce-rail-item:hover { background: var(--surface-section); color: var(--text-primary); }
+  .ce-rail-item.is-open { background: var(--surface-section); color: var(--text-primary); }
+  .ce-rail-item.is-active { background: var(--brand-primary-soft); color: var(--brand-primary); }
+  .ce-rail-item.is-active::before { content: ''; position: absolute; left: -8px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand-primary); }
+  .ce-shell-admin.has-rail .ce-sidebar { min-width: 0; overflow: hidden auto; padding: 20px 14px; }
+  .ce-shell-admin.has-rail.is-nav-solo .ce-sidebar { padding: 0; border-right: 0; }
+  .ce-shell-admin.has-rail .ce-sidebar-head, .ce-shell-admin.has-rail .ce-sidebar-direct { display: none; }
+  .ce-navpanel-title { padding: 0 12px 6px; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group:not(.is-panel) { display: none; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group.is-panel > .ce-sidebar-group-toggle { display: none; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group.is-panel > .ce-sidebar-collapse { grid-template-rows: 1fr; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group.is-panel > .ce-sidebar-collapse > div { visibility: visible; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group.is-panel .ce-sidebar-group-items { margin: 0; padding: 0; border-left: 0; }
+  .ce-shell-admin.has-rail .ce-sidebar-group-items .ce-sidebar-item .ce-icon { display: inline-block; }
+  /* Topbar menempel saat digulir. */
+  .ce-shell-admin .ce-admin-top { position: sticky; top: 0; z-index: 30; margin: -28px -36px 12px; padding: 16px 36px 12px; background: var(--surface-page); box-shadow: 0 1px 0 var(--border-default); }
+}
+@media (min-width: 768px) and (max-width: 1099px) {
+  .ce-shell-admin.has-rail, .ce-shell-admin.has-rail.is-sidebar-collapsed, .ce-shell-admin.has-rail.is-nav-solo { grid-template-columns: 84px 0 minmax(0, 1fr); }
+  .ce-shell-admin.has-rail.is-nav-fly:not(.is-nav-solo) { grid-template-columns: 84px 260px minmax(0, 1fr); }
+  .ce-shell-admin.has-rail:not(.is-nav-fly) .ce-sidebar { padding: 0; border-right: 0; visibility: hidden; }
+}
+/* Drawer yang mendorong halaman: lebar sama untuk semua, termasuk Order Manual (isinya jadi satu kolom). Di layar di bawah
+   1600 px panel submenu menyingkir selama drawer terbuka supaya halaman tetap lega. */
+.ce-dialog-push, .ce-dialog-push:has(.ce-om-form) { width: 480px; }
+.ce-dialog-push .ce-om-grid { grid-template-columns: minmax(0, 1fr); }
+.ce-dialog-push .ce-om-side { top: auto; bottom: 0; margin: 0 calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4); border: 0; border-top: 1px solid var(--border-default); border-radius: 0; }
+@media (min-width: 1440px) and (max-width: 1599px) {
+  body.ce-drawer-pushed .ce-shell-admin.has-rail:not(.is-nav-solo) { grid-template-columns: 84px 0 minmax(0, 1fr); }
+  body.ce-drawer-pushed .ce-shell-admin.has-rail .ce-sidebar { padding: 0; border-right: 0; visibility: hidden; }
+}
+
+/* Uji Staging (Owner): the four staging apps in frames, the checklist beside them, the decision under them. */
+.ce-stg-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-4); align-items: start; }
+.ce-stg-modes { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
+.ce-stg-grid { display: grid; gap: var(--space-3); }
+/* Phone-first apps need about 360 px to be usable, so the grid only adds columns when they fit. */
+.ce-stg-grid.is-grid { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); }
+.ce-stg-grid.is-single { grid-template-columns: minmax(0, 1fr); }
+.ce-stg-box { background: var(--surface-card); border: 1px solid var(--border-default); border-radius: 18px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; min-width: 0; }
+.ce-stg-box.is-admin { grid-column: 1 / -1; }
+.ce-stg-head { display: flex; gap: var(--space-2); align-items: center; padding: 6px var(--space-3); border-bottom: 1px solid var(--border-default); white-space: nowrap; }
+.ce-stg-head small { color: var(--text-tertiary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ce-stg-frame { width: 100%; height: 560px; border: 0; background: var(--surface-section); display: block; }
+.ce-stg-box.is-admin .ce-stg-frame { height: 520px; }
+.ce-stg-grid.is-single .ce-stg-frame { height: 70vh; }
+.ce-stg-close { display: none; }
+.ce-stg-box.is-full { position: fixed; inset: 0; z-index: 1000; border-radius: 0; border: 0; }
+.ce-stg-box.is-full .ce-stg-frame, .ce-stg-box.is-full.is-admin .ce-stg-frame { height: 100%; }
+.ce-stg-box.is-full .ce-stg-close { display: inline-flex; }
+.ce-stg-locked { overflow: hidden; }
+.ce-stg-group { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-default); }
+.ce-stg-group > b { font-size: 13.5px; color: var(--brand-hero); }
+.ce-stg-item { display: flex; gap: var(--space-2); justify-content: space-between; align-items: flex-start; font-size: 13.5px; }
+.ce-stg-text small { display: block; color: var(--text-tertiary); margin-top: 2px; }
+.ce-stg-item.is-ok .ce-stg-text { color: var(--status-success); }
+.ce-stg-item.is-bad .ce-stg-text { color: var(--status-danger); }
+.ce-stg-marks { display: flex; gap: 6px; flex: none; }
+.ce-stg-mark { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--surface-card); cursor: pointer; font-size: 16px; }
+.ce-stg-mark.ok[aria-pressed='true'] { background: var(--status-success-soft); border-color: var(--status-success); color: var(--status-success); }
+.ce-stg-mark.bad[aria-pressed='true'] { background: var(--status-danger-soft); border-color: var(--status-danger); color: var(--status-danger); }
+.ce-stg-summary { margin: 0; font-weight: 700; }
+.ce-stg-summary.is-ok { color: var(--status-success); }
+.ce-stg-summary.is-bad { color: var(--status-danger); }
+@media (max-width: 1100px) { .ce-stg-split { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .ce-stg-grid.is-grid { grid-template-columns: minmax(0, 1fr); } .ce-stg-frame { height: 560px; } }
