@@ -3044,3 +3044,15 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-stg-summary.is-bad { color: var(--status-danger); }
 @media (max-width: 1100px) { .ce-stg-split { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) { .ce-stg-grid.is-grid { grid-template-columns: minmax(0, 1fr); } .ce-stg-frame { height: 560px; } }
+.ce-sound-btn.is-muted { background: var(--surface-section); color: var(--text-secondary); }
+
+/* Dashboard Ringkasan: Order Terbaru di kiri, Perlu Perhatian + Operasional Langsung di kanan (seperti artefak). */
+.ce-dash-main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--space-4); align-items: start; }
+.ce-dash-side { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+@media (max-width: 1099px) { .ce-dash-main { grid-template-columns: minmax(0, 1fr); } }
+.ce-dash-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
+@media (max-width: 1099px) { .ce-dash-charts { grid-template-columns: minmax(0, 1fr); } }
+.ce-dash-side .ce-mini-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.ce-dash-side .ce-mini { flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 10px 12px; }
+.ce-dash-side .ce-mini > span:last-child { min-width: 0; }
+.ce-dash-charts > :only-child { grid-column: 1 / -1; }

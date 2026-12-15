@@ -2,14 +2,12 @@ import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
 import { badge, button, card, emptyState, errorState, skeleton, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
+import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
-import { createLiveMap, type LiveMap } from '../ui/live-map.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
-import { livePins, plot, renderAdminLive, type Live } from './admin-live.js';
-import { openOrder, type Row } from './admin-orders.js';
+import { renderAdminLive, type Live } from './admin-live.js';
 import { renderAdminOperations } from './admin-operations.js';
 import { STATUS_LABEL, statusTone } from './order-meta.js';
 
@@ -40,6 +38,7 @@ const QUEUES: { key: string; label: string; icon: IconName; path: string }[] = [
   { key: 'messages_failed', label: 'Pesan WhatsApp Gagal Terkirim', icon: 'bell', path: '/pesan' },
 ];
 // Monokrom: satu keluarga ungu dari gelap ke terang, dibedakan lewat legenda bertulisan.
+const FINANCE_QUEUES = ['deposits', 'claims', 'refunds', 'messages_failed'];
 const SERVICE_COLORS = ['#51159b', '#7a4fb5', '#a48bcf', '#cbbde6', '#6b6478'];
 const TABS: { key: string; label: string; match: (status: string) => boolean }[] = [
   { key: 'all', label: 'Semua', match: () => true },
@@ -136,6 +135,8 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
   void (async () => {
     try {
       const wantsLive = can('operations.read');
+      // Admin Keuangan: ringkasan berpusat pada antrean verifikasi, omset, dan saldo kas (bukan operasional driver).
+      const financeMode = can('settlements.verify') && !wantsLive;
       const [{ data }, live, orders] = await Promise.all([
         get<Overview>('admin/dashboard?days=7'),
         wantsLive ? get<Live>('admin/operations/live').then((result) => result.data, () => null) : Promise.resolve(null),
@@ -144,7 +145,15 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
 
       // ---- KPI cards (always visible, above the collapsed sections below) -------------------------------
       const kpis: HTMLElement[] = [];
+      let saldoKas: number | null = null;
+      if (financeMode) saldoKas = await get<{ type: 'SALDO' | 'PASS_THROUGH'; balance: number }[]>('admin/accounts').then((res) => res.data.find((account) => account.type === 'SALDO')?.balance ?? null).catch(() => null);
       const kpi = (tone: 'purple' | 'orange' | 'mint' | 'skin', iconName: IconName, label: string, value: string, note: string, path?: string) => kpiCard(tone, iconName, label, value, note, path ? () => navigate(path) : undefined);
+      if (financeMode) {
+        const verify = (data.queues.deposits ?? 0) + (data.queues.claims ?? 0) + (data.queues.refunds ?? 0);
+        kpis.push(kpi('orange', 'upload', 'Antrean Verifikasi', String(verify), 'Top-up, Klaim, Refund', '/keuangan'));
+        kpis.push(kpi('skin', 'chart', 'Omset Hari Ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' Order Selesai' : 'Komisi ' + rupiah(data.today.commission), '/laporan'));
+        kpis.push(kpi('purple', 'wallet', 'Saldo Kas Rekening', saldoKas === null ? '—' : rupiah(saldoKas), 'Realtime Dari Rekening', '/keuangan'));
+      } else {
       if (data.today) {
         const t = data.today;
         kpis.push(kpi('purple', 'package', 'Order Hari Ini', String(t.orders_created), t.completed + ' Selesai · ' + t.cancelled + ' dibatalkan', can('orders.read.all') ? '/order' : undefined));
@@ -160,10 +169,11 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         const expiredCount = data.queues.documents_expired ?? 0;
         kpis.push(kpi('orange', 'alert', 'Dokumen ≤30 Hari', String(data.queues.documents_expiring ?? 0), expiredCount > 0 ? expiredCount + ' Sudah Kedaluwarsa' : 'SIM/STNK Driver', can('drivers.read.all') ? '/driver' : undefined));
       }
+      }
 
       // ---- Alerts (shared by the "live" section's body and its hub-row badge count) ---------------------
       const alerts: Alert[] = [];
-      if (data.today && data.today.waiting_admin > 0) alerts.push({ tone: 'warning', icon: 'stay', title: data.today.waiting_admin + ' Order Menunggu Admin', note: data.today.oldest_waiting_minutes !== null ? 'Terlama ' + minutesText(data.today.oldest_waiting_minutes) : 'Segera Tugaskan Driver', path: '/order' });
+      if (!financeMode && data.today && data.today.waiting_admin > 0) alerts.push({ tone: 'warning', icon: 'stay', title: data.today.waiting_admin + ' Order Menunggu Admin', note: data.today.oldest_waiting_minutes !== null ? 'Terlama ' + minutesText(data.today.oldest_waiting_minutes) : 'Segera Tugaskan Driver', path: '/order' });
       const slow = live ? live.drivers.filter((driver) => driver.order && driver.order.minutes_in_status >= SLOW_ORDER_MINUTES) : [];
       if (slow.length) alerts.push({ tone: 'danger', icon: 'alert', title: slow.length + ' Order Tersendat', note: 'Tidak Berubah Lebih Dari ' + SLOW_ORDER_MINUTES + ' Menit. Terlama ' + slow[0]!.order!.order_code + '.', path: '/live' });
       const lowBalance = live ? live.drivers.filter((driver) => driver.low_balance) : [];
@@ -171,88 +181,67 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       else if ((data.queues.low_balances ?? 0) > 0) alerts.push({ tone: 'danger', icon: 'wallet', title: data.queues.low_balances + ' Driver Saldo Minim', note: 'Tidak Dapat ON BID Sampai Top-up Terverifikasi.', path: '/keuangan' });
       const docsExpired = data.queues.documents_expired ?? 0;
       const docsExpiring = (data.queues.documents_expiring ?? 0) + docsExpired;
-      if (docsExpiring > 0) alerts.push({ tone: docsExpired > 0 ? 'danger' : 'warning', icon: 'alert', title: docsExpiring + ' Dokumen SIM/STNK Driver Perlu Diperpanjang', note: docsExpired > 0 ? docsExpired + ' Sudah Kedaluwarsa' : 'Kedaluwarsa Dalam 30 Hari Ke Depan', path: '/driver' });
+      if (!financeMode && docsExpiring > 0) alerts.push({ tone: docsExpired > 0 ? 'danger' : 'warning', icon: 'alert', title: docsExpiring + ' Dokumen SIM/STNK Driver Perlu Diperpanjang', note: docsExpired > 0 ? docsExpired + ' Sudah Kedaluwarsa' : 'Kedaluwarsa Dalam 30 Hari Ke Depan', path: '/driver' });
       for (const queue of QUEUES) {
+        if (financeMode && !FINANCE_QUEUES.includes(queue.key)) continue;
         const total = data.queues[queue.key] ?? 0;
         if (total > 0) alerts.push({ tone: 'info', icon: queue.icon, title: total + ' ' + queue.label.toLowerCase(), note: 'Buka Untuk Meninjau.', path: queue.path });
       }
 
-      // ---- Section: Operasional langsung (live map + Perlu perhatian) ------------------------------------
-      function renderLiveSection(container: HTMLElement): void {
-        const alertCard = card('Perlu Perhatian', h('div', { class: 'ce-alert-list' }, alerts.length
+      // ---- Ringkasan: Order Terbaru + Perlu Perhatian + Operasional Langsung (tanpa peta; peta ada di tab Peta Live) --
+      function alertCardEl(): HTMLElement {
+        return card('Perlu Perhatian', h('div', { class: 'ce-alert-list' }, alerts.length
           ? alerts.map((item) => h('button', { type: 'button', class: 'ce-alert ce-alert-' + item.tone, onClick: () => navigate(item.path) }, h('span', { class: 'ce-alert-icon' }, icon(item.icon, { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, item.title), h('small', null, item.note))))
           : [h('div', { class: 'ce-alert ce-alert-success' }, h('span', { class: 'ce-alert-icon' }, icon('check', { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, 'Semua Aman'), h('small', null, 'Tidak Ada Yang Perlu Ditangani Saat Ini.')))]),
-        { footer: wantsLive ? button('Buka Live Tracking', { variant: 'primary', icon: 'radar', onClick: () => navigate('/live') }) : null });
-
-        if (!live || !data.today) { mount(container, alertCard); return; }
+        { footer: financeMode ? button('Buka Keuangan', { variant: 'primary', icon: 'wallet', onClick: () => navigate('/keuangan') }) : wantsLive ? button('Buka Live Tracking', { variant: 'primary', icon: 'radar', onClick: () => navigate('/live') }) : null });
+      }
+      function progressCardEl(): HTMLElement | null {
+        if (!data.today || financeMode) return null;
         const t = data.today;
         const pct = t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0;
-        const canvas = h('div', { class: 'ce-livemap-canvas ce-dash-map is-loading', role: 'region', 'aria-label': 'Peta Posisi Driver ON BID Dan BREAK' });
-        const fallback = h('div', { class: 'ce-dash-plot', hidden: true });
-        const mapNote = h('small', { class: 'ce-muted', hidden: true });
-        const stamp = h('small', { class: 'ce-muted', role: 'status' }, 'Diperbarui ' + clock(live.generated_at));
         const progress = h('span', { class: 'ce-progress-bar' }, h('span', { class: 'ce-progress-fill', 'data-pct': String(pct) }));
         (progress.firstElementChild as HTMLElement).style.width = pct + '%';
-        let controller: LiveMap | null = null;
-        const paint = (state: Live) => {
-          stamp.textContent = 'Diperbarui ' + clock(state.generated_at) + ' · Otomatis Tiap ' + state.refresh_seconds + ' detik';
-          if (controller) controller.update(livePins(state), state.center);
-          else mount(fallback, plot(state));
-        };
-        const liveCard = card('Operasional Langsung', h('div', { class: 'ce-stack' },
+        return card('Operasional Langsung', h('div', { class: 'ce-stack' },
           h('div', { class: 'ce-progress-head' }, h('div', null, h('small', null, 'Progres Order Hari Ini'), h('strong', { class: 'ce-progress-value' }, pct + '%')), progress),
           h('div', { class: 'ce-mini-grid' },
             h('div', { class: 'ce-mini' }, h('span', { class: 'ce-mini-icon ce-mini-mint' }, icon('check', { size: 18 })), h('span', null, h('small', null, 'Selesai'), h('strong', null, String(t.completed)))),
             h('div', { class: 'ce-mini' }, h('span', { class: 'ce-mini-icon ce-mini-purple' }, icon('route', { size: 18 })), h('span', null, h('small', null, 'Berjalan'), h('strong', null, String(t.active)))),
-            h('div', { class: 'ce-mini' }, h('span', { class: 'ce-mini-icon ce-mini-red' }, icon('x', { size: 18 })), h('span', null, h('small', null, 'Dibatalkan'), h('strong', null, String(t.cancelled))))),
-          canvas, fallback, mapNote,
-          h('div', { class: 'ce-badges' }, badge('Angka = Urutan Antrean STAY', 'success', 'stay'), badge('P = ON PROGRESS', 'info', 'progress'), badge('B = BREAK', 'warning', 'coffee'), stamp)));
-        mount(container, h('div', { class: 'ce-dash-live' }, liveCard, alertCard));
-        // The map library loads after the section is on screen; the denah fallback covers devices that cannot run
-        // it. Checking canvas.isConnected (not a page-level flag) lets this self-stop both when the admin leaves
-        // the page AND when they just switch to a different hub section — either way `canvas` is detached once
-        // renderHub replaces this section's body with another one's.
-        void (async () => {
-          const result = live.map ? await createLiveMap(canvas, live.map, live.center) : { map: null, reason: 'Admin Belum Mengatur Server Peta.' };
-          controller = result.map;
-          canvas.classList.remove('is-loading');
-          canvas.hidden = !controller; fallback.hidden = Boolean(controller);
-          mapNote.hidden = Boolean(controller);
-          mapNote.textContent = controller ? '' : 'Peta Jalan Tidak Dapat Dimuat. Detail: ' + result.reason;
-          // A tile fetch failing AFTER the map is already showing (flaky connection — tiles are never cached by
-          // the PWA service worker) used to leave a silent blank canvas with no clue it was a network hiccup, not
-          // the server (Owner report, 13 Okt 2026).
-          controller?.onOrderClick((orderId) => { openOrder({ id: orderId, order_code: '…' } as Row, app, () => undefined); });
-          controller?.onTileError((message) => { mapNote.hidden = !message; mapNote.textContent = message ?? ''; });
-          paint(live);
-          // Pins and the numbers refresh at once on a server signal; the timer is the slow fallback. The map is freed once this section leaves the page.
-          liveRefresh(canvas, ['queue', 'orders', 'location'], async () => { try { const result = await get<Live>('admin/operations/live'); if (canvas.isConnected) paint(result.data); } catch { /* keep the last picture */ } }, Math.max(15, live.refresh_seconds) * 1000);
-          const cleanup = window.setInterval(() => { if (!canvas.isConnected) { window.clearInterval(cleanup); controller?.destroy(); controller = null; } }, 3_000);
-        })();
+            h('div', { class: 'ce-mini' }, h('span', { class: 'ce-mini-icon ce-mini-red' }, icon('x', { size: 18 })), h('span', null, h('small', null, 'Dibatalkan'), h('strong', null, String(t.cancelled)))))));
+      }
+      function ordersCardEl(): HTMLElement | null {
+        if (!orders) return null;
+        let tab = TABS[0]!.key;
+        const tabs = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring Order' });
+        const list = h('div', { class: 'ce-dash-orders' });
+        const drawOrders = () => {
+          const active = TABS.find((item) => item.key === tab)!;
+          mount(tabs, TABS.map((item) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(item.key === tab), onClick: () => { tab = item.key; drawOrders(); } }, item.label)));
+          const rows = orders.filter((row) => active.match(row.status)).slice(0, 6);
+          mount(list, rows.length
+            ? rows.map((row) => h('button', { type: 'button', class: 'ce-dash-order', onClick: () => navigate('/order') },
+              h('span', { class: 'ce-dash-order-main' }, h('strong', null, row.order_code), h('small', null, row.customer_name + ' · ' + (row.destination.region_name ?? row.destination.address))),
+              h('span', { class: 'ce-dash-order-service' }, row.service_name),
+              badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status)),
+              h('strong', { class: 'ce-dash-order-total' }, rupiah(row.total_amount))))
+            : [emptyState('package', 'Belum Ada Order', 'Order Yang Cocok Dengan Saringan Ini Akan Tampil Di Sini.')]);
+        };
+        drawOrders();
+        return card('Order Terbaru', h('div', { class: 'ce-stack' }, tabs, list), { action: button('Semua Order', { variant: 'ghost', onClick: () => navigate('/order') }) });
+      }
+      function renderSummarySection(container: HTMLElement): void {
+        const left = ordersCardEl();
+        const side = h('div', { class: 'ce-dash-side' }, alertCardEl(), progressCardEl());
+        const charts: HTMLElement[] = [];
+        if (data.trend) charts.push(card('Order Selesai ' + data.days + ' Hari Terakhir', trendChart(data.trend)));
+        if (data.hourly?.some((row) => row.total > 0)) charts.push(card('Jam Sibuk Hari Ini', hourlyChart(data.hourly)));
+        mount(container, h('div', { class: 'ce-stack' },
+          h('div', { class: 'ce-dash-main' }, left ?? h('div'), side),
+          charts.length ? h('div', { class: 'ce-dash-charts' }, charts) : null));
       }
 
       // ---- Section: Order terbaru + Antrean STAY ---------------------------------------------------------
       function renderOrdersSection(container: HTMLElement): void {
         const parts: HTMLElement[] = [];
-        if (orders) {
-          let tab = TABS[0]!.key;
-          const tabs = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring Order' });
-          const list = h('div', { class: 'ce-dash-orders' });
-          const drawOrders = () => {
-            const active = TABS.find((item) => item.key === tab)!;
-            mount(tabs, TABS.map((item) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(item.key === tab), onClick: () => { tab = item.key; drawOrders(); } }, item.label)));
-            const rows = orders.filter((row) => active.match(row.status)).slice(0, 6);
-            mount(list, rows.length
-              ? rows.map((row) => h('button', { type: 'button', class: 'ce-dash-order', onClick: () => navigate('/order') },
-                h('span', { class: 'ce-dash-order-main' }, h('strong', null, row.order_code), h('small', null, row.customer_name + ' · ' + (row.destination.region_name ?? row.destination.address))),
-                h('span', { class: 'ce-dash-order-service' }, row.service_name),
-                badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status)),
-                h('strong', { class: 'ce-dash-order-total' }, rupiah(row.total_amount))))
-              : [emptyState('package', 'Belum Ada Order', 'Order Yang Cocok Dengan Saringan Ini Akan Tampil Di Sini.')]);
-          };
-          drawOrders();
-          parts.push(card('Order Terbaru', h('div', { class: 'ce-stack' }, tabs, list), { action: button('Semua Order', { variant: 'ghost', onClick: () => navigate('/order') }) }));
-        }
         if (live) {
           // The queue is redrawn from a fresh read whenever the server signals a change (a driver going ON BID, finishing, going BREAK...).
           const queueBody = h('div');
@@ -322,16 +311,14 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       // 13 stacked cards; grouped into the same hub pattern already used for Keuangan/Laporan/Master Data). ----
       const sections: HubSection[] = [
         // Cak Ed, 29 Nov 2026: Operasional Langsung and Dashboard Operasional were nearly the same; one tab "Ringkasan" holds both (old ?tab=ops links still open it).
-        { id: 'live', label: 'Ringkasan', group: 'Ringkasan', icon: 'radar', aliases: ['ops'], badge: () => alerts.length, render: (panel) => {
-          const liveHost = h('div', { class: 'ce-stack' });
-          mount(panel, liveHost);
-          renderLiveSection(liveHost);
-          if (can('operations.read')) { const opsHost = h('div', { class: 'ce-stack' }); panel.append(opsHost); renderAdminOperations(opsHost, app, navigate); }
-        } },
+        { id: 'live', label: 'Ringkasan', group: 'Ringkasan', icon: 'radar', aliases: ['ops'], badge: () => alerts.length, render: (panel) => { renderSummarySection(panel); } },
         ...(can('operations.read') ? [
           { id: 'tracking', label: 'Peta Live', group: 'Ringkasan', icon: 'radar' as const, render: (panel: HTMLElement) => { renderAdminLive(panel, app); } },
         ] : []),
-        { id: 'orders', label: 'Order & Antrean', group: 'Order', icon: 'package', render: (panel) => { renderOrdersSection(panel); } },
+        { id: 'orders', label: 'Order & Antrean', group: 'Order', icon: 'package', render: (panel) => {
+          renderOrdersSection(panel);
+          if (can('operations.read')) { const opsHost = h('div', { class: 'ce-stack' }); panel.append(opsHost); renderAdminOperations(opsHost, app, navigate); }
+        } },
         { id: 'charts', label: 'Grafik & Analitik', group: 'Analitik', icon: 'chart', render: (panel) => { renderChartsSection(panel); } },
         { id: 'finance', label: 'Keuangan & Lainnya', group: 'Lainnya', icon: 'wallet', render: (panel) => { renderFinanceSection(panel); } },
       ];
