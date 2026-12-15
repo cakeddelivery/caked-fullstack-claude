@@ -2385,7 +2385,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-gm-n { width: 26px; height: 26px; border-radius: 50%; background: var(--brand-primary-soft); color: var(--brand-primary); display: grid; place-items: center; font-weight: 800; font-size: var(--text-small); }
 .ce-gm-steps li.is-on .ce-gm-n { background: var(--brand-primary); color: #fff; }
 .ce-gm-steps li.is-done .ce-gm-n { background: var(--status-success); color: #fff; }
-@media (min-width: 820px) { .ce-gm-body { grid-template-columns: 300px minmax(0, 1fr); align-items: start; } }
+@media (min-width: 880px) { .ce-gm-body { grid-template-columns: 300px minmax(0, 1fr); align-items: start; } }
 @media (prefers-reduced-motion: reduce) { .ce-gm-cursor, .ce-gm-switch, .ce-gm-switch::after { transition: none; } .ce-gm-ripple.is-go { animation: none; } }
 
 /* Foto driver di daftar pilih driver Marketplace (16 Nov 2026) */
@@ -2850,8 +2850,10 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 /* ---- Launch splash and illustrated login (Owner, 14 Des 2026) ----
    Splash: the stage keeps the artwork's 1512:2688 ratio so every percentage below maps onto the picture; the driver is a
    cut-out scaled about the road's vanishing point (50% / 46.7%) to ride towards the camera. Transform/opacity only. */
-.ce-splash { position: fixed; z-index: 10000; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #1b0a3a; cursor: pointer; transition: opacity .5s ease-in; }
+.ce-splash { position: fixed; z-index: 10000; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; background: linear-gradient(#8ccbf2 0 45%, #6b6b6f 70%); cursor: pointer; transition: opacity .9s ease-in-out; }
 .ce-splash.is-leaving { opacity: 0; pointer-events: none; }
+.ce-splash .ce-splash-stage { transition: transform .9s ease-in-out; }
+.ce-splash.is-leaving .ce-splash-stage { transform: scale(1.06); }
 .ce-splash-stage { position: relative; flex: none; overflow: hidden; height: 100dvh; aspect-ratio: 1512 / 2688; background: #8ccbf2; }
 .ce-splash-bg { position: absolute; inset: 0; background: url('/brand/splash-bg.jpg') center / 100% 100% no-repeat; transform-origin: 50% 46.7%; animation: ce-splash-zoom 5s ease-out both; }
 @keyframes ce-splash-zoom { from { transform: scale(1); } to { transform: scale(1.05); } }
@@ -2876,25 +2878,37 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 @keyframes ce-splash-load { to { width: 100%; } }
 /* The reduced-motion rule at the top of this file collapses animations; the splash is not even started then (splashWanted). */
 
-/* Login: illustrated header on phones, split layout on wide screens. One brand colour for every portal. */
-.ce-auth-hero { --brand-primary: #51159b; --brand-primary-hover: #430f82; --brand-primary-soft: #f3ecfb; }
+/* Login (Owner, 14 Des 2026, reference "Spacer"): the Lamongan picture on one side, a white form side with a scalloped cloud
+   edge on the other. Wide screens: a rounded card, picture shown whole (never cropped) on the left. Phones: picture on top,
+   white sheet with the cloud edge below. One brand colour for every portal. */
+.ce-auth-hero { --brand-primary: #51159b; --brand-primary-hover: #430f82; --brand-primary-soft: #f3ecfb; --cloud: var(--surface-card); }
 .ce-auth-logo { display: block; width: 180px; max-width: 60%; height: auto; }
-.ce-auth-art { position: relative; width: 100%; height: 240px; overflow: hidden; background: #bfe3f8; }
-.ce-auth-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 8%; }
-.ce-auth-pane { display: grid; align-content: start; justify-items: center; gap: var(--space-4); }
-.ce-auth-hero .ce-auth-card { position: relative; }
-@media (max-width: 860px) {
-  .ce-auth-hero { display: block; padding: 0; background: var(--surface-card); }
-  .ce-auth-hero .ce-auth-pane { display: block; }
-  .ce-auth-hero .ce-auth-card { width: 100%; margin-top: -26px; border: 0; border-radius: 26px 26px 0 0; box-shadow: 0 -8px 24px rgba(40, 10, 80, .12); }
+.ce-auth-art { position: relative; overflow: hidden; background: #6bb7ea; }
+.ce-auth-art picture, .ce-auth-art img { display: block; }
+.ce-auth-pane { position: relative; display: grid; align-content: start; justify-items: center; gap: var(--space-4); background: var(--cloud); }
+.ce-auth-hero .ce-auth-card { position: relative; border: 0; box-shadow: none; background: var(--cloud); overflow: visible; }
+.ce-auth-enter { animation: ce-auth-enter .8s .3s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes ce-auth-enter { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+/* Phones and narrow windows: wide picture band (the road scene extended sideways so the driver stays whole), cloud edge on top of the sheet. */
+@media (max-width: 879px) {
+  .ce-auth-hero { display: block; min-height: 100vh; padding: 0; background: var(--cloud); }
+  /* The picture is narrower than a phone: it sits whole in the middle and its sides melt into a matching sky and road, so the driver is never cut off. */
+  .ce-auth-art { width: 100%; height: clamp(250px, 36vh, 340px); background: linear-gradient(#7cc3ee 0, #cfeaf6 34%, #7d7d7f 35%, #626365 100%); }
+  .ce-auth-art img { position: absolute; top: 0; left: 50%; height: calc(100% - 26px); width: auto; max-width: none; transform: translateX(-50%); -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 28%, #000 72%, transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 28%, #000 72%, transparent 100%); }
+  .ce-auth-pane { display: block; margin-top: -1px; }
+  .ce-auth-pane::before { content: ""; position: absolute; z-index: 2; left: 0; right: 0; top: -34px; height: 35px; pointer-events: none; background: radial-gradient(circle at 50% 100%, var(--cloud) 0 30px, transparent 30.5px) -20px 0 / 110px 35px repeat-x, radial-gradient(circle at 50% 100%, var(--cloud) 0 22px, transparent 22.5px) 35px 0 / 110px 35px repeat-x, radial-gradient(circle at 50% 100%, var(--cloud) 0 16px, transparent 16.5px) 80px 0 / 110px 35px repeat-x; }
+  .ce-auth-hero .ce-auth-card { width: 100%; background: var(--cloud); }
   .ce-auth-hero .ce-auth-note { padding: var(--space-4) var(--space-5) var(--space-6); }
 }
-@media (min-width: 861px) {
-  .ce-auth-hero { grid-template-columns: minmax(320px, 1fr) minmax(420px, 1fr); align-content: stretch; justify-items: stretch; gap: 0; padding: 0; background: var(--surface-card); }
-  .ce-auth-art { height: auto; min-height: 100vh; }
-  .ce-auth-art img { position: absolute; inset: 0; object-position: center 10%; }
-  .ce-auth-hero .ce-auth-pane { align-content: center; justify-items: center; padding: var(--space-6) var(--space-5); }
-  .ce-auth-hero .ce-auth-card { width: min(100%, 420px); border: 0; box-shadow: none; }
+/* Wide screens: one rounded card; the picture keeps its 9:16 shape at the card's height, the form fills the rest. */
+@media (min-width: 880px) {
+  .ce-auth-hero { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; gap: 0; min-height: 100vh; padding: var(--space-5); background: var(--surface-page); }
+  .ce-auth-art { height: min(640px, calc(100dvh - 48px)); min-height: 520px; aspect-ratio: 1512 / 2688; border-radius: 26px 0 0 26px; box-shadow: -2px 12px 40px rgba(40, 10, 80, .14); }
+  .ce-auth-art img { width: 100%; height: 100%; object-fit: cover; }
+  .ce-auth-pane { width: min(540px, 100vw - 420px); min-height: min(640px, calc(100dvh - 48px)); align-content: center; border-radius: 0 26px 26px 0; padding: var(--space-6) var(--space-5); box-shadow: 14px 12px 40px rgba(40, 10, 80, .10); }
+  /* Cloud edge: white scallops that bulge over the picture, like the reference. */
+  .ce-auth-pane::before { content: ""; position: absolute; z-index: 2; top: 0; bottom: 0; left: -40px; width: 41px; pointer-events: none; background: radial-gradient(circle at 100% 50%, var(--cloud) 0 38px, transparent 38.5px) 0 -30px / 41px 150px repeat-y, radial-gradient(circle at 100% 50%, var(--cloud) 0 28px, transparent 28.5px) 0 45px / 41px 150px repeat-y, radial-gradient(circle at 100% 50%, var(--cloud) 0 22px, transparent 22.5px) 0 110px / 41px 150px repeat-y; }
+  .ce-auth-hero .ce-auth-card { width: min(100%, 400px); }
 }
 
 /* Pantau Rilis (Owner): one big status card, the decision card, three stops and a folded detail list. */
