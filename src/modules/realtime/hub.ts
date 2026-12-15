@@ -10,7 +10,7 @@ import type { SoundCue } from '../../shared/sound-catalog.js';
  */
 export type CueTopic = `cue_${SoundCue}`;
 // `cue_*` topics refresh no screen: they ask the device to play the sound (and read the line) the Owner set up in Pengaturan.
-export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance' | 'location' | 'release' | CueTopic;
+export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance' | 'location' | CueTopic;
 /** Cues may carry the line to speak and a key the device can filter on (the driver progress step). */
 export type CueExtra = { text?: string; key?: string };
 export type RealtimeEvent = { topic: RealtimeTopic; to: string[]; extra?: CueExtra };

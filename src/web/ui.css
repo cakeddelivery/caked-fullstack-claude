@@ -2897,50 +2897,6 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
   .ce-auth-hero .ce-auth-card { width: min(100%, 420px); border: 0; box-shadow: none; }
 }
 
-/* Pantau Rilis (Owner): one big status card, the decision card, three stops and a folded detail list. */
-.ce-rel-tabs { margin-bottom: var(--space-3); }
-.ce-rel-hero { background: linear-gradient(135deg, #51159b, #6834a6); color: #fff; border-radius: 22px; padding: var(--space-5); display: grid; gap: var(--space-3); }
-.ce-rel-hero.is-idle { background: var(--surface-card); color: var(--text-primary); border: 1px solid var(--border-default); }
-.ce-rel-hero.is-stalled { background: var(--status-danger-soft); color: var(--status-danger); border: 1px solid var(--status-danger); }
-.ce-rel-hero-top { display: flex; gap: var(--space-3); align-items: center; }
-.ce-rel-hero-ico { font-size: 32px; line-height: 1; }
-.ce-rel-hero-title { font-size: 20px; font-weight: 800; }
-.ce-rel-hero-sub { opacity: 0.85; font-size: var(--text-body-sm, 14px); margin-top: 2px; overflow-wrap: anywhere; }
-.ce-rel-bar { height: 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
-.ce-rel-bar > span { display: block; height: 100%; background: #ffd29b; border-radius: 999px; transition: width 1s linear; }
-.ce-rel-hero-meta { display: flex; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; font-size: 14px; }
-.ce-rel-hero-note { font-size: 13px; opacity: 0.85; }
-.ce-rel-decide { border: 2px solid var(--brand-hero); }
-.ce-rel-ask { display: flex; gap: var(--space-3); justify-content: space-between; align-items: center; flex-wrap: wrap; }
-.ce-rel-ask b { display: block; }
-.ce-rel-ask small { display: block; color: var(--text-secondary); margin-top: 2px; max-width: 560px; }
-.ce-rel-h3 { font-size: 16px; margin: 0; }
-.ce-rel-road { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: var(--space-2); align-items: stretch; }
-.ce-rel-stop { background: var(--surface-card); border: 1px solid var(--border-default); border-radius: 18px; padding: var(--space-3); display: grid; gap: var(--space-2); align-content: start; }
-.ce-rel-stop.is-ok { border-color: #9fd3b9; }
-.ce-rel-stop.is-bad { border-color: #e6a6b0; }
-.ce-rel-stop-label { font-weight: 800; font-size: 14px; }
-.ce-rel-stop-label i { font-weight: 400; color: var(--text-tertiary); font-style: normal; }
-.ce-rel-stop small { color: var(--text-secondary); }
-.ce-rel-stop .ce-badge { justify-self: start; }
-.ce-rel-arrow { align-self: center; color: var(--text-tertiary); font-size: 20px; }
-.ce-rel-details > summary { cursor: pointer; font-weight: 700; padding: var(--space-3) var(--space-4); }
-.ce-rel-details h4 { margin: 0; font-size: 14px; }
-.ce-rel-list, .ce-rel-time { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 14px; }
-.ce-rel-list li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; }
-.ce-rel-list li b { color: var(--brand-hero); }
-.ce-rel-list li .ce-badge { grid-column: 2; justify-self: start; }
-.ce-rel-time li { display: flex; gap: 8px; align-items: baseline; }
-.ce-rel-time time { color: var(--text-tertiary); font-size: 12.5px; min-width: 44px; }
-.ce-rel-dot { width: 9px; height: 9px; border-radius: 50%; background: #bbb; flex: none; display: inline-block; }
-.ce-rel-dot.is-ok { background: var(--status-success); }
-.ce-rel-dot.is-bad { background: var(--status-danger); }
-.ce-rel-dot.is-info { background: var(--brand-hero); }
-@media (max-width: 760px) {
-  .ce-rel-road { grid-template-columns: 1fr; }
-  .ce-rel-arrow { transform: rotate(90deg); justify-self: center; }
-}
-
 /* ---- Admin, menu akun (Cak Ed, 14 Des 2026): ikon profil membuka menu kecil di bawahnya ------------------------------ */
 .ce-account-wrap { position: relative; flex: none; }
 .ce-account-wrap > .ce-user-chip { margin-left: 0; }
