@@ -137,6 +137,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       ...[...dataTabs(['branding', 'app-icons', 'sounds', 'company-site', 'whatsapp', 'order-parser', 'system', 'import', 'banner-placements'], { 'banner-placements': 'Opsi Penempatan Banner' }), ...leftover(dataPage, dataLinks, DATA_HUB_PERMISSIONS), ...leftover(financePage, financeLinks)].map((item, index) => index === 0 ? { ...item, heading: 'Tampilan Dan Sistem' } : item),
       { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, Peran, Dan Persetujuan Akses', icon: 'shield', permission: 'owner.users.manage', heading: 'Akun Dan Keamanan' },
       { path: '/monitoring', label: 'Monitoring Sistem', hint: 'Server, Cadangan, Cloudflare, Dan Langganan', icon: 'gauge', permission: 'owner.users.manage' },
+      { path: '/pantau-rilis', label: 'Pantau Rilis', hint: 'Tes, Staging, Produksi, Dan Keputusan Deploy', icon: 'gauge', permission: 'owner.users.manage' },
       { path: '/log-audit', label: 'Log Audit', hint: 'Siapa Mengubah Apa Dan Kapan', icon: 'history', permission: 'owner.users.manage' },
       { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci Akses API', icon: 'key', permission: 'owner.users.manage' },
       { path: '/saran-alamat', label: 'Saran Alamat', hint: 'Kuota Google Dan Photon', icon: 'pin', permission: 'owner.users.manage' },
@@ -555,6 +556,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
         });
       }),
       '/monitoring': guarded('/monitoring', 'owner.users.manage', (host) => renderAdminMonitoring(host, app)),
+      '/pantau-rilis': guarded('/pantau-rilis', 'owner.users.manage', (host) => renderAdminMonitoring(host, app, 'release')),
       '/log-audit': guarded('/log-audit', 'owner.users.manage', (host) => renderAdminAudit(host, app)),
       '/akses-api': guarded('/akses-api', 'owner.users.manage', (host) => renderOwnerApiKeys(host, app)),
       '/saran-alamat': guarded('/saran-alamat', 'owner.users.manage', (host) => renderOwnerPlacesUsage(host, app)),
