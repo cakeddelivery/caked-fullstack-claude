@@ -160,3 +160,20 @@ export function buildReleaseSnapshot(raw: RawRelease, now = Date.now()): Release
     actions: { deploy_production: { available: deployReason === null, reason: deployReason, sha: mainSha }, retry_staging: { available: retryReason === null, reason: retryReason, sha: mainSha } },
   };
 }
+
+export type CheckItem = { text: string; indicator: string };
+/** Reads the "## Daftar cek staging" section of a PR description: lines "- [ ] <alamat/role/halaman>: <indikator berhasil>". */
+export function parseChecklist(body: string | null | undefined): CheckItem[] {
+  const lines = (body ?? '').split(/\r?\n/);
+  const start = lines.findIndex((line) => /^#{1,6}\s*daftar cek\b/i.test(line.trim()));
+  if (start < 0) return [];
+  const items: CheckItem[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^#{1,6}\s/.test(line.trim())) break;
+    const match = /^\s*[-*]\s*\[[ xX]\]\s*(.+?)\s*$/.exec(line);
+    if (!match) continue;
+    const cut = match[1]!.indexOf(': ');
+    items.push(cut > 0 ? { text: match[1]!.slice(0, cut).trim(), indicator: match[1]!.slice(cut + 2).trim() } : { text: match[1]!, indicator: '' });
+  }
+  return items.slice(0, 30);
+}

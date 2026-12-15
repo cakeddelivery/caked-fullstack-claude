@@ -5,7 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { liveRefresh } from '../ui/realtime.js';
 
 type Working = { kind: 'ci' | 'staging' | 'production' | 'other'; run_id: number; title: string; pr_number: number | null; sha: string; started_at: string; step_done: number; step_total: number; step_name: string | null; percent: number; avg_seconds: number | null; url: string };
-type Snapshot = {
+export type Snapshot = {
   configured: true; generated_at: string;
   runner: { known: boolean; online: boolean | null; busy: boolean | null; name: string | null };
   working: Working | null; waiting_runs: number; stalled_minutes: number | null;
@@ -17,7 +17,7 @@ type Snapshot = {
   events: { at: string; tone: 'ok' | 'bad' | 'info' | 'neutral'; text: string }[];
   actions: { deploy_production: { available: boolean; reason: string | null; sha: string | null }; retry_staging: { available: boolean; reason: string | null; sha: string | null } };
 };
-type View = Snapshot | { configured: false; message: string };
+export type View = Snapshot | { configured: false; message: string };
 
 const REFRESH_MS = 15_000;
 const KIND_LABEL: Record<Working['kind'], string> = { ci: 'Sedang dites', staging: 'Sedang dipasang ke Staging', production: 'Sedang dipasang ke aplikasi asli', other: 'Sedang berjalan' };
@@ -57,7 +57,7 @@ function hero(data: Snapshot, tickers: (() => void)[]): HTMLElement {
     data.waiting_runs ? h('div', { class: 'ce-rel-hero-note' }, data.waiting_runs + ' proses lain menunggu giliran (runner hanya bisa satu pekerjaan sekali jalan).') : null);
 }
 
-function decisions(data: Snapshot, reload: () => void): HTMLElement | null {
+export function decisions(data: Snapshot, reload: () => void, warning = ''): HTMLElement | null {
   const rows: HTMLElement[] = [];
   const run = (label: string, path: string, confirmTitle: string, confirmText: string, okText: string, destructive = false): ((event: MouseEvent, target: HTMLButtonElement) => void) => (_event, target) => {
     void (async () => {
@@ -70,7 +70,7 @@ function decisions(data: Snapshot, reload: () => void): HTMLElement | null {
     const list = data.pending.numbers.length ? data.pending.numbers.map((n) => '#' + n).join(', ') : 'versi terbaru';
     rows.push(h('div', { class: 'ce-rel-ask' },
       h('div', null, h('b', null, 'Pasang ' + (data.pending.count || 'perubahan') + ' perubahan ke aplikasi asli?'), h('small', null, 'Sudah berjalan di Staging: ' + list + '. Pastikan sudah Cak Ed coba dan cocok.')),
-      button('Deploy Production', { variant: 'primary', icon: 'check', onClick: run('Deploy Production', 'admin/release/deploy-production', 'Pasang ke aplikasi asli?', 'Versi ' + short(deploy.sha) + ' (' + list + ') akan langsung dipakai pelanggan, driver, dan merchant. Lanjutkan?', 'Perintah deploy production terkirim. Pantau kemajuannya di atas.') })));
+      button('Deploy Production', { variant: 'primary', icon: 'check', onClick: run('Deploy Production', 'admin/release/deploy-production', 'Pasang ke aplikasi asli?', (warning ? warning + ' ' : '') + 'Versi ' + short(deploy.sha) + ' (' + list + ') akan langsung dipakai pelanggan, driver, dan merchant. Lanjutkan?', 'Perintah deploy production terkirim. Pantau kemajuannya di atas.') })));
   }
   const retry = data.actions.retry_staging;
   if (retry.available && data.staging.state === 'failed') {

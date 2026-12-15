@@ -28,3 +28,26 @@ Token tidak pernah dikirim ke browser. Tanpa token, halaman menampilkan pesan "b
 ## Keamanan
 - Hanya Owner. Deploy dan Coba Ulang memerlukan sesi terverifikasi (`ELEVATION_REQUIRED`) dan dicatat di Log Audit (`release.production_deploy_requested`, `release.staging_retry_requested`).
 - Deploy Production hanya untuk commit yang sama dengan head main yang sudah sukses di Staging; workflow `production.yml` memeriksa ulang hal itu.
+
+# Uji Staging (tab ketiga)
+
+Halaman: Pengaturan > **Uji Staging** (`/uji-staging`) atau tab **Uji Staging** di Monitoring Sistem. Menampilkan empat aplikasi staging (Pelanggan, Merchant, Driver, Admin/Owner) dalam frame, sudah login sebagai akun uji, dengan tombol Layar Penuh (Esc untuk keluar), Daftar Cek di kanan, dan tombol keputusan di bawah. Semua aplikasi memakai satu database dan satu saluran realtime staging, jadi data saling terhubung.
+
+## Daftar cek
+Diambil otomatis dari bagian `## Daftar cek staging` di deskripsi tiap PR yang sudah di Staging tetapi belum di Produksi. Format baris: `- [ ] <alamat/role/halaman>: <indikator berhasil>`. Tanda ✓ (lolos) dan ✗ (gagal) tersimpan di `app_settings` (`release.checks`). Deploy Production tetap bisa ditekan, tetapi konfirmasinya menyebut poin yang belum dicek atau gagal.
+
+## Cara kerja login otomatis
+Halaman admin meminta satu tiket sekali pakai (berlaku 60 detik, ditandatangani HMAC) per aplikasi. Server staging menukarnya dengan sesi biasa untuk akun uji (`GET /api/v1/auth/staging-login`), lalu frame memuat aplikasi seperti habis login. Endpoint penukar hanya ada bila `STAGING_LOGIN_ACCOUNTS` terisi, dan konfigurasi menolak variabel itu di host non-staging.
+
+## Pengaturan server (sekali)
+Buat satu kunci acak panjang (minimal 32 karakter), mis. `openssl rand -hex 32`.
+
+| Di mana | Variabel |
+|---|---|
+| `.env.production` (produksi, penerbit tiket) | `STAGING_LOGIN_SECRET=<kunci>` |
+| `staging.env` (staging) | `STAGING_LOGIN_SECRET=<kunci yang sama>` |
+| `staging.env` | `STAGING_LOGIN_ACCOUNTS=customer=<nomor WA akun uji pelanggan>,merchant=stg-merchant,driver=rhafa,admin=stg-owner` |
+| `staging.env` | `EMBED_ANCESTORS=https://admin.caked.id,https://staging-admin.caked.id` |
+| keduanya | `RELEASE_GITHUB_TOKEN=<token>` |
+
+Setelah mengubah env, jalankan ulang aplikasi (staging: deploy staging; produksi: deploy). Tanpa `STAGING_LOGIN_SECRET` tab menampilkan "Uji Staging Belum Aktif".

@@ -16,6 +16,7 @@ import { createCustomerOtpGuard, defaultCustomerOtpLimits } from './modules/auth
 import { createStepUpService, createSelfStepUpService } from './modules/auth/step-up.js';
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
 import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
+import { registerStagingLoginRoutes } from './modules/auth/staging-login.js';
 import { createStepUpPinService, registerStepUpPinRoutes } from './modules/auth/step-up-pin.js';
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
 import { assetVersion } from './shared/asset-version.js';
@@ -67,7 +68,7 @@ import { createMessagingSettings, registerMessagingRoutes, type MessagingSetting
 import { createSystemStatus, registerSystemRoutes } from './modules/settings/system.js';
 import { createMonitoring, registerMonitoringRoutes, type Monitoring } from './modules/monitoring/service.js';
 import { createRequestMetrics } from './modules/monitoring/metrics.js';
-import { createRelease, registerReleaseRoutes, type Release } from './modules/release/service.js';
+import { createRelease, registerReleaseRoutes, STAGING_APPS, type Release } from './modules/release/service.js';
 import { registerInsightRoutes } from './modules/insights/service.js';
 import { registerDriverChangeRoutes } from './modules/drivers/changes.js';
 import { registerDriverRoutes } from './modules/drivers/routes.js';
@@ -145,7 +146,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     return parts.length > 2 ? 'https://*.' + parts.slice(-2).join('.') : null;
   })();
   const mapSources = [...(mapOrigin ? [mapOrigin] : []), ...(mapWildcard ? [mapWildcard] : [])];
-  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...mapSources], connectSrc: ["'self'", ...mapSources], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
+  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...mapSources], connectSrc: ["'self'", ...mapSources], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: config.embedAncestors?.length ? ["'self'", ...config.embedAncestors] : ["'none'"], ...(config.stagingLogin ? { frameSrc: ["'self'", ...Object.values(STAGING_APPS).map((app) => app.origin)] } : {}) } }, ...(config.embedAncestors?.length ? { xFrameOptions: false } : {}) });
   await app.register(cors, { origin: config.corsOrigins ?? [config.allowedOrigin] });
   // The default budget is a production anti-abuse limit; the test suite runs many legitimate sequential admin
   // requests per file well within a few seconds of wall-clock time, so it needs a much higher ceiling to avoid
@@ -335,6 +336,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   });
   registerGoogleAuthRoutes(app, googleAuth, config, authenticate, () => messaging.whatsappOtpAllowed());
   registerPasswordRoutes(app, createPasswordAuthService(resources.db, config, service), config, authenticate);
+  registerStagingLoginRoutes(app, service, config);
   registerStepUpPinRoutes(app, createStepUpPinService(resources.db, config, service), authenticate);
   registerRbacRoutes(app, resources.db, authenticate);
   registerStaffAccountRoutes(app, resources.db, authenticate);

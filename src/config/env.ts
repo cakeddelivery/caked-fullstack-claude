@@ -29,6 +29,12 @@ const envSchema = z.object({
   /** Staging only: fixed 6-digit code for the numbers in OTP_TEST_NUMBERS, so test accounts can log in without WhatsApp. Never set in production. */
   OTP_TEST_CODE: z.string().regex(/^\d{6}$/).optional(),
   OTP_TEST_NUMBERS: z.string().optional(),
+  /** Uji Staging (Pantau Rilis): shared secret that signs one-time tickets. Set on the host that issues them (admin) and on staging, which redeems them. */
+  STAGING_LOGIN_SECRET: z.string().min(32).optional(),
+  /** Staging only: which test account each app signs in as, e.g. `customer=6289745000000,merchant=stg-merchant,driver=rhafa,admin=stg-owner`. */
+  STAGING_LOGIN_ACCOUNTS: z.string().optional(),
+  /** Staging only: comma list of https origins allowed to show this app inside a frame (the admin portals that host Uji Staging). */
+  EMBED_ANCESTORS: z.string().optional(),
   STORAGE_DIR: z.string().min(1).optional(),
   COMPANY_SITE_DIR: z.string().min(1).optional(),
   R2_ENDPOINT: z.string().url().optional(),
@@ -116,6 +122,10 @@ export interface Config {
   otpProviderToken?: string;
   otpTestCode?: string;
   otpTestNumbers?: string[];
+  /** Uji Staging: ticket secret and, on staging only, the test accounts the tickets sign in as. */
+  stagingLogin?: { secret: string; accounts: Partial<Record<'customer' | 'merchant' | 'driver' | 'admin', string>> };
+  /** Staging only: origins allowed to embed this app in a frame (CSP frame-ancestors). Empty = nobody. */
+  embedAncestors?: string[];
   /** Private file directory for the local storage adapter; production uses object storage instead. */
   storageDir?: string;
   /** Folder the static company site reads its hero config from; unset in development, where saving only updates the database. */
@@ -167,6 +177,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if ((value.OTP_TEST_CODE || value.OTP_TEST_NUMBERS) && value.NODE_ENV === 'production' && !new URL(value.ALLOWED_ORIGIN).hostname.startsWith('staging')) {
     throw new Error('OTP_TEST_CODE and OTP_TEST_NUMBERS are only allowed on a staging host (ALLOWED_ORIGIN must start with staging)');
   }
+  const stagingHost = new URL(value.ALLOWED_ORIGIN).hostname.startsWith('staging');
+  if ((value.STAGING_LOGIN_ACCOUNTS || value.EMBED_ANCESTORS) && value.NODE_ENV === 'production' && !stagingHost) {
+    throw new Error('STAGING_LOGIN_ACCOUNTS and EMBED_ANCESTORS are only allowed on a staging host (ALLOWED_ORIGIN must start with staging)');
+  }
+  const embedAncestors = (value.EMBED_ANCESTORS ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+  for (const origin of embedAncestors) if (!/^https:\/\/[a-z0-9.-]+$/i.test(origin)) throw new Error('EMBED_ANCESTORS must be a comma list of https origins without a path');
+  const loginAccounts: Partial<Record<'customer' | 'merchant' | 'driver' | 'admin', string>> = {};
+  for (const pair of (value.STAGING_LOGIN_ACCOUNTS ?? '').split(',').map((item) => item.trim()).filter(Boolean)) {
+    const [role, ...rest] = pair.split('=');
+    const identifier = rest.join('=').trim();
+    if (!role || !['customer', 'merchant', 'driver', 'admin'].includes(role.trim()) || !identifier) throw new Error('STAGING_LOGIN_ACCOUNTS must look like customer=...,merchant=...,driver=...,admin=...');
+    loginAccounts[role.trim() as 'customer'] = identifier;
+  }
   if (value.OTP_PROVIDER === 'fonnte' && !value.FONNTE_TOKEN) throw new Error('FONNTE_TOKEN is required when OTP_PROVIDER=fonnte');
   if (value.OTP_PROVIDER === 'generic' && Boolean(value.OTP_PROVIDER_URL) !== Boolean(value.OTP_PROVIDER_TOKEN)) {
     throw new Error('OTP_PROVIDER_URL and OTP_PROVIDER_TOKEN must be set together');
@@ -205,6 +228,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.OTP_PROVIDER_TOKEN ? { otpProviderToken: value.OTP_PROVIDER_TOKEN } : {}),
     ...(value.OTP_TEST_CODE ? { otpTestCode: value.OTP_TEST_CODE } : {}),
     otpTestNumbers: (value.OTP_TEST_NUMBERS ?? '').split(',').map((item) => item.trim()).filter(Boolean).map((item) => normalizeWhatsapp(item)),
+    ...(value.STAGING_LOGIN_SECRET ? { stagingLogin: { secret: value.STAGING_LOGIN_SECRET, accounts: loginAccounts } } : {}),
+    ...(embedAncestors.length ? { embedAncestors } : {}),
     ...(value.STORAGE_DIR ? { storageDir: value.STORAGE_DIR } : {}),
     ...(value.COMPANY_SITE_DIR ? { companySiteDir: value.COMPANY_SITE_DIR } : {}),
     ...(value.R2_ENDPOINT && value.R2_BUCKET && value.R2_ACCESS_KEY_ID && value.R2_SECRET_ACCESS_KEY ? { objectStorage: { endpoint: value.R2_ENDPOINT, bucket: value.R2_BUCKET, accessKeyId: value.R2_ACCESS_KEY_ID, secretAccessKey: value.R2_SECRET_ACCESS_KEY } } : {}),

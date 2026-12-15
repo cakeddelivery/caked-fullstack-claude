@@ -268,6 +268,37 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     },
     /** Password sign-in identifier (Owner, 20 Okt 2026): the registered email, a driver's Nama Stay (username), or the registered WhatsApp number.
      * Null when nothing matches or the match is ambiguous, so every miss answers like a wrong password. */
+    /**
+     * Uji Staging: a session for the configured test account of one app (see staging-login.ts). Refuses unless the config carries the
+     * staging test accounts, which only load on a staging host. The customer app signs in as the account on that WhatsApp number.
+     */
+    async createStagingSession(identifier: string, role: 'customer' | 'merchant' | 'driver' | 'admin', requestId: string): Promise<{ refresh: RefreshIssue | null } | null> {
+      if (!config.stagingLogin || !Object.keys(config.stagingLogin.accounts).length) throw new AppError(404, 'NOT_FOUND', 'Tidak tersedia.');
+      let userId: string | null = null;
+      if (role === 'customer') {
+        const [hit] = await db.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, normalizeWhatsapp(identifier)), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
+        userId = hit?.id ?? null;
+      } else userId = await this.findRegisteredUserByIdentifier(identifier);
+      if (!userId) return null;
+      return db.transaction(async tx => {
+        const [user] = await tx.select().from(users).where(eq(users.id, userId!)).for('update');
+        if (!user || user.status !== 'ACTIVE') return null;
+        const held = await grants(user.id);
+        let customerId: string | null = null;
+        let scoped = false;
+        if (role === 'customer') {
+          const [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, user.whatsappNumber), isNull(customers.deletedAt)));
+          if (!customer || customer.status !== 'ACTIVE') return null;
+          customerId = customer.id;
+          scoped = held.some((grant) => grant.role !== 'CUSTOMER');
+        }
+        const staff = held.some((grant) => STAFF_ROLES.includes(grant.role));
+        await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
+        const { refresh } = await createSession(tx, { userId: user.id, customerId, roleScope: scoped ? 'CUSTOMER' : null }, { name: 'Uji Staging', platform: 'web' }, requestId, staff && !scoped ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
+        await audit(tx, requestId, 'auth.staging_login', 'user', user.id, user.id, { app: role });
+        return { refresh };
+      });
+    },
     async findRegisteredUserByIdentifier(identifier: string): Promise<string | null> {
       const value = identifier.trim();
       if (value.includes('@')) return this.findRegisteredUserByEmail(value);
