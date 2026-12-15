@@ -21,14 +21,14 @@ import { operatingExpenses } from '../src/db/schema.js';
 
 const databaseUrl = requireTestDatabase();
 if (!databaseUrl) throw new Error('TEST_DATABASE_URL (a database whose name ends in _auth_test) is required.');
-// A menu inside a closed section or group: open the section, then the group, the way a person would.
+// Rel + panel (Cak Ed, 15 Des 2026): a menu sits in the panel of its group; press the group's rail button, the way a person would.
 async function reveal(item) {
   await item.evaluate((node) => {
-    for (let el = node.parentElement; el; el = el.parentElement) {
-      if (!el.classList.contains('ce-sidebar-collapse') || el.classList.contains('is-open')) continue;
-      const toggle = el.previousElementSibling;
-      if (toggle instanceof HTMLElement) toggle.click();
-    }
+    const group = node.closest('.ce-sidebar-group');
+    const label = group instanceof HTMLElement ? group.dataset.group : node.classList.contains('ce-sidebar-direct') ? node.textContent?.trim() : undefined;
+    if (!label || (group && group.classList.contains('is-panel'))) return;
+    const rail = Array.from(document.querySelectorAll('.ce-rail-item')).find((button) => button.getAttribute('aria-label') === label);
+    if (rail instanceof HTMLElement) rail.click();
   }).catch(() => {});
   await item.page().waitForTimeout(350);
 }
@@ -107,7 +107,7 @@ try {
   desktop.at('masuk');
   await desktop.page.goto(base + '/#/dashboard');
   await settle(desktop.page);
-  await desktop.page.waitForSelector('.ce-sidebar-item', { timeout: 15_000 }).catch(() => fail('masuk', 'menu samping Admin tidak muncul (login gagal?)'));
+  await desktop.page.waitForSelector('.ce-rail-item', { timeout: 15_000 }).catch(() => fail('masuk', 'menu samping Admin tidak muncul (login gagal?)'));
   if (!(await desktop.page.$('.ce-sidebar-item'))) console.error('Isi halaman: ' + ((await desktop.page.textContent('body')) ?? '').trim().replace(/\s+/g, ' ').slice(0, 300));
   const labels = await desktop.page.$$eval('.ce-sidebar-item', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
   console.info('Menu Admin: ' + labels.length + ' halaman');
@@ -116,31 +116,31 @@ try {
     desktop.at(label);
     // A group opens when its heading is pressed (the group of the current page is already open).
     const item = desktop.page.locator('.ce-sidebar-item').filter({ has: desktop.page.getByText(label, { exact: true }) }).first();
+    // Dashboard (a group of one menu) has no panel: its rail button opens the page.
+    if (await item.evaluate((node) => node.classList.contains('ce-sidebar-direct'))) {
+      await desktop.page.locator('.ce-rail-item[aria-label="' + label + '"]').click({ timeout: 5_000 }).catch((error) => fail(label, 'tombol rel tidak bisa diklik: ' + String(error.message).split('\n')[0]));
+      await checkPage(desktop.page, label, false);
+      continue;
+    }
     await reveal(item);
     if (!(await item.isVisible())) fail(label, 'menu tersembunyi di sidebar');
     await item.click({ timeout: 5_000 }).catch((error) => fail(label, 'menu tidak bisa diklik: ' + String(error.message).split('\n')[0]));
     await checkPage(desktop.page, label, false);
   }
 
-  // Sidebar groups: the expected headings, each opening and closing softly.
+  // Rel + panel (Cak Ed, 15 Des 2026): the rail lists the groups; pressing one shows only its menus in the panel beside it.
   desktop.at('Grup sidebar');
   await desktop.page.goto(base + '/#/dashboard');
   await settle(desktop.page);
-  const toggles = await desktop.page.$$eval('.ce-sidebar-group-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Order', 'Driver', 'Mitra', 'Keuangan', 'Laporan', 'Tim', 'Pengaturan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
-  // Cak Ed, 29 Nov 2026: one level of eight menus; opening a group closes the previous one (accordion).
-  const mitraToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Mitra' }).first();
-  const orderToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Order' }).first();
-  await orderToggle.click();
-  await mitraToggle.click();
+  const railNames = await desktop.page.$$eval('.ce-rail-item', (nodes) => nodes.map((node) => node.getAttribute('aria-label') ?? ''));
+  for (const name of ['Dashboard', 'Order', 'Driver', 'Mitra', 'Keuangan', 'Laporan', 'Tim', 'Pengaturan']) if (!railNames.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada di rel (' + railNames.join(', ') + ')');
+  await desktop.page.locator('.ce-rail-item[aria-label="Mitra"]').click();
   await desktop.page.waitForTimeout(350);
-  if ((await mitraToggle.getAttribute('aria-expanded')) !== 'true') fail('Grup sidebar', 'grup Mitra tidak terbuka saat ditekan');
-  if ((await orderToggle.getAttribute('aria-expanded')) !== 'false') fail('Grup sidebar', 'grup Order tidak menutup saat Mitra dibuka (accordion)');
-  const driverToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Driver' }).first();
-  const wasOpen = (await driverToggle.getAttribute('aria-expanded')) === 'true';
-  await driverToggle.click();
+  if (!(await desktop.page.locator('.ce-sidebar-group[data-group="Mitra"] .ce-sidebar-item').first().isVisible())) fail('Grup sidebar', 'panel Mitra tidak tampil saat rel ditekan');
+  await desktop.page.locator('.ce-rail-item[aria-label="Order"]').click();
   await desktop.page.waitForTimeout(350);
-  if (((await driverToggle.getAttribute('aria-expanded')) === 'true') === wasOpen) fail('Grup sidebar', 'grup Driver tidak berubah saat ditekan');
+  if (await desktop.page.locator('.ce-sidebar-group[data-group="Mitra"] .ce-sidebar-item').first().isVisible()) fail('Grup sidebar', 'panel Mitra masih tampil saat Order dipilih');
+  if (((await desktop.page.locator('.ce-navpanel-title').textContent()) ?? '').trim() !== 'Order') fail('Grup sidebar', 'judul panel bukan Order');
   if (shots) await desktop.page.screenshot({ path: join(shots, 'desktop-sidebar-grup.png') });
   // Laporan and Master Data: the sections are sidebar submenus (no pills on the page), and each opens its own section.
   desktop.at('Submenu Laporan');
