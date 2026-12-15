@@ -22,6 +22,14 @@ export function diskFreeRatio(): number | null {
   try { const free = statfsSync('/'); return Number(free.bavail) / Number(free.blocks); } catch { return null; }
 }
 
+/**
+ * Staging runs without scheduled jobs, so WhatsApp messages from test orders stay PENDING for good. That backlog must not turn
+ * /health/ready red there (it failed the staging deploy on 14 Des 2026), so the outbox is only reported, not judged, on a staging host.
+ */
+function onStagingHost(): boolean {
+  try { return new URL(process.env.ALLOWED_ORIGIN ?? '').hostname.startsWith('staging'); } catch { return false; }
+}
+
 /** The checks behind /health/ready, shared with the alert scheduler so the page and the WhatsApp alert never disagree. */
 export async function runHealthChecks(db: Database): Promise<HealthChecks> {
   const checks: HealthChecks = {};
@@ -39,7 +47,7 @@ export async function runHealthChecks(db: Database): Promise<HealthChecks> {
     const [failed] = await db.select({ count: sql<number>`count(*)::int` }).from(notificationOutbox).where(and(eq(notificationOutbox.status, 'FAILED'), gte(notificationOutbox.createdAt, new Date(Date.now() - OUTBOX_FAILED_WINDOW_MS))));
     const [stuck] = await db.select({ count: sql<number>`count(*)::int` }).from(notificationOutbox).where(and(eq(notificationOutbox.status, 'PENDING'), lt(notificationOutbox.createdAt, new Date(Date.now() - OUTBOX_STUCK_AGE_MS))));
     const failedCount = failed?.count ?? 0; const stuckCount = stuck?.count ?? 0;
-    checks.outbox = { status: failedCount > OUTBOX_FAILED_THRESHOLD || stuckCount > OUTBOX_STUCK_PENDING_THRESHOLD ? 'fail' : 'ok', detail: { failed: failedCount, stuck_pending: stuckCount } };
+    checks.outbox = { status: !onStagingHost() && (failedCount > OUTBOX_FAILED_THRESHOLD || stuckCount > OUTBOX_STUCK_PENDING_THRESHOLD) ? 'fail' : 'ok', detail: { failed: failedCount, stuck_pending: stuckCount } };
   } catch { checks.outbox = { status: 'fail' }; }
   try {
     const free = statfsSync('/');

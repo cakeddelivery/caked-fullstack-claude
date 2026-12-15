@@ -2,7 +2,7 @@ import { watchDispatchForAdmin } from '../ui/dispatch-admin.js';
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
 import { credentials, get } from '../ui/api.js';
-import { emptyState } from '../ui/components.js';
+import { confirmDialog, emptyState } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createRouter, routeQuery } from '../ui/router.js';
@@ -152,8 +152,25 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const displayName = app.identity.display_name?.trim() || 'Admin';
   const initials = displayName.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
   const roleLabel = app.identity.roles.some((grant) => grant.role === 'OWNER') ? 'Owner' : app.identity.roles.some((grant) => grant.role === 'FINANCE_ADMIN') ? 'Admin Keuangan' : app.identity.roles.some((grant) => grant.role === 'HRD') ? 'HRD' : 'Admin Operasional';
-  const userChip = h('button', { type: 'button', class: 'ce-user-chip', 'aria-label': 'Profil Saya: ' + displayName, onClick: () => router.navigate('/profil') },
+  // Cak Ed, 14 Des 2026: the profile chip opens a small menu under it (Profil Saya, Panduan Dan FAQ, Keluar) instead of
+  // going straight to the Profile page, so Keluar is one tap away on every Admin page.
+  const accountMenu = h('div', { class: 'ce-account-menu', role: 'menu', hidden: true });
+  const userButton = h('button', { type: 'button', class: 'ce-user-chip', 'aria-label': 'Menu Akun: ' + displayName, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
     h('span', { class: 'ce-user-avatar', 'aria-hidden': 'true' }, initials), h('span', { class: 'ce-user-text' }, h('strong', null, displayName), h('small', null, roleLabel)));
+  const setAccountMenu = (open: boolean): void => { accountMenu.hidden = !open; userButton.setAttribute('aria-expanded', String(open)); };
+  const accountItem = (iconName: IconName, label: string, onPick: () => void, danger = false): HTMLElement =>
+    h('button', { type: 'button', role: 'menuitem', class: 'ce-account-item' + (danger ? ' is-danger' : ''), onClick: () => { setAccountMenu(false); onPick(); } }, icon(iconName, { size: 18 }), label);
+  accountMenu.append(
+    accountItem('user', 'Profil Saya', () => router.navigate('/profil')),
+    accountItem('file', 'Panduan Dan FAQ', () => router.navigate('/panduan')),
+    accountItem('logout', 'Keluar', () => { void confirmDialog('Keluar', 'Anda Akan Keluar Dari Akun Ini Di Perangkat Ini.', 'Keluar', true).then((ok) => { if (ok) void app.logout(); }); }, true),
+  );
+  userButton.addEventListener('click', () => setAccountMenu(accountMenu.hidden));
+  const onOutsideClick = (event: MouseEvent): void => { if (!accountMenu.hidden && !userChip.contains(event.target as Node)) setAccountMenu(false); };
+  const onMenuEscape = (event: KeyboardEvent): void => { if (event.key === 'Escape' && !accountMenu.hidden) { setAccountMenu(false); userButton.focus(); } };
+  document.addEventListener('click', onOutsideClick);
+  document.addEventListener('keydown', onMenuEscape);
+  const userChip = h('div', { class: 'ce-account-wrap' }, userButton, accountMenu);
   const tools = createAdminTools({ can, navigate: (path) => router.navigate(path) });
   const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, crumb, tools.root, userChip), body);
   const asideList = h('nav', { class: 'ce-sidebar-nav', 'aria-label': 'Navigasi Admin' });
@@ -566,5 +583,5 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   window.addEventListener('ce-elevation-required', onElevation);
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
-  return () => { window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }
