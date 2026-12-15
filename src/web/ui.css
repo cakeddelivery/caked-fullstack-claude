@@ -2952,6 +2952,50 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 @keyframes ce-account-in { from { opacity: 0; transform: translateY(-6px) scale(.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .ce-account-menu { animation: none; } }
 
+/* ---- Admin, rel + panel menu (Cak Ed, 15 Des 2026, sesuai artefak redesain) ------------------------------------------
+   Rel ikon grup (84 px) selalu tampil di desktop dan tablet. Mulai 1100 px submenu grup terpilih tampil di panel 260 px di
+   sebelahnya; grup satu menu (Dashboard) tanpa panel. 768-1099 px panel membuka ke samping saat grup diketuk dan mendorong
+   halaman dengan animasi. Topbar (pencarian, lonceng, profil) menempel di atas saat halaman digulir. */
+.ce-rail { display: none; }
+@media (min-width: 768px) {
+  .ce-shell-admin.has-rail, .ce-shell-admin.has-rail.is-sidebar-collapsed { grid-template-columns: 84px 260px minmax(0, 1fr); transition: grid-template-columns 300ms cubic-bezier(.2, .8, .2, 1); }
+  .ce-shell-admin.has-rail.is-nav-solo { grid-template-columns: 84px 0 minmax(0, 1fr); }
+  .ce-rail { position: sticky; top: 0; align-self: start; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100vh; padding: 16px 8px; overflow-y: auto; border-right: 1px solid var(--border-default); background: var(--surface-card); }
+  .ce-rail-brand { width: 44px; height: 44px; margin-bottom: 10px; border-radius: 12px; }
+  .ce-rail-item { position: relative; display: grid; justify-items: center; gap: 3px; width: 68px; padding: 8px 2px; border: 0; border-radius: 12px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 11px; font-weight: 600; line-height: 1.2; cursor: pointer; transition: background var(--motion-fast), color var(--motion-fast); }
+  .ce-rail-item span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .ce-rail-item:hover { background: var(--surface-section); color: var(--text-primary); }
+  .ce-rail-item.is-open { background: var(--surface-section); color: var(--text-primary); }
+  .ce-rail-item.is-active { background: var(--brand-primary-soft); color: var(--brand-primary); }
+  .ce-rail-item.is-active::before { content: ''; position: absolute; left: -8px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand-primary); }
+  .ce-shell-admin.has-rail .ce-sidebar { min-width: 0; overflow: hidden auto; padding: 20px 14px; }
+  .ce-shell-admin.has-rail.is-nav-solo .ce-sidebar { padding: 0; border-right: 0; }
+  .ce-shell-admin.has-rail .ce-sidebar-head, .ce-shell-admin.has-rail .ce-sidebar-direct { display: none; }
+  .ce-navpanel-title { padding: 0 12px 6px; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group:not(.is-panel) { display: none; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group.is-panel > .ce-sidebar-group-toggle { display: none; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group.is-panel > .ce-sidebar-collapse { grid-template-rows: 1fr; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group.is-panel > .ce-sidebar-collapse > div { visibility: visible; }
+  .ce-shell-admin.has-rail .ce-sidebar-nav:not(.is-filtering) .ce-sidebar-group.is-panel .ce-sidebar-group-items { margin: 0; padding: 0; border-left: 0; }
+  .ce-shell-admin.has-rail .ce-sidebar-group-items .ce-sidebar-item .ce-icon { display: inline-block; }
+  /* Topbar menempel saat digulir. */
+  .ce-shell-admin .ce-admin-top { position: sticky; top: 0; z-index: 30; margin: -28px -36px 12px; padding: 16px 36px 12px; background: var(--surface-page); box-shadow: 0 1px 0 var(--border-default); }
+}
+@media (min-width: 768px) and (max-width: 1099px) {
+  .ce-shell-admin.has-rail, .ce-shell-admin.has-rail.is-sidebar-collapsed, .ce-shell-admin.has-rail.is-nav-solo { grid-template-columns: 84px 0 minmax(0, 1fr); }
+  .ce-shell-admin.has-rail.is-nav-fly:not(.is-nav-solo) { grid-template-columns: 84px 260px minmax(0, 1fr); }
+  .ce-shell-admin.has-rail:not(.is-nav-fly) .ce-sidebar { padding: 0; border-right: 0; visibility: hidden; }
+}
+/* Drawer yang mendorong halaman: lebar sama untuk semua, termasuk Order Manual (isinya jadi satu kolom). Di layar di bawah
+   1600 px panel submenu menyingkir selama drawer terbuka supaya halaman tetap lega. */
+.ce-dialog-push, .ce-dialog-push:has(.ce-om-form) { width: 480px; }
+.ce-dialog-push .ce-om-grid { grid-template-columns: minmax(0, 1fr); }
+.ce-dialog-push .ce-om-side { top: auto; bottom: 0; margin: 0 calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4); border: 0; border-top: 1px solid var(--border-default); border-radius: 0; }
+@media (min-width: 1440px) and (max-width: 1599px) {
+  body.ce-drawer-pushed .ce-shell-admin.has-rail:not(.is-nav-solo) { grid-template-columns: 84px 0 minmax(0, 1fr); }
+  body.ce-drawer-pushed .ce-shell-admin.has-rail .ce-sidebar { padding: 0; border-right: 0; visibility: hidden; }
+}
+
 /* Uji Staging (Owner): the four staging apps in frames, the checklist beside them, the decision under them. */
 .ce-stg-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-4); align-items: start; }
 .ce-stg-modes { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; }
