@@ -12,7 +12,7 @@ import type { Principal } from '../auth/service.js';
 import { notify, staffWith } from '../notifications/triggers.js';
 import { accountBalance, findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { authorize } from '../rbac/policy.js';
-import { sumDriverEntries } from '../reports/accounting.js';
+import { commissionCorrectionOf, sumDriverEntries } from '../reports/accounting.js';
 import { DEFAULTS, bpjstkSplit, monthEndOf } from './payroll-rules.js';
 
 /**
@@ -57,7 +57,8 @@ export async function monthlyDriverCommission(db: Database | Transaction, period
   const { since, until } = monthSpan(periodMonthValue);
   const commission = await sumDriverEntries(db as Database, ['ORDER_COMMISSION'], since, until);
   const reward = await sumDriverEntries(db as Database, ['DAILY_REWARD'], since, until);
-  return Math.max(commission - reward, 0);
+  const correction = await commissionCorrectionOf(db as Database, since, until);
+  return Math.max(commission - correction - reward, 0);
 }
 export const incentiveOf = (commission: number, bps: number): number => Math.round((commission * bps) / 10_000);
 const BPJSTK_CATEGORY = 'BPJSTK Staf';
