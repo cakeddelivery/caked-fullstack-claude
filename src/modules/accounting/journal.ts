@@ -49,9 +49,9 @@ export async function journalEntries(db: Database, since: string | null, until: 
   const dateFloor = since ?? '0000-01-01';
 
   // Saldo awal tiap rekening = modal disetor (Cak Ed, 11 Nov 2026: Rp4.011.060 adalah saldo awal rekening CV).
-  const accounts = await db.select({ id: companyAccounts.id, name: companyAccounts.name, type: companyAccounts.type, opening: companyAccounts.openingBalance, createdAt: companyAccounts.createdAt }).from(companyAccounts).where(isNull(companyAccounts.deletedAt));
+  const accounts = await db.select({ id: companyAccounts.id, name: companyAccounts.name, type: companyAccounts.type, opening: companyAccounts.openingBalance, openingDate: companyAccounts.openingDate, createdAt: companyAccounts.createdAt }).from(companyAccounts).where(isNull(companyAccounts.deletedAt));
   for (const account of accounts) {
-    if (account.opening) push(businessDate(account.createdAt), 'SALDO_AWAL', 'Saldo awal rekening ' + account.name, pair(cashOf(account.type), '3-1000', account.opening));
+    if (account.opening) push(account.openingDate ?? businessDate(account.createdAt), 'SALDO_AWAL', 'Saldo awal rekening ' + account.name, pair(cashOf(account.type), '3-1000', account.opening));
   }
 
   // Driver ledger, grouped per day and type. ADJUSTMENT is split by its tag: correction, write-off, or untyped.

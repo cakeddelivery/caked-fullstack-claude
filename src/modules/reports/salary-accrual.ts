@@ -3,6 +3,7 @@ import type { Database } from '../../db/client.js';
 import { driverBalanceEntries, operatingExpenses, payrollSlips, roles, salaryWithdrawals, staffAttendance, staffProfiles, userRoles, users } from '../../db/schema.js';
 import { DEFAULTS, bpjstkSplit, monthEndOf } from '../hr/payroll-rules.js';
 import { commissionCorrectionOf } from './accounting.js';
+import { firstMonthFor } from '../finance/books-start.js';
 
 /** Gaji dicatat per bulan kerja (Owner, 11 Nov 2026): biaya gaji masuk Laba Rugi di bulan orang itu bekerja, bukan bulan dibayar.
  * Gaji yang sudah dibayar membawa `accrual_date` di baris biayanya; gaji yang belum dibayar dihitung di sini sebagai
@@ -18,11 +19,12 @@ const clampToToday = (date: string, today: string): string => (date > today ? to
 export async function unpaidSalaryOf(db: Database, today: string): Promise<UnpaidSalary[]> {
   const found: UnpaidSalary[] = [];
   const currentMonth = today.slice(0, 7);
+  const accrualFrom = await firstMonthFor(db, SALARY_ACCRUAL_FROM);
 
   const drafts = await db.select({ name: users.displayName, period: payrollSlips.periodMonth, total: payrollSlips.totalAmount }).from(payrollSlips)
     .innerJoin(users, eq(users.id, payrollSlips.userId)).where(eq(payrollSlips.status, 'DRAFT'));
   for (const slip of drafts) {
-    if (slip.period < SALARY_ACCRUAL_FROM || slip.period > currentMonth || slip.total <= 0) continue;
+    if (slip.period < accrualFrom || slip.period > currentMonth || slip.total <= 0) continue;
     found.push({ date: clampToToday(monthEndOf(slip.period), today), party: slip.name, description: 'Slip gaji ' + slip.period + ' belum dibayar', amount: slip.total });
   }
 
@@ -43,7 +45,7 @@ export async function unpaidSalaryOf(db: Database, today: string): Promise<Unpai
     const taken = await db.select({ user_id: salaryWithdrawals.userId, period: salaryWithdrawals.periodMonth, total: sql<number>`coalesce(sum(${salaryWithdrawals.amount}), 0)::int` }).from(salaryWithdrawals)
       .where(and(inArray(salaryWithdrawals.userId, [...byUser.keys()]), isNull(salaryWithdrawals.voidedAt))).groupBy(salaryWithdrawals.userId, salaryWithdrawals.periodMonth);
     const takenMap = new Map(taken.map((row) => [row.user_id + '|' + row.period, row.total]));
-    for (let period = SALARY_ACCRUAL_FROM; period <= currentMonth; period = nextMonth(period)) {
+    for (let period = accrualFrom; period <= currentMonth; period = nextMonth(period)) {
       for (const [userId, person] of byUser) {
         const remaining = Math.max(person.net - (takenMap.get(userId + '|' + period) ?? 0), 0);
         if (remaining > 0) found.push({ date: clampToToday(monthEndOf(period), today), party: person.name, description: 'Sisa kuota gaji ' + period + ' belum diambil', amount: remaining });
@@ -84,6 +86,7 @@ function nextMonth(period: string): string {
  */
 async function estimatedStaffSalary(db: Database, today: string): Promise<UnpaidSalary[]> {
   const currentMonth = today.slice(0, 7);
+  const accrualFrom = await firstMonthFor(db, SALARY_ACCRUAL_FROM);
   const rows = await db.select({ user_id: users.id, name: users.displayName, role: roles.code, daily_rate: staffProfiles.dailyRate, base_salary: staffProfiles.baseSalary, incentive_bps: staffProfiles.incentiveBps, bpjstk: staffProfiles.bpjstkMonthly, company_bps: staffProfiles.bpjstkCompanyBps }).from(users)
     .innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId)).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id))
     .where(and(inArray(roles.code, ['OPS_ADMIN', 'HRD']), eq(userRoles.scopeType, 'GLOBAL'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
@@ -105,7 +108,7 @@ async function estimatedStaffSalary(db: Database, today: string): Promise<Unpaid
     return text.includes(name.toLowerCase()) && manualPeriodOf(text, row.accrual ?? row.date) === period;
   });
   const found: UnpaidSalary[] = [];
-  for (let period = SALARY_ACCRUAL_FROM; period <= currentMonth; period = nextMonth(period)) {
+  for (let period = accrualFrom; period <= currentMonth; period = nextMonth(period)) {
     const attendance = await db.select({ user_id: staffAttendance.userId, total: sql<number>`count(*)::int` }).from(staffAttendance)
       .where(and(inArray(staffAttendance.userId, ids), eq(staffAttendance.attendanceType, 'CHECK_IN'), like(staffAttendance.businessDate, period + '-%'))).groupBy(staffAttendance.userId);
     const days = new Map(attendance.map((row) => [row.user_id, row.total]));
