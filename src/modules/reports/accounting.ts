@@ -4,6 +4,7 @@ import { accountTransactions, appSettings, companyAccounts, driverBalanceEntries
 import { findActiveSaldoAccount } from '../finance/accounts.js';
 import { dayRange } from '../finance/daily-close.js';
 import { businessDate } from '../../shared/time.js';
+import { booksStartDate } from '../finance/books-start.js';
 import { UNPAID_SALARY_CATEGORY, unpaidSalaryOf } from './salary-accrual.js';
 
 /** The company's actual earned revenue — what it keeps from a driver's balance, not the delivery fee the driver
@@ -102,7 +103,9 @@ function monthSegments(since: string, until: string): { month: string; from: str
 }
 /** Peredaran bruto = pendapatan driver + biaya admin Merchant + pendapatan lain (modal bukan peredaran). Pajak dihitung per bulan. */
 export async function taxAccrualOf(db: Database, since: string, until: string): Promise<TaxAccrual[]> {
-  const from = since > TAX_ACCRUAL_FROM ? since : TAX_ACCRUAL_FROM;
+  const booksStart = await booksStartDate(db);
+  const start = booksStart && booksStart > TAX_ACCRUAL_FROM ? booksStart : TAX_ACCRUAL_FROM;
+  const from = since > start ? since : start;
   const to = until < businessDate() ? until : businessDate();
   if (from > to) return [];
   const rows: TaxAccrual[] = [];
