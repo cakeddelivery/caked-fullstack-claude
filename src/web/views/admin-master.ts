@@ -1,4 +1,5 @@
 import { UNIT_GROUP } from './order-meta.js';
+import { unitsWithoutOrderTier } from './unit-tier-gaps.js';
 import type { AppContext } from '../session.js';
 import { get, patch, post, put, type PageInfo } from '../ui/api.js';
 import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Field } from '../ui/components.js';
@@ -313,15 +314,25 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
   const writeColumn = canWrite ? [{ label: 'Aksi', action: true }] : [];
   const addButton = (label: string, onClick: () => void) => (canWrite ? button(label, { variant: 'primary', size: 'sm', icon: 'plus', onClick }) : null);
 
+  // Satuan with no active tier: an order in it is billed no Biaya Jumlah Order, which is easy to miss (Cak Ed, 20 Des 2026).
+  const gaps = unitsWithoutOrderTier(units, tiers);
+  const gapUnits = new Set(gaps);
+  const gapNotice = gaps.length
+    ? h('div', { class: 'ce-inline-notice ce-unit-gap', role: 'alert' },
+      h('strong', null, 'Satuan Ini Belum Punya Tarif Jumlah Order, Jadi Biaya Jumlah Order Tidak Ditagih:'),
+      h('ul', null, ...gaps.map((unit) => h('li', null, (FAMILY_LABEL[unit.service_family] ?? unit.service_family) + ' · ' + unit.name))),
+      h('span', null, 'Buka Detail Satuan Lalu Tambah Tingkatan Qty Dengan Rasio Lebih Dari 0%, Atau Tambah Tingkatan "Semua Satuan".'))
+    : null;
   mount(host, h('div', { class: 'ce-stack' },
     card('Satuan Dan Tarif Jumlah Order', h('div', { class: 'ce-stack' },
+      gapNotice,
       h('p', { class: 'ce-muted' }, 'Tiap Satuan Punya Tarif Jumlah Order Sendiri. Buka Detail Untuk Mengatur Tingkatan Qty Satuan Itu.'),
       dataTable([{ label: 'Keluarga', title: true }, { label: 'Satuan' }, { label: 'Urutan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
         units.map((row) => [
           FAMILY_LABEL[row.service_family] ?? row.service_family,
           h('strong', null, row.name),
           String(row.sort_order),
-          badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
+          h('div', { class: 'ce-unit-status' }, badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'), ...(gapUnits.has(row) ? [badge('Belum Ada Tarif', 'warning')] : [])),
           h('div', { class: 'ce-actions' }, ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editUnit(row) })] : []), ...((row.service_family === 'HEWAN' || row.service_family.startsWith('RANDOM_')) ? [] : [button('Detail', { size: 'sm', icon: 'eye', onClick: () => openUnitDetail(row) })])),
         ]))), { action: addButton('Tambah Satuan', addUnit) }),
     // Every quantity tier in one list, with its satuan, so a tier for one satuan shows up right after it is added (Owner, 2 Nov 2026).
