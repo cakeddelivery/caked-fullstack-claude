@@ -890,6 +890,13 @@
       "when": 1797700000000,
       "tag": "0126_awal_pembukuan",
       "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0127_atas_nama_rekening",
+      "breakpoints": true
     }
   ]
 }

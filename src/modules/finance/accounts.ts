@@ -49,12 +49,14 @@ const createSchema = z.object({
   type: z.enum(['SALDO', 'PASS_THROUGH']),
   bank_name: z.string().trim().max(60).optional(),
   account_number: z.string().trim().max(40).optional(),
+  account_holder: z.string().trim().max(80).optional(),
   opening_balance: z.number().int().min(0).max(10_000_000_000).default(0),
 }).strict();
 const updateSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   bank_name: z.string().trim().max(60).nullable().optional(),
   account_number: z.string().trim().max(40).nullable().optional(),
+  account_holder: z.string().trim().max(80).nullable().optional(),
   opening_balance: z.number().int().min(0).max(10_000_000_000).optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 }).strict();
@@ -76,10 +78,10 @@ export function createAccountService(db: Database) {
   return {
     async list(principal: Principal) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
-      const rows = await db.select({ id: companyAccounts.id, name: companyAccounts.name, type: companyAccounts.type, bank_name: companyAccounts.bankName, account_number: companyAccounts.accountNumber, opening_balance: companyAccounts.openingBalance, status: companyAccounts.status, movement: movementExpr })
+      const rows = await db.select({ id: companyAccounts.id, name: companyAccounts.name, type: companyAccounts.type, bank_name: companyAccounts.bankName, account_number: companyAccounts.accountNumber, account_holder: companyAccounts.accountHolder, opening_balance: companyAccounts.openingBalance, status: companyAccounts.status, movement: movementExpr })
         .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(isNull(companyAccounts.deletedAt))
         .groupBy(companyAccounts.id).orderBy(companyAccounts.type, companyAccounts.name);
-      return rows.map((row) => ({ id: row.id, name: row.name, type: row.type, bank_name: row.bank_name, account_number: row.account_number, opening_balance: row.opening_balance, status: row.status, balance: row.opening_balance + row.movement }));
+      return rows.map((row) => ({ id: row.id, name: row.name, type: row.type, bank_name: row.bank_name, account_number: row.account_number, account_holder: row.account_holder, opening_balance: row.opening_balance, status: row.status, balance: row.opening_balance + row.movement }));
     },
 
     async create(principal: Principal, input: z.infer<typeof createSchema>, requestId: string) {
@@ -89,7 +91,7 @@ export function createAccountService(db: Database) {
           const existing = await findActiveSaldoAccount(tx);
           if (existing) throw new AppError(422, 'SALDO_ACCOUNT_EXISTS', 'Sudah ada rekening Saldo aktif. Nonaktifkan yang lama dulu sebelum menambah yang baru.');
         }
-        const [created] = await tx.insert(companyAccounts).values({ name: input.name, type: input.type, bankName: input.bank_name ?? null, accountNumber: input.account_number ?? null, openingBalance: input.opening_balance }).returning();
+        const [created] = await tx.insert(companyAccounts).values({ name: input.name, type: input.type, bankName: input.bank_name ?? null, accountNumber: input.account_number ?? null, accountHolder: input.account_holder || null, openingBalance: input.opening_balance }).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.created', entityType: 'company_account', entityId: created!.id, after: input });
         return { id: created!.id };
       });
@@ -102,6 +104,7 @@ export function createAccountService(db: Database) {
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Rekening tidak ditemukan.');
         await tx.update(companyAccounts).set({
           name: input.name ?? row.name, bankName: input.bank_name === undefined ? row.bankName : input.bank_name, accountNumber: input.account_number === undefined ? row.accountNumber : input.account_number,
+          accountHolder: input.account_holder === undefined ? row.accountHolder : input.account_holder || null,
           openingBalance: input.opening_balance ?? row.openingBalance, status: input.status ?? row.status, updatedAt: new Date(),
         }).where(eq(companyAccounts.id, id));
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.updated', entityType: 'company_account', entityId: id, before: { name: row.name, opening_balance: row.openingBalance, status: row.status }, after: input });

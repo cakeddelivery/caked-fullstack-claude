@@ -1355,6 +1355,8 @@ export const companyAccounts = pgTable('company_accounts', {
   type: text('type').notNull(),
   bankName: text('bank_name'),
   accountNumber: text('account_number'),
+  /** Atas nama pemilik rekening, untuk mencocokkan bukti transfer pelanggan (Klaim TF). */
+  accountHolder: text('account_holder'),
   openingBalance: integer('opening_balance').notNull().default(0),
   /** Tanggal saldo awal (YYYY-MM-DD) untuk jurnal Modal; kosong = tanggal rekening dibuat. Rilis resmi: 2027-01-01. */
   openingDate: text('opening_date'),

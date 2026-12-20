@@ -158,9 +158,9 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
   const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib Diisi Saat Menolak.', capitalize: true });
   const account = field({ name: 'account_id', label: 'Rekening Penerima Transfer Pelanggan', required: true, options: [], placeholder: 'Memuat Rekening…', hint: 'Pilih Rekening Mana Yang Benar-benar Menerima Transfer Pelanggan Ini, Sesuai Mutasi Bank.' });
   const accountPlaceholder = account.input.querySelector('option[value=""]');
-  void get<{ id: string; name: string; type: string; status: string }[]>('admin/accounts').then(({ data }) => {
+  void get<{ id: string; name: string; type: string; status: string; account_holder: string | null }[]>('admin/accounts').then(({ data }) => {
     const options = data.filter((a) => a.type === 'PASS_THROUGH' && a.status === 'ACTIVE');
-    for (const item of options) account.input.append(h('option', { value: item.id }, item.name));
+    for (const item of options) account.input.append(h('option', { value: item.id }, item.name + (item.account_holder ? ' a.n. ' + item.account_holder : '')));
     if (!options.length) {
       // Empty is a real, reachable state (no rekening Klaim TF created yet) — "Memuat rekening…" left as-is here would
       // read as stuck loading forever, which is exactly what the Owner reported (7 Okt 2026).
