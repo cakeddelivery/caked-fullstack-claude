@@ -1,4 +1,6 @@
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
+import { roles, userRoles, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -17,6 +19,10 @@ export type ImportReport = {
   sheet: string; total_rows: number; summary: Record<'new' | 'change' | 'same' | 'error' | 'skip', number>; rows: RowReport[]; ignored_columns: string[]; applied: boolean;
 };
 type Planned = { report: RowReport; write?: () => Promise<unknown>; batch?: Batch };
+
+/** Batas baris skrip server Order Historis (satu tahun order Cak Ed sekitar 110 ribu baris). */
+const ARCHIVE_MAX_ROWS = 200_000;
+const SCRIPT_SESSION = '00000000-0000-0000-0000-000000000000';
 
 const emptySummary = () => ({ new: 0, change: 0, same: 0, error: 0, skip: 0 });
 
@@ -73,16 +79,18 @@ function reportOf(def: SheetDef, planned: Planned[], ignored: string[], applied:
   return { sheet: def.key, total_rows: planned.length, summary, rows: planned.map((item) => item.report), ignored_columns: ignored, applied };
 }
 
-export function createImportService(db: Database, storage: FileStorage) {
-  // The existing services are built on the transaction itself, so a whole file is written atomically and reuses every rule, check and audit entry.
-  const envFor = (store: Database, principal: Principal, requestId: string): Env => {
-    const cache = new Map<string, unknown>();
-    return {
-      store, principal, requestId,
-      master: createMasterService(store), catalog: createCatalogService(store), insights: createInsightService(store), finance: createFinanceService(store, storage),
-      memo: async <T>(key: string, load: () => Promise<T>): Promise<T> => { if (!cache.has(key)) cache.set(key, await load()); return cache.get(key) as T; },
-    };
+// The existing services are built on the transaction itself, so a whole file is written atomically and reuses every rule, check and audit entry.
+function buildEnv(store: Database, storage: FileStorage, principal: Principal, requestId: string, actorUserId?: string): Env {
+  const cache = new Map<string, unknown>();
+  return {
+    store, principal, requestId, ...(actorUserId ? { actorUserId } : {}),
+    master: createMasterService(store), catalog: createCatalogService(store), insights: createInsightService(store), finance: createFinanceService(store, storage),
+    memo: async <T>(key: string, load: () => Promise<T>): Promise<T> => { if (!cache.has(key)) cache.set(key, await load()); return cache.get(key) as T; },
   };
+}
+
+export function createImportService(db: Database, storage: FileStorage) {
+  const envFor = (store: Database, principal: Principal, requestId: string): Env => buildEnv(store, storage, principal, requestId);
 
   return {
     async sheets(principal: Principal) {
@@ -158,4 +166,48 @@ export function createImportService(db: Database, storage: FileStorage) {
       return report;
     },
   };
+}
+
+export type ArchiveImportResult = { report: ImportReport; written: number; chunks: number };
+
+/**
+ * Order Historis dari skrip server (Cak Ed, 20 Des 2026): puluhan ribu order lama terlalu besar untuk unggahan web (maks 5.000 baris).
+ * Seluruh file dipratinjau dulu dengan aturan yang sama persis dengan sheet `order` di web; satu baris gagal = tidak ada yang ditulis.
+ * Lalu ditulis per bagian (`chunkSize` baris per transaksi). Bila terhenti di tengah, jalankan ulang: order yang sudah masuk dilewati.
+ * `actorUserId` harus akun Owner aktif (diperiksa di sini); tercatat sebagai pelaku di jejak audit dan event order.
+ */
+export async function importOrderArchive(db: Database, storage: FileStorage, options: {
+  csv: string; actorUserId: string; execute: boolean; chunkSize?: number; requestId?: string; onChunk?: (done: number, total: number) => void;
+}): Promise<ArchiveImportResult> {
+  const def = definitionOf('order');
+  const requestId = options.requestId ?? 'import-order-archive';
+  const chunkSize = options.chunkSize ?? 1000;
+  if (!Number.isInteger(chunkSize) || chunkSize < 1 || chunkSize > 5000) throw new Error('chunkSize harus 1 sampai 5000.');
+  const owner = await db.select({ id: userRoles.userId }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).innerJoin(users, eq(users.id, userRoles.userId))
+    .where(and(eq(userRoles.userId, options.actorUserId), eq(roles.code, 'OWNER'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.revokedAt), isNull(userRoles.deletedAt), isNull(users.deletedAt), eq(users.status, 'ACTIVE'))).limit(1);
+  if (!owner.length) throw new AppError(403, 'FORBIDDEN', 'Pelaku impor harus akun Owner yang aktif.');
+  const principal: Principal = { sessionId: SCRIPT_SESSION, deviceId: SCRIPT_SESSION, userId: options.actorUserId, customerId: null, guest: false };
+
+  const { rows, ignored } = bind(def, parseCsv(options.csv, ARCHIVE_MAX_ROWS));
+  const planned = await planSheet(def, rows, buildEnv(db, storage, principal, requestId, options.actorUserId));
+  const report = reportOf(def, planned, ignored, false);
+  if (!options.execute || report.summary.error > 0) return { report, written: 0, chunks: 0 };
+
+  let written = 0; let chunks = 0;
+  for (let start = 0; start < rows.length; start += chunkSize) {
+    const part = rows.slice(start, start + chunkSize);
+    written += await db.transaction(async (tx) => {
+      const store = tx as unknown as Database;
+      const items = await planSheet(def, part, buildEnv(store, storage, principal, requestId, options.actorUserId));
+      const failed = items.filter((item) => item.report.status === 'ERROR');
+      if (failed.length) throw new AppError(422, 'IMPORT_HAS_ERRORS', 'Baris ' + failed[0]!.report.line + ': ' + (failed[0]!.report.message ?? 'error') + ' (data berubah sejak pratinjau). Bagian ini dibatalkan; bagian sebelumnya sudah tersimpan, jalankan ulang setelah diperbaiki.');
+      let count = 0;
+      for (const item of items) { if (!item.write) continue; await item.write(); count += 1; }
+      await writeAudit(tx, { correlationId: requestId, actorId: options.actorUserId, action: 'import.applied', entityType: 'bulk_import', entityId: null, after: { sheet: def.key, via: 'script', first_line: part[0]!.line, last_line: part[part.length - 1]!.line, written: count } });
+      return count;
+    });
+    chunks += 1;
+    options.onChunk?.(Math.min(start + chunkSize, rows.length), rows.length);
+  }
+  return { report: { ...report, applied: true }, written, chunks };
 }
