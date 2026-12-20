@@ -102,6 +102,29 @@ describe.skipIf(!databaseUrl)('One permanent staff registration link (PostgreSQL
     expect((await app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${row.id}/approve`, headers: authHeader(hrd.token), payload: {} })).statusCode).toBe(200);
   });
 
+  it('HRD verifies but cannot make or change HRD / Admin Keuangan accounts; a made-up link stores nothing (audit N28, N29)', async () => {
+    const owner = await createActor(resources.db, 'OWNER', 'Owner Batas HRD', { type: 'GLOBAL' }, { elevated: true });
+    const hrd = await createActor(resources.db, 'HRD', 'HRD Terbatas', { type: 'GLOBAL' }, { elevated: true });
+    const { token } = (await link(owner.token)).json().data as { token: string };
+    const keuangan = person({ role_code: 'FINANCE_ADMIN' });
+    const biasa = person({ role_code: 'OPS_ADMIN' });
+    expect((await apply(token, keuangan)).statusCode).toBe(201);
+    expect((await apply(token, biasa)).statusCode).toBe(201);
+    const rows = await pending(hrd.token);
+    const rowKeuangan = rows.find((item) => item.email === keuangan.email)!;
+    const rowBiasa = rows.find((item) => item.email === biasa.email)!;
+    const approve = (id: string, who: string, payload: Record<string, unknown> = {}) => app.inject({ method: 'POST', url: `/api/v1/owner/staff-applications/${id}/approve`, headers: authHeader(who), payload });
+    const denied = await approve(rowKeuangan.id, hrd.token);
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json().error.code).toBe('OWNER_REQUIRED');
+    expect((await approve(rowBiasa.id, hrd.token, { role_code: 'HRD' })).statusCode).toBe(403);
+    expect((await approve(rowBiasa.id, hrd.token)).statusCode).toBe(200);
+    expect((await app.inject({ method: 'PATCH', url: `/api/v1/owner/staff-applications/${rowBiasa.id}/role`, headers: authHeader(hrd.token), payload: { role_code: 'FINANCE_ADMIN' } })).statusCode).toBe(403);
+    expect((await approve(rowKeuangan.id, owner.token)).statusCode).toBe(200);
+    const bad = await app.inject({ method: 'POST', url: `/api/v1/public/staff-invites/${'x'.repeat(32)}/applications`, remoteAddress: ip(), headers: idem(), payload: person() });
+    expect(bad.statusCode).toBe(404);
+  });
+
   it('rejects an applicant, and a reset link kills the old token but keeps the new one stable', async () => {
     const owner = await createActor(resources.db, 'OWNER', 'Owner Tolak', { type: 'GLOBAL' }, { elevated: true });
     const { token } = (await link(owner.token)).json().data as { token: string };

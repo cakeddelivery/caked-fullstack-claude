@@ -72,10 +72,15 @@ describe.skipIf(!databaseUrl)('Saran alamat Google: kuota dan cadangan', () => {
     refuseFirst = false;
   });
 
-  it('batas harian global: setelah DAILY_CAP panggilan, pencarian null (jatuh ke Photon)', async () => {
-    const suggester = createGoogleSuggester({ keys: ['KUNCI-CAP-9999'], monthlyLimit: 1_000_000 }, resources.db, fetcher, () => now);
-    for (let i = 0; i < DAILY_CAP; i += 1) expect(await suggester.search('stasiun', 'sesi-12345678', 5)).not.toBeNull();
-    expect(await suggester.search('stasiun', 'sesi-12345678', 5)).toBeNull();
+  it('batas harian global tersimpan di database: setelah DAILY_CAP, pencarian null dan detail ditolak, juga setelah restart', async () => {
+    await resources.db.delete(placesUsage).where(eq(placesUsage.keyHash, 'daily'));
+    await resources.db.insert(placesUsage).values({ keyHash: 'daily', period: '2026-12-08', sku: 'DAILY', count: DAILY_CAP - 1 });
+    const make = () => createGoogleSuggester({ keys: ['KUNCI-CAP-9999'], monthlyLimit: 1_000_000 }, resources.db, fetcher, () => now);
+    expect(await make().search('stasiun', 'sesi-12345678', 5)).not.toBeNull(); // the last call of the day
+    const restarted = make(); // a new instance (server restart) still knows the day is used up
+    expect(await restarted.search('stasiun', 'sesi-12345678', 5)).toBeNull();
+    await expect(restarted.detail('PLACE-CAP', 'sesi-12345678')).rejects.toMatchObject({ statusCode: 503 });
+    await resources.db.delete(placesUsage).where(eq(placesUsage.keyHash, 'daily'));
     await resources.db.delete(placesUsage).where(eq(placesUsage.keyHash, keyHash('KUNCI-CAP-9999')));
   });
 });

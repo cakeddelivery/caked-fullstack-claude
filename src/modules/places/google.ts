@@ -16,7 +16,7 @@ const ROTATION_EPOCH = Date.parse('2026-12-06T17:00:00Z');
 const TIMEOUT_MS = 4000;
 /** Most Google calls (autocomplete + details) per WIB day, all clients together. */
 export const DAILY_CAP = 3000;
-export const SKU = { autocomplete: 'AUTOCOMPLETE', details: 'DETAILS', photon: 'PHOTON' } as const;
+export const SKU = { autocomplete: 'AUTOCOMPLETE', details: 'DETAILS', photon: 'PHOTON', daily: 'DAILY' } as const;
 
 export type GoogleSuggestion = { label: string; place_id: string };
 export type GoogleKeyUsage = { key_hash: string; label: string; details: number; autocomplete: number; limit: number; active: boolean; blocked: boolean };
@@ -30,12 +30,14 @@ export const keyOrder = (keys: readonly string[], now: Date): string[] => { cons
 
 export function createGoogleSuggester(config: { keys: string[]; monthlyLimit: number }, db: Database, fetcher: typeof fetch = fetch, clock: () => Date = () => new Date()) {
   const blockedUntil = new Map<string, number>(); // key hash -> epoch ms; a key Google refused rests until the next hour
-  // Global daily cap across all clients: many IPs cannot burn the paid quota; beyond it callers fall back to Photon.
-  const daily = { day: '', count: 0 };
-  const underDailyCap = (): boolean => {
-    const day = new Date(clock().getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
-    if (daily.day !== day) { daily.day = day; daily.count = 0; }
-    return daily.count < DAILY_CAP;
+  // Global daily cap across all clients, kept in places_usage so a restart does not reset it (audit 19 Des 2026, N33): many IPs cannot burn the paid quota; beyond it callers fall back to Photon.
+  const dayOf = (): string => new Date(clock().getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+  const underDailyCap = async (): Promise<boolean> => {
+    const [row] = await db.select({ count: placesUsage.count }).from(placesUsage).where(and(eq(placesUsage.keyHash, 'daily'), eq(placesUsage.period, dayOf()), eq(placesUsage.sku, SKU.daily))).limit(1);
+    return (row?.count ?? 0) < DAILY_CAP;
+  };
+  const bumpDaily = async (): Promise<void> => {
+    await db.insert(placesUsage).values({ keyHash: 'daily', period: dayOf(), sku: SKU.daily, count: 1 }).onConflictDoUpdate({ target: [placesUsage.keyHash, placesUsage.period, placesUsage.sku], set: { count: sql`${placesUsage.count} + 1` } });
   };
 
   async function counts(hash: string, period: string): Promise<{ details: number; autocomplete: number }> {
@@ -75,14 +77,14 @@ export function createGoogleSuggester(config: { keys: string[]; monthlyLimit: nu
     /** Suggestions for a typed text, Lamongan biased; null when no key could answer (the caller falls back to Photon). */
     async search(q: string, session: string, limit: number): Promise<GoogleSuggestion[] | null> {
       const [west, south, east, north] = LAMONGAN_BBOX.split(',').map(Number) as [number, number, number, number];
-      if (!underDailyCap()) return null;
+      if (!(await underDailyCap())) return null;
       for (const key of await usable()) {
         const response = await call(key, 'https://places.googleapis.com/v1/places:autocomplete', { method: 'POST', body: JSON.stringify({
           input: q, sessionToken: session, languageCode: 'id', regionCode: 'ID',
           locationBias: { rectangle: { low: { latitude: south, longitude: west }, high: { latitude: north, longitude: east } } },
         }) });
         if (!response) continue;
-        daily.count += 1;
+        await bumpDaily();
         await bump(keyHash(key), SKU.autocomplete);
         const body = (await response.json()) as { suggestions?: { placePrediction?: { placeId?: string; text?: { text?: string } } }[] };
         return (body.suggestions ?? []).flatMap((item) => item.placePrediction?.placeId && item.placePrediction.text?.text ? [{ label: item.placePrediction.text.text, place_id: item.placePrediction.placeId }] : []).slice(0, limit);
@@ -91,11 +93,11 @@ export function createGoogleSuggester(config: { keys: string[]; monthlyLimit: nu
     },
     /** The map point of a chosen suggestion (Place Details, location only = the cheapest tier); counts toward the key's monthly limit. */
     async detail(placeId: string, session: string): Promise<{ latitude: number; longitude: number }> {
+      if (!(await underDailyCap())) throw new AppError(503, 'PLACES_UNAVAILABLE', 'Titik tempat belum bisa diambil. Geser pin di peta atau coba lagi.');
       for (const key of await usable()) {
         const response = await call(key, 'https://places.googleapis.com/v1/places/' + encodeURIComponent(placeId) + '?sessionToken=' + encodeURIComponent(session), { method: 'GET', headers: { 'x-goog-fieldmask': 'location' } });
         if (!response) continue;
-        underDailyCap();
-        daily.count += 1;
+        await bumpDaily();
         await bump(keyHash(key), SKU.details);
         const body = (await response.json()) as { location?: { latitude?: number; longitude?: number } };
         if (typeof body.location?.latitude === 'number' && typeof body.location.longitude === 'number') return { latitude: body.location.latitude, longitude: body.location.longitude };

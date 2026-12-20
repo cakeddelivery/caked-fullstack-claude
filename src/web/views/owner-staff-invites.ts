@@ -41,7 +41,9 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
     await withBusy(target, async () => { await post('owner/staff-invite/reset', {}); toast('Link Baru Dibuat. Bagikan Link Yang Baru.', 'success'); await loadLink(); }, (error) => toast(error.message, 'error'));
   }
 
-  const roleField = (value: string) => { const item = field({ name: 'role_code', label: 'Jabatan', required: true, options: roles.map((role) => ({ value: role.code, label: role.name })) }); item.input.value = value; return item; };
+  // HRD verifies applicants but only the Owner may give or change the HRD and Admin Keuangan Jabatan (audit 19 Des 2026, N28).
+  const ownerOnly = ['HRD', 'FINANCE_ADMIN'];
+  const roleField = (value: string) => { const shown = roles.filter((role) => isOwner || !ownerOnly.includes(role.code) || role.code === value); const item = field({ name: 'role_code', label: 'Jabatan', required: true, options: shown.map((role) => ({ value: role.code, label: role.name })), ...(isOwner ? {} : { hint: 'Jabatan HRD Dan Admin Keuangan Hanya Bisa Ditetapkan Owner.' }) }); item.input.value = value; return item; };
 
   function detail(row: Application, mode: 'review' | 'view'): void {
     const jabatan = roleField(row.role_code);
@@ -99,7 +101,7 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-hint' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Jabatan Sendiri Dan Mengisi Data Lengkap; Owner Atau HRD Memverifikasi, Boleh Mengubah Jabatan, Lalu Menyetujui.'),
+    h('p', { class: 'ce-hint' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Jabatan Sendiri Dan Mengisi Data Lengkap; Owner Atau HRD Memverifikasi Lalu Menyetujui; Jabatan HRD Dan Admin Keuangan Hanya Owner Yang Menetapkan.'),
     linkHost, card('Pelamar Dan Staf', [tabsHost, listHost])));
   void loadLink(); void loadList();
 }

@@ -48,6 +48,8 @@ Buat satu kunci acak panjang (minimal 32 karakter), mis. `openssl rand -hex 32`.
 | `staging.env` (staging) | `STAGING_LOGIN_SECRET=<kunci yang sama>` |
 | `staging.env` | `STAGING_LOGIN_ACCOUNTS=customer=<nomor WA akun uji pelanggan>,merchant=stg-merchant,driver=rhafa,admin=stg-owner` |
 | `staging.env` | `EMBED_ANCESTORS=https://admin.caked.id,https://staging-admin.caked.id` |
-| keduanya | `RELEASE_GITHUB_TOKEN=<token>` |
+| `.env.production` saja (disarankan) | `RELEASE_GITHUB_TOKEN=<token>`. Token ini bisa menjalankan deploy production, jadi jangan dipasang di `staging.env` (server staging lebih longgar). Tanpa token, Pantau Rilis di staging menampilkan "belum aktif"; pakai halaman Pantau Rilis di admin.caked.id. |
 
 Setelah mengubah env, jalankan ulang aplikasi (staging: deploy staging; produksi: deploy). Tanpa `STAGING_LOGIN_SECRET` tab menampilkan "Uji Staging Belum Aktif".
+
+Catatan keamanan (audit 19 Des 2026): kunci tiket dipakai bersama produksi dan staging, jadi ganti berkala (mis. tiap 90 hari, bersamaan dengan token GitHub) dan bersihkan data driver asli dari staging, karena akun `stg-owner` adalah Owner penuh di staging.
