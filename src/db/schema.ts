@@ -2234,7 +2234,7 @@ export const staffInviteLinks = pgTable('staff_invite_links', {
   roleCode: text('role_code').primaryKey(), token: text('token').notNull().unique(), createdAt: time('created_at').notNull().defaultNow(), rotatedAt: time('rotated_at'),
 }, (t) => [check('staff_invite_links_role_valid', sql`${t.roleCode} = 'STAFF'`)]);
 
-/** A staff registrant waiting for the Owner. The chosen password is kept hashed and becomes the login only on approval. */
+/** A staff registrant waiting for HRD or the Owner. No password is chosen at sign-up; a random starting one is set on approval. */
 export const staffApplications = pgTable('staff_applications', {
   id: uuid('id').primaryKey().defaultRandom(), roleCode: text('role_code').notNull(), status: text('status').notNull().default('PENDING'),
   displayName: text('display_name').notNull(), nickname: text('nickname'), whatsappNumber: text('whatsapp_number').notNull(), email: text('email').notNull(), passwordHash: text('password_hash'),
