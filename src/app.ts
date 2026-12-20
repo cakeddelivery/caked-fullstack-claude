@@ -1,4 +1,5 @@
 import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { closedPage, createAccessClosure } from './modules/settings/access-closure.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -16,6 +17,7 @@ import { createCustomerOtpGuard, defaultCustomerOtpLimits } from './modules/auth
 import { createStepUpService, createSelfStepUpService } from './modules/auth/step-up.js';
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
 import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
+import { registerStagingLoginRoutes } from './modules/auth/staging-login.js';
 import { createStepUpPinService, registerStepUpPinRoutes } from './modules/auth/step-up-pin.js';
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
 import { assetVersion } from './shared/asset-version.js';
@@ -67,6 +69,7 @@ import { createMessagingSettings, registerMessagingRoutes, type MessagingSetting
 import { createSystemStatus, registerSystemRoutes } from './modules/settings/system.js';
 import { createMonitoring, registerMonitoringRoutes, type Monitoring } from './modules/monitoring/service.js';
 import { createRequestMetrics } from './modules/monitoring/metrics.js';
+import { createRelease, registerReleaseRoutes, STAGING_APPS, type Release } from './modules/release/service.js';
 import { registerInsightRoutes } from './modules/insights/service.js';
 import { registerDriverChangeRoutes } from './modules/drivers/changes.js';
 import { registerDriverRoutes } from './modules/drivers/routes.js';
@@ -119,13 +122,15 @@ const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch };
+export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl, config.dbPoolMax);
   const messaging = options.messaging ?? createMessagingSettings(resources.db, config);
   const monitoring = options.monitoring ?? createMonitoring({ db: resources.db, config, messaging, metrics: createRequestMetrics() });
+  const release = options.release ?? createRelease({ db: resources.db });
   const service = createAuthService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
+  const closure = createAccessClosure(resources.db);
   const stepUp = createStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const selfStepUp = createSelfStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const googleAuth = createGoogleAuthService(resources.db, config, service, options.googleFetcher ? { fetcher: options.googleFetcher } : {});
@@ -143,7 +148,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     return parts.length > 2 ? 'https://*.' + parts.slice(-2).join('.') : null;
   })();
   const mapSources = [...(mapOrigin ? [mapOrigin] : []), ...(mapWildcard ? [mapWildcard] : [])];
-  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...mapSources], connectSrc: ["'self'", ...mapSources], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
+  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'", "'wasm-unsafe-eval'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...mapSources], connectSrc: ["'self'", ...mapSources], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: config.embedAncestors?.length ? ["'self'", ...config.embedAncestors] : ["'none'"], ...(config.stagingLogin ? { frameSrc: ["'self'", ...Object.values(STAGING_APPS).map((app) => app.origin)] } : {}) } }, ...(config.embedAncestors?.length ? { xFrameOptions: false } : {}) });
   await app.register(cors, { origin: config.corsOrigins ?? [config.allowedOrigin] });
   // The default budget is a production anti-abuse limit; the test suite runs many legitimate sequential admin
   // requests per file well within a few seconds of wall-clock time, so it needs a much higher ceiling to avoid
@@ -167,6 +172,24 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     const path = request.url.split('?')[0] ?? '';
     return !(STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)));
   };
+  // Hanya berkas aset yang tetap dilayani saat ditutup; halaman (/, /masuk, /marketplace, /gabung/ dst.) menampilkan halaman tertutup.
+  const CLOSED_PASS_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/'];
+  const CLOSED_PASS_FILES = new Set(['/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/push-handlers.js', '/boot-guard.js', '/favicon.ico']);
+  // Mode Tutup Akses (Cak Ed, 15 Des 2026): sampai waktu pembukaan, portal pelanggan, driver, dan merchant tertutup; portal admin hanya untuk Owner
+  // (login dibatasi di allowedRolesFor, sesi lama ditolak di authenticate). Kesehatan server dan berkas statis tetap jalan.
+  app.addHook('onRequest', async (request, reply) => {
+    await closure.refresh();
+    if (!closure.active()) return;
+    const path = request.url.split('?')[0] ?? '';
+    if (path.startsWith('/health') || path.startsWith('/api/v1/health') || CLOSED_PASS_FILES.has(path) || CLOSED_PASS_PREFIXES.some((prefix) => path.startsWith(prefix))) return;
+    const kind = portalKindOf(config, request.headers.host);
+    if (kind === 'other' || kind === 'admin') return;
+    const state = closure.current();
+    if (path.startsWith('/api/')) {
+      return reply.code(503).send({ error: { code: 'ACCESS_CLOSED', message: state?.message || 'Aplikasi sedang ditutup sementara.', details: { opens_at: state?.opens_at ?? null }, request_id: request.id }, meta: { request_id: request.id } });
+    }
+    return reply.code(503).header('content-type', 'text/html; charset=utf-8').header('cache-control', 'no-store').send(closedPage(state));
+  });
   app.addHook('onRequest', async (request, reply) => {
     if (!sessionBucket(request) || !isCounted(request)) return;
     const now = Date.now();
@@ -223,7 +246,10 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const authenticate = (request: FastifyRequest) => {
     const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? '');
     if (!match) throw new AppError(401, 'UNAUTHENTICATED', 'Sesi diperlukan.');
-    return service.authenticate(match[1]!);
+    return service.authenticate(match[1]!).then(async (principal) => {
+      if (closure.active() && !(await closure.isOwner(principal.userId))) throw new AppError(423, 'ACCESS_CLOSED', closure.current()?.message || 'Aplikasi sedang ditutup sementara. Hanya Owner yang dapat masuk.');
+      return principal;
+    });
   };
   // Registered before the other routes: its request hooks collect realtime events for every write below.
   registerRealtimeRoutes(app, resources.db, config, authenticate);
@@ -231,9 +257,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const result = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   // Sign-in routes also count per address, never per (unchecked) Bearer token.
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: (request: FastifyRequest) => request.ip } } };
-  const allowedRolesFor = (request: FastifyRequest) => signInRoles(config, portalKindOf(config, request.headers.host));
+  const allowedRolesFor = (request: FastifyRequest) => (closure.active() ? ['OWNER'] : signInRoles(config, portalKindOf(config, request.headers.host)));
   /** Roles of the dedicated portal host (admin/driver/merchant) a request came in on; null on the customer host or anywhere else. */
-  const portalOnlyRolesFor = (request: FastifyRequest) => { const kind = portalKindOf(config, request.headers.host); return kind === 'admin' || kind === 'driver' || kind === 'merchant' ? signInRoles(config, kind) : null; };
+  const portalOnlyRolesFor = (request: FastifyRequest) => { const kind = portalKindOf(config, request.headers.host); return kind === 'admin' || kind === 'driver' || kind === 'merchant' ? (closure.active() ? ['OWNER'] : signInRoles(config, kind)) : null; };
   app.post('/api/v1/auth/guest', authLimit, async (request, reply) => { const input = guestSchema.parse(request.body); return reply.code(201).send(result(request, await service.guest(input.whatsapp_number, input.name, request.id))); });
   const assertWhatsappOtp = async () => { if (!(await messaging.whatsappOtpAllowed())) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'); };
   app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { await assertWhatsappOtp(); const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id, portalOnlyRolesFor(request)))); });
@@ -333,6 +359,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   });
   registerGoogleAuthRoutes(app, googleAuth, config, authenticate, () => messaging.whatsappOtpAllowed());
   registerPasswordRoutes(app, createPasswordAuthService(resources.db, config, service), config, authenticate);
+  registerStagingLoginRoutes(app, service, config);
   registerStepUpPinRoutes(app, createStepUpPinService(resources.db, config, service), authenticate);
   registerRbacRoutes(app, resources.db, authenticate);
   registerStaffAccountRoutes(app, resources.db, authenticate);
@@ -362,6 +389,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerMessagingRoutes(app, messaging, authenticate);
   registerSystemRoutes(app, createSystemStatus(resources.db, storage, config, messaging), authenticate);
   registerMonitoringRoutes(app, monitoring, authenticate);
+  registerReleaseRoutes(app, release, authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);
   registerReportRoutes(app, resources.db, authenticate);
   registerInsightReportRoutes(app, resources.db, authenticate);

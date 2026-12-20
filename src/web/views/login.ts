@@ -265,7 +265,9 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
   const registerPrompt = kinds.length === 1 && kinds[0] === 'merchant' ? 'Belum Terdaftar Sebagai Merchant?' : kinds.length === 1 ? 'Belum Terdaftar Sebagai Mitra Kurir?' : 'Belum Terdaftar Sebagai Mitra?';
 
   // Illustrated header (phones) or left half (wide screens): the same Lamongan scene as the splash.
-  const art = h('div', { class: 'ce-auth-art', 'aria-hidden': 'true' }, h('img', { src: '/brand/login-hero.jpg', alt: '', decoding: 'async' }));
+  // Phones get the picture cropped to the scene and the driver (it melts into the band's sky and road), wide screens the whole picture; the driver is never cut off.
+  const art = h('div', { class: 'ce-auth-art', 'aria-hidden': 'true' },
+    h('picture', null, h('source', { media: '(min-width: 880px)', srcset: '/brand/login-hero.jpg' }), h('img', { src: '/brand/login-hero-mid.jpg', alt: '', decoding: 'async' })));
   mount(
     root,
     h(

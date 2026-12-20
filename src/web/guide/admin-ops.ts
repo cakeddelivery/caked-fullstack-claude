@@ -31,15 +31,16 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'dashboard', title: 'Dashboard', summary: 'Ringkasan hari ini: order, antrean driver, hal yang perlu ditangani, dan keuangan.', routes: ['/dashboard', '/operasional'], checked: '2026-11-16',
+    id: 'dashboard', title: 'Dashboard', summary: 'Ringkasan hari ini: order, antrean driver, hal yang perlu ditangani, dan keuangan.', routes: ['/dashboard', '/operasional'], checked: '2026-12-15',
     features: ['Sapaan dan ringkasan operasional hari ini', 'Angka Order Hari Ini, Driver ON BID, Order Selesai, Dokumen ≤30 Hari', 'Perlu Perhatian (pendaftaran, perubahan data, top-up, klaim, resign, keluhan, pesan gagal)', 'Peta Live Tracking', 'Progres Order Hari Ini dan saringan status', 'Antrean STAY', 'Jam Sibuk, Order Per Layanan, Kapasitas Driver', 'Keuangan Hari Ini dan Driver Teratas', 'Dokumen SIM/STNK perlu diperpanjang', 'Penutupan Harian 23:59', 'Bagian Ringkasan, Live Tracking, Order & Antrean, Analitik, Keuangan & Lainnya'],
     blocks: [
-      { kind: 'p', text: 'Dashboard adalah halaman pertama saat Anda masuk. Di layar lebar semua bagian ditampilkan sekaligus; bagian bawah bisa dibuka lewat tab Ringkasan, Live Tracking, Order & Antrean, Analitik, dan Keuangan & Lainnya.' },
+      { kind: 'p', text: 'Dashboard adalah halaman pertama saat Anda masuk. Tab Ringkasan menampilkan Order Terbaru di kiri, lalu Perlu Perhatian dan Operasional Langsung di kanan, dan di bawahnya grafik. Peta, antrean, analitik, dan keuangan ada di tab Live Tracking, Order & Antrean, Analitik, dan Keuangan & Lainnya.' },
       { kind: 'list', title: 'Yang tampil', items: [
         'Angka utama: Order Hari Ini, Driver ON BID, Order Selesai, dan Dokumen ≤30 Hari (SIM/STNK driver yang akan kedaluwarsa).',
         'Perlu Perhatian: pendaftaran driver menunggu, perubahan data driver menunggu, top-up saldo menunggu verifikasi, klaim transfer menunggu, resign driver menunggu refund, keluhan pelanggan belum selesai, dan pesan WhatsApp gagal terkirim. Ketuk barisnya untuk membuka halaman yang sesuai. Bila kosong tampil "Semua Aman".',
         'Order dengan status Menunggu Admin lebih dari beberapa menit ditandai "Segera Tugaskan Driver".',
-        'Progres Order Hari Ini: daftar order terbaru. Saring dengan Semua, Menunggu Admin, Berjalan, Selesai, atau Dibatalkan.',
+        'Order Terbaru: daftar order terakhir. Saring dengan Semua, Menunggu Admin, Berjalan, atau Selesai. Di sebelahnya, Operasional Langsung menampilkan progres order hari ini beserta jumlah Selesai, Berjalan, dan Dibatalkan.',
+        'Ikon speaker di bagian atas membisukan atau menyalakan suara notifikasi di perangkat itu saja.',
         'Antrean STAY: driver ON BID yang menunggu order, yang paling lama menunggu di urutan pertama (angka = urutan antrean).',
         'Grafik: Jam Sibuk Hari Ini, Order Per Layanan, dan Kapasitas Driver (ON BID, ON PROGRESS, BREAK).',
         'Keuangan Hari Ini: Omset (Ongkir + Charge), Komisi, dan Driver Teratas. Bila belum ada penutupan, tampil "Belum Ada Penutupan Harian"; sistem menutup hari otomatis pukul 23:59.',

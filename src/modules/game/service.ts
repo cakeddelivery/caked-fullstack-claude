@@ -2,6 +2,7 @@
 // ranks them, and the top three win a delivery-fee voucher (a row in `rewards`, claimed and applied by the existing reward flow).
 import { and, count, desc, eq, gte, ilike, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
+import { firstMonthFor } from '../finance/books-start.js';
 import { appSettings, customers, gamePlayers, gamePrizes, gamePurchases, gameRuns, orders, rewardRules, rewards } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -20,6 +21,8 @@ export const GAME_CONFIG_KEY = 'game_config';
 export const GAME_RULE_CODE = 'GAME_PRIZE';
 /** The first month that is closed (the game goes live on 30 Nov 2026, so November already has players). */
 export const firstGameMonth = (): string => process.env.GAME_FIRST_MONTH ?? '2026-11';
+/** Bulan pertama yang ikut, tidak lebih awal dari tanggal mulai pembukuan (app_settings books_start_date). */
+export const firstGameMonthOf = (store: Database | Transaction): Promise<string> => firstMonthFor(store, firstGameMonth());
 const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 export const monthLabel = (month: string): string => MONTH_NAMES[Number(month.slice(5, 7)) - 1] + ' ' + month.slice(0, 4);
 export const currentMonth = (): string => businessDate().slice(0, 7);
@@ -206,7 +209,7 @@ export function createGameService(db: Database) {
     const prizes = await adminPrizes(month);
     const top = list.slice(0, 50).map((row, index) => ({ rank: index + 1, customer_id: row.customerId, name: row.name, score: row.score, run_id: row.runId, finished_at: row.finishedAt, prize: index < 3 ? cfg.prizes[index]! : null }));
     return {
-      month, month_label: monthLabel(month), config: cfg, first_month: firstGameMonth(),
+      month, month_label: monthLabel(month), config: cfg, first_month: await firstGameMonthOf(db),
       totals: { players_all_time: players?.total ?? 0, players_month: Number(runs?.players ?? 0), runs_month: runs?.total ?? 0, flagged_month: Number(runs?.flagged ?? 0), disqualified_month: Number(runs?.disq ?? 0), best_score: Number(runs?.best ?? 0), total_distance: Number(runs?.distance ?? 0) },
       ranking: top, prizes,
     };
@@ -253,7 +256,7 @@ export function createGameService(db: Database) {
 
   /** Closes one month: the top three get a voucher. Idempotent (one prize per month and rank), so a restart or a manual call only fills what is missing. */
   async function closeMonth(month: string, requestId: string, actorId: string | null) {
-    if (month < firstGameMonth() || month >= currentMonth()) return { created: 0 };
+    if (month < await firstGameMonthOf(db) || month >= currentMonth()) return { created: 0 };
     const cfg = await loadGameConfig(db);
     return db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'game-prize:' + month}))`);
@@ -310,7 +313,7 @@ export function startGameScheduler(db: Database, service: GameService, log: { in
       const now = new Date();
       const wib = new Date(now.getTime() + 7 * 3_600_000);
       const previous = previousMonth(currentMonth());
-      if (previous < firstGameMonth()) lastClosed = previous;
+      if (previous < await firstGameMonthOf(db)) lastClosed = previous;
       if (lastClosed !== previous && (wib.getUTCHours() > 0 || wib.getUTCMinutes() >= 5)) {
         const result = await service.closeMonth(previous, 'game-prize-' + previous, null);
         lastClosed = previous;

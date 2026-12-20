@@ -12,6 +12,7 @@ import { businessDate, jakartaHourMinute } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
+import { firstMonthFor } from '../finance/books-start.js';
 import { mainOmsetSql, partnerOmsetSql, postEntry } from '../finance/ledger.js';
 import { driverBase, idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
@@ -24,6 +25,8 @@ export const REWARD_EXPENSE_CATEGORY = 'Hadiah Bulanan Driver';
 /** The first month that takes part (Cak Ed, 15 Nov 2026: the first winners are for November). Earlier months are never closed, by the timer or by hand. */
 export const DEFAULT_FIRST_REWARD_MONTH = '2026-11';
 export const firstRewardMonth = (): string => process.env.MONTHLY_REWARD_FIRST_MONTH ?? DEFAULT_FIRST_REWARD_MONTH;
+/** Bulan pertama yang ikut, tidak lebih awal dari tanggal mulai pembukuan (app_settings books_start_date). */
+export const firstRewardMonthOf = (store: Database | Transaction): Promise<string> => firstMonthFor(store, firstRewardMonth());
 const CONFIG_KEY = 'monthly_reward_config';
 const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
@@ -116,7 +119,8 @@ export function createMonthlyRewardService(db: Database) {
 
   /** Closes a finished month: the winners are fixed once (one row per month and category) and each gets the WhatsApp with the claim link. Safe to run again. */
   async function closeMonth(month: string, requestId: string, actorId: string | null) {
-    if (month < firstRewardMonth()) throw new AppError(422, 'MONTH_NOT_ELIGIBLE', 'Hadiah bulanan baru berlaku mulai ' + monthLabel(firstRewardMonth()) + '.');
+    const firstMonth = await firstRewardMonthOf(db);
+    if (month < firstMonth) throw new AppError(422, 'MONTH_NOT_ELIGIBLE', 'Hadiah bulanan baru berlaku mulai ' + monthLabel(firstMonth) + '.');
     if (month >= monthOf(businessDate())) throw new AppError(422, 'MONTH_NOT_FINISHED', 'Bulan ini belum selesai, klasemen baru bisa ditutup setelah bulan berganti.');
     const config = await loadRewardConfig(db);
     const rows = await monthlyFigures(db, month);
@@ -288,7 +292,7 @@ export function startMonthlyRewardScheduler(db: Database, service: MonthlyReward
       const now = new Date();
       const [hour, minute] = jakartaHourMinute(now);
       const previous = previousMonth(monthOf(businessDate(now)));
-      if (previous < firstRewardMonth()) lastClosed = previous;
+      if (previous < await firstRewardMonthOf(db)) lastClosed = previous;
       if (lastClosed !== previous && (hour > 0 || minute >= 5)) {
         const result = await service.closeMonth(previous, 'monthly-reward-' + previous, null);
         lastClosed = previous;

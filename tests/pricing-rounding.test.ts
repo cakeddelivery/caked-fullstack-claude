@@ -72,3 +72,46 @@ describe('Pembulatan ongkir ke atas Rp1.000 berlaku sama di kelima layanan, buka
     });
   }
 });
+
+// Cak Ed, 14 Des 2026: on Ed Send and Ed Shop the Biaya jumlah order and the Charge ukuran/berat are not added; only the larger one is billed.
+describe('Send/Shop: Biaya jumlah order dan Charge ukuran/berat ambil yang terbesar', () => {
+  const tiers = [{ minQty: 1, maxQty: null, ratioPercent: 30, unit: null }];
+  const base = { ...input, order_unit: 'Porsi', order_count: 2 };
+  const codes = (lines: { code: string }[]) => lines.map((line) => line.code);
+  const rulesFor = (code: string) => ({ ...rules(tiers), service: { ...rules(tiers).service, code } });
+
+  it('jumlah order lebih besar: ukuran/berat tidak ditagih', () => {
+    // 60% of 14.000 = 8.400, rounded up to Rp9.000
+    const quote = computeQuote({ ...base, item_size_charge: 5000, item_size_parts: [{ amount: 5000, ratio_percent: 0 }] }, [RATE], { ...rulesFor('ED_SEND'), quantityTiers: [{ minQty: 1, maxQty: null, ratioPercent: 60, unit: null }] });
+    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')?.amount).toBe(9000);
+    expect(codes(quote.lines)).not.toContain('ITEM_SIZE');
+    expect(quote.additionalCharge).toBe(9000);
+  });
+
+  it('ukuran/berat lebih besar: jumlah order tidak ditagih', () => {
+    const quote = computeQuote({ ...base, item_size_charge: 12000, item_size_parts: [{ amount: 12000, ratio_percent: 0 }] }, [RATE], rulesFor('ED_SHOP'));
+    expect(codes(quote.lines)).not.toContain('QUANTITY_CHARGE');
+    expect(quote.lines.find((line) => line.code === 'ITEM_SIZE')?.amount).toBe(12000);
+    expect(quote.additionalCharge).toBe(12000);
+    expect(quote.commissionAmount).toBe(Math.round((quote.deliveryFee + 12000) * 0.15));
+  });
+
+  it('sama besar: yang dipakai jumlah order', () => {
+    const quote = computeQuote({ ...base, item_size_charge: 5000, item_size_parts: [{ amount: 5000, ratio_percent: 0 }] }, [RATE], rulesFor('ED_SEND'));
+    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')?.amount).toBe(5000);
+    expect(codes(quote.lines)).not.toContain('ITEM_SIZE');
+    expect(quote.additionalCharge).toBe(5000);
+  });
+
+  it('hanya salah satu ada: tetap ditagih apa adanya', () => {
+    const onlySize = computeQuote({ ...base, order_count: 0, item_size_charge: 7000, item_size_parts: [{ amount: 7000, ratio_percent: 0 }] }, [RATE], rulesFor('ED_SEND'));
+    expect(onlySize.additionalCharge).toBe(7000);
+    const onlyCount = computeQuote(base, [RATE], rulesFor('ED_SEND'));
+    expect(onlyCount.additionalCharge).toBe(5000);
+  });
+
+  it('layanan lain (Ed Bike) tidak berubah: tetap dijumlah', () => {
+    const quote = computeQuote({ ...base, item_size_charge: 12000, item_size_parts: [{ amount: 12000, ratio_percent: 0 }] }, [RATE], rulesFor('ED_BIKE'));
+    expect(quote.additionalCharge).toBe(17000);
+  });
+});

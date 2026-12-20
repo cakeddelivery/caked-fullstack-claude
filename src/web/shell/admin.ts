@@ -2,7 +2,7 @@ import { watchDispatchForAdmin } from '../ui/dispatch-admin.js';
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
 import { credentials, get } from '../ui/api.js';
-import { emptyState } from '../ui/components.js';
+import { confirmDialog, emptyState } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createRouter, routeQuery } from '../ui/router.js';
@@ -137,6 +137,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       ...[...dataTabs(['branding', 'app-icons', 'sounds', 'company-site', 'whatsapp', 'order-parser', 'system', 'import', 'banner-placements'], { 'banner-placements': 'Opsi Penempatan Banner' }), ...leftover(dataPage, dataLinks, DATA_HUB_PERMISSIONS), ...leftover(financePage, financeLinks)].map((item, index) => index === 0 ? { ...item, heading: 'Tampilan Dan Sistem' } : item),
       { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, Peran, Dan Persetujuan Akses', icon: 'shield', permission: 'owner.users.manage', heading: 'Akun Dan Keamanan' },
       { path: '/monitoring', label: 'Monitoring Sistem', hint: 'Server, Cadangan, Cloudflare, Dan Langganan', icon: 'gauge', permission: 'owner.users.manage' },
+      { path: '/pantau-rilis', label: 'Pantau Rilis', hint: 'Tes, Staging, Produksi, Dan Keputusan Deploy', icon: 'gauge', permission: 'owner.users.manage' },
+      { path: '/uji-staging', label: 'Uji Staging', hint: 'Coba Semua Aplikasi Staging Dan Putuskan', icon: 'gauge', permission: 'owner.users.manage' },
       { path: '/log-audit', label: 'Log Audit', hint: 'Siapa Mengubah Apa Dan Kapan', icon: 'history', permission: 'owner.users.manage' },
       { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci Akses API', icon: 'key', permission: 'owner.users.manage' },
       { path: '/saran-alamat', label: 'Saran Alamat', hint: 'Kuota Google Dan Photon', icon: 'pin', permission: 'owner.users.manage' },
@@ -151,11 +153,29 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const displayName = app.identity.display_name?.trim() || 'Admin';
   const initials = displayName.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
   const roleLabel = app.identity.roles.some((grant) => grant.role === 'OWNER') ? 'Owner' : app.identity.roles.some((grant) => grant.role === 'FINANCE_ADMIN') ? 'Admin Keuangan' : app.identity.roles.some((grant) => grant.role === 'HRD') ? 'HRD' : 'Admin Operasional';
-  const userChip = h('button', { type: 'button', class: 'ce-user-chip', 'aria-label': 'Profil Saya: ' + displayName, onClick: () => router.navigate('/profil') },
+  // Cak Ed, 14 Des 2026: the profile chip opens a small menu under it (Profil Saya, Panduan Dan FAQ, Keluar) instead of
+  // going straight to the Profile page, so Keluar is one tap away on every Admin page.
+  const accountMenu = h('div', { class: 'ce-account-menu', role: 'menu', hidden: true });
+  const userButton = h('button', { type: 'button', class: 'ce-user-chip', 'aria-label': 'Menu Akun: ' + displayName, 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
     h('span', { class: 'ce-user-avatar', 'aria-hidden': 'true' }, initials), h('span', { class: 'ce-user-text' }, h('strong', null, displayName), h('small', null, roleLabel)));
+  const setAccountMenu = (open: boolean): void => { accountMenu.hidden = !open; userButton.setAttribute('aria-expanded', String(open)); };
+  const accountItem = (iconName: IconName, label: string, onPick: () => void, danger = false): HTMLElement =>
+    h('button', { type: 'button', role: 'menuitem', class: 'ce-account-item' + (danger ? ' is-danger' : ''), onClick: () => { setAccountMenu(false); onPick(); } }, icon(iconName, { size: 18 }), label);
+  accountMenu.append(
+    accountItem('user', 'Profil Saya', () => router.navigate('/profil')),
+    accountItem('file', 'Panduan Dan FAQ', () => router.navigate('/panduan')),
+    accountItem('logout', 'Keluar', () => { void confirmDialog('Keluar', 'Anda Akan Keluar Dari Akun Ini Di Perangkat Ini.', 'Keluar', true).then((ok) => { if (ok) void app.logout(); }); }, true),
+  );
+  userButton.addEventListener('click', () => setAccountMenu(accountMenu.hidden));
+  const onOutsideClick = (event: MouseEvent): void => { if (!accountMenu.hidden && !userChip.contains(event.target as Node)) setAccountMenu(false); };
+  const onMenuEscape = (event: KeyboardEvent): void => { if (event.key === 'Escape' && !accountMenu.hidden) { setAccountMenu(false); userButton.focus(); } };
+  document.addEventListener('click', onOutsideClick);
+  document.addEventListener('keydown', onMenuEscape);
+  const userChip = h('div', { class: 'ce-account-wrap' }, userButton, accountMenu);
   const tools = createAdminTools({ can, navigate: (path) => router.navigate(path) });
   const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, crumb, tools.root, userChip), body);
   const asideList = h('nav', { class: 'ce-sidebar-nav', 'aria-label': 'Navigasi Admin' });
+  const panelTitle = h('div', { class: 'ce-navpanel-title' });
   const navNodes: { item: NavItem; node: HTMLButtonElement; size: number }[] = [];
   // Owner, 1 Nov 2026: the collapsed sidebar needs its own way back, so the toggle stays visible (stacked under the logo)
   // and the choice is remembered on this browser.
@@ -181,6 +201,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       h('span', { class: 'ce-brand', 'aria-label': 'Cak Ed Indonesia' }, h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }, 'ce'), h('span', { class: 'ce-brand-name' }, 'CAK ED')),
       toggle,
     ),
+    panelTitle,
     asideList,
   );
 
@@ -245,7 +266,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     }
     if (isDirectLink(group)) {
       const direct = visible[0]!;
-      const directButton = h('button', { type: 'button', class: 'ce-sidebar-item', title: direct.label, onClick: () => router.navigate(direct.path) }, icon(direct.icon, { size: 18 }), h('span', null, direct.label));
+      const directButton = h('button', { type: 'button', class: 'ce-sidebar-item ce-sidebar-direct', title: direct.label, onClick: () => router.navigate(direct.path) }, icon(direct.icon, { size: 18 }), h('span', null, direct.label));
       navNodes.push({ item: direct, node: directButton, size: 18 });
       sections.push({ heading: directButton, items: [{ item: direct, node: directButton }] });
       target.append(directButton);
@@ -264,10 +285,10 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     const toggleButton = h('button', { type: 'button', class: 'ce-sidebar-label ce-sidebar-group-toggle', 'aria-expanded': 'false' }, h('span', null, group.label), icon('chevron', { size: 16 })) as HTMLButtonElement;
     const list = h('div', { class: 'ce-sidebar-group-items' });
     const wrap = h('div', { class: 'ce-sidebar-collapse' }, h('div', null, list));
-    const section: (typeof sections)[number] = { heading: h('div', { class: 'ce-sidebar-group' }, toggleButton, wrap), items: [] };
+    const section: (typeof sections)[number] = { heading: h('div', { class: 'ce-sidebar-group', 'data-group': group.label }, toggleButton, wrap), items: [] };
     sections.push(section);
     groupPanels.set(group.label, { toggle: toggleButton, wrap });
-    toggleButton.addEventListener('click', () => { const willOpen = !wrap.classList.contains('is-open'); if (willOpen) for (const other of groupPanels.keys()) if (other !== group.label) setGroupOpen(other, false); setGroupOpen(group.label, willOpen); });
+    toggleButton.addEventListener('click', () => { if (!wrap.classList.contains('is-open')) setPanelGroup(group.label); const willOpen = !wrap.classList.contains('is-open'); if (willOpen) for (const other of groupPanels.keys()) if (other !== group.label) setGroupOpen(other, false); setGroupOpen(group.label, willOpen); });
     target.append(section.heading);
     for (const item of visible) {
       if (item.heading) list.append(h('div', { class: 'ce-sidebar-subhead' }, item.heading));
@@ -278,6 +299,40 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     }
   }
   asideList.append(noMenu);
+
+  // Redesain Admin (Cak Ed, 14-15 Des 2026, sesuai artefak): desktop dan tablet memakai rel ikon grup di kiri, dan submenu
+  // grup yang dipilih tampil di panel di sebelahnya (bukan akordeon). Mulai 1100 px panel selalu tampil; 768-1099 px panel
+  // membuka ke samping saat grup diketuk dan mendorong halaman. Grup satu menu (Dashboard) langsung membuka halamannya.
+  const RAIL_ICON: Record<string, IconName> = { Dashboard: 'grid', Order: 'package', Driver: 'bike', Mitra: 'shop', Keuangan: 'wallet', Laporan: 'chart', Tim: 'users', Pengaturan: 'sliders' };
+  const railButtons = new Map<string, HTMLButtonElement>();
+  let panelGroup: string | null = null;
+  function setPanelGroup(label: string | null): void {
+    panelGroup = label;
+    const group = groups.find((entry) => entry.label === label);
+    const solo = !group || isDirectLink(group) || group.items.filter((item) => can(item.permission)).length <= 1;
+    shell.classList.toggle('is-nav-solo', solo);
+    panelTitle.textContent = label ?? '';
+    for (const node of Array.from(asideList.querySelectorAll<HTMLElement>('.ce-sidebar-group'))) node.classList.toggle('is-panel', node.dataset.group === label);
+    if (label && !solo) setGroupOpen(label, true);
+    for (const [key, node] of railButtons) node.classList.toggle('is-open', key === label);
+  }
+  const closeFly = (): void => { shell.classList.remove('is-nav-fly'); };
+  const rail = h('nav', { class: 'ce-rail', 'aria-label': 'Grup Menu Admin' }, h('span', { class: 'ce-brand-mark ce-rail-brand', role: 'img', 'aria-label': 'Cak Ed Indonesia' }, 'ce'));
+  for (const group of groups) {
+    const visible = group.items.filter((item) => can(item.permission));
+    if (!visible.length) continue;
+    const single = isDirectLink(group) || visible.length === 1;
+    const railButton = h('button', { type: 'button', class: 'ce-rail-item', title: group.label, 'aria-label': group.label }, icon(RAIL_ICON[group.label] ?? 'grid', { size: 22 }), h('span', null, group.label)) as HTMLButtonElement;
+    railButton.addEventListener('click', () => {
+      if (single) { closeFly(); router.navigate(visible[0]!.path); return; }
+      const narrow = window.matchMedia('(max-width: 1099px)').matches;
+      if (narrow && shell.classList.contains('is-nav-fly') && panelGroup === group.label) { closeFly(); return; }
+      setPanelGroup(group.label);
+      if (narrow) shell.classList.add('is-nav-fly');
+    });
+    railButtons.set(group.label, railButton);
+    rail.append(railButton);
+  }
   const firstSection = sectionPanels.keys().next().value;
   if (firstSection) setSectionOpen(firstSection, true);
 
@@ -436,6 +491,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     const group = groups.find((entry) => entry.items.some((item) => item.path === activePath)) ?? groups.find((entry) => entry.hub?.path === path);
     const current = group?.items.find((item) => item.path === activePath) ?? group?.hub;
     activeGroup = group?.label ?? null;
+    for (const [key, node] of railButtons) { node.classList.toggle('is-active', key === activeGroup); node.setAttribute('aria-current', key === activeGroup ? 'page' : 'false'); }
+    closeFly();
+    setPanelGroup(activeGroup);
     if (!group || !current) return;
     if (group.section) setSectionOpen(group.section, true);
     for (const other of groupPanels.keys()) if (other !== group.label) setGroupOpen(other, false);
@@ -538,6 +596,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
         });
       }),
       '/monitoring': guarded('/monitoring', 'owner.users.manage', (host) => renderAdminMonitoring(host, app)),
+      '/pantau-rilis': guarded('/pantau-rilis', 'owner.users.manage', (host) => renderAdminMonitoring(host, app, 'release')),
+      '/uji-staging': guarded('/uji-staging', 'owner.users.manage', (host) => renderAdminMonitoring(host, app, 'staging')),
       '/log-audit': guarded('/log-audit', 'owner.users.manage', (host) => renderAdminAudit(host, app)),
       '/akses-api': guarded('/akses-api', 'owner.users.manage', (host) => renderOwnerApiKeys(host, app)),
       '/saran-alamat': guarded('/saran-alamat', 'owner.users.manage', (host) => renderOwnerPlacesUsage(host, app)),
@@ -546,7 +606,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     '/dashboard',
   );
 
-  const shell = h('div', { class: 'ce-shell ce-shell-admin' }, sidebar, content, mobileBar);
+  const shell = h('div', { class: 'ce-shell ce-shell-admin has-rail' }, rail, sidebar, content, mobileBar);
   applyCollapsed();
   mount(root, shell);
   // A section picked inside the page (a Laporan card) changes ?tab= without a navigation; keep the sidebar in step.
@@ -564,5 +624,5 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   window.addEventListener('ce-elevation-required', onElevation);
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
-  return () => { window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }

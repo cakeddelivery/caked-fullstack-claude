@@ -66,7 +66,10 @@ function showLogin(notice?: string, keepRoute = false): void {
   window.history.replaceState(null, '', keepRoute ? window.location.pathname + window.location.hash : window.location.pathname);
   const draw = () => renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: enter, onRegister: (kind) => showRegister(kind) });
   // The launch splash plays once per session and only on a plain start (not after a logout notice or a Google error).
-  if (!notice && splashWanted()) void playSplash().then(draw); else draw();
+  if (!notice && splashWanted()) {
+    // The login is drawn when the splash starts to fade and rises into place underneath it (crossfade, no blank flash).
+    void playSplash(() => { draw(); root!.firstElementChild?.classList.add('ce-auth-enter'); });
+  } else draw();
 }
 
 /** On the customer host the registration pages are entered from the marketplace and lead back to it; elsewhere back means the login page. */

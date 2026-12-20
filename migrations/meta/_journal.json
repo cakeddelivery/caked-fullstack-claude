@@ -883,6 +883,13 @@
       "when": 1797600000000,
       "tag": "0125_staf_izin_nama_panggilan",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1797700000000,
+      "tag": "0126_awal_pembukuan",
+      "breakpoints": true
     }
   ]
 }

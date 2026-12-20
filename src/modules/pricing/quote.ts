@@ -81,6 +81,9 @@ export const ceilToThousand = (value: number): number => (value > 0 ? Math.ceil(
 export const effectiveSizeCharge = (part: { amount: number; ratio_percent: number }, ongkir: number): number =>
   Math.max(part.amount, part.ratio_percent > 0 ? ceilToThousand((ongkir * part.ratio_percent) / 100) : 0);
 
+/** Services whose Biaya jumlah order and Charge ukuran/berat are not added together (Cak Ed, 14 Des 2026). */
+const SIZE_VS_QUANTITY_SERVICES = new Set(['ED_SEND', 'ED_SHOP']);
+
 const NIGHT_THRESHOLD_FALLBACK = 20_000;
 /** Owner, 1 Nov 2026: Biaya jumlah order and Biaya luar operasional start at Rp5.000, however small the ongkir is. */
 export const MIN_START_CHARGE = 5_000;
@@ -276,6 +279,8 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const mixed = parts.length > 1;
   let quantityChargeAmount = 0;
   let itemChargeAmount = 0;
+  // Cak Ed, 14 Des 2026: on Ed Send and Ed Shop the Biaya jumlah order and the Charge ukuran/berat are never added together: only the larger one is billed.
+  const sendShopQuantityLines: QuoteLine[] = [];
   for (const part of boncengan ? [] : parts) {
     const tiers = input.parts?.length ? (rules.partTiers?.[part.service_code] ?? []) : rules.quantityTiers;
     const suffix = mixed ? ' — ' + part.service_name : '';
@@ -286,7 +291,12 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     if (tier && tier.ratioPercent > 0 && part.order_count > 0) {
       // Rasio × ongkir, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 2.100 becomes 3.000.
       const amount = Math.max(MIN_START_CHARGE, ceilToThousand(chargeBase * (tier.ratioPercent / 100)));
-      if (amount > 0) { quantityChargeAmount += amount; lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order' + suffix + (mixed ? ' (' + part.order_count + ')' : ''), amount }); }
+      if (amount > 0) {
+        quantityChargeAmount += amount;
+        const line: QuoteLine = { kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order' + suffix + (mixed ? ' (' + part.order_count + ')' : ''), amount };
+        lines.push(line);
+        if (SIZE_VS_QUANTITY_SERVICES.has(part.service_code)) sendShopQuantityLines.push(line);
+      }
     }
     // Biaya jumlah item: Rp per item mulai item ke-minQty, mis. mulai item ke-6 Rp1.000, 8 item = 3 x Rp1.000.
     const itemCount = Math.max(0, Math.round(part.item_count ?? 0));
@@ -298,9 +308,19 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const parkingAmount = Math.max(0, Math.round(input.parking_amount ?? 0));
   if (parkingAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'PARKING', label: 'Parkir', amount: parkingAmount });
 
-  const itemSizeAmount = input.item_size_parts?.length
+  let itemSizeAmount = input.item_size_parts?.length
     ? input.item_size_parts.reduce((sum, part) => sum + effectiveSizeCharge(part, chargeBase), 0)
     : Math.max(0, input.item_size_charge ?? 0);
+  // Send/Shop: keep only the larger of Biaya jumlah order and Charge ukuran/berat (a tie keeps the jumlah order charge).
+  const sendShopQuantityAmount = sendShopQuantityLines.reduce((sum, line) => sum + line.amount, 0);
+  if (itemSizeAmount > 0 && sendShopQuantityAmount > 0) {
+    if (itemSizeAmount > sendShopQuantityAmount) {
+      for (const line of sendShopQuantityLines) lines.splice(lines.indexOf(line), 1);
+      quantityChargeAmount -= sendShopQuantityAmount;
+    } else {
+      itemSizeAmount = 0;
+    }
+  }
   if (itemSizeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'ITEM_SIZE', label: input.item_size_label ?? 'Charge ukuran/berat barang', amount: itemSizeAmount });
 
   const outletChangeAmount = outletChangeCharge(input.outlet_change_count ?? 0);
