@@ -52,9 +52,18 @@ describe.skipIf(!databaseUrl)('Company accounts: Saldo (real cash) and Klaim TF 
   });
 
   it('creates a pass-through account and auto-posts driver top-up approvals to the Saldo account', async () => {
-    const created = await call('POST', '/admin/accounts', finance.token, { name: 'BRI Klaim TF', type: 'PASS_THROUGH', bank_name: 'BRI' }, idem());
+    const created = await call('POST', '/admin/accounts', finance.token, { name: 'BRI Klaim TF', type: 'PASS_THROUGH', bank_name: 'BRI', account_holder: 'CV Pradipta Berkarya' }, idem());
     expect(created.statusCode).toBe(201);
     const passThroughId = created.json().data.id;
+    // Atas nama (Cak Ed, 20 Des 2026): tersimpan, bisa diubah, dan dikosongkan.
+    const holderOf = async () => (await call('GET', '/admin/accounts', owner.token)).json().data.find((row: { id: string }) => row.id === passThroughId).account_holder;
+    expect(await holderOf()).toBe('CV Pradipta Berkarya');
+    expect((await call('PUT', '/admin/accounts/' + passThroughId, finance.token, { account_holder: 'Edi Santoso' })).statusCode).toBe(200);
+    expect(await holderOf()).toBe('Edi Santoso');
+    expect((await call('PUT', '/admin/accounts/' + passThroughId, finance.token, { bank_name: 'BRI' })).statusCode).toBe(200);
+    expect(await holderOf()).toBe('Edi Santoso');
+    expect((await call('PUT', '/admin/accounts/' + passThroughId, finance.token, { account_holder: null })).statusCode).toBe(200);
+    expect(await holderOf()).toBeNull();
 
     const driver = await createDriver(db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const before = (await call('GET', '/admin/accounts', owner.token)).json().data.find((row: { type: string }) => row.type === 'SALDO');

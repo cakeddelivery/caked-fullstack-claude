@@ -5,7 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
-type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; opening_balance: number; status: 'ACTIVE' | 'INACTIVE'; balance: number };
+type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; account_holder: string | null; opening_balance: number; status: 'ACTIVE' | 'INACTIVE'; balance: number };
 type AccountTx = { id: string; direction: 'IN' | 'OUT'; amount: number; source: string; business_date: string; description: string | null; created_by: string | null; created_at: string };
 type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; note: string | null; created_by: string | null; created_at: string };
 
@@ -29,12 +29,13 @@ function openAccountDialog(onSaved: () => void): void {
   const type = field({ name: 'type', label: 'Tipe', required: true, options: [{ value: 'SALDO', label: 'Saldo (Kas Perusahaan)' }, { value: 'PASS_THROUGH', label: 'Klaim TF (Pass-through)' }] });
   const bankName = field({ name: 'bank_name', label: 'Nama Bank', placeholder: 'Mis. BRI', capitalize: true });
   const accountNumber = field({ name: 'account_number', label: 'Nomor Rekening' });
+  const holder = field({ name: 'account_holder', label: 'Atas Nama', placeholder: 'Nama Pemilik Rekening', capitalize: true, hint: 'Untuk Mencocokkan Nama Penerima Di Bukti Transfer Pelanggan.' });
   const openingBalance = field({ name: 'opening_balance', label: 'Saldo Awal (Rp)', type: 'number', min: 0, value: '0' });
   drawerForm({
-    title: 'Tambah Rekening', fields: [name, type, bankName, accountNumber, openingBalance], submitLabel: 'Simpan', successMessage: 'Rekening Ditambahkan.',
+    title: 'Tambah Rekening', fields: [name, type, bankName, accountNumber, holder, openingBalance], submitLabel: 'Simpan', successMessage: 'Rekening Ditambahkan.',
     intro: 'Rekening Saldo Hanya Boleh Satu Aktif — Dipakai Untuk Top-up Driver Dan Biaya Operasional. Rekening Klaim TF Bisa Lebih Dari Satu, Dipakai Untuk Lacak Transfer Pelanggan Yang Diteruskan Ke Driver.',
     onSubmit: async () => {
-      await post('admin/accounts', { name: name.value(), type: type.value(), bank_name: bankName.value() || undefined, account_number: accountNumber.value() || undefined, opening_balance: Number(openingBalance.value()) || 0 });
+      await post('admin/accounts', { name: name.value(), type: type.value(), bank_name: bankName.value() || undefined, account_number: accountNumber.value() || undefined, account_holder: holder.value() || undefined, opening_balance: Number(openingBalance.value()) || 0 });
       onSaved();
     },
   });
@@ -44,13 +45,14 @@ function openEditDialog(account: Account, onSaved: () => void): void {
   const name = field({ name: 'name', label: 'Nama Rekening', required: true, value: account.name, capitalize: true });
   const bankName = field({ name: 'bank_name', label: 'Nama Bank', value: account.bank_name ?? '', capitalize: true });
   const accountNumber = field({ name: 'account_number', label: 'Nomor Rekening', value: account.account_number ?? '' });
+  const holder = field({ name: 'account_holder', label: 'Atas Nama', value: account.account_holder ?? '', capitalize: true, hint: 'Untuk Mencocokkan Nama Penerima Di Bukti Transfer Pelanggan.' });
   const openingBalance = field({ name: 'opening_balance', label: 'Saldo Awal (Rp)', type: 'number', min: 0, value: String(account.opening_balance) });
   const status = field({ name: 'status', label: 'Status', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] });
   status.input.value = account.status;
   drawerForm({
-    title: 'Ubah Rekening', fields: [name, bankName, accountNumber, openingBalance, status], submitLabel: 'Simpan', successMessage: 'Rekening Diperbarui.',
+    title: 'Ubah Rekening', fields: [name, bankName, accountNumber, holder, openingBalance, status], submitLabel: 'Simpan', successMessage: 'Rekening Diperbarui.',
     onSubmit: async () => {
-      await put('admin/accounts/' + account.id, { name: name.value(), bank_name: bankName.value() || null, account_number: accountNumber.value() || null, opening_balance: Number(openingBalance.value()) || 0, status: status.value() });
+      await put('admin/accounts/' + account.id, { name: name.value(), bank_name: bankName.value() || null, account_number: accountNumber.value() || null, account_holder: holder.value() || null, opening_balance: Number(openingBalance.value()) || 0, status: status.value() });
       onSaved();
     },
   });
@@ -185,7 +187,7 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
         data.map((account) => [
           h('strong', null, account.name),
           badge(TYPE_LABEL[account.type] ?? account.type, account.type === 'SALDO' ? 'brand' : 'info' as Tone),
-          [account.bank_name, account.account_number].filter(Boolean).join(' · ') || h('span', { class: 'ce-muted' }, 'Belum Ada Info Bank'),
+          [account.bank_name, account.account_number, account.account_holder ? 'a.n. ' + account.account_holder : null].filter(Boolean).join(' · ') || h('span', { class: 'ce-muted' }, 'Belum Ada Info Bank'),
           h('strong', null, rupiah(account.balance)),
           account.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral'),
           h('div', { class: 'ce-actions' },
