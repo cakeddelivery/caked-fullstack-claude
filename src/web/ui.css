@@ -99,7 +99,7 @@
 .ce-kv dt { color: var(--text-secondary); }
 .ce-kv dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
 .ce-stat { display: grid; gap: var(--space-1); }
-.ce-stat-label { color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.ce-stat-label { color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 .ce-stat-value { font-size: var(--heading-card); letter-spacing: -.02em; }
 /* Owner, 11 Okt 2026: as a flex item (a mobile-card <td>, see .ce-data td below) a block div with no width shrinks to its
    content instead of filling the row, collapsing to 0px and hiding the whole bar — explicit width keeps it visible there too. */
@@ -202,7 +202,7 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-sidebar.is-collapsed .ce-sidebar-head { flex-direction: column; justify-content: center; }
 .ce-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .ce-sidebar-nav { display: grid; gap: var(--space-1); }
-.ce-sidebar-label { margin: var(--space-3) 0 var(--space-1); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.ce-sidebar-label { margin: var(--space-3) 0 var(--space-1); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .ce-sidebar-item { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-height); padding: 0 var(--space-3); color: var(--text-secondary); border: 0; border-radius: var(--radius-control); background: transparent; font-size: var(--text-body); font-weight: 600; text-align: left; }
 .ce-sidebar-item span { overflow: hidden; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
 .ce-sidebar-search { width: 100%; min-height: 40px; margin-bottom: var(--space-1); padding: 0 var(--space-3); border: 1px solid var(--border-default); border-radius: 10px; background: var(--surface-card); color: var(--text-primary); font: inherit; font-size: var(--text-small); }
@@ -556,7 +556,7 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-money-out { color: var(--status-danger); }
 .ce-wallet-strip { display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: var(--space-3) var(--space-4); color: var(--text-primary); text-align: left; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); font: inherit; }
 .ce-wallet-info { display: grid; flex: 1; min-width: 0; }
-.ce-wallet-strip small { color: var(--text-tertiary); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.ce-wallet-strip small { color: var(--text-tertiary); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .ce-wallet-strip.is-low { border-color: var(--status-warning); }
 
 /* Admin dashboard, comparisons, branding (M7+) */
@@ -884,7 +884,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-search-input::-webkit-search-cancel-button { display: none; }
 .ce-search-results { position: absolute; top: calc(100% + 6px); right: 0; left: 0; z-index: 60; display: grid; gap: 2px; max-height: 60vh; overflow-y: auto; padding: var(--space-2); border-radius: 18px; background: var(--surface-card); box-shadow: 0 16px 40px rgb(38 34 55 / 18%); }
 .ce-search-results[hidden], .ce-bell-panel[hidden] { display: none; }
-.ce-search-group { padding: var(--space-2) var(--space-2) 2px; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.ce-search-group { padding: var(--space-2) var(--space-2) 2px; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .ce-search-hit { display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: var(--space-2) var(--space-3); border: 0; border-radius: 12px; background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
 .ce-search-hit:hover, .ce-search-hit:focus-visible { background: var(--tint-purple); }
 .ce-search-hit > span { display: grid; min-width: 0; }
@@ -1060,7 +1060,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 /* Owner Access (governance/RBAC) panel: a bespoke component (src/web/rbac.ts) that otherwise renders with zero
    styling — this keeps it compact and legible instead of stacking every field and every permission key on its own line. */
 .rbac { font-size: var(--text-small); }
-.rbac > .eyebrow { display: block; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.rbac > .eyebrow { display: block; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .rbac h2 { margin: var(--space-1) 0; font-size: var(--heading-card); }
 .rbac h3 { margin: var(--space-3) 0 var(--space-2); font-size: var(--text-body); }
 .rbac .muted, .rbac .footnote, .rbac .guest-note { margin: var(--space-1) 0; color: var(--text-secondary); }
@@ -1687,7 +1687,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-adm-menu-head { display: grid; gap: 2px; }
 .ce-adm-menu-head > span { color: var(--text-tertiary); font-size: var(--text-caption); }
 .ce-adm-menu-section { display: grid; gap: var(--space-2); }
-.ce-adm-menu-heading { margin: 0; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.ce-adm-menu-heading { margin: 0; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .ce-adm-chips { display: flex; gap: var(--space-2); overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
 .ce-adm-chip { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .ce-adm-chip[aria-pressed="true"] { border-color: #d9c7ef; background: var(--brand-primary-soft); color: var(--brand-primary); }
@@ -2460,7 +2460,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-choice-row { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
 
 /* Rombak menu (Cak Ed, 29 Nov 2026): small headings inside a group (Pengaturan, Driver, Mitra) and on the phone Menu lists. */
-.ce-sidebar-subhead, .ce-adm-menu-subhead { display: inline-block; margin: var(--space-3) 0 var(--space-1); padding: 3px 10px; border-radius: 7px; background: #e9e9ef; color: #4b4b57; font-size: var(--text-caption); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.ce-sidebar-subhead, .ce-adm-menu-subhead { display: inline-block; margin: var(--space-3) 0 var(--space-1); padding: 3px 10px; border-radius: 7px; background: #e9e9ef; color: #4b4b57; font-size: var(--text-caption); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 /* Cak Ed, 29 Nov 2026: the active menu item is purple and the subheading is gray, so the two never look alike. */
 .ce-shell-admin .ce-sidebar-item.is-active { background: var(--brand-primary); color: #ffffff; box-shadow: none; }
 .ce-shell-admin .ce-sidebar-item.is-active * { color: inherit; }
@@ -3059,3 +3059,12 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-unit-gap { margin-bottom: 0; display: flex; flex-direction: column; gap: var(--space-2); color: var(--status-warning); background: var(--status-warning-soft); }
 .ce-unit-gap ul { margin: 0; padding-left: 18px; }
 .ce-unit-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* Voucher Potongan Ongkir (Cak Ed, 20 Des 2026): the customer card follows the printed voucher "Ungu Lembut". */
+.ce-voucher-card { display: grid; gap: 6px; padding: var(--space-4); border-radius: var(--radius-card); background: linear-gradient(150deg, #f6effd 0%, #d8c5f6 62%, #b995ea 100%); border: 1px solid #e2d3f8; }
+.ce-voucher-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ce-voucher-kicker { justify-self: start; padding: 4px 12px; border-radius: 999px; background: #51159b; color: #ffe53b; font-weight: 800; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.ce-voucher-name { font-weight: 700; color: #2a1450; }
+.ce-voucher-amount { font-size: 40px; font-weight: 800; line-height: 1.1; color: #3f0f7a; letter-spacing: -.02em; }
+.ce-voucher-amount small { font-size: .5em; color: #f97316; margin-right: 4px; letter-spacing: 0; }
+.ce-voucher-card p { margin: 0; color: #4a3d63; font-size: 14px; }

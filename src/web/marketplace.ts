@@ -1433,6 +1433,8 @@ function drawProfile(body: HTMLElement, me: { display_name: string; whatsapp_num
   mount(body,
     profileHead(me.display_name, 'Pelanggan Cak Ed', me.display_name.trim().slice(0, 1).toUpperCase() || '?'),
     card('Data Pelanggan', keyValues([['Nama', me.display_name], ...(me.whatsapp_number ? [['WhatsApp', me.whatsapp_number] as const] : [])])),
+    // Voucher Potongan Ongkir (Cak Ed, 20 Des 2026): saved vouchers and a box to type a code live on /v.
+    h('a', { class: 'ce-btn ce-btn-secondary ce-btn-full', href: '/v' }, 'Voucher Saya'),
     addressCard(),
     customerPushCard(),
     installTile(),

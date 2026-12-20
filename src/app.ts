@@ -91,6 +91,7 @@ import { registerInsightReportRoutes } from './modules/reports/insights.js';
 import { registerDriverRiskRoutes } from './modules/insights/driver-risk.js';
 import { registerGacorRoutes } from './modules/drivers/gacor.js';
 import { registerGameRoutes } from './modules/game/routes.js';
+import { registerVoucherRoutes } from './modules/vouchers/routes.js';
 import { registerMonthlyRewardRoutes } from './modules/rewards/monthly.js';
 import { registerPartnerRoutes } from './modules/partners/routes.js';
 import { registerAnomalyRoutes } from './modules/insights/anomalies.js';
@@ -381,6 +382,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerGacorRoutes(app, resources.db, authenticate);
   registerMonthlyRewardRoutes(app, resources.db, authenticate);
   registerGameRoutes(app, resources.db, authenticate);
+  registerVoucherRoutes(app, resources.db, authenticate);
   registerPartnerRoutes(app, resources.db, storage, authenticate);
   registerAnomalyRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);
@@ -552,6 +554,13 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
       face = { ...MARKETPLACE_FACE, title: store.name + ' · Cak Ed', description: 'Lihat menu dan pesan dari ' + store.name + ' lewat Marketplace Cak Ed.' };
     } catch { /* an unknown store still opens the Marketplace, which says the store was not found */ }
     return sendPage(request, reply, 'marketplace.html', face);
+  });
+  // Voucher Potongan Ongkir: a QR card or shared link opens /v/<kode>; /v lists the customer's own vouchers.
+  const voucherFace = { title: 'Voucher Potongan Ongkir · Cak Ed', description: 'Simpan voucher potongan ongkir Cak Ed dan pakai otomatis di pesanan berikutnya.', image: '/brand/logo.png' };
+  app.get('/v', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/v') : sendPage(request, reply, 'voucher.html', voucherFace)));
+  app.get('/v/:code', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
+    z.object({ code: z.string().trim().min(4).max(20) }).parse(request.params);
+    return isPortalHost(request) ? reply.redirect(appOrigin + request.url) : sendPage(request, reply, 'voucher.html', voucherFace);
   });
   app.get('/game', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/game') : sendPage(request, reply, 'game.html', { title: 'Balap Motor · Cak Ed', description: 'Main Balap Motor Cak Ed, kumpulkan skor tertinggi bulan ini dan menangkan voucher potongan ongkir.', image: '/brand/logo.png' })));
   app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : sendPage(request, reply, 'marketplace.html', MARKETPLACE_FACE)));

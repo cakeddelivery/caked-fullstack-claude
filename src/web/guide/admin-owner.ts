@@ -27,6 +27,27 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
+    id: 'voucher-ongkir', title: 'Voucher Potongan Ongkir', summary: 'Kartu voucher ber-QR dan kode promo potongan ongkir untuk pelanggan: buat batch, unduh JPG, pantau pemakaian.', routes: ['/voucher'], checked: '2026-12-20', permission: 'vouchers.manage',
+    features: ['Buat Batch: Kode Pribadi atau Kode Promo Umum', 'Jumlah Kartu atau Daftar Penerima (Nama, WhatsApp)', 'Masa Berlaku 7/14/30/60/90 hari, tanggal tetap, atau isi sendiri', 'Pilih layanan: semua atau sebagian', 'Ajukan Ke Owner untuk batch Finance di atas Rp500.000', 'Lihat Kode, Unduh JPG per kode, Unduh Semua JPG (ZIP), Salin Semua Link', 'Matikan dan Nyalakan batch'],
+    blocks: [
+      { kind: 'list', title: 'Dua jenis kode', items: [
+        'Kode Pribadi: tiap kartu punya kode unik 6 karakter (contoh 7K4M9Q) dan hanya bisa dipakai satu orang sekali. Cocok untuk kartu cetak atau JPG yang dikirim ke WhatsApp penerima.',
+        'Kode Promo Umum: satu kode pendek pilihan admin (contoh BARU5K) untuk banyak orang, dengan kuota total dan sekali per akun. Bisa dibatasi untuk pelanggan baru.',
+      ] },
+      { kind: 'steps', title: 'Membuat dan membagikan voucher', items: [
+        'Ketuk Buat Batch, pilih jenis kode, isi nama batch dan nominal potongan.',
+        'Untuk Kode Pribadi isi Jumlah Kartu, atau Daftar Penerima satu orang per baris. Bila WhatsApp penerima diisi, hanya nomor itu yang bisa menyimpan voucher.',
+        'Pilih masa berlaku dan layanan, lalu ketuk Buat Batch.',
+        'Ketuk Lihat Kode untuk mengunduh JPG tiap kode atau semua sekaligus (ZIP), lalu kirim ke penerima. QR dan link membuka app.caked.id/v/kode.',
+      ] },
+      { kind: 'note', tone: 'info', title: 'Cara kerja di sisi pelanggan', text: 'Pelanggan membuka link atau memindai QR, masuk atau daftar dengan WhatsApp, lalu menyimpan voucher. Potongan dipakai otomatis pada pesanan berikutnya sesuai layanan, sekali pakai, dan sisa nilai hangus. Pesanan ber-voucher tetap dihitung untuk progres Gratis Ongkir.' },
+    ],
+    faq: [
+      { q: 'Siapa yang bisa membuat voucher?', a: 'Owner dan Admin Keuangan. Batch Admin Keuangan dengan total lebih dari Rp500.000 menunggu persetujuan Owner sebelum aktif.' },
+      { q: 'Apa yang terjadi bila batch dimatikan?', a: 'Kode yang belum disimpan tidak bisa disimpan lagi. Voucher yang sudah tersimpan di akun pelanggan tetap berlaku sampai masa berlakunya habis.' },
+    ],
+  },
+  {
     id: 'data-pengguna', title: 'Data Pengguna Dan Akses Owner', summary: 'Akun semua peran, status akun, peran admin, dan persetujuan perubahan akses.', routes: ['/akses-owner'], checked: '2026-11-16', permission: 'owner.users.manage',
     features: ['Daftar Data Pengguna dengan Cari Nama dan saringan peran serta status', 'Ubah data pengguna dan Simpan Perubahan', 'Akses Owner: Status Akun beserta alasan', 'Peran Admin: Tambahkan dan Cabut Peran', 'Tambah Akun Ops Admin atau Finance Admin langsung', 'Usulan Assignment Role dan Usulan Perubahan Nama Role', 'Tinjau Persetujuan: Setujui & Jalankan dan Tolak dengan bukti'],
     blocks: [
