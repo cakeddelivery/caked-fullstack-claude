@@ -4,7 +4,7 @@ import { businessDate, jakartaHourMinute } from '../../shared/time.js';
 import { sendDocumentExpiryReminders } from '../drivers/document-expiry.js';
 import { sendScheduledOrderReminders } from '../orders/scheduled.js';
 import { enqueueMessage } from '../notifications/outbox.js';
-import { balanceAuditMessage, findBalanceMismatches } from './balance-audit.js';
+import { findIntegrityIssues, integrityMessage } from './integrity.js';
 import { purgeOldData } from './retention.js';
 
 type Log = { info: (message: string) => void; error: (message: string) => void };
@@ -26,12 +26,12 @@ export function startMaintenanceScheduler(db: Database, alertPhones: string[], l
     busy = true;
     lastDate = date;
     try {
-      const mismatches = await findBalanceMismatches(db);
-      if (mismatches.length) {
-        log.error('Balance audit found ' + mismatches.length + ' mismatch(es).');
-        await writeAudit(db, { correlationId: 'balance-audit-' + date, actorId: null, action: 'maintenance.balance_mismatch', entityType: 'system', entityId: null, after: { count: mismatches.length, items: mismatches.slice(0, 50) } });
-        for (const phone of alertPhones) await enqueueMessage(db, { kind: 'BALANCE_AUDIT', recipient: phone, body: balanceAuditMessage(mismatches), dedupeKey: 'balance-audit:' + date + ':' + phone, entityType: 'system', ttlHours: 12 });
-      } else log.info('Balance audit clean.');
+      const issues = await findIntegrityIssues(db, now);
+      if (issues.length) {
+        log.error('Integrity check found ' + issues.length + ' issue(s).');
+        await writeAudit(db, { correlationId: 'balance-audit-' + date, actorId: null, action: 'maintenance.balance_mismatch', entityType: 'system', entityId: null, after: { count: issues.length, items: issues.slice(0, 50) } });
+        for (const phone of alertPhones) await enqueueMessage(db, { kind: 'BALANCE_AUDIT', recipient: phone, body: integrityMessage(issues), dedupeKey: 'balance-audit:' + date + ':' + phone, entityType: 'system', ttlHours: 12 });
+      } else log.info('Integrity check clean.');
       try { log.info('Driver document reminders: ' + JSON.stringify(await sendDocumentExpiryReminders(db, now))); } catch (error) { log.error('Driver document reminders failed: ' + (error instanceof Error ? error.message : 'unknown')); }
       log.info('Retention purge: ' + JSON.stringify(await purgeOldData(db, now)));
     } catch (error) {
