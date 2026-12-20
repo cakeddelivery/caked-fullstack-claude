@@ -40,6 +40,16 @@ const rejectSchema = z.object({ note: z.string().trim().min(3).max(500) }).stric
 const tokenParam = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/) });
 
 const newToken = () => randomBytes(24).toString('base64url');
+/** Jabatan that carry money or people powers: only the Owner may assign, change or take them away (audit 19 Des 2026, N28). HRD verifies applicants but cannot create these accounts. */
+export const OWNER_ONLY_ROLES: readonly StaffRole[] = ['FINANCE_ADMIN', 'HRD'];
+async function requireOwnerFor(tx: Parameters<typeof authorize>[0], principal: Principal, roles: readonly (string | null | undefined)[]): Promise<void> {
+  if (!roles.some((role) => OWNER_ONLY_ROLES.includes(role as StaffRole))) return;
+  try { await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true); }
+  catch (error) {
+    if (error instanceof AppError && error.statusCode === 403 && error.code === 'FORBIDDEN') throw new AppError(403, 'OWNER_REQUIRED', 'Jabatan HRD dan Admin Keuangan hanya bisa ditetapkan atau diubah oleh Owner.');
+    throw error;
+  }
+}
 /** One-time starting password: random per person (letters and digits, no look-alike characters). The first login forces a new one. */
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const startingPassword = () => 'Ed' + Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('') + String(randomInt(10));
@@ -81,6 +91,9 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
       return { roles: rolesList };
     },
     async submit(token: string, input: z.infer<typeof staffApplicationSchema>, requestId: string) {
+      // The link is checked before any file is written, so a made-up token cannot leave stray photos in storage (audit 19 Des 2026, N29).
+      const [linkRow] = await db.select({ roleCode: staffInviteLinks.roleCode }).from(staffInviteLinks).where(eq(staffInviteLinks.token, token));
+      if (!linkRow) throw NOT_FOUND();
       const decoded = decodeImageDataUrl(input.sim_photo, 'sim_photo');
       const stored = await storage.put(decoded.bytes, decoded.extension, 'staff-applications');
       return db.transaction(async (tx) => {
@@ -115,6 +128,7 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
         const [taken] = await tx.select({ id: users.id }).from(users).where(and(isNull(users.deletedAt), sql`(${users.whatsappNumber} = ${application.whatsappNumber} or lower(${users.email}) = ${application.email.toLowerCase()})`)).limit(1);
         if (taken) throw new AppError(409, 'IDENTITY_TAKEN', 'Nomor WhatsApp atau email pendaftar kini sudah dipakai akun lain. Tolak pendaftaran ini.');
         const finalRole = input.role_code ?? (application.roleCode as StaffRole);
+        await requireOwnerFor(tx, principal, [finalRole]);
         const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, finalRole), isNull(roles.deletedAt), eq(roles.status, 'ACTIVE')));
         if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Role belum tersedia. Jalankan seed RBAC.');
         const now = new Date();
@@ -139,6 +153,7 @@ export function createStaffInviteService(db: Database, storage: FileStorage) {
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
         if (application.status === 'REJECTED') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran yang ditolak tidak bisa diubah jabatannya.');
         if (application.roleCode === newRole) throw new AppError(409, 'NO_CHANGE', 'Jabatan sudah seperti itu.');
+        await requireOwnerFor(tx, principal, [application.roleCode, newRole]);
         const now = new Date();
         if (application.status === 'APPROVED' && application.userId) {
           const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, newRole), isNull(roles.deletedAt), eq(roles.status, 'ACTIVE')));
