@@ -1159,7 +1159,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       let discount = 0;
       if (input.customer_whatsapp) {
         const [customer] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt)));
-        if (customer) discount = (await pickClaimedReward(db, customer.id, rewardBase))?.discount ?? 0;
+        if (customer) discount = (await pickClaimedReward(db, customer.id, rewardBase, false, input.service_code))?.discount ?? 0;
       }
       const productLines = await priceItems(db, input.items);
       const purchase = input.purchase_amount ?? 0;
@@ -1241,7 +1241,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
         // A claimed free-shipping reward is spent by the customer's next order, never beyond ongkir plus charges.
         await expireDue(tx, customer!.id);
-        const applied = await pickClaimedReward(tx, customer!.id, quote.deliveryFee + quote.additionalCharge - quote.parkingAmount, true);
+        const applied = await pickClaimedReward(tx, customer!.id, quote.deliveryFee + quote.additionalCharge - quote.parkingAmount, true, input.service_code);
         const rewardDiscount = applied?.discount ?? 0;
         const totalAmount = quote.deliveryFee + quote.additionalCharge + productSubtotal - rewardDiscount;
 
@@ -1369,7 +1369,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // The free-shipping reward is spent once, on the main order, never beyond what its ongkir the Merchant promo has not covered.
         await expireDue(tx, customer.id);
         const rewardCap = Math.max(0, main.deliveryFee + main.additionalCharge - main.promoDiscount);
-        const appliedReward = rewardCap > 0 ? await pickClaimedReward(tx, customer.id, rewardCap, true) : null;
+        const appliedReward = rewardCap > 0 ? await pickClaimedReward(tx, customer.id, rewardCap, true, marketplaceServiceCode(main.merchant.merchantType)) : null;
         const merchantFeeAmount = await loadActiveMerchantFee(tx);
         const groupId = entries.length > 1 ? randomUUID() : null;
         const created: ({ id: string; order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; merchant_name: string; portal_url: string } & Record<string, unknown>)[] = [];
@@ -1441,7 +1441,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // covered, so the two discounts can never together exceed the actual ongkir amount.
         await expireDue(tx, customer.id);
         const rewardCap = Math.max(0, quote.deliveryFee + quote.additionalCharge - promoDiscount);
-        const appliedReward = rewardCap > 0 ? await pickClaimedReward(tx, customer.id, rewardCap, true) : null;
+        const appliedReward = rewardCap > 0 ? await pickClaimedReward(tx, customer.id, rewardCap, true, marketplaceServiceCode(merchant.merchantType)) : null;
         const rewardDiscount = appliedReward?.discount ?? 0;
         const totalAmount = quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount - rewardDiscount;
         // Snapshotted now so a later rate change never rewrites what this order already recorded (same reasoning as
@@ -1531,7 +1531,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // Owner decision, 4 Okt 2026: the "10 orders in 90 days" free-shipping reward now also applies to Marketplace
         // checkout (previously Driver self-input only) — Ed Bike/Send/Car included, since they are CUSTOMER_PORTAL orders too.
         await expireDue(tx, customer.id);
-        const appliedReward = await pickClaimedReward(tx, customer.id, quote.deliveryFee + quote.additionalCharge, true);
+        const appliedReward = await pickClaimedReward(tx, customer.id, quote.deliveryFee + quote.additionalCharge, true, input.service_code);
         const rewardDiscount = appliedReward?.discount ?? 0;
         const totalAmount = quote.deliveryFee + quote.additionalCharge - rewardDiscount;
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));

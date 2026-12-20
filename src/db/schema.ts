@@ -840,6 +840,55 @@ export const rewardRedemptions = pgTable('reward_redemptions', {
   voidedAt: time('voided_at'),
 }, (t) => [check('reward_redemptions_status_valid', sql`${t.status} in ('APPLIED', 'VOID')`), check('reward_redemptions_amount_valid', sql`${t.discountAmount} > 0`)]);
 
+// ---- Voucher Potongan Ongkir (Cak Ed, 20 Des 2026): batch kode voucher buatan Owner/Finance; yang disimpan pelanggan menjadi baris `rewards` CLAIMED (aturan VOUCHER_ONGKIR) ----
+export const voucherBatches = pgTable('voucher_batches', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  /** PERSONAL = one 6-character code per person; PUBLIC = one promo code for many people (quota, once per account). */
+  kind: text('kind').notNull(),
+  amount: integer('amount').notNull(),
+  /** Validity after the customer saves the voucher, and/or a fixed end date; the earlier one wins. */
+  validityDays: integer('validity_days'), validUntil: time('valid_until'),
+  /** Last moment the code can still be saved (optional). */
+  claimUntil: time('claim_until'),
+  /** Null = every service; otherwise the service codes (ED_FOOD, ED_SHOP, ED_SEND, ED_BIKE, ED_CAR, ED_RANDOM) the voucher works for. */
+  serviceCodes: text('service_codes').array(),
+  quota: integer('quota').notNull(),
+  publicCode: text('public_code'),
+  audience: text('audience').notNull().default('ALL'),
+  status: text('status').notNull().default('ACTIVE'),
+  totalCapAmount: integer('total_cap_amount').notNull(),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  decidedBy: uuid('decided_by').references(() => users.id), decidedAt: time('decided_at'), decisionNote: text('decision_note'),
+  createdAt: time('created_at').notNull().defaultNow(), updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  check('voucher_batches_kind_valid', sql`${t.kind} in ('PERSONAL', 'PUBLIC')`),
+  check('voucher_batches_status_valid', sql`${t.status} in ('PENDING_APPROVAL', 'ACTIVE', 'DISABLED', 'REJECTED')`),
+  check('voucher_batches_audience_valid', sql`${t.audience} in ('ALL', 'NEW_CUSTOMER')`),
+  check('voucher_batches_amount_valid', sql`${t.amount} >= 1000 and ${t.amount} <= 1000000`),
+  check('voucher_batches_quota_valid', sql`${t.quota} >= 1 and ${t.quota} <= 5000`),
+  check('voucher_batches_validity_valid', sql`(${t.validityDays} is not null and ${t.validityDays} >= 1) or ${t.validUntil} is not null`),
+  check('voucher_batches_public_code_valid', sql`(${t.kind} = 'PUBLIC' and ${t.publicCode} is not null) or (${t.kind} = 'PERSONAL' and ${t.publicCode} is null)`),
+  uniqueIndex('voucher_batches_public_code_unique').on(sql`upper(${t.publicCode})`).where(sql`${t.publicCode} is not null`),
+]);
+
+export const vouchers = pgTable('vouchers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  batchId: uuid('batch_id').notNull().references(() => voucherBatches.id),
+  /** The 6-character code of a PERSONAL voucher; a PUBLIC batch has one row per customer who saved it, without a code. */
+  code: text('code'),
+  recipientName: text('recipient_name'), recipientWhatsapp: text('recipient_whatsapp'),
+  status: text('status').notNull().default('AVAILABLE'),
+  claimedBy: uuid('claimed_by').references(() => customers.id), claimedAt: time('claimed_at'),
+  rewardId: uuid('reward_id').references(() => rewards.id),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  check('vouchers_status_valid', sql`${t.status} in ('AVAILABLE', 'CLAIMED', 'DISABLED')`),
+  uniqueIndex('vouchers_code_unique').on(t.code).where(sql`${t.code} is not null`),
+  index('vouchers_batch_status_index').on(t.batchId, t.status),
+  index('vouchers_claimed_by_index').on(t.claimedBy),
+]);
+
 // ---- Game Balap Motor (Cak Ed, 30 Nov 2026): a racing game customers play while waiting for a driver --------------------------
 export const gamePlayers = pgTable('game_players', {
   customerId: uuid('customer_id').primaryKey().references(() => customers.id),

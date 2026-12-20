@@ -33,6 +33,7 @@ import { renderAdminMerchants } from '../views/admin-merchants.js';
 import { renderAdminReports, reportSectionLinks } from '../views/admin-reports.js';
 import { renderAdminDriverRisk } from '../views/admin-driver-risk.js';
 import { renderAdminGame } from '../views/admin-game.js';
+import { renderAdminVoucher } from '../views/admin-voucher.js';
 import { renderAdminKlasemen, renderAdminKlasemenDetail } from '../views/admin-klasemen.js';
 import { renderAdminLeaves } from '../views/leaves.js';
 import { renderAdminGacor } from '../views/admin-gacor.js';
@@ -113,6 +114,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     { label: 'Mitra', items: [
       { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, Akun, Dan Riwayat Order', icon: 'users', permission: 'orders.read.all', heading: 'Pelanggan' },
       { path: '/game', label: 'Game Balap', hint: 'Ranking, Skor, Dan Hadiah Game Pelanggan', icon: 'star', permission: 'game.manage' },
+      { path: '/voucher', label: 'Voucher Ongkir', hint: 'Kartu Voucher QR Dan Kode Promo Potongan Ongkir', icon: 'tag', permission: 'vouchers.manage' },
       { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet Hasil Collect Data Dan Status Klaim', icon: 'shop', permission: 'catalog.manage', heading: 'Merchant' },
       { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran Merchant Baru', icon: 'file', permission: 'catalog.manage' },
       { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector Dan Outlet', icon: 'pin', permission: 'catalog.manage' },
@@ -548,6 +550,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/bantuan': guarded('/bantuan', 'orders.read.all', (host) => renderAdminSupport(host, app, (path) => router.navigate(path))),
       '/driver/izin': (route, host) => guarded('/driver/izin', 'drivers.read.all', (target) => renderAdminLeaves(target, app))(route, host),
       '/game': guarded('/game', 'game.manage', (target) => renderAdminGame(target, app)),
+      '/voucher': guarded('/voucher', 'vouchers.manage', (target) => renderAdminVoucher(target, app)),
       '/driver/klasemen': (route, host) => guarded('/driver/klasemen', 'drivers.read.all', (target) => renderAdminKlasemen(target, app, (path) => router.navigate(path), (route as { query?: URLSearchParams }).query?.get('tab') === 'klaim' ? 'klaim' : 'ringkasan'))(route, host),
       '/driver/klasemen/:month': (route, host) => guarded('/driver/klasemen', 'drivers.read.all', (target) => renderAdminKlasemenDetail(target, app, (route as { params: Record<string, string> }).params.month ?? '', (path) => router.navigate(path)))(route, host),
       '/driver/gacor': guarded('/driver/gacor', 'drivers.read.all', (host) => renderAdminGacor(host, app)),

@@ -11,7 +11,7 @@ const target = 'public/assets';
 await rm(target, { recursive: true, force: true });
 await mkdir(target, { recursive: true });
 await build({
-  entryPoints: ['app', 'portal', 'marketplace', 'interview', 'riwayat', 'game'].map((name) => 'src/web/' + name + '.ts'),
+  entryPoints: ['app', 'portal', 'marketplace', 'interview', 'riwayat', 'game', 'voucher'].map((name) => 'src/web/' + name + '.ts'),
   outdir: target,
   bundle: true,
   splitting: true,

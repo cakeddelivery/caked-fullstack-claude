@@ -14,7 +14,7 @@ import { BOOKS_LOCK_KEY } from '../reports/period-lock.js';
 /** Dihapus seluruh barisnya, anak sebelum induk supaya foreign key tidak menghalangi. */
 export const CLEAR_TABLES = [
   'game_purchases', 'game_prizes', 'game_runs', 'game_players',
-  'reward_redemptions', 'rewards', 'ratings',
+  'vouchers', 'voucher_batches', 'reward_redemptions', 'rewards', 'ratings',
   'support_status_events', 'support_messages', 'support_requests',
   'staff_shift_complaints', 'staff_shift_reports', 'staff_attendance', 'driver_attendance',
   'order_messages', 'order_portal_links', 'order_item_checks', 'order_items',

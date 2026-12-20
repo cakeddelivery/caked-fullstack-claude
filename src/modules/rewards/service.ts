@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { serviceAllowed, VOUCHER_RULE_CODE } from '../vouchers/codes.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { orders, rewardRedemptions, rewardRules, rewards } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -6,6 +7,8 @@ import { AppError } from '../../shared/errors.js';
 
 type Store = Database | Transaction;
 export const LOYALTY_CODE = 'FREE_SHIPPING_LOYALTY';
+/** Rewards that are not a Voucher Potongan Ongkir: a voucher must never start a new loyalty cycle, fill the loyalty claim slot, or show as the loyalty reward. */
+const notVoucher = sql`${rewards.ruleId} not in (select id from reward_rules where code = ${VOUCHER_RULE_CODE})`;
 const roundUp = (value: number, unit: number): number => (value > 0 ? Math.ceil(value / unit) * unit : 0);
 
 /**
@@ -34,7 +37,7 @@ export async function loyaltyRule(store: Store) {
  * set of completed orders (the legacy app re-issued a reward on every order once the threshold was met).
  */
 async function cycleOrders(store: Store, customerId: string, windowDays: number) {
-  const [last] = await store.select({ earnedAt: rewards.earnedAt }).from(rewards).where(eq(rewards.customerId, customerId)).orderBy(desc(rewards.earnedAt)).limit(1);
+  const [last] = await store.select({ earnedAt: rewards.earnedAt }).from(rewards).where(and(eq(rewards.customerId, customerId), notVoucher)).orderBy(desc(rewards.earnedAt)).limit(1);
   const windowStart = new Date(Date.now() - windowDays * 86_400_000);
   return store.select({ id: orders.id, deliveryFee: orders.deliveryFeeAmount }).from(orders).where(and(
     eq(orders.customerId, customerId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, windowStart), notSelfOrder, last ? gt(orders.completedAt, last.earnedAt) : undefined,
@@ -62,7 +65,7 @@ export async function evaluateAfterCompletion(tx: Transaction, order: { id: stri
 export async function customerRewardSummary(store: Store, customerId: string) {
   const rule = await loyaltyRule(store);
   const now = new Date();
-  const open = await store.select().from(rewards).where(and(eq(rewards.customerId, customerId), inArray(rewards.status, ['AVAILABLE', 'CLAIMED']))).orderBy(asc(rewards.earnedAt));
+  const open = await store.select().from(rewards).where(and(eq(rewards.customerId, customerId), notVoucher, inArray(rewards.status, ['AVAILABLE', 'CLAIMED']))).orderBy(asc(rewards.earnedAt));
   const live = open.filter((row) => !row.expiresAt || row.expiresAt > now);
   const cycle = rule ? await cycleOrders(store, customerId, rule.windowDays) : [];
   const available = live.find((row) => row.status === 'AVAILABLE');
@@ -86,7 +89,7 @@ export async function customerRewardSummaries(store: Store, customerIds: string[
   const rule = await loyaltyRule(store);
   const now = new Date();
 
-  const openRows = await store.select().from(rewards).where(and(inArray(rewards.customerId, customerIds), inArray(rewards.status, ['AVAILABLE', 'CLAIMED']))).orderBy(asc(rewards.earnedAt));
+  const openRows = await store.select().from(rewards).where(and(inArray(rewards.customerId, customerIds), notVoucher, inArray(rewards.status, ['AVAILABLE', 'CLAIMED']))).orderBy(asc(rewards.earnedAt));
   const openByCustomer = new Map<string, typeof openRows>();
   for (const row of openRows) {
     const list = openByCustomer.get(row.customerId);
@@ -97,7 +100,7 @@ export async function customerRewardSummaries(store: Store, customerIds: string[
   if (rule) {
     const windowStart = new Date(Date.now() - rule.windowDays * 86_400_000);
     const lastRows = await store.select({ customerId: rewards.customerId, lastEarnedAt: sql<Date>`max(${rewards.earnedAt})` }).from(rewards)
-      .where(inArray(rewards.customerId, customerIds)).groupBy(rewards.customerId);
+      .where(and(inArray(rewards.customerId, customerIds), notVoucher)).groupBy(rewards.customerId);
     const lastByCustomer = new Map(lastRows.map((row) => [row.customerId, row.lastEarnedAt]));
     const completedRows = await store.select({ customerId: orders.customerId, completedAt: orders.completedAt }).from(orders)
       .where(and(inArray(orders.customerId, customerIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, windowStart), notSelfOrder));
@@ -127,7 +130,7 @@ export async function customerRewardSummaries(store: Store, customerIds: string[
 export async function claimReward(tx: Transaction, customerId: string, requestId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'reward:' + customerId}))`);
   await expireDue(tx, customerId);
-  const [alreadyClaimed] = await tx.select({ id: rewards.id }).from(rewards).where(and(eq(rewards.customerId, customerId), eq(rewards.status, 'CLAIMED')));
+  const [alreadyClaimed] = await tx.select({ id: rewards.id }).from(rewards).where(and(eq(rewards.customerId, customerId), notVoucher, eq(rewards.status, 'CLAIMED')));
   if (alreadyClaimed) throw new AppError(409, 'REWARD_ALREADY_CLAIMED', 'Reward Anda sudah diklaim dan akan dipakai otomatis pada order berikutnya.');
   const [reward] = await tx.select().from(rewards).where(and(eq(rewards.customerId, customerId), eq(rewards.status, 'AVAILABLE'))).orderBy(asc(rewards.earnedAt)).limit(1).for('update');
   if (!reward) throw new AppError(404, 'REWARD_NOT_AVAILABLE', 'Belum ada reward yang bisa diklaim.');
@@ -136,11 +139,17 @@ export async function claimReward(tx: Transaction, customerId: string, requestId
   return { id: reward.id, amount: reward.amount };
 }
 
-/** The reward a new order would use, without spending it. Free shipping is applied to the ongkir plus charges, never beyond. */
-export async function pickClaimedReward(store: Store, customerId: string, maxDiscount: number, lock = false) {
-  const query = store.select().from(rewards).where(and(eq(rewards.customerId, customerId), eq(rewards.status, 'CLAIMED'))).orderBy(asc(rewards.earnedAt)).limit(1);
-  const [reward] = await (lock ? query.for('update') : query);
-  if (!reward || (reward.expiresAt && reward.expiresAt <= new Date())) return null;
+/**
+ * The reward a new order would use, without spending it. Free shipping is applied to the ongkir plus charges, never beyond.
+ * A Voucher Potongan Ongkir may be limited to some services, so the caller passes the order's service; of the usable rewards
+ * the one that ends first is spent first.
+ */
+export async function pickClaimedReward(store: Store, customerId: string, maxDiscount: number, lock = false, serviceCode: string | null = null) {
+  const query = store.select().from(rewards).where(and(eq(rewards.customerId, customerId), eq(rewards.status, 'CLAIMED'))).orderBy(sql`${rewards.expiresAt} asc nulls last`, asc(rewards.earnedAt));
+  const rows = await (lock ? query.for('update') : query);
+  const now = new Date();
+  const reward = rows.find((row) => (!row.expiresAt || row.expiresAt > now) && serviceAllowed((row.ruleSnapshot as { service_codes?: string[] | null } | null)?.service_codes ?? null, serviceCode));
+  if (!reward) return null;
   return { reward, discount: Math.min(reward.amount, Math.max(0, maxDiscount)) };
 }
 
