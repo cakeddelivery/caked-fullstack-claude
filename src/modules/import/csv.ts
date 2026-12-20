@@ -20,7 +20,8 @@ function detectDelimiter(firstLine: string): string {
   return ',';
 }
 
-export function parseCsv(input: string): CsvTable {
+/** `maxRows` hanya dinaikkan oleh skrip server (Order Historis besar); unggahan web tetap dibatasi MAX_IMPORT_ROWS. */
+export function parseCsv(input: string, maxRows: number = MAX_IMPORT_ROWS): CsvTable {
   const text = input.replace(/^﻿/, '');
   if (!text.trim()) throw new AppError(400, 'IMPORT_EMPTY', 'File kosong. Unduh template dan isi barisnya.');
   const firstLine = text.split(/\r\n|\n|\r/, 1)[0] ?? '';
@@ -60,7 +61,7 @@ export function parseCsv(input: string): CsvTable {
   if (!headerRow) throw new AppError(400, 'IMPORT_EMPTY', 'File kosong. Unduh template dan isi barisnya.');
   const headers = headerRow.cells.map((value) => value.trim());
   if (headers.every((value) => value === '')) throw new AppError(400, 'IMPORT_MALFORMED', 'Baris judul kolom tidak ditemukan.');
-  if (body.length > MAX_IMPORT_ROWS) throw new AppError(413, 'IMPORT_TOO_LARGE', 'Maksimal ' + MAX_IMPORT_ROWS + ' baris per file. Pecah file menjadi beberapa bagian.');
+  if (body.length > maxRows) throw new AppError(413, 'IMPORT_TOO_LARGE', 'Maksimal ' + maxRows + ' baris per file. Pecah file menjadi beberapa bagian.');
   return { headers, rows: body.map((row) => ({ line: row.line, cells: row.cells.map((value) => value.trim()) })) };
 }
 

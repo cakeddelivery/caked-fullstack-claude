@@ -48,6 +48,17 @@ export const KEEP_TABLES = [
   'sessions', 'setup_charges', 'staff_applications', 'staff_invite_links', 'staff_profiles', 'step_up_challenges', 'user_passwords', 'user_roles', 'user_step_up_pins', 'users',
 ] as const;
 
+/**
+ * Order arsip hasil impor Order Historis (Admin > Impor Data atau scripts/import-order-archive.ts) dipertahankan beserta event impornya
+ * (Cak Ed, 20 Des 2026: order asli Januari-Oktober 2026 diimpor sebelum reset supaya ada waktu memeriksa). Order arsip tidak punya saldo,
+ * kas, invoice, atau file, jadi tidak ada tabel transaksi lain yang ikut tertahan.
+ */
+export const ARCHIVE_ORDER = sql`source = 'ADMIN_INPUT' and coalesce(pricing_snapshot->>'imported', '') = 'true'`;
+const KEEP_ARCHIVE_CLAUSE: Partial<Record<(typeof CLEAR_TABLES)[number], ReturnType<typeof sql>>> = {
+  orders: sql`not (${ARCHIVE_ORDER})`,
+  order_events: sql`not exists (select 1 from orders kept where kept.id = order_events.order_id and kept.source = 'ADMIN_INPUT' and coalesce(kept.pricing_snapshot->>'imported', '') = 'true')`,
+};
+
 /** Pemilik file bukti dan foto transaksi yang ikut terhapus (barisnya; file di R2 dibiarkan). */
 export const FILE_OWNER_TYPES = ['ORDER', 'DRIVER_DEPOSIT', 'DRIVER_REFUND_REQUEST', 'PAYROLL_SLIP', 'STAFF_SHIFT_COMPLAINT', 'TRANSFER_CLAIM', 'DRIVER_ATTENDANCE'] as const;
 
@@ -94,10 +105,19 @@ export async function runTrialReset(db: Database, options: ResetOptions): Promis
       if (missing.length) throw new Error('Tabel belum dikelompokkan di trial-reset.ts (CLEAR_TABLES atau KEEP_TABLES): ' + missing.join(', ') + '. Tidak ada yang diubah.');
 
       for (const table of CLEAR_TABLES) {
+        const keepClause = KEEP_ARCHIVE_CLAUSE[table];
+        if (keepClause) {
+          const removed = await tx.execute(sql`delete from ${sql.identifier(table)} where ${keepClause} returning 1`);
+          report.rows.push([table, (removed as unknown as unknown[]).length]);
+          continue;
+        }
         const before = await count(tx, table);
         await tx.execute(sql.raw(`delete from "${table}"`));
         report.rows.push([table, before]);
       }
+      const archive = (await tx.execute(sql`select count(*)::int as total, to_char(min(created_at) at time zone 'Asia/Jakarta', 'YYYY-MM-DD') as first, to_char(max(created_at) at time zone 'Asia/Jakarta', 'YYYY-MM-DD') as last from orders`)) as unknown as { total: number; first: string | null; last: string | null }[];
+      const kept = archive[0]!;
+      report.rows.push(['order arsip impor (dipertahankan' + (kept.total ? ', ' + kept.first + ' s/d ' + kept.last : '') + ')', Number(kept.total)]);
       report.rows.push(['pelanggan (dipertahankan)', await count(tx, 'customers')]);
 
       const files = await tx.execute(sql`delete from file_assets where owner_type in (${sql.join(FILE_OWNER_TYPES.map((type) => sql`${type}`), sql`, `)}) returning id, object_key`);
@@ -124,10 +144,14 @@ export async function runTrialReset(db: Database, options: ResetOptions): Promis
 
       // Pemeriksaan akhir di dalam transaksi: ada yang meleset berarti dibatalkan, tidak ada yang berubah.
       const leftovers: string[] = [];
-      for (const table of CLEAR_TABLES) if (await count(tx, table)) leftovers.push(table);
+      for (const table of CLEAR_TABLES) {
+        const keepClause = KEEP_ARCHIVE_CLAUSE[table];
+        const left = keepClause ? await scalar(tx, sql`select count(*)::int as total from ${sql.identifier(table)} where ${keepClause}`) : await count(tx, table);
+        if (left) leftovers.push(table);
+      }
       if (leftovers.length) throw new Error('Tabel belum kosong setelah dihapus: ' + leftovers.join(', '));
       if (await scalar(tx, sql`select (select count(*) from drivers where balance_amount <> 0) + (select count(*) from merchants where balance_amount <> 0) as total`)) throw new Error('Masih ada saldo driver atau merchant bukan 0.');
-      report.rows.push(['pemeriksaan akhir: semua tabel transaksi kosong, saldo driver dan merchant 0', 1]);
+      report.rows.push(['pemeriksaan akhir: semua tabel transaksi kosong (kecuali order arsip impor), saldo driver dan merchant 0', 1]);
 
       if (!options.execute) throw new DryRunDone();
       await tx.insert(auditLogs).values({ actorType: 'SYSTEM', source: 'system', action: 'trial.data.reset', entityType: 'system', entityId: '00000000-0000-0000-0000-000000000000', correlationId: 'reset-trial-data', afterData: { start_date: options.startDate, opening_balance: options.openingBalance, cleared: Object.fromEntries(report.rows) } });

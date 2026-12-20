@@ -27,6 +27,8 @@ export type Column = { name: string; required?: boolean; note?: string };
 
 export type Env = {
   store: Database; principal: Principal; requestId: string;
+  /** Diisi hanya oleh skrip server Order Historis (scripts/import-order-archive.ts): Owner yang dicatat sebagai pelaku, sudah diperiksa perannya oleh skrip. */
+  actorUserId?: string;
   master: ReturnType<typeof createMasterService>; catalog: ReturnType<typeof createCatalogService>; insights: ReturnType<typeof createInsightService>; finance: ReturnType<typeof createFinanceService>;
   memo<T>(key: string, load: () => Promise<T>): Promise<T>;
 };
@@ -800,7 +802,7 @@ const orderSheet: SheetDef = {
           const [made] = await env.store.insert(customers).values({ whatsappNumber: whatsapp, name, guestSince: createdAt }).returning({ id: customers.id });
           customerId = made!.id; customerMap.set(whatsapp, customerId);
         }
-        const actor = await authorize(env.store, env.principal.userId, env.principal.sessionId, 'owner.users.manage', true);
+        const actorId = env.actorUserId ?? (await authorize(env.store, env.principal.userId, env.principal.sessionId, 'owner.users.manage', true)).user.id;
         const text = (column: string) => blankToUndefined(row.get(column));
         const [order] = await env.store.insert(orders).values({
           orderCode: code, serviceTypeId: service.id, customerId, areaId: area.id, source: 'ADMIN_INPUT', status: orderStatus, paymentMethod, paymentStatus: orderStatus === 'COMPLETED' ? 'VERIFIED' : 'PENDING',
@@ -813,7 +815,7 @@ const orderSheet: SheetDef = {
           pricingSnapshot: { imported: true, service: { code: service.code, name: service.name } },
           completedAt: orderStatus === 'COMPLETED' ? endedAt : null, cancelledAt: orderStatus === 'CANCELLED' ? endedAt : null, createdAt, updatedAt: endedAt,
         }).returning({ id: orders.id });
-        await env.store.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.imported', fromStatus: null, toStatus: orderStatus, actorType: 'ADMIN', actorId: actor.user.id, source: 'IMPORT', occurredAt: endedAt, metadata: { order_code: code, archive: true, no_ledger: true } });
+        await env.store.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.imported', fromStatus: null, toStatus: orderStatus, actorType: 'ADMIN', actorId, source: 'IMPORT', occurredAt: endedAt, metadata: { order_code: code, archive: true, no_ledger: true } });
         existingCodes.add(code.toLowerCase());
       },
     };
