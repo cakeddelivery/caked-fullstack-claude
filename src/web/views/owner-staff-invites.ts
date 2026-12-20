@@ -13,7 +13,7 @@ type Application = {
 };
 type Tab = 'PENDING' | 'APPROVED';
 
-/** Owner panel: the one permanent staff registration link, the applicants waiting for verification, and accepted staff whose Jabatan the Owner can still change. */
+/** Owner panel: the one permanent staff registration link, the applicants waiting for verification, and accepted staff whose Posisi HRD or the Owner can still change. */
 export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): void {
   const isOwner = app.identity.permissions.includes('owner.users.manage');
   let roles: RoleOption[] = [{ code: 'OPS_ADMIN', name: 'Admin OPS' }, { code: 'HRD', name: 'HRD' }, { code: 'FINANCE_ADMIN', name: 'Admin Keuangan' }];
@@ -41,9 +41,9 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
     await withBusy(target, async () => { await post('owner/staff-invite/reset', {}); toast('Link Baru Dibuat. Bagikan Link Yang Baru.', 'success'); await loadLink(); }, (error) => toast(error.message, 'error'));
   }
 
-  // HRD verifies applicants but only the Owner may give or change the HRD and Admin Keuangan Jabatan (audit 19 Des 2026, N28).
+  // HRD verifies applicants but only the Owner may give or change the HRD and Admin Keuangan Posisi (audit 19 Des 2026, N28).
   const ownerOnly = ['HRD', 'FINANCE_ADMIN'];
-  const roleField = (value: string) => { const shown = roles.filter((role) => isOwner || !ownerOnly.includes(role.code) || role.code === value); const item = field({ name: 'role_code', label: 'Jabatan', required: true, options: shown.map((role) => ({ value: role.code, label: role.name })), ...(isOwner ? {} : { hint: 'Jabatan HRD Dan Admin Keuangan Hanya Bisa Ditetapkan Owner.' }) }); item.input.value = value; return item; };
+  const roleField = (value: string) => { const shown = roles.filter((role) => isOwner || !ownerOnly.includes(role.code) || role.code === value); const item = field({ name: 'role_code', label: 'Posisi', required: true, options: shown.map((role) => ({ value: role.code, label: role.name })), ...(isOwner ? {} : { hint: 'Posisi HRD Dan Admin Keuangan Hanya Bisa Ditetapkan Owner.' }) }); item.input.value = value; return item; };
 
   function detail(row: Application, mode: 'review' | 'view'): void {
     const jabatan = roleField(row.role_code);
@@ -64,13 +64,13 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
         }, (error) => toast(error.message, 'error'));
       } }),
     ] : [
-      button('Simpan Jabatan', { variant: 'primary', onClick: (_event, target) => {
+      button('Simpan Posisi', { variant: 'primary', onClick: (_event, target) => {
         if (jabatan.value() === row.role_code) { dialog.close(); return; }
-        void withBusy(target, async () => { await patch('owner/staff-applications/' + row.id + '/role', { role_code: jabatan.value() }); dialog.close(); toast('Jabatan Diubah.', 'success'); await loadList(); }, (error) => toast(error.message, 'error'));
+        void withBusy(target, async () => { await patch('owner/staff-applications/' + row.id + '/role', { role_code: jabatan.value() }); dialog.close(); toast('Posisi Diubah.', 'success'); await loadList(); }, (error) => toast(error.message, 'error'));
       } }),
     ];
     const dialog = openDialog({ title: (mode === 'review' ? 'Verifikasi ' : 'Detail ') + row.display_name, variant: 'drawer', body: h('div', { class: 'ce-stack' }, info, sim,
-      h('p', { class: 'ce-hint' }, row.status === 'PENDING' ? 'Periksa Data Dan Foto SIM, Sesuaikan Jabatan Bila Perlu, Lalu Setujui Atau Tolak.' : 'Mengubah Jabatan Mencabut Jabatan Lama Dan Memberi Jabatan Baru Pada Akun Yang Sama.'),
+      h('p', { class: 'ce-hint' }, row.status === 'PENDING' ? 'Periksa Data Dan Foto SIM, Sesuaikan Posisi Bila Perlu, Lalu Setujui Atau Tolak.' : 'Mengubah Posisi Mencabut Posisi Lama Dan Memberi Posisi Baru Pada Akun Yang Sama.'),
       jabatan.root, row.status === 'PENDING' ? note.root : null), footer });
   }
 
@@ -93,15 +93,15 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
     mount(listHost, skeleton(2));
     try {
       const { data } = await get<Application[]>('owner/staff-applications?status=' + tab);
-      if (!data.length) { mount(listHost, emptyState('users', tab === 'PENDING' ? 'Belum Ada Pelamar' : 'Belum Ada Staf Diterima', tab === 'PENDING' ? 'Pendaftar Dari Link Di Atas Muncul Di Sini Untuk Diverifikasi.' : 'Staf Yang Disetujui Tampil Di Sini; Jabatannya Masih Bisa Diubah.')); return; }
+      if (!data.length) { mount(listHost, emptyState('users', tab === 'PENDING' ? 'Belum Ada Pelamar' : 'Belum Ada Staf Diterima', tab === 'PENDING' ? 'Pendaftar Dari Link Di Atas Muncul Di Sini Untuk Diverifikasi.' : 'Staf Yang Disetujui Tampil Di Sini; Posisinya Masih Bisa Diubah.')); return; }
       mount(listHost, data.map((row) => h('article', { class: 'ce-list-item' },
         h('div', null, h('strong', null, row.display_name), badge(row.role_name, 'neutral'), h('small', { class: 'ce-block' }, row.whatsapp_number + ' · ' + row.email), h('small', { class: 'ce-block' }, 'Mendaftar ' + dateTime(row.submitted_at))),
-        button(tab === 'PENDING' ? 'Verifikasi' : 'Ubah Jabatan', { size: 'sm', variant: tab === 'PENDING' ? 'primary' : 'secondary', icon: tab === 'PENDING' ? 'check' : 'sliders', onClick: () => detail(row, tab === 'PENDING' ? 'review' : 'view') }))));
+        button(tab === 'PENDING' ? 'Verifikasi' : 'Ubah Posisi', { size: 'sm', variant: tab === 'PENDING' ? 'primary' : 'secondary', icon: tab === 'PENDING' ? 'check' : 'sliders', onClick: () => detail(row, tab === 'PENDING' ? 'review' : 'view') }))));
     } catch (error) { mount(listHost, errorState(error instanceof Error ? error.message : 'Daftar Belum Dapat Dimuat.', () => { void loadList(); })); }
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-hint' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Jabatan Sendiri Dan Mengisi Data Lengkap; Owner Atau HRD Memverifikasi Lalu Menyetujui; Jabatan HRD Dan Admin Keuangan Hanya Owner Yang Menetapkan.'),
+    h('p', { class: 'ce-hint' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Posisi Sendiri Dan Mengisi Data Lengkap; Owner Atau HRD Memverifikasi Lalu Menyetujui; Posisi HRD Dan Admin Keuangan Hanya Owner Yang Menetapkan.'),
     linkHost, card('Pelamar Dan Staf', [tabsHost, listHost])));
   void loadLink(); void loadList();
 }
