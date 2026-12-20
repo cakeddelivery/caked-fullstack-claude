@@ -87,6 +87,9 @@ export async function runTrialReset(db: Database, options: ResetOptions): Promis
   const report: ResetReport = { rows: [], removedKeys: [] };
   try {
     await db.transaction(async (tx) => {
+      // Koneksi aplikasi dibatasi 10 detik per perintah. Menghapus file_assets memeriksa kunci asing ke banyak tabel besar untuk tiap baris,
+      // jadi pada data asli (gladi 20 Des 2026: 3.155 file) perintah itu melewati batas dan seluruh reset dibatalkan. Skrip ini dijalankan sekali oleh Owner.
+      await tx.execute(sql`set local statement_timeout = 0`);
       const missing = await unclassifiedTables(tx);
       if (missing.length) throw new Error('Tabel belum dikelompokkan di trial-reset.ts (CLEAR_TABLES atau KEEP_TABLES): ' + missing.join(', ') + '. Tidak ada yang diubah.');
 

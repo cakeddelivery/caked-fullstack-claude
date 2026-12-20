@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
+import postgres from 'postgres';
+import { drizzle } from 'drizzle-orm/postgres-js';
 import { createDatabase } from '../src/db/client.js';
+import * as schema from '../src/db/schema.js';
 import { appSettings, companyAccounts, customers, driverBalanceEntries, drivers, gamePlayers, gameRuns, otherIncomes } from '../src/db/schema.js';
 import { journalEntries } from '../src/modules/accounting/journal.js';
 import { BOOKS_START_KEY, firstMonthFor } from '../src/modules/finance/books-start.js';
@@ -62,6 +65,22 @@ describe.skipIf(!databaseUrl)('Reset data uji coba untuk rilis resmi 1 Jan 2027'
       await db.update(drivers).set({ balanceAmount: 0 }).where(eq(drivers.id, driver.driverId));
       await db.delete(gameRuns).where(eq(gameRuns.customerId, customer.customerId));
       await db.delete(gamePlayers).where(eq(gamePlayers.customerId, customer.customerId));
+    }
+  });
+
+  it('tetap selesai walau satu perintah melewati batas waktu koneksi biasa (menghapus file asli lambat karena kunci asing)', async () => {
+    // Koneksi khusus dengan batas 300 ms dan pemicu yang menahan penghapusan 1 detik: tanpa pelepasan batas di dalam reset, ini gagal dengan "statement timeout".
+    const strict = postgres(databaseUrl!, { max: 1, connection: { statement_timeout: 300 }, onnotice: () => undefined });
+    const slowDb = drizzle(strict, { schema });
+    await db.execute(sql`create or replace function trial_reset_slow_test() returns trigger language plpgsql as $$ begin perform pg_sleep(1); return null; end $$`);
+    await db.execute(sql`create trigger trial_reset_slow_test before delete on other_incomes for each statement execute function trial_reset_slow_test()`);
+    try {
+      const report = await runTrialReset(slowDb as unknown as typeof db, { startDate: '2027-01-01', openingBalance: 0, execute: false });
+      expect(report.rows.some(([label]) => label.startsWith('pemeriksaan akhir'))).toBe(true);
+    } finally {
+      await db.execute(sql`drop trigger if exists trial_reset_slow_test on other_incomes`);
+      await db.execute(sql`drop function if exists trial_reset_slow_test()`);
+      await strict.end({ timeout: 5 });
     }
   });
 
