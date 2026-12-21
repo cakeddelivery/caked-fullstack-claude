@@ -1056,6 +1056,8 @@ export const operatingExpenses = pgTable('operating_expenses', {
   /** Khusus kategori Setoran Pajak: Masa Pajak (YYYY-MM) yang dilunasi dan NTPN dari Coretax. Kosong untuk pengeluaran lain dan setoran lama. */
   taxPeriod: text('tax_period'),
   taxNtpn: text('tax_ntpn'),
+  /** Sumber dana (Cak Ed, 21 Des 2026): UMUM = uang bebas perusahaan, DANA_DENDA = uang denda yang diikat untuk Santunan Driver (Peta Uang). */
+  fundSource: text('fund_source').notNull().default('UMUM'),
   description: text('description'),
   createdBy: uuid('created_by').references(() => users.id),
   // VOID (AGENTS.md §8.2): a wrong entry is cancelled with a reason and kept on record; it never counts in reports.
@@ -1066,6 +1068,7 @@ export const operatingExpenses = pgTable('operating_expenses', {
 }, (t) => [
   index('operating_expenses_date_index').on(t.expenseDate),
   check('operating_expenses_amount_valid', sql`${t.amount} > 0`),
+  check('operating_expenses_fund_source_valid', sql`${t.fundSource} in ('UMUM', 'DANA_DENDA')`),
 ]);
 
 /** Money that comes in outside the order flow (Owner, 1 Nov 2026): modal (equity, not income), bunga bank and pendapatan lain (income in Laba Rugi). Recorded manually, paid into the Saldo account; a wrong row is VOID-ed with a reason. */
@@ -1451,6 +1454,7 @@ export const accountReconciliations = pgTable('account_reconciliations', {
   ledgerBalance: integer('ledger_balance').notNull(),
   actualBalance: integer('actual_balance').notNull(),
   difference: integer('difference').notNull(),
+  pendingTopupAmount: integer('pending_topup_amount').notNull().default(0),
   note: text('note'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: time('created_at').notNull().defaultNow(),

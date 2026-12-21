@@ -43,6 +43,12 @@ describe.skipIf(!databaseUrl)('Tutup Buku: closed periods cannot change (audit B
 
     expect((await call('PUT', '/admin/period-lock', finance.token, { locked_through: '2026-01-31' })).statusCode).toBe(403);
     expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: today })).json().error.code).toBe('PERIOD_NOT_ENDED');
+    const noCheck = await call('PUT', '/admin/period-lock', owner.token, { locked_through: '2026-01-31' });
+    expect(noCheck.statusCode).toBe(409);
+    expect(noCheck.json().error.code).toBe('CROSSCHECK_MISSING');
+    // A Crosscheck with the same cut-off date satisfies the requirement.
+    const saldo = ((await call('GET', '/admin/accounts', finance.token)).json().data as { id: string; type: string }[]).find((row) => row.type === 'SALDO')!;
+    expect((await call('POST', '/admin/accounts/' + saldo.id + '/reconciliations', finance.token, { actual_balance: 0, as_of_date: '2026-01-31', note: 'Uji tutup buku' })).statusCode).toBe(201);
     const set = await call('PUT', '/admin/period-lock', owner.token, { locked_through: '2026-01-31' });
     expect(set.statusCode).toBe(200);
     expect((await call('GET', '/admin/period-lock', finance.token)).json().data.locked_through).toBe('2026-01-31');
@@ -54,5 +60,8 @@ describe.skipIf(!databaseUrl)('Tutup Buku: closed periods cannot change (audit B
 
     expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: null })).statusCode).toBe(200);
     expect((await call('POST', '/admin/expenses/' + expense.json().data.id + '/void', finance.token, { reason: 'Salah catat' })).statusCode).toBe(200);
+    // Closing without a Crosscheck is only a warning: the Owner can confirm and go on, then reopen.
+    expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: '2026-01-30', confirm_without_crosscheck: true })).statusCode).toBe(200);
+    expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: null })).statusCode).toBe(200);
   });
 });

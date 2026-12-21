@@ -391,7 +391,16 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Saldo Driver', 'Saldo Prabayar Tiap Driver. Saldo Minim Menahan Driver Dari ON BID.'),
+  // Pembuktian Titipan Driver (audit alokasi dana, 21 Des 2026): total daftar saldo harus sama dengan Utang Saldo Driver di Neraca.
+  const proof = h('div', { class: 'ce-stack' });
+  type Proof = { positive_total: number; positive_count: number; negative_total: number; negative_count: number; list_net: number; journal_balance: number; difference: number; matches: boolean };
+  void get<Proof>('admin/accounts/driver-balance-proof').then(({ data }) => {
+    mount(proof, kpiGrid([
+      kpiCard('purple', 'wallet', 'Titipan Driver (Saldo Plus)', rupiah(data.positive_total), data.positive_count + ' Driver, Harus Dikembalikan'),
+      kpiCard('orange', 'alert', 'Piutang Dari Driver (Saldo Minus)', rupiah(data.negative_total), data.negative_count + ' Driver, Harus Dilunasi'),
+      kpiCard(data.matches ? 'mint' : 'skin', data.matches ? 'shield' : 'alert', data.matches ? 'Cocok Dengan Neraca' : 'Selisih Dengan Neraca', data.matches ? rupiah(data.list_net) : rupiah(Math.abs(data.difference)), data.matches ? 'Saldo Bersih Semua Driver = Utang Saldo Driver Di Jurnal' : 'Saldo Bersih Daftar ' + rupiah(data.list_net) + ', Jurnal ' + rupiah(data.journal_balance))]));
+  }, () => { proof.hidden = true; });
+  mount(host, pageHead('Saldo Driver', 'Saldo Prabayar Tiap Driver. Saldo Minim Menahan Driver Dari ON BID.'), proof,
     h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root), h('div', { class: 'ce-tabs ce-seg' }, toggle)), list, more.root);
   void load(false);
 }

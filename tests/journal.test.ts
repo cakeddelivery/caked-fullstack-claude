@@ -107,6 +107,24 @@ describe.skipIf(!databaseUrl)('Jurnal otomatis, Neraca dari jurnal, dan koreksi 
     const pnl = await labaRugi();
     expect(component(pnl, 'KOREKSI_POTONGAN') - component(pnlBefore, 'KOREKSI_POTONGAN')).toBe(-5000); // BPJSTK is a debt, not revenue
     expect((await neraca()).unreconciled_difference).toBe(0);
+    // Peta Uang memakai angka BPJS yang sama dengan Neraca, termasuk BPJSTK yang dikembalikan lewat Izin (audit alokasi dana, 21 Des 2026).
+    await resources.db.insert(driverBalanceEntries).values({ driverId: driver.driverId, entryType: 'DAILY_BPJSTK', amount: -50_000_000, balanceAfter: -50_000_000, businessDate: today, description: 'Potongan BPJS TEST besar', metadata: {} });
+    await post(700, { leave_id: '00000000-0000-0000-0000-000000000002', date: today, charge: 'bpjstk' }, 'Izin: BPJSTK dibebaskan (uji Peta Uang)');
+    const map = (await call('GET', '/admin/accounts/money-map', finance.token)).json().data as { components: { key: string; amount: number }[] };
+    const payable = (await neraca()).liabilities.payable_bpjs_drivers as number;
+    expect(payable).toBeGreaterThan(0);
+    expect(map.components.find((item) => item.key === 'BPJS')!.amount).toBe(payable);
+  });
+
+  it('proves the driver saldo list against the Utang Saldo Driver control account, Finance only (audit alokasi dana, 21 Des 2026)', async () => {
+    expect((await call('GET', '/admin/accounts/driver-balance-proof', ops.token)).statusCode).toBe(403);
+    const driver = await createDriver(resources.db, areaId, { balanceAmount: 0 });
+    driverIds.push(driver.driverId);
+    const proof = (await call('GET', '/admin/accounts/driver-balance-proof', finance.token)).json().data as { positive_total: number; negative_total: number; list_net: number; journal_balance: number; difference: number; matches: boolean };
+    expect(proof.list_net).toBe(proof.positive_total - proof.negative_total);
+    expect(proof.journal_balance).toBe(closing(await trial(), '2-1100'));
+    expect(proof.difference).toBe(proof.list_net - proof.journal_balance);
+    expect(proof.matches).toBe(proof.difference === 0);
   });
 
   it('treats a Setoran BPJS Driver as paying the BPJS debt, not as a cost, and keeps Neraca balanced', async () => {

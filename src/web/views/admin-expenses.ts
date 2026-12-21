@@ -1,13 +1,13 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post, put } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton } from '../ui/components.js';
+import { badge, button, confirmDialog, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 
-type Expense = { id: string; category: string; amount: number; expense_date: string; description: string | null; created_by: string | null; created_at: string; voided: boolean; void_reason: string | null };
+type Expense = { id: string; category: string; amount: number; expense_date: string; description: string | null; fund_source: 'UMUM' | 'DANA_DENDA'; created_by: string | null; created_at: string; voided: boolean; void_reason: string | null };
 
 /** Same fixed list as src/modules/accounting/coa.ts EXPENSE_CATEGORIES (kategori terkunci, audit A3), minus Setoran Pajak: itu wajib punya Masa Pajak dan NTPN, jadi dicatat di Laporan > Pajak. */
-const CATEGORIES = ['Gaji', 'BPJSTK Staf', 'Setoran BPJS Driver', 'Sewa', 'Listrik & Air', 'Internet', 'Server & Aplikasi', 'Marketing', 'Perlengkapan', 'Transportasi', 'Biaya Bank', 'Lainnya'];
+const CATEGORIES = ['Gaji', 'BPJSTK Staf', 'Setoran BPJS Driver', 'Sewa', 'Listrik & Air', 'Internet', 'Server & Aplikasi', 'Marketing', 'Perlengkapan', 'Transportasi', 'Biaya Bank', 'Santunan Driver', 'Lainnya'];
 
 const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
@@ -33,20 +33,35 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
     const lastMonthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10);
     const date = field({ name: 'locked_through', label: 'Tutup Buku Sampai Tanggal', type: 'date', value: current ?? lastMonthEnd, hint: 'Biasanya Akhir Bulan Lalu, Setelah Laporan Bulan Itu Dicek. Kosongkan Untuk Membuka Kembali. Hanya Owner.' });
     formDialog({ title: 'Tutup Buku', fields: [date], submitLabel: 'Simpan', successMessage: 'Tutup Buku Tersimpan.', variant: 'drawer',
-      onSubmit: async () => { await put('admin/period-lock', { locked_through: date.value() || null }); await loadLock(); } });
+      onSubmit: async () => {
+        const locked_through = date.value() || null;
+        try { await put('admin/period-lock', { locked_through }); }
+        catch (error) {
+          // Tutup Buku sebaiknya didahului Crosscheck saldo bank (audit alokasi dana, 21 Des 2026): peringatan, Owner boleh melanjutkan.
+          if (!(error instanceof ApiError) || error.code !== 'CROSSCHECK_MISSING') throw error;
+          if (!await confirmDialog('Belum Ada Crosscheck', error.message, 'Tetap Tutup Buku')) throw new ApiError('Tutup Buku Dibatalkan. Lakukan Crosscheck Di Keuangan > Rekening Dengan Tanggal Potong Yang Sama.', 422, 'CANCELLED');
+          await put('admin/period-lock', { locked_through, confirm_without_crosscheck: true });
+        }
+        await loadLock();
+      } });
   }
 
   function addExpense(): void {
     const category = field({ name: 'category', label: 'Kategori', required: true, options: CATEGORIES.map((c) => ({ value: c, label: c })), hint: 'Setoran BPJS Driver Bukan Biaya: Mengurangi Utang BPJS Driver. Setoran Pajak Dicatat Lewat Laporan > Pajak.' });
+    const fund = field({ name: 'fund_source', label: 'Sumber Dana', required: true, value: 'UMUM', options: [{ value: 'UMUM', label: 'Dana Umum Perusahaan' }, { value: 'DANA_DENDA', label: 'Dana Denda (Santunan Driver)' }], hint: 'Santunan Driver Otomatis Memakai Dana Denda. Dana Denda Adalah Uang Denda Yang Diniatkan Untuk Santunan, Saldonya Ada Di Keuangan > Rekening.' });
+    category.input.addEventListener('change', () => { fund.input.value = category.value() === 'Santunan Driver' ? 'DANA_DENDA' : 'UMUM'; });
     const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, min: 1 });
     const date = field({ name: 'expense_date', label: 'Tanggal', type: 'date', required: true, value: new Date().toISOString().slice(0, 10) });
     const description = field({ name: 'description', label: 'Deskripsi (Opsional)', multiline: true, capitalize: true });
 
-    formDialog({ title: 'Catat Pengeluaran Baru', fields: [category, amount, date, description], submitLabel: 'Simpan Pengeluaran', successMessage: 'Pengeluaran Tersimpan.', variant: 'drawer',
+    formDialog({ title: 'Catat Pengeluaran Baru', fields: [category, fund, amount, date, description], submitLabel: 'Simpan Pengeluaran', successMessage: 'Pengeluaran Tersimpan.', variant: 'drawer',
       onSubmit: async () => {
         const value = Number(amount.value());
         if (!category.value() || !value || value <= 0 || !date.value()) throw new ApiError('Lengkapi Kategori, Nominal, Dan Tanggal.', 422, 'VALIDATION');
-        await post('admin/expenses', { category: category.value(), amount: value, expense_date: date.value(), description: description.value() || undefined });
+        // Peringatan Uang Bebas (Cak Ed, 21 Des 2026): biaya lebih besar dari uang bebas boleh dicatat, tetapi harus dikonfirmasi.
+        const warning = await get<{ over_free_money: boolean; over_fund: boolean; message: string | null }>('admin/expenses/check?category=' + encodeURIComponent(category.value()) + '&amount=' + value + '&fund_source=' + fund.value()).then((result) => result.data, () => null);
+        if ((warning?.over_free_money || warning?.over_fund) && !await confirmDialog(warning.over_fund ? 'Dana Denda Tidak Cukup' : 'Uang Bebas Tidak Cukup', warning.message ?? '', 'Tetap Catat')) throw new ApiError('Pencatatan Dibatalkan. Ubah Nominal Atau Isi Saldo Rekening Dulu.', 422, 'CANCELLED');
+        await post('admin/expenses', { category: category.value(), amount: value, fund_source: fund.value(), expense_date: date.value(), description: description.value() || undefined });
         await load();
       } });
   }
@@ -67,7 +82,7 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
       mount(list, dataTable(
         [{ label: 'Kategori', title: true }, { label: 'Tanggal' }, { label: 'Deskripsi' }, { label: 'Nominal', num: true }, { label: 'Status' }, { label: 'Dicatat Oleh' }, { label: 'Aksi', action: true }],
         data.map((row) => [
-          h('strong', null, row.category),
+          h('div', null, h('strong', null, row.category), row.fund_source === 'DANA_DENDA' ? h('small', { class: 'ce-hint ce-block' }, 'Sumber: Dana Denda') : null),
           shortDate(row.expense_date),
           row.voided ? h('div', null, row.description ?? '—', h('small', { class: 'ce-hint ce-block' }, 'Alasan: ' + (row.void_reason ?? '—'))) : (row.description ?? '—'),
           h('span', { class: row.voided ? 'ce-money-out' : undefined }, rupiah(row.amount)),

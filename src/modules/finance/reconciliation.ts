@@ -1,13 +1,13 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { accountReconciliations, companyAccounts, users } from '../../db/schema.js';
+import { accountReconciliations, companyAccounts, driverDeposits, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
-import { accountBalanceAsOf } from '../reports/accounting.js';
+import { accountBalanceAsOf, accountBalanceOnDate } from '../reports/accounting.js';
 import { authorize } from '../rbac/policy.js';
 
 /**
@@ -16,13 +16,15 @@ import { authorize } from '../rbac/policy.js';
  * is a point-in-time comparison, not a correction: it never mutates account_transactions. If Admin finds a real
  * difference, they still use the existing "Koreksi manual" entry to fix the ledger itself.
  */
-const createSchema = z.object({ actual_balance: z.number().int().min(0).max(1_000_000_000_000), note: z.string().trim().max(300).optional() }).strict();
+// Pencocokan sesuai kaidah rekonsiliasi (audit alokasi dana, 21 Des 2026): `as_of_date` = tanggal potong saldo bank yang diketik (default hari ini),
+// dan selisih wajib diberi catatan penjelasan.
+const createSchema = z.object({ actual_balance: z.number().int().min(0).max(1_000_000_000_000), note: z.string().trim().max(300).optional(), as_of_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict();
 const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) }).strict();
 
 export function createReconciliationService(db: Database) {
   const view = (row: typeof accountReconciliations.$inferSelect & { created_by_name: string | null }) => ({
     id: row.id, account_id: row.accountId, business_date: row.businessDate, ledger_balance: row.ledgerBalance, actual_balance: row.actualBalance,
-    difference: row.difference, note: row.note, created_by: row.created_by_name, created_at: row.createdAt,
+    difference: row.difference, pending_topup_amount: row.pendingTopupAmount, unexplained_difference: row.difference - row.pendingTopupAmount, note: row.note, created_by: row.created_by_name, created_at: row.createdAt,
   });
 
   return {
@@ -31,12 +33,20 @@ export function createReconciliationService(db: Database) {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
         const [account] = await tx.select({ id: companyAccounts.id }).from(companyAccounts).where(and(eq(companyAccounts.id, accountId), isNull(companyAccounts.deletedAt)));
         if (!account) throw new AppError(404, 'NOT_FOUND', 'Rekening tidak ditemukan.');
-        const ledgerBalance = await accountBalanceAsOf(tx, accountId);
+        const today = businessDate();
+        const asOf = input.as_of_date ?? today;
+        if (asOf > today) throw new AppError(422, 'AS_OF_IN_FUTURE', 'Tanggal potong tidak boleh di masa depan.');
+        // Saldo catatan pada tanggal potong yang sama dengan saldo bank yang diketik; hari ini = saldo catatan saat ini.
+        const ledgerBalance = asOf === today ? await accountBalanceAsOf(tx, accountId) : await accountBalanceOnDate(tx, accountId, asOf);
         const difference = input.actual_balance - ledgerBalance;
+        // Top-up yang sudah ditransfer driver tetapi belum diverifikasi menjelaskan sebagian selisih (uang sudah di bank, belum di catatan aplikasi). Hanya untuk pencocokan hari ini.
+        const [pending] = asOf === today && difference > 0 ? await tx.select({ total: sql<string>`coalesce(sum(${driverDeposits.amount}), 0)::bigint` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')) : [];
+        const pendingTopupAmount = Math.min(Number(pending?.total ?? 0), Math.max(difference, 0));
+        if (difference - pendingTopupAmount !== 0 && !input.note) throw new AppError(422, 'NOTE_REQUIRED', 'Saldo riil berbeda dari catatan aplikasi (selisih Rp' + (difference - pendingTopupAmount).toLocaleString('id-ID') + ' yang belum dijelaskan). Tulis catatan penjelasan, mis. biaya bank atau salah catat.', { difference, unexplained: difference - pendingTopupAmount });
         const [row] = await tx.insert(accountReconciliations).values({
-          accountId, businessDate: businessDate(), ledgerBalance, actualBalance: input.actual_balance, difference, note: input.note ?? null, createdBy: actor.user.id,
+          accountId, businessDate: asOf, ledgerBalance, actualBalance: input.actual_balance, difference, pendingTopupAmount, note: input.note ?? null, createdBy: actor.user.id,
         }).returning();
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.reconciled', entityType: 'company_account', entityId: accountId, after: { ledger_balance: ledgerBalance, actual_balance: input.actual_balance, difference } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.reconciled', entityType: 'company_account', entityId: accountId, after: { as_of_date: asOf, ledger_balance: ledgerBalance, actual_balance: input.actual_balance, difference, pending_topup_amount: pendingTopupAmount } });
         return view({ ...row!, created_by_name: actor.user.displayName ?? null });
       });
     },

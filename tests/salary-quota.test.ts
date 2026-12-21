@@ -121,13 +121,13 @@ describe.skipIf(!databaseUrl)('Salary quota, payroll recap, money map and reward
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
     const keys = data.components.map((c: { key: string }) => c.key);
-    expect(keys).toEqual(['DRIVER_BALANCE', 'MERCHANT_BALANCE', 'BPJS', 'SALARY_QUOTA', 'TAX']);
+    expect(keys).toEqual(['DRIVER_BALANCE', 'BPJS', 'SALARY_QUOTA', 'TAX', 'DANA_DENDA']);
     expect(data.components.find((c: { key: string }) => c.key === 'SALARY_QUOTA').amount).toBeGreaterThanOrEqual(3_000_000);
     expect(data.plotted_total).toBe(data.components.reduce((s: number, c: { amount: number }) => s + c.amount, 0));
     expect(data.company_free_money).toBe(data.reference_balance - data.plotted_total);
     expect(data.shortfall).toBe(data.company_free_money < 0);
 
-    const check = await call('POST', '/admin/accounts/' + data.account_id + '/reconciliations', finance.token, { actual_balance: Math.max(data.ledger_balance, 0) + 5000 });
+    const check = await call('POST', '/admin/accounts/' + data.account_id + '/reconciliations', finance.token, { actual_balance: Math.max(data.ledger_balance, 0) + 5000, note: 'Uji selisih Peta Uang' });
     expect(check.statusCode).toBe(201);
     const after = (await call('GET', '/admin/accounts/money-map', finance.token)).json().data;
     expect(after.reference_source).toBe('ACTUAL');

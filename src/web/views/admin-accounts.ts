@@ -2,19 +2,23 @@ import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { rupiah } from '../ui/format.js';
+import { dayKey, rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; account_holder: string | null; opening_balance: number; status: 'ACTIVE' | 'INACTIVE'; balance: number };
 type AccountTx = { id: string; direction: 'IN' | 'OUT'; amount: number; source: string; business_date: string; description: string | null; created_by: string | null; created_at: string };
-type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; note: string | null; created_by: string | null; created_at: string };
+type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; pending_topup_amount: number; unexplained_difference: number; note: string | null; created_by: string | null; created_at: string };
 
 type MoneyMap = {
   account_id: string | null; ledger_balance: number; reference_balance: number; reference_source: 'ACTUAL' | 'LEDGER'; plotted_total: number; company_free_money: number; shortfall: boolean;
   last_check: { business_date: string; actual_balance: number; difference: number; checked_today: boolean } | null;
   components: { key: string; label: string; amount: number; note: string }[];
+  pending_topups: { count: number; amount: number };
+  merchant_sales_record: number;
   separate_accounts: { transfer_claims: { name: string; balance: number }[] };
 };
+
+type DanaDenda = { since: string; income: number; spent: number; balance: number; income_month: number; spent_month: number; recent: { id: string; category: string; amount: number; expense_date: string; description: string | null }[] };
 
 const TYPE_LABEL: Record<string, string> = { SALDO: 'Saldo (Kas Perusahaan)', PASS_THROUGH: 'Klaim TF (Pass-through)' };
 const SOURCE_LABEL: Record<string, string> = {
@@ -90,7 +94,8 @@ function openManualEntryDialog(account: Account, onSaved: () => void): void {
 function openReconcile(account: Account, onSaved: () => void): void {
   const history = h('div', { class: 'ce-stack' }, skeleton(2));
   const actualBalance = field({ name: 'actual_balance', label: 'Saldo Riil Di Rekening Bank (Rp)', type: 'number', required: true, min: 0, hint: 'Lihat Langsung Dari Mutasi/Aplikasi Bank, Lalu Masukkan Angkanya Di Sini.' });
-  const note = field({ name: 'note', label: 'Catatan (Opsional)', multiline: true, maxlength: 300 });
+  const asOf = field({ name: 'as_of_date', label: 'Tanggal Potong Saldo Bank', type: 'date', required: true, value: dayKey(), hint: 'Tanggal Saldo Bank Yang Diketik. Hari Ini = Saldo Sekarang; Tanggal Lain (Mis. Akhir Bulan) Dibandingkan Dengan Catatan Pada Tanggal Itu.' });
+  const note = field({ name: 'note', label: 'Catatan Penjelasan Selisih', multiline: true, maxlength: 300, hint: 'Wajib Diisi Bila Saldo Riil Berbeda Dari Catatan Aplikasi, Mis. Biaya Bank Atau Salah Catat.' });
   const submit = button('Simpan Crosscheck', { variant: 'primary', icon: 'check', type: 'submit' });
   const form = h('form', { class: 'ce-form', novalidate: true,
     onSubmit: (event: Event) => {
@@ -98,7 +103,7 @@ function openReconcile(account: Account, onSaved: () => void): void {
       void withBusy(submit, async () => {
         const value = Number(actualBalance.value());
         if (!Number.isInteger(value) || value < 0) { actualBalance.setError('Masukkan Angka Saldo Yang Valid.'); return; }
-        await post('admin/accounts/' + account.id + '/reconciliations', { actual_balance: value, note: note.value() || undefined });
+        await post('admin/accounts/' + account.id + '/reconciliations', { actual_balance: value, as_of_date: asOf.value() || undefined, note: note.value() || undefined });
         toast('Crosscheck Tersimpan.', 'success');
         actualBalance.input.value = ''; note.input.value = '';
         onSaved();
@@ -106,19 +111,20 @@ function openReconcile(account: Account, onSaved: () => void): void {
       });
     },
   }, h('div', { class: 'ce-row-between' }, h('span', null, 'Saldo Ledger Saat Ini (Realtime)'), h('strong', { class: 'ce-money' }, rupiah(account.balance))),
-  actualBalance.root, note.root, h('div', { class: 'ce-dialog-foot' }, submit));
+  actualBalance.root, asOf.root, note.root, h('div', { class: 'ce-dialog-foot' }, submit));
 
   async function loadHistory(): Promise<void> {
     mount(history, skeleton(2));
     try {
       const { data } = await get<Reconciliation[]>('admin/accounts/' + account.id + '/reconciliations?limit=20');
       if (!data.length) { mount(history, emptyState('history', 'Belum Ada Crosscheck', 'Riwayat Crosscheck Saldo Akan Muncul Di Sini Setelah Disimpan.')); return; }
-      mount(history, dataTable([{ label: 'Tanggal' }, { label: 'Ledger', num: true }, { label: 'Riil', num: true }, { label: 'Selisih', num: true }, { label: 'Catatan', title: true }],
+      mount(history, dataTable([{ label: 'Tanggal' }, { label: 'Ledger', num: true }, { label: 'Riil', num: true }, { label: 'Selisih', num: true }, { label: 'Belum Dijelaskan', num: true }, { label: 'Catatan', title: true }],
         data.map((row) => [
           row.business_date,
           rupiah(row.ledger_balance),
           rupiah(row.actual_balance),
           h('strong', { class: row.difference === 0 ? '' : row.difference > 0 ? 'ce-money-in' : 'ce-money-out' }, (row.difference > 0 ? '+ ' : row.difference < 0 ? '- ' : '') + rupiah(Math.abs(row.difference))),
+          row.pending_topup_amount > 0 ? h('div', null, rupiah(Math.abs(row.unexplained_difference)), h('small', { class: 'ce-hint ce-block' }, 'Top-up Menunggu ' + rupiah(row.pending_topup_amount))) : rupiah(Math.abs(row.unexplained_difference)),
           h('div', null, row.note ?? '—', row.created_by ? h('small', { class: 'ce-hint ce-block' }, row.created_by) : null),
         ])));
     } catch (error) { mount(history, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.', () => { void loadHistory(); })); }
@@ -149,6 +155,23 @@ function openHistory(account: Account): void {
   void load();
 }
 
+/** Dana Denda (Cak Ed, 21 Des 2026): denda tetap pendapatan, tetapi diniatkan untuk Santunan Driver. Kartu ini melacak masuk, keluar, dan saldonya. */
+async function loadDanaDenda(host: HTMLElement): Promise<void> {
+  mount(host, skeleton(2));
+  try {
+    const { data } = await get<DanaDenda>('admin/accounts/dana-denda');
+    mount(host, card('Dana Denda Untuk Santunan Driver', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Semua Denda Driver Dihitung Sebagai Dana Santunan Sejak ' + data.since + '. Denda Tetap Pendapatan Di Laba Rugi; Uangnya Hanya Disisihkan Dan Tidak Ikut Uang Bebas. Catat Santunan Lewat Pengeluaran Kategori Santunan Driver.'),
+      kpiGrid([
+        kpiCard('mint', 'wallet', 'Saldo Dana Denda', rupiah(data.balance), data.balance < 0 ? 'Santunan Melebihi Denda Terkumpul' : 'Siap Dipakai Untuk Santunan'),
+        kpiCard('purple', 'file', 'Denda Masuk Bulan Ini', rupiah(data.income_month), 'Total Sejak Awal ' + rupiah(data.income)),
+        kpiCard('orange', 'file', 'Santunan Bulan Ini', rupiah(data.spent_month), 'Total Sejak Awal ' + rupiah(data.spent))]),
+      data.recent.length ? dataTable([{ label: 'Tanggal' }, { label: 'Keterangan', title: true }, { label: 'Jumlah', num: true }],
+        data.recent.map((row) => [row.expense_date, h('div', null, h('strong', null, row.category), row.description ? h('small', { class: 'ce-hint ce-block' }, row.description) : null), h('strong', { class: 'ce-money-out' }, '- ' + rupiah(row.amount))]))
+        : h('p', { class: 'ce-muted' }, 'Belum Ada Santunan Yang Dicatat.'))));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Dana Denda Tidak Dapat Dimuat.', () => { void loadDanaDenda(host); })); }
+}
+
 /** Owner, 25 Okt 2026: the real bank money split into what already belongs to drivers, Merchants, BPJS and salary quotas, and what is left for the company. */
 async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: boolean, reload: () => void): Promise<void> {
   mount(host, skeleton(2));
@@ -160,11 +183,13 @@ async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: b
       h('p', { class: 'ce-muted' }, 'Uang Di Rekening Saldo Dibagi Menurut Pemiliknya. Angka Acuan Memakai Saldo Riil Bank Bila Sudah Dicek Hari Ini, Kalau Belum Memakai Saldo Catatan Aplikasi.'),
       kpiGrid([
         kpiCard('purple', 'wallet', data.reference_source === 'ACTUAL' ? 'Saldo Riil Rekening (Dicek Hari Ini)' : 'Saldo Catatan Aplikasi', rupiah(data.reference_balance), data.reference_source === 'ACTUAL' ? 'Dari Mutasi Bank' : 'Belum Dicek Dengan Bank Hari Ini'),
-        kpiCard('orange', 'file', 'Sudah Ada Pemiliknya', rupiah(data.plotted_total), 'Driver, Merchant, BPJS, Kuota Gaji'),
+        kpiCard('orange', 'file', 'Sudah Ada Pemiliknya', rupiah(data.plotted_total), 'Titipan Driver, BPJS, Gaji, Pajak'),
         kpiCard(data.shortfall ? 'skin' : 'mint', data.shortfall ? 'alert' : 'shield', data.shortfall ? 'Uang Rekening KURANG' : 'Uang Bebas Milik Perusahaan', rupiah(Math.abs(data.company_free_money)), data.shortfall ? 'Kewajiban Lebih Besar Dari Saldo Rekening' : 'Sisa Setelah Kewajiban')]),
       dataTable([{ label: 'Bagian', title: true }, { label: 'Jumlah', num: true }],
         [...data.components.map((part) => [h('div', null, h('strong', null, part.label), h('small', { class: 'ce-hint ce-block' }, part.note)), rupiah(part.amount)]),
           [h('strong', null, 'Uang Bebas Milik Perusahaan'), h('strong', { class: data.shortfall ? 'ce-money-out' : '' }, (data.shortfall ? '- ' : '') + rupiah(Math.abs(data.company_free_money)))]]),
+      data.merchant_sales_record > 0 ? h('p', { class: 'ce-muted' }, 'Catatan Penjualan Merchant Yang Belum Diselesaikan ' + rupiah(data.merchant_sales_record) + ' Hanya Data Penjualan; Uangnya Tidak Ada Di Rekening CV, Jadi Tidak Mengurangi Uang Bebas.') : null,
+      data.pending_topups.count > 0 ? h('p', { class: 'ce-muted' }, 'Ada ' + data.pending_topups.count + ' Top-up Driver Menunggu Verifikasi (' + rupiah(data.pending_topups.amount) + '). Uangnya Mungkin Sudah Masuk Bank Tetapi Belum Ada Di Catatan Aplikasi, Jadi Bisa Menjelaskan Selisih Saat Crosscheck.') : null,
       data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted' }, 'Dana Titipan Klaim TF Ada Di Rekening Terpisah Dan Tidak Termasuk Hitungan Di Atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,
       check ? h('p', { class: check.difference === 0 ? 'ce-muted' : 'ce-money-out' }, 'Pengecekan Terakhir ' + check.business_date + ': Saldo Riil ' + rupiah(check.actual_balance) + (check.difference === 0 ? ', Cocok Dengan Catatan Aplikasi.' : ', Selisih ' + (check.difference > 0 ? '+ ' : '- ') + rupiah(Math.abs(check.difference)) + ' Dari Catatan Aplikasi. Periksa Mutasi, Lalu Gunakan Koreksi Bila Perlu.')) : h('p', { class: 'ce-muted' }, 'Belum Pernah Dicek Dengan Saldo Bank.'),
       saldo && canManage ? button('Catat Saldo Riil Bank', { variant: 'primary', icon: 'check', onClick: () => openReconcile(saldo, reload) }) : null)));
@@ -176,12 +201,14 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
   const canManage = app.identity.permissions.includes('settlements.adjust');
   const list = h('div', { class: 'ce-stack' });
   const moneyMap = h('div', { class: 'ce-stack' });
+  const danaDenda = h('div', { class: 'ce-stack' });
 
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     try {
       const { data } = await get<Account[]>('admin/accounts');
       void loadMoneyMap(moneyMap, data, canManage, () => { void load(); });
+      void loadDanaDenda(danaDenda);
       if (!data.length) { mount(list, emptyState('wallet', 'Belum Ada Rekening', 'Tambah Rekening Saldo Dan/Atau Rekening Klaim TF Untuk Mulai Mencatat Mutasi.')); return; }
       mount(list, dataTable([{ label: 'Rekening', title: true }, { label: 'Tipe' }, { label: 'Bank Dan Nomor' }, { label: 'Saldo Berjalan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
         data.map((account) => [
@@ -203,6 +230,6 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Rekening'),
     pageHead('Rekening', 'Rekening Saldo Adalah Kas Riil Perusahaan (Top-up Driver Masuk, Biaya Operasional Keluar). Rekening Klaim TF Hanya Tempat Lewat Uang Pelanggan Sebelum Diteruskan Ke Driver — Bukan Uang Perusahaan.',
       canManage ? button('Tambah Rekening', { variant: 'primary', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null),
-    moneyMap, list));
+    moneyMap, danaDenda, list));
   void load();
 }

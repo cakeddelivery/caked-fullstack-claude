@@ -60,6 +60,27 @@ describe.skipIf(!databaseUrl)('Company accounting: Saldo crosscheck and Marketpl
     expect(history.json().data[0]).toMatchObject({ actual_balance: actual });
   });
 
+  it('compares on the cut-off date, rejects a future date, and requires a note for an unexplained difference (audit alokasi dana, 21 Des 2026)', async () => {
+    const saldo = ((await call('GET', '/admin/accounts', finance.token)).json().data as { id: string; type: string }[]).find((row) => row.type === 'SALDO')!;
+    const url = '/admin/accounts/' + saldo.id + '/reconciliations';
+    const future = await call('POST', url, finance.token, { actual_balance: 0, as_of_date: '2999-01-01', note: 'x' });
+    expect(future.statusCode).toBe(422);
+    expect(future.json().error.code).toBe('AS_OF_IN_FUTURE');
+
+    // A past cut-off date compares with the ledger as it stood on that date, not the ledger today.
+    const first = await call('POST', url, finance.token, { actual_balance: 0, as_of_date: '2020-01-01', note: 'Uji tanggal potong' });
+    expect(first.statusCode).toBe(201);
+    const ledger = first.json().data.ledger_balance as number;
+    expect(first.json().data).toMatchObject({ business_date: '2020-01-01', pending_topup_amount: 0, unexplained_difference: 0 - ledger });
+
+    const noNote = await call('POST', url, finance.token, { actual_balance: ledger + 9, as_of_date: '2020-01-01' });
+    expect(noNote.statusCode).toBe(422);
+    expect(noNote.json().error.code).toBe('NOTE_REQUIRED');
+    const matches = await call('POST', url, finance.token, { actual_balance: ledger, as_of_date: '2020-01-01' });
+    expect(matches.statusCode).toBe(201);
+    expect(matches.json().data.difference).toBe(0);
+  });
+
   it('includes a completed Marketplace order\'s merchant fee as company revenue, separate from Driver revenue', async () => {
     const owner = await createActor(db, 'MERCHANT', 'Merchant Owner Reconcile');
     const [merchant] = await db.insert(merchants).values({ ownerId: owner.userId, name: 'Toko Uji', nameNormalized: 'toko uji', slug: 'toko-uji-' + Date.now(), merchantType: 'FOOD', areaId }).returning();
