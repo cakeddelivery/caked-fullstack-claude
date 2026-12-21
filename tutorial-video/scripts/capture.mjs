@@ -119,6 +119,19 @@ async function phone(id, token, { path = '/beranda', camera = nota.video, permis
   const shot = async (name, target, { also = {}, scroll = true } = {}) => {
     await calm();
     if (target && scroll) { await target.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); }
+    // Baris yang tertutup menu bawah digeser naik, supaya jari tidak menunjuk tombol tambah.
+    if (target && scroll) {
+      const moved = await target.evaluate((element) => {
+        const nav = document.querySelector('.ce-bottom-nav');
+        if (!nav || nav.contains(element) || element.closest('dialog')) return false;
+        const row = element.closest('.ce-tappable-row') ?? element;
+        const over = row.getBoundingClientRect().bottom - (nav.getBoundingClientRect().top - 32);
+        if (over <= 0 || row.getBoundingClientRect().height > 250 || getComputedStyle(row).position === 'fixed') return false;
+        window.scrollBy({ top: over + 24, behavior: 'instant' });
+        return true;
+      });
+      if (moved) { console.log('digeser naik', id, name); await page.waitForTimeout(300); }
+    }
     if (target) targets[name] = await boxOf(target);
     for (const [key, item] of Object.entries(also)) targets[key] = await boxOf(item);
     // Nomor contoh dibuat acak, jadi disamarkan supaya tidak menampilkan nomor milik orang lain.
