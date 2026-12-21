@@ -141,16 +141,16 @@ export const adminFinanceChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'laporan', title: 'Laporan Bisnis', summary: 'Omset, performa driver, ringkasan harian sampai tahunan, kepadatan order, setoran, dan Advisor AI.', routes: ['/laporan'], checked: '2026-11-16', permission: 'settlements.read.all',
-    features: ['Periode Laporan (Bulan Ini, Bulan Lalu, Tahun Ini, Tahun Lalu, rentang tanggal)', 'Omset Dan Pendapatan', 'Performa Driver', 'Ringkasan Harian Dan Mingguan', 'Statistik Reward Gratis Ongkir', 'Ringkasan Bulanan dan Tahunan', 'Kepadatan Order', 'Setoran Dan Saldo Driver', 'Top-up Dan Klaim Transfer', 'Advisor AI'],
+    id: 'laporan', title: 'Laporan Bisnis', summary: 'Omset, performa driver, ringkasan harian sampai tahunan, kepadatan order, setoran, dan Advisor AI.', routes: ['/laporan'], checked: '2026-12-21', permission: 'settlements.read.all',
+    features: ['Periode Laporan (Bulan Ini, Bulan Lalu, Tahun Ini, Tahun Lalu, rentang tanggal)', 'Omset Dan Pendapatan', 'Performa Driver', 'Ringkasan (Hari Ini, Mingguan, Bulanan, Tahunan)', 'Statistik Reward Gratis Ongkir', 'Kepadatan Order', 'Setoran Dan Saldo Driver', 'Top-up Dan Klaim Transfer', 'Advisor AI'],
     blocks: [
       { kind: 'p', text: 'Buka Laporan lalu pilih laporan lewat kartu atau menu Laporan. Laporan berperiode memakai Periode Laporan di bagian atas: pilih Bulan Ini, Bulan Lalu, Tahun Ini, Tahun Lalu, atau isi Dari Tanggal dan Sampai Tanggal lalu ketuk Terapkan Rentang (tanggal dari harus sebelum atau sama dengan tanggal sampai).' },
       { kind: 'list', title: 'Isi tiap laporan', items: [
         'Omset Dan Pendapatan: order selesai, Omset (Ongkir + Charge), Komisi, total nilai order, omset per kategori (Driver dan Marketplace), komposisi cara bayar (Tunai COD dan Transfer), tren, dan rincian per hari.',
         'Performa Driver: peringkat, rating, jumlah order, dan perbandingan dengan driver teratas.',
-        'Ringkasan Harian Dan Mingguan: pilih jenis Harian atau Mingguan (7 hari) dan tanggal berakhir. Bandingkan dengan periode sebelumnya: order masuk, dibatalkan, tingkat batal, rata-rata omset per order, driver yang menyelesaikan order, pelanggan baru, keluhan, potongan reward gratis ongkir, rating, serta layanan dan driver teratas.',
+        'Ringkasan: pilih Hari Ini, Mingguan (7 hari), Bulanan, atau Tahunan. Untuk Hari Ini dan Mingguan, pilih juga tanggal berakhir. Bandingkan dengan periode sebelumnya: order masuk, dibatalkan, tingkat batal, rata-rata omset per order, driver yang menyelesaikan order, pelanggan baru, keluhan, potongan reward gratis ongkir, rating, serta layanan dan driver teratas.',
         'Statistik Reward Gratis Ongkir: invoice dibuka, reward didapat, diklaim, potongan terpakai, kewajiban saat ini, dan pelanggan yang tinggal 2 order lagi menuju reward (cocok untuk diingatkan lewat promo).',
-        'Ringkasan Bulanan: laba bersih dan pendapatan bulan ini dibanding bulan lalu, tren 12 bulan terakhir. Ringkasan Tahunan: laba bersih per bulan dan rincian per bulan.',
+        'Ringkasan Bulanan: laba bersih dan pendapatan bulan ini dibanding bulan lalu, tren 12 bulan terakhir. Ringkasan Tahunan: laba bersih per bulan, pendapatan dibanding biaya, dan rincian per bulan.',
         'Kepadatan Order: total order masuk, jam, hari, dan wilayah tersibuk, serta peta panas wilayah dan jam (dikelompokkan per 3 jam WIB; makin pekat makin banyak order).',
         'Setoran Dan Saldo Driver: iuran, denda, reward, dan net per driver, serta daftar driver bersaldo minus (risiko).',
         'Top-up Dan Klaim Transfer: jumlah dan nominal per status (Menunggu Verifikasi, Terverifikasi, Ditolak, Diajukan, Dibayar).',

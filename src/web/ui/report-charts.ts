@@ -13,9 +13,10 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
  * Gambar memakai viewBox 360 lebar tetap sehingga teks tetap terbaca di HP.
  */
 export type ChartPoint = { key: string; label: string; value: number; valueLabel: string; tip: string; partial?: boolean };
-type ChartOptions = { ariaLabel: string; onSelect?: ((point: ChartPoint) => void) | undefined; selectedKey?: string | null | undefined; axisLabel?: (value: number) => string; highlightTop?: number };
+type ChartOptions = { ariaLabel: string; minHeight?: number; onSelect?: ((point: ChartPoint) => void) | undefined; selectedKey?: string | null | undefined; axisLabel?: (value: number) => string; highlightTop?: number };
 
-const W = 360;
+/** Lebar gambar awal sebelum kotak grafik terukur; setelah itu gambar mengikuti lebar kartu (1 satuan gambar = 1 piksel layar). */
+const FALLBACK_W = 360;
 /** A "nice" ceiling for the axis so ticks read 0, 20, 40... instead of odd numbers. */
 export function niceMax(value: number): number {
   if (value <= 0) return 4;
@@ -34,8 +35,8 @@ function makeHit(point: ChartPoint, x: number, width: number, height: number, op
   return hit;
 }
 
-export function lineChart(points: readonly ChartPoint[], options: ChartOptions): SVGSVGElement {
-  const H = 200; const left = 44; const right = W - 12; const top = 22; const bottom = 160;
+function drawLine(points: readonly ChartPoint[], options: ChartOptions, W: number): SVGSVGElement {
+  const H = Math.round(Math.min(280, Math.max(options.minHeight ?? 190, W * 0.3))); const left = 44; const right = W - 12; const top = 22; const bottom = H - 40;
   const axis = niceMax(Math.max(0, ...points.map((point) => point.value)));
   const format = options.axisLabel ?? String;
   const chart = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'ce-chart ce-chart-click', role: 'group', 'aria-label': options.ariaLabel });
@@ -64,16 +65,15 @@ export function lineChart(points: readonly ChartPoint[], options: ChartOptions):
   return chart;
 }
 
-/** Vertical bars; `signed` draws negative values below a zero line (laba/rugi). */
-export function columnChart(points: readonly ChartPoint[], options: ChartOptions & { signed?: boolean }): SVGSVGElement {
-  const H = options.signed ? 190 : 170; const left = 10; const right = W - 10;
+function drawColumns(points: readonly ChartPoint[], options: ChartOptions & { signed?: boolean }, W: number): SVGSVGElement {
+  const H = Math.round(Math.min(280, Math.max(options.minHeight ?? (options.signed ? 190 : 170), W * 0.28))); const left = 10; const right = W - 10;
   const max = Math.max(1, ...points.map((point) => Math.abs(point.value)));
-  const zeroY = options.signed ? 90 : 138;
-  const half = options.signed ? 58 : 108;
+  const zeroY = options.signed ? Math.round(H * 0.5) : H - 32;
+  const half = options.signed ? Math.round(H * 0.5) - 32 : H - 32 - 26;
   const chart = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'ce-chart ce-chart-click', role: 'group', 'aria-label': options.ariaLabel });
   chart.append(svg('line', { class: 'ce-chart-axis', x1: left, y1: zeroY, x2: right, y2: zeroY }));
   const slot = (right - left) / Math.max(points.length, 1);
-  const barWidth = Math.min(slot * 0.62, 40);
+  const barWidth = Math.min(slot * 0.62, 56);
   const ranked = [...points].sort((a, b) => b.value - a.value).slice(0, options.highlightTop ?? 0).map((point) => point.key);
   const labelEvery = Math.max(1, Math.ceil(points.length * 26 / (right - left)));
   points.forEach((point, index) => {
@@ -89,3 +89,26 @@ export function columnChart(points: readonly ChartPoint[], options: ChartOptions
   points.forEach((point, index) => chart.append(makeHit(point, left + index * slot, slot, H, options)));
   return chart;
 }
+
+/**
+ * Kotak grafik yang mengikuti lebar kartunya (Cak Ed, 21 Des 2026: grafik kecil di tengah dan huruf raksasa di kartu lebar).
+ * Gambar dibuat ulang saat lebar berubah, jadi ukuran huruf tetap wajar dan batang atau titik mengisi kartu.
+ */
+function responsive(draw: (width: number) => SVGSVGElement): HTMLElement {
+  const box = document.createElement('div');
+  box.className = 'ce-chart-box';
+  let width = 0;
+  const paint = (next: number): void => { width = next; box.replaceChildren(draw(next)); };
+  paint(FALLBACK_W);
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      const next = Math.floor(box.clientWidth);
+      if (next >= 200 && Math.abs(next - width) >= 8) paint(next);
+    }).observe(box);
+  }
+  return box;
+}
+
+export const lineChart = (points: readonly ChartPoint[], options: ChartOptions): HTMLElement => responsive((width) => drawLine(points, options, width));
+/** Vertical bars; `signed` draws negative values below a zero line (laba/rugi). */
+export const columnChart = (points: readonly ChartPoint[], options: ChartOptions & { signed?: boolean }): HTMLElement => responsive((width) => drawColumns(points, options, width));
