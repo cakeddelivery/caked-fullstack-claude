@@ -1,5 +1,5 @@
 import { get } from '../ui/api.js';
-import { badge, button, card, errorState, openDialog, skeleton } from '../ui/components.js';
+import { badge, card, errorState, openDialog, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateOnly, rupiah } from '../ui/format.js';
 import { rangePicker } from '../ui/range-picker.js';
@@ -23,13 +23,14 @@ const monthOf = (offset: number): { from: string; to: string } => {
 };
 
 let period = monthOf(0);
+let showAll = false;
 
 async function openLedger(account: Account): Promise<void> {
-  const body = h('div', { class: 'ce-stack' }, skeleton(3));
+  const body = h('div', { class: 'ce-stack ce-ledger' }, skeleton(3));
   openDialog({ title: account.code + ' ' + account.name, variant: 'drawer', guard: false, body });
   try {
     const { data } = await get<Ledger>('admin/accounting/ledger/' + account.code + '?date_from=' + period.from + '&date_to=' + period.to);
-    mount(body, h('div', { class: 'ce-stack' },
+    mount(body, h('div', { class: 'ce-stack ce-ledger' },
       h('p', { class: 'ce-muted' }, 'Buku Besar ' + dateOnly(period.from) + ' – ' + dateOnly(period.to) + ' · Saldo Awal ' + rupiah(data.opening) + ' · Saldo Akhir ' + rupiah(data.closing)),
       data.rows.length
         ? h('div', { class: 'ce-list' }, data.rows.slice().reverse().map((row) => h('div', { class: 'ce-list-item' },
@@ -53,20 +54,22 @@ export async function journalTab(host: HTMLElement): Promise<void> {
   try {
     const query = '?date_from=' + period.from + '&date_to=' + period.to;
     const [{ data: trial }, { data: journal }] = await Promise.all([get<Trial>('admin/accounting/trial-balance' + query), get<Journal>('admin/accounting/journal' + query)]);
-    const used = trial.accounts.filter((row) => row.opening || row.debit || row.credit || row.closing);
+    const used = trial.accounts.filter((row) => showAll || row.opening || row.debit || row.credit || row.closing);
     const nameOf = (code: string) => trial.accounts.find((row) => row.code === code)?.name ?? code;
     mount(host, h('div', { class: 'ce-stack' },
       bar,
-      h('p', { class: 'ce-muted' }, 'Jurnal Dibuat Otomatis Dari Semua Transaksi Di Aplikasi (Saldo Driver, Rekening, Pengeluaran, Pemasukan, Gaji, Order Marketplace), Jadi Debit Dan Kredit Selalu Sama. Ketuk Satu Akun Untuk Melihat Buku Besarnya.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Jurnal Dibuat Otomatis Dari Semua Transaksi Di Aplikasi (Saldo Driver, Rekening, Pengeluaran, Pemasukan, Gaji, Order Marketplace), Jadi Debit Dan Kredit Selalu Sama. Ketuk Satu Akun Untuk Melihat Buku Besarnya.'),
       kpiGrid([
         kpiCard('purple', 'chart', 'Total Debit', rupiah(trial.totals.debit)),
         kpiCard('orange', 'file', 'Total Kredit', rupiah(trial.totals.credit)),
         kpiCard('mint', 'shield', 'Status', trial.totals.balanced ? 'Seimbang' : 'Tidak Seimbang', 'Laba Periode ' + rupiah(trial.profit_and_loss.net_income))]),
-      card('Neraca Saldo · ' + dateOnly(trial.period.from) + ' – ' + dateOnly(trial.period.to), used.length
-        ? h('div', { class: 'ce-list' }, used.map((row) => h('div', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, row.code + ' ' + row.name), h('small', { class: 'ce-muted' }, TYPE_LABEL[row.type] + ' · Debit ' + rupiah(row.debit) + ' · Kredit ' + rupiah(row.credit))),
-          h('div', { class: 'ce-row' }, h('strong', null, rupiah(row.closing)), button('Buku Besar', { variant: 'ghost', size: 'sm', onClick: () => { void openLedger(row); } })))))
-        : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Transaksi Pada Periode Ini.')),
+      card('Neraca Saldo · ' + dateOnly(trial.period.from) + ' – ' + dateOnly(trial.period.to), h('div', { class: 'ce-stack' },
+        h('button', { type: 'button', class: 'ce-pq', 'aria-pressed': String(showAll), onClick: () => { showAll = !showAll; rerun(); } }, showAll ? 'Hanya Akun Yang Ada Transaksi' : 'Tampilkan Semua Akun (' + trial.accounts.length + ')'),
+        used.length
+          ? h('div', { class: 'ce-list' }, used.map((row) => h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-account-row', 'aria-label': 'Buku Besar ' + row.code + ' ' + row.name, onClick: () => { void openLedger(row); } },
+            h('div', null, h('strong', null, row.code + ' ' + row.name), h('small', { class: 'ce-muted' }, TYPE_LABEL[row.type] + ' · D ' + rupiah(row.debit) + ' · K ' + rupiah(row.credit))),
+            h('span', { class: 'ce-acct-amount' }, rupiah(row.closing)))))
+          : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Transaksi Pada Periode Ini.'))),
       card('Jurnal Umum', h('div', { class: 'ce-stack' },
         journal.total_entries > journal.entries.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + journal.entries.length + ' Jurnal Terbaru Dari ' + journal.total_entries + '. Persempit Rentang Tanggal Untuk Melihat Semuanya.') : null,
         journal.entries.length
