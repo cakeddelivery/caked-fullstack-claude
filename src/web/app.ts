@@ -1,4 +1,5 @@
 import { watchForNewVersion } from './ui/auto-update.js';
+import { initTheme } from './ui/theme.js';
 import './ui/no-zoom.js';
 import './ui/nav-inset.js';
 import { loadIdentity, shellFor, type AppContext, type Identity } from './session.js';
@@ -15,6 +16,7 @@ import { renderRegisterMerchant } from './views/register-merchant.js';
 import { portalKind, portalName, registrationRoute, staffRegistrationToken } from './ui/portal.js';
 import { renderRegisterStaff } from './views/register-staff.js';
 
+initTheme();
 document.title = portalName();
 const root = document.getElementById('app');
 if (!root) throw new Error('App Container Missing');

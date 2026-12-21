@@ -129,7 +129,10 @@ export function openDialog(options: DialogOptions): DialogHandle {
       window.setTimeout(() => { if (root.open) root.close(); }, 280);
       return;
     }
-    root.close();
+    // Every other dialog fades out (a drawer or sheet slides away) before it closes (Cak Ed, 22 Des 2026).
+    if (root.classList.contains('is-closing')) return;
+    root.classList.add('is-closing');
+    window.setTimeout(() => { if (root.open) root.close(); }, 170);
   }
   let pushed = false;
   function releasePush(): void {

@@ -58,6 +58,7 @@ const browser = await chromium.launch();
 async function openPortal(viewport, actor = owner) {
   const context = await browser.newContext({ viewport });
   await context.addCookies([{ name: 'ce_s', value: '1', url: base }]);
+  if (process.env.SMOKE_THEME === 'dark') await context.addInitScript(() => { localStorage.setItem('ce:theme', 'dark'); });
   const page = await context.newPage();
   // The access token lives only in page memory and is renewed from an httpOnly cookie, so the harness answers that
   // renewal with a session it issued directly; every other request reaches the real server.

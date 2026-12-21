@@ -21,7 +21,13 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs | 
   return element;
 }
 
-export function mount(node: Element, ...children: Child[]): void { node.replaceChildren(); for (const child of children) append(node, child); }
+export function mount(node: Element, ...children: Child[]): void {
+  // Content that replaces a loading skeleton eases in; a quiet refresh (no skeleton before it) swaps without any flash.
+  const afterSkeleton = node.firstElementChild?.classList.contains('ce-skeleton') === true;
+  node.replaceChildren();
+  for (const child of children) append(node, child);
+  if (afterSkeleton) for (const added of Array.from(node.children)) if (!added.classList.contains('ce-skeleton')) added.classList.add('ce-content-in');
+}
 
 const URL_RE = /(https?:\/\/[^\s]+)/g;
 /** Splits plain text on http(s) URLs and turns each one into a real link, so a shared-location message (or any
