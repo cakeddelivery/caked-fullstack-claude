@@ -2799,7 +2799,7 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-day-row > .ce-day-times > .ce-field input { min-height: 36px; padding: 0 6px; font-size: 15px; }
 .ce-day-row > .ce-day-times > .ce-field input::-webkit-calendar-picker-indicator { display: none; }
 /* Grafik Laporan yang bisa diklik (13 Des 2026): area sentuh penuh per titik/batang, fokus keyboard terlihat, dan baris yang bisa diketuk. */
-.ce-chart-click { max-width: 640px; margin-inline: auto; }
+.ce-chart-click { max-width: none; }
 .ce-chart-hit { fill: transparent; cursor: pointer; outline: none; }
 .ce-chart-hit:hover { fill: var(--brand-primary); fill-opacity: .07; }
 .ce-chart-hit:focus-visible { fill: var(--brand-primary); fill-opacity: .07; stroke: var(--brand-primary); stroke-width: 2; }
@@ -3068,3 +3068,43 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-voucher-amount { font-size: 40px; font-weight: 800; line-height: 1.1; color: #3f0f7a; letter-spacing: -.02em; }
 .ce-voucher-amount small { font-size: .5em; color: #f97316; margin-right: 4px; letter-spacing: 0; }
 .ce-voucher-card p { margin: 0; color: #4a3d63; font-size: 14px; }
+
+/* ---- Laporan, tata letak padat (Cak Ed, 21 Des 2026) ----------------------------------------------------------------
+   Grafik mengisi lebar kartu, kartu berbagi baris tanpa ruang kosong, kartu angka rata tengah, Pajak dan Advisor AI dirapikan. */
+.ce-chart-box { width: 100%; min-width: 0; }
+.ce-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--space-4); align-items: start; }
+.ce-cols > * { min-width: 0; }
+@media (min-width: 1360px) { .ce-cols-21 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.ce-ctr .ce-kpi { text-align: center; }
+.ce-ctr .ce-kpi-in { justify-content: center; }
+.ce-ctr .ce-kpi-text { flex: 0 1 auto; }
+.ce-svr { display: grid; gap: var(--space-3); }
+.ce-svr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px var(--space-3); align-items: baseline; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.ce-svr-row > .ce-progress { grid-column: 1 / -1; }
+.ce-svr-name { min-width: 0; overflow-wrap: anywhere; }
+.ce-svr-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.ce-svr-row { min-height: 44px; cursor: pointer; }
+.ce-heat { align-content: start; }
+.ce-heat-row { grid-auto-rows: 34px; }
+.ce-heat-cell { min-height: 34px; }
+.ce-warnc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: 10px 14px; border: 1px solid #f0d9a0; border-radius: 12px; background: #fff8e6; }
+.ce-warnc > p { flex: 1 1 280px; margin: 0; color: var(--text-secondary); font-size: var(--text-small); line-height: 1.4; }
+.ce-pstep { display: inline-flex; align-items: center; gap: var(--space-2); }
+.ce-pstep > strong { min-width: 104px; text-align: center; white-space: nowrap; }
+.ce-pstep-btn { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--surface-card); color: var(--brand-primary); font: inherit; font-size: 1.4rem; line-height: 1; cursor: pointer; }
+.ce-pstep-btn:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
+.ce-chat { display: flex; flex-direction: column; gap: var(--space-3); }
+.ce-chat-log { display: flex; flex-direction: column; gap: var(--space-3); min-height: 260px; max-height: 56vh; overflow-y: auto; padding-right: 4px; }
+.ce-cm { display: flex; align-items: flex-start; gap: var(--space-2); max-width: 88%; }
+.ce-cm-text { padding: 10px 14px; border-radius: 16px; font-size: var(--text-small); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ce-cm-bot { align-self: flex-start; }
+.ce-cm-bot > .ce-cm-text { flex: 1 1 auto; min-width: 0; border-top-left-radius: 4px; background: var(--surface-section); }
+.ce-cm-me { align-self: flex-end; }
+.ce-cm-me > .ce-cm-text { border-top-right-radius: 4px; background: var(--brand-primary); color: #fff; }
+.ce-cm-av { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--brand-primary-soft); color: var(--brand-primary); font-size: 11px; font-weight: 800; }
+.ce-chat-compose { display: flex; align-items: flex-end; gap: var(--space-2); }
+.ce-chat-compose > textarea { flex: 1 1 auto; min-width: 0; resize: none; }
+.ce-chat-sug { display: grid; gap: var(--space-2); }
+.ce-chat-chip { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--surface-card); color: var(--text-primary); font: inherit; font-size: var(--text-small); text-align: left; cursor: pointer; }
+.ce-chat-chip:hover { border-color: var(--brand-primary); color: var(--brand-primary); }
+@media (max-width: 767px) { .ce-chat-compose { position: sticky; bottom: 0; padding-top: var(--space-2); background: var(--surface-card); } .ce-cm { max-width: 96%; } }
