@@ -3242,3 +3242,43 @@ button.ce-lrow .ce-lrow-name { color: var(--brand-primary); font-weight: 700; }
 
 .ce-cols-fill { align-items: stretch; }
 .ce-cols-fill > .ce-lazy > .ce-card, .ce-cols-fill > .ce-lazy { height: 100%; }
+
+/* ---- HP: menu jadi drawer dari ikon kiri atas, bilah bawah 4 tab tanpa "Menu" (Cak Ed, 21 Des 2026) ---------------- */
+.ce-pdrawer-btn, .ce-pdrawer, .ce-pdrawer-scrim { display: none; }
+@media (max-width: 767px) {
+  .ce-shell-admin .ce-pdrawer-btn { display: grid; flex: 0 0 auto; place-items: center; width: 44px; height: 44px; }
+  .ce-shell-admin .ce-pdrawer-scrim:not([hidden]) { position: fixed; inset: 0; z-index: 90; display: block; background: rgb(20 10 40 / 45%); }
+  .ce-shell-admin .ce-pdrawer:not([hidden]) { position: fixed; top: 0; bottom: 0; left: 0; z-index: 91; display: flex; flex-direction: column; gap: var(--space-3); width: min(86vw, 340px); padding: var(--space-3) var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; background: var(--surface-card); box-shadow: 8px 0 24px rgb(20 10 40 / 18%); }
+  .ce-pdrawer-head { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-size: var(--text-body); }
+  .ce-pdrawer-search { width: 100%; }
+  .ce-pdrawer-list { display: grid; gap: 4px; }
+  .ce-pdrawer-gh, .ce-pdrawer-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+  .ce-pdrawer-gh { font-weight: 700; }
+  .ce-pdrawer-gh > span, .ce-pdrawer-row > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .ce-pdrawer-gh > .ce-icon:last-child { flex: 0 0 auto; transform: rotate(90deg); transition: transform var(--motion-fast); }
+  .ce-pdrawer-group.is-open > .ce-pdrawer-gh { color: var(--brand-primary); background: var(--brand-primary-soft); }
+  .ce-pdrawer-group.is-open > .ce-pdrawer-gh > .ce-icon:last-child { transform: rotate(-90deg); }
+  .ce-pdrawer-items { display: grid; gap: 2px; margin: 4px 0 6px 18px; padding-left: 8px; border-left: 2px solid var(--border-default); }
+  .ce-pdrawer-row { min-height: 42px; font-size: var(--text-small); color: var(--text-secondary); }
+  .ce-pdrawer-row.is-active { color: var(--brand-primary); background: var(--brand-primary-soft); font-weight: 700; }
+  .ce-pdrawer-sub { margin: 8px 12px 2px; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .ce-pdrawer-gh:focus-visible, .ce-pdrawer-row:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: -2px; }
+}
+@media (max-width: 360px) {
+  .ce-shell-admin .ce-admin-top { gap: 4px; }
+  .ce-shell-admin .ce-pdrawer-btn { width: 34px; }
+  .ce-shell-admin .ce-topbar-tools { gap: 4px; }
+  .ce-shell-admin .ce-topbar-tools .ce-bell, .ce-shell-admin .ce-topbar-tools .ce-topbar-order { width: 38px; min-width: 0; }
+  .ce-shell-admin .ce-topbar-tools .ce-search { padding: 0 8px; gap: 4px; flex-basis: 0; }
+  .ce-shell-admin .ce-user-avatar { width: 36px; height: 36px; }
+}
+@media (max-width: 360px) {
+  /* Tombol berteks panjang boleh turun baris, bukan melebarkan layar. */
+  .ce-shell-admin .ce-btn { max-width: 100%; height: auto; padding-block: 6px; white-space: normal; text-align: center; }
+}
+@media (max-width: 480px) {
+  /* Label kartu angka dan penanda legenda boleh turun baris di layar sempit (audit 320 px, 21 Des 2026). */
+  .ce-stat-grid > *, .ce-badges > * { min-width: 0; max-width: 100%; }
+  .ce-stat-label { white-space: normal; overflow-wrap: anywhere; letter-spacing: .03em; }
+  .ce-badges .ce-badge { white-space: normal; text-align: left; }
+}

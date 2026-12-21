@@ -221,7 +221,7 @@ try {
   await desktop.context.close();
 
   // Phone: the pages an Admin uses most, with no sideways scrolling.
-  const phone = await openPortal({ width: 390, height: 844 });
+  const phone = await openPortal({ width: Number(process.env.SMOKE_PHONE_WIDTH ?? 390), height: 844 });
   for (const path of ['/dashboard', '/order', '/driver', '/laporan', '/keuangan', '/profil']) {
     phone.at('HP ' + path);
     await phone.page.goto(base + '/#' + path);
@@ -231,9 +231,8 @@ try {
   // the sidebar has stays reachable, and each opens.
   const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const gotoMenu = async () => {
-    await phone.page.goto(base + '/#/dashboard');
+    await phone.page.goto(base + '/#/menu');
     await settle(phone.page);
-    await phone.page.getByRole('button', { name: 'Menu', exact: true }).click();
     await phone.page.waitForSelector('.ce-adm-menu-row', { timeout: 5_000 });
   };
   phone.at('HP menu');
@@ -272,16 +271,26 @@ try {
   if (await phone.page.locator('.ce-hub-nav:visible').count()) fail('HP Laporan bagian', 'dropdown/pil bagian masih tampil di halaman Laporan');
   if (!(await phone.page.locator('.ce-hub-back:visible').count())) fail('HP Laporan bagian', 'tombol kembali ke daftar bagian tidak ada');
   await phone.page.locator('.ce-hub-back:visible').first().click();
-  if (!phone.page.url().endsWith('#/menu/laporan')) fail('HP Laporan bagian', 'tombol kembali tidak membuka daftar grup Laporan (' + phone.page.url() + ')');
+  if (!(await phone.page.locator('.ce-pdrawer:not([hidden])').count())) fail('HP Laporan bagian', 'tombol kembali tidak membuka drawer menu');
+  await phone.page.locator('.ce-pdrawer-head .ce-icon-btn').click();
   phone.at('HP Menu');
   await phone.page.goto(base + '/#/dashboard');
   await settle(phone.page);
   const bar = await phone.page.evaluate(() => ({ tabs: document.querySelectorAll('.ce-bottom-nav-admin .ce-nav-item').length, icons: Array.from(document.querySelectorAll('.ce-bottom-nav-admin .ce-nav-item')).filter((node) => node.querySelector('svg') && node.querySelector('svg').getBoundingClientRect().height > 0).length }));
-  if (bar.tabs < 5 || bar.icons !== bar.tabs) fail('HP Menu', 'ikon bottom navigation tidak tampil (' + bar.icons + '/' + bar.tabs + ')');
-  await phone.page.locator('.ce-bottom-nav-admin .ce-nav-item').last().click();
-  await checkPage(phone.page, 'HP Menu', true);
-  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Order' }).first().click().catch(() => fail('HP Menu', 'grup Order tidak ada'));
-  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di grup Order'));
+  if (bar.tabs < 4 || bar.tabs > 4 || bar.icons !== bar.tabs) fail('HP Menu', 'ikon bottom navigation tidak tampil (' + bar.icons + '/' + bar.tabs + ')');
+  // Cak Ed, 21 Des 2026: the menu is a drawer from the top-left icon (accordion per group), and the bottom bar has no "Menu" tab.
+  const barLabels = await phone.page.$$eval('.ce-bottom-nav-admin .ce-nav-item span:not(.ce-nav-mark)', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+  if (barLabels.includes('Menu')) fail('HP Menu', 'bilah bawah masih punya tab Menu');
+  await phone.page.locator('.ce-pdrawer-btn').click();
+  await phone.page.waitForSelector('.ce-pdrawer:not([hidden]) .ce-pdrawer-gh', { timeout: 5_000 }).catch(() => fail('HP Menu', 'drawer menu tidak terbuka'));
+  const drawerGroups = await phone.page.$$eval('.ce-pdrawer-gh span', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+  if (drawerGroups.length < 4) fail('HP Menu', 'drawer hanya punya ' + drawerGroups.length + ' grup (' + drawerGroups.join(', ') + ')');
+  if (shots) await phone.page.screenshot({ path: join(shots, 'hp-drawer.png') });
+  await phone.page.locator('.ce-pdrawer-gh', { hasText: 'Order' }).first().click().catch(() => fail('HP Menu', 'grup Order tidak ada di drawer'));
+  const orderRows = await phone.page.$$eval('.ce-pdrawer-row span', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+  for (const label of barLabels) if (orderRows.includes(label)) fail('HP Menu', 'menu "' + label + '" sudah ada di bilah bawah tetapi diulang di drawer');
+  await phone.page.locator('.ce-pdrawer-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di grup Order'));
+  if (await phone.page.locator('.ce-pdrawer:not([hidden])').count()) fail('HP Menu', 'drawer tidak menutup setelah memilih menu');
   phone.at('HP Live Tracking');
   await checkPage(phone.page, 'HP Live Tracking', true);
   if (!(await phone.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('HP Live Tracking', 'peta tidak tampil');
@@ -290,9 +299,9 @@ try {
   // Bottom bar per role (Owner, 15 Nov 2026): Ops has Absensi in the middle and Live; HRD has Driver, Order, and Interview;
   // Finance has Keuangan, Laporan, and Order. Each tab opens without an error.
   const expectedBars = {
-    ops: ['Dashboard', 'Order', 'Absensi', 'Live', 'Menu'],
-    hrd: ['Dashboard', 'Driver', 'Order', 'Interview', 'Menu'],
-    finance: ['Dashboard', 'Keuangan', 'Laporan', 'Order', 'Menu'],
+    ops: ['Dashboard', 'Order', 'Absensi', 'Live'],
+    hrd: ['Dashboard', 'Driver', 'Order', 'Interview'],
+    finance: ['Dashboard', 'Keuangan', 'Laporan', 'Order'],
   };
   for (const [role, expected] of Object.entries(expectedBars)) {
     const view = await openPortal({ width: 390, height: 844 }, roleActors[role]);
@@ -302,7 +311,7 @@ try {
     await view.page.waitForSelector('.ce-bottom-nav-admin .ce-nav-item', { timeout: 15_000 }).catch(() => fail('HP bilah bawah ' + role, 'bilah bawah tidak muncul'));
     const names = await view.page.$$eval('.ce-bottom-nav-admin .ce-nav-item span:not(.ce-nav-mark)', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
     if (names.join('|') !== expected.join('|')) fail('HP bilah bawah ' + role, 'urutan tombol ' + names.join(', ') + ' (seharusnya ' + expected.join(', ') + ')');
-    for (const name of expected.filter((item) => item !== 'Dashboard' && item !== 'Menu')) {
+    for (const name of expected.filter((item) => item !== 'Dashboard')) {
       view.at('HP ' + role + ' ' + name);
       await view.page.locator('.ce-bottom-nav-admin .ce-nav-item', { hasText: name }).first().click();
       await checkPage(view.page, 'HP ' + role + ' ' + name, true);

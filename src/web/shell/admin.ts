@@ -175,7 +175,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   document.addEventListener('keydown', onMenuEscape);
   const userChip = h('div', { class: 'ce-account-wrap' }, userButton, accountMenu);
   const tools = createAdminTools({ can, navigate: (path) => router.navigate(path) });
-  const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, crumb, tools.root, userChip), body);
+  // Cak Ed, 21 Des 2026 (HP): the menu is a drawer opened from the icon at the top left, not a tab of the bottom bar.
+  const drawerBtn = h('button', { type: 'button', class: 'ce-icon-btn ce-pdrawer-btn', 'aria-label': 'Buka Menu', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, icon('menu', { size: 22 })) as HTMLButtonElement;
+  const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, drawerBtn, crumb, tools.root, userChip), body);
   const asideList = h('nav', { class: 'ce-sidebar-nav', 'aria-label': 'Navigasi Admin' });
   const panelTitle = h('div', { class: 'ce-navpanel-title' });
   const navNodes: { item: NavItem; node: HTMLButtonElement; size: number }[] = [];
@@ -389,14 +391,12 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const SHORT_LABELS: Record<string, string> = { '/dashboard': 'Dashboard', '/order': 'Order', '/driver': 'Driver', '/laporan': 'Laporan', '/keuangan': 'Keuangan', '/live': 'Live', '/absensi': 'Absensi', '/interview': 'Interview' };
   // Only Dashboard has its own bottom-bar tab; every other group (a single-item one such as Merchant included) is a chip here.
   const menuGroups = groups.filter((group) => !group.items.every((item) => item.path === '/dashboard'));
-  let menuNode: HTMLButtonElement | null = null;
   // Phone "Menu" (Owner, 27 Okt 2026): first the group names; a group opens its list of menus. Master Data lists its
   // sections here, and each opens as a full page. Typing in "Cari menu" lists matching menus from every group instead.
   const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Order: 'package', Driver: 'users', Pelanggan: 'users', Merchant: 'shop', 'Rumah Sakit': 'package', Keuangan: 'wallet', Laporan: 'chart', Akuntansi: 'file', Karyawan: 'users', Mitra: 'shop', Tim: 'history', Pengaturan: 'gauge', 'Tarif Dan Layanan': 'route', 'Aturan Dan Program': 'sliders', 'Sistem Dan Tampilan': 'gauge', 'Akun Dan Keamanan': 'key' };
   const slug = (label: string): string => label.toLowerCase().replace(/\s+/g, '-');
   const markMenuActive = () => {
     for (const { node } of navNodes) { node.classList.remove('is-active'); node.setAttribute('aria-current', 'false'); }
-    menuNode?.classList.add('is-active'); menuNode?.setAttribute('aria-current', 'page');
     crumb.replaceChildren();
   };
   const menuRow = (iconName: IconName, title: string, hint: string | undefined, onClick: () => void): HTMLElement =>
@@ -440,8 +440,57 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       navNodes.push({ item, node, size: 20 });
       barNodes.set(item.path, node);
       return node;
-    }),
-    menuGroups.some((group) => group.items.some((item) => can(item.permission))) ? (menuNode = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate('/menu') }, icon('more', { size: 20 }), h('span', null, 'Menu'))) : null);
+    }));
+
+
+  // Drawer menu (HP): an accordion per group; menus that already sit in the bottom bar are not repeated here.
+  const barPaths = new Set(primaryItems.map((item) => item.path));
+  const drawerClose = h('button', { type: 'button', class: 'ce-icon-btn', 'aria-label': 'Tutup Menu' }, icon('cross', { size: 20 })) as HTMLButtonElement;
+  const drawerSearch = h('input', { type: 'search', class: 'ce-sidebar-search ce-pdrawer-search', placeholder: 'Cari Menu…', 'aria-label': 'Cari Menu' }) as HTMLInputElement;
+  const drawerList = h('div', { class: 'ce-pdrawer-list' });
+  const drawerPanel = h('aside', { class: 'ce-pdrawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Menu', hidden: true },
+    h('div', { class: 'ce-pdrawer-head' }, h('strong', null, 'Menu'), drawerClose), drawerSearch, drawerList);
+  const drawerScrim = h('div', { class: 'ce-pdrawer-scrim', hidden: true });
+  let drawerOpen = false;
+  let drawerGroup: string | null = null;
+  const closeDrawer = (): void => {
+    if (!drawerOpen) return;
+    drawerOpen = false; drawerPanel.hidden = true; drawerScrim.hidden = true;
+    drawerBtn.setAttribute('aria-expanded', 'false'); drawerBtn.focus();
+  };
+  const drawerRow = (item: NavItem): HTMLElement => h('button', { type: 'button', class: 'ce-pdrawer-row' + (item.path === router.path ? ' is-active' : ''), onClick: () => { closeDrawer(); router.navigate(item.path); } }, icon(item.icon, { size: 18 }), h('span', null, item.label));
+  const paintDrawer = (): void => {
+    const needle = drawerSearch.value.trim().toLowerCase();
+    const entries = menuGroups.map((group) => ({ group, items: group.items.filter((item) => can(item.permission) && !barPaths.has(item.path)) })).filter((entry) => entry.items.length > 0);
+    if (needle) {
+      const hits = entries.flatMap((entry) => entry.items.filter((item) => matches(item, needle)));
+      mount(drawerList, hits.length ? hits.map(drawerRow) : h('p', { class: 'ce-muted ce-keep' }, 'Menu Tidak Ditemukan.'));
+      return;
+    }
+    mount(drawerList, entries.map((entry) => {
+      const key = slug(entry.group.label);
+      const open = drawerGroup === key;
+      return h('section', { class: 'ce-pdrawer-group' + (open ? ' is-open' : '') },
+        h('button', { type: 'button', class: 'ce-pdrawer-gh', 'aria-expanded': String(open), onClick: () => { drawerGroup = open ? null : key; paintDrawer(); } }, icon(GROUP_ICON[entry.group.label] ?? 'grid', { size: 18 }), h('span', null, entry.group.label), icon('chevron', { size: 16 })),
+        open ? h('div', { class: 'ce-pdrawer-items' }, entry.items.flatMap((item) => [...(item.heading ? [h('p', { class: 'ce-pdrawer-sub' }, item.heading)] : []), drawerRow(item)])) : null);
+    }));
+  };
+  const openDrawer = (groupLabel?: string | null): void => {
+    drawerGroup = slug(groupLabel ?? activeGroup ?? '') || null;
+    drawerSearch.value = '';
+    drawerOpen = true; drawerPanel.hidden = false; drawerScrim.hidden = false;
+    drawerBtn.setAttribute('aria-expanded', 'true');
+    paintDrawer();
+    drawerClose.focus();
+  };
+  drawerBtn.addEventListener('click', () => { if (drawerOpen) closeDrawer(); else openDrawer(); });
+  drawerClose.addEventListener('click', closeDrawer);
+  drawerScrim.addEventListener('click', closeDrawer);
+  drawerSearch.addEventListener('input', paintDrawer);
+  const onDrawerKey = (event: KeyboardEvent): void => { if (event.key === 'Escape' && drawerOpen) closeDrawer(); };
+  document.addEventListener('keydown', onDrawerKey);
+  const onDrawerRoute = (): void => { if (drawerOpen) { drawerOpen = false; drawerPanel.hidden = true; drawerScrim.hidden = true; drawerBtn.setAttribute('aria-expanded', 'false'); } };
+  window.addEventListener('hashchange', onDrawerRoute);
 
   // Waiting counts on the bottom bar (applicants on Driver, top-ups, claims and refunds on Keuangan), a red dot on Absensi
   // until today's check-in is done, and a red dot on Interview while an interview is planned today; one light request every minute, and a failed request just leaves the last value.
@@ -475,7 +524,6 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   let activeGroup: string | null = null;
   function setActive(path: string): void {
     activeGroup = null;
-    menuNode?.classList.remove('is-active'); menuNode?.setAttribute('aria-current', 'false');
     // A hub page (Keuangan, Laporan, Absensi & Gaji, Master Data) is shown by its submenus, which may sit in several groups:
     // the one named by ?tab= (else the page's default section) is current.
     const tabPrefix = path + '?tab=';
@@ -609,7 +657,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     '/dashboard',
   );
 
-  const shell = h('div', { class: 'ce-shell ce-shell-admin has-rail' }, rail, sidebar, content, mobileBar);
+  const shell = h('div', { class: 'ce-shell ce-shell-admin has-rail' }, rail, sidebar, content, mobileBar, drawerScrim, drawerPanel);
   applyCollapsed();
   mount(root, shell);
   // A section picked inside the page (a Laporan card) changes ?tab= without a navigation; keep the sidebar in step.
@@ -618,14 +666,14 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   // Phone: the back link of a hub page returns to the Menu list of the group the open section belongs to.
   const onBackLink = (event: Event): void => {
     const link = event.target instanceof Element ? event.target.closest('.ce-hub-back') : null;
-    if (!link || link.classList.contains('ce-adm-menu-back') || !activeGroup) return;
+    if (!link || link.classList.contains('ce-adm-menu-back')) return;
     event.preventDefault();
-    router.navigate('/menu/' + slug(activeGroup));
+    openDrawer();
   };
   body.addEventListener('click', onBackLink);
   const onElevation = (): void => { openStepUpPopup(app); };
   window.addEventListener('ce-elevation-required', onElevation);
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
-  return () => { document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); document.removeEventListener('keydown', onDrawerKey); window.removeEventListener('hashchange', onDrawerRoute); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }
