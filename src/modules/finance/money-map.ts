@@ -4,7 +4,8 @@ import type { Database } from '../../db/client.js';
 import { accountReconciliations, driverBalanceEntries, driverDeposits, drivers, merchants, operatingExpenses, roles, salaryWithdrawals, staffProfiles, userRoles, users } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
-import { accountBalanceAsOf, passThroughBalances, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM } from '../reports/accounting.js';
+import { trialBalance } from '../accounting/journal.js';
+import { accountBalanceAsOf, INCEPTION_DATE, passThroughBalances, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM } from '../reports/accounting.js';
 import { authorize } from '../rbac/policy.js';
 import { findActiveSaldoAccount } from './accounts.js';
 import { danaDendaOf } from './dana-denda.js';
@@ -78,8 +79,30 @@ export async function computeMoneyMap(db: Database) {
   };
 }
 
+/**
+ * Pembuktian Titipan Driver (audit alokasi dana, 21 Des 2026): total daftar saldo semua driver harus sama dengan akun kontrol Utang Saldo Driver (2-1100)
+ * di jurnal/Neraca. Saldo plus = titipan yang harus dikembalikan; saldo minus = piutang dari driver.
+ */
+export async function driverBalanceProof(db: Database) {
+  const [row] = await db.select({
+    positive: sql<string>`coalesce(sum(${drivers.balanceAmount}) filter (where ${drivers.balanceAmount} > 0), 0)::bigint`, positiveCount: sql<number>`count(*) filter (where ${drivers.balanceAmount} > 0)::int`,
+    negative: sql<string>`coalesce(-sum(${drivers.balanceAmount}) filter (where ${drivers.balanceAmount} < 0), 0)::bigint`, negativeCount: sql<number>`count(*) filter (where ${drivers.balanceAmount} < 0)::int`,
+    net: sql<string>`coalesce(sum(${drivers.balanceAmount}), 0)::bigint`,
+  }).from(drivers);
+  const today = businessDate();
+  const trial = await trialBalance(db, INCEPTION_DATE, today);
+  const journal = trial.accounts.find((account) => account.code === '2-1100')?.closing ?? 0;
+  const net = asNumber(row?.net);
+  return { as_of: today, positive_total: asNumber(row?.positive), positive_count: row?.positiveCount ?? 0, negative_total: asNumber(row?.negative), negative_count: row?.negativeCount ?? 0, list_net: net, journal_balance: journal, difference: net - journal, matches: net === journal };
+}
+
 export function createMoneyMapService(db: Database) {
   return {
+    async driverProof(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      return driverBalanceProof(db);
+    },
+
     async danaDenda(principal: Principal) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
       return danaDendaOf(db);
@@ -95,6 +118,7 @@ export function createMoneyMapService(db: Database) {
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 export function registerMoneyMapRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate): void {
   const service = createMoneyMapService(db);
+  app.get('/api/v1/admin/accounts/driver-balance-proof', async (request) => ({ data: await service.driverProof(await authenticate(request)), meta: { request_id: request.id } }));
   app.get('/api/v1/admin/accounts/dana-denda', async (request) => ({ data: await service.danaDenda(await authenticate(request)), meta: { request_id: request.id } }));
   app.get('/api/v1/admin/accounts/money-map', async (request) => ({ data: await service.get(await authenticate(request)), meta: { request_id: request.id } }));
 }

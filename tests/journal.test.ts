@@ -116,6 +116,17 @@ describe.skipIf(!databaseUrl)('Jurnal otomatis, Neraca dari jurnal, dan koreksi 
     expect(map.components.find((item) => item.key === 'BPJS')!.amount).toBe(payable);
   });
 
+  it('proves the driver saldo list against the Utang Saldo Driver control account, Finance only (audit alokasi dana, 21 Des 2026)', async () => {
+    expect((await call('GET', '/admin/accounts/driver-balance-proof', ops.token)).statusCode).toBe(403);
+    const driver = await createDriver(resources.db, areaId, { balanceAmount: 0 });
+    driverIds.push(driver.driverId);
+    const proof = (await call('GET', '/admin/accounts/driver-balance-proof', finance.token)).json().data as { positive_total: number; negative_total: number; list_net: number; journal_balance: number; difference: number; matches: boolean };
+    expect(proof.list_net).toBe(proof.positive_total - proof.negative_total);
+    expect(proof.journal_balance).toBe(closing(await trial(), '2-1100'));
+    expect(proof.difference).toBe(proof.list_net - proof.journal_balance);
+    expect(proof.matches).toBe(proof.difference === 0);
+  });
+
   it('treats a Setoran BPJS Driver as paying the BPJS debt, not as a cost, and keeps Neraca balanced', async () => {
     const pnlBefore = await labaRugi();
     const neracaBefore = await neraca();

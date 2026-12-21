@@ -33,7 +33,17 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
     const lastMonthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10);
     const date = field({ name: 'locked_through', label: 'Tutup Buku Sampai Tanggal', type: 'date', value: current ?? lastMonthEnd, hint: 'Biasanya Akhir Bulan Lalu, Setelah Laporan Bulan Itu Dicek. Kosongkan Untuk Membuka Kembali. Hanya Owner.' });
     formDialog({ title: 'Tutup Buku', fields: [date], submitLabel: 'Simpan', successMessage: 'Tutup Buku Tersimpan.', variant: 'drawer',
-      onSubmit: async () => { await put('admin/period-lock', { locked_through: date.value() || null }); await loadLock(); } });
+      onSubmit: async () => {
+        const locked_through = date.value() || null;
+        try { await put('admin/period-lock', { locked_through }); }
+        catch (error) {
+          // Tutup Buku sebaiknya didahului Crosscheck saldo bank (audit alokasi dana, 21 Des 2026): peringatan, Owner boleh melanjutkan.
+          if (!(error instanceof ApiError) || error.code !== 'CROSSCHECK_MISSING') throw error;
+          if (!await confirmDialog('Belum Ada Crosscheck', error.message, 'Tetap Tutup Buku')) throw new ApiError('Tutup Buku Dibatalkan. Lakukan Crosscheck Di Keuangan > Rekening Dengan Tanggal Potong Yang Sama.', 422, 'CANCELLED');
+          await put('admin/period-lock', { locked_through, confirm_without_crosscheck: true });
+        }
+        await loadLock();
+      } });
   }
 
   function addExpense(): void {
