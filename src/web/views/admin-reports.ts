@@ -8,7 +8,8 @@ import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { openOrder, type Row } from './admin-orders.js';
 import { STATUS_LABEL, statusTone } from './order-meta.js';
 import { columnChart, lineChart, type ChartPoint } from '../ui/report-charts.js';
-import { h, mount } from '../ui/dom.js';
+import { h, mount, type Child } from '../ui/dom.js';
+import { rangePicker } from '../ui/range-picker.js';
 import type { IconName } from '../ui/icons.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 
@@ -91,6 +92,35 @@ function shareRows(rows: readonly { label: string; value: string; percent: numbe
   }));
 }
 
+/** Tempat tombol rentang tanggal di baris periode halaman Laporan; diisi tab yang mendukung rentang bebas dan dikosongkan tab lain. */
+let rangeSlot: HTMLElement = h('span', { class: 'ce-range-slot' });
+const SHORT_DAY = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+/** Rincian per hari: satu baris pendek per hari (hari, tanggal, order, omset), bukan kartu tinggi per hari. Hari tanpa order diredupkan. */
+function dayRows(trend: readonly { date: string; completed: number; omset: number }[], open: (date: string) => void): HTMLElement {
+  const peak = Math.max(1, ...trend.map((row) => row.omset));
+  return h('details', { class: 'ce-fold ce-fold-card ce-dayrows', open: true }, h('summary', null, 'Rincian Per Hari'),
+    trend.length
+      ? h('div', { class: 'ce-dayrows-list' },
+        h('div', { class: 'ce-dayrow ce-dayrow-head', 'aria-hidden': 'true' }, h('span', null, 'Tanggal'), h('span', null, 'Order'), h('span', null, 'Omset')),
+        [...trend].reverse().map((row) => {
+          const date = new Date(row.date + 'T12:00:00+07:00');
+          return h('button', { type: 'button', class: 'ce-dayrow' + (row.completed === 0 ? ' is-zero' : ''), 'aria-label': dayTitle(row.date) + ': ' + row.completed + ' order, omset ' + rupiah(row.omset), onClick: () => open(row.date) },
+            h('span', { class: 'ce-dayrow-date' }, h('b', null, SHORT_DAY[date.getDay()]), ' ' + Number(row.date.slice(8)) + '/' + Number(row.date.slice(5, 7))),
+            h('span', { class: 'ce-dayrow-n' }, String(row.completed)),
+            h('strong', { class: 'ce-dayrow-v' }, rupiah(row.omset)),
+            progressBar((row.omset / peak) * 100, dayTitle(row.date)));
+        }))
+      : h('p', { class: 'ce-muted' }, 'Belum Ada Data.'));
+}
+
+/** Baris daftar rapat: nama dan nilai di satu baris, keterangan kecil di bawahnya; menggantikan tabel yang di HP berubah jadi kartu tinggi. */
+function compactRows(rows: readonly { name: Child; sub?: Child; value: Child; onClick?: () => void; ariaLabel?: string }[]): HTMLElement {
+  return h('div', { class: 'ce-lrows' }, rows.map((row) => {
+    const inner = [h('span', { class: 'ce-lrow-name' }, row.name), h('strong', { class: 'ce-lrow-val' }, row.value), row.sub ? h('small', { class: 'ce-lrow-sub' }, row.sub) : null];
+    return row.onClick ? h('button', { type: 'button', class: 'ce-lrow', 'aria-label': row.ariaLabel, onClick: row.onClick }, inner) : h('div', { class: 'ce-lrow' }, inner);
+  }));
+}
+
 const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer', QRIS: 'QRIS' };
 const DEPOSIT_LABEL: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu Verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 const CLAIM_LABEL: Record<string, { label: string; tone: Tone }> = { SUBMITTED: { label: 'Diajukan', tone: 'warning' }, PAID_OUT: { label: 'Dibayar', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
@@ -102,8 +132,6 @@ const CLAIM_LABEL: Record<string, { label: string; tone: Tone }> = { SUBMITTED: 
 async function omsetTab(host: HTMLElement, days: number): Promise<void> {
   let custom: { from: string; to: string } | null = null;
   let metric: 'order' | 'omset' = 'order';
-  const from = field({ name: 'date_from', label: 'Dari Tanggal', type: 'date' });
-  const to = field({ name: 'date_to', label: 'Sampai Tanggal', type: 'date' });
   const rangeQuery = (): string => (custom ? 'date_from=' + custom.from + '&date_to=' + custom.to : 'days=' + days);
 
   async function run(): Promise<void> {
@@ -128,15 +156,9 @@ async function omsetTab(host: HTMLElement, days: number): Promise<void> {
       };
       const openPeriodDay = (date: string): void => openOrderList(dayTitle(date), 'basis=completed&date_from=' + date + '&date_to=' + date);
       draw();
-      const filter = h('details', { class: 'ce-fold ce-fold-card' }, h('summary', null, 'Filter Tanggal' + (custom ? ' · ' + periodLabel : '')), h('div', { class: 'ce-form' },
-        h('div', { class: 'ce-two' }, from.root, to.root),
-        h('div', { class: 'ce-row' },
-          button('Terapkan Rentang', { variant: 'primary', icon: 'check', onClick: () => {
-            if (!from.value() || !to.value()) { toast('Isi Tanggal Dari Dan Sampai.', 'error'); return; }
-            if (from.value() > to.value()) { toast('Tanggal Dari Harus Sebelum Atau Sama Dengan Tanggal Sampai.', 'error'); return; }
-            custom = { from: from.value(), to: to.value() }; void run();
-          } }),
-          custom ? button('Kembali Ke ' + days + ' Hari Terakhir', { variant: 'ghost', onClick: () => { custom = null; void run(); } }) : null)));
+      // Satu tombol rentang di baris periode (di samping pilihan 7/30/90 hari), bukan lipatan filter di bawah halaman (Cak Ed, 21 Des 2026).
+      const picker = rangePicker({ label: 'Rentang Tanggal Omset', value: custom ? { ...custom } : null, placeholder: 'Rentang Tanggal', clearable: true, onChange: (range) => { custom = range; void run(); } });
+      rangeSlot.replaceChildren(picker.root);
       mount(host, h('div', { class: 'ce-stack' },
         kpiGrid([
           kpiCard('purple', 'check', 'Order Selesai', String(data.total.completed), periodLabel, () => openPeriod('Order Selesai')),
@@ -149,11 +171,7 @@ async function omsetTab(host: HTMLElement, days: number): Promise<void> {
           card('Cara Bayar', data.by_payment.length
             ? shareRows(data.by_payment.map((row) => ({ label: PAYMENT_LABEL[row.method] ?? row.method, value: row.count + ' Order · ' + rupiah(row.amount), percent: (row.amount / Math.max(1, ...data.by_payment.map((item) => item.amount))) * 100, onClick: () => openPeriod(PAYMENT_LABEL[row.method] ?? row.method, '&payment_method=' + encodeURIComponent(row.method)) })))
             : h('p', { class: 'ce-muted' }, 'Belum Ada Order Selesai Pada Periode Ini.'))]),
-        filter,
-        h('details', { class: 'ce-fold ce-fold-card' }, h('summary', null, 'Rincian Per Hari'), data.trend.length
-          ? dataTable([{ label: 'Tanggal', title: true }, { label: 'Order Selesai', num: true }, { label: 'Omset', num: true }],
-            [...data.trend].reverse().map((row) => [button(dateOnly(row.date), { variant: 'ghost', onClick: () => openPeriodDay(row.date) }), String(row.completed), rupiah(row.omset)]))
-          : h('p', { class: 'ce-muted' }, 'Belum Ada Data.'))));
+        dayRows(data.trend, openPeriodDay)));
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Omset Tidak Dapat Dimuat.', () => { void run(); })); }
   }
   await run();
@@ -306,23 +324,14 @@ const yearBounds = (offset: number): { from: string; to: string } => {
   const year = new Date(Date.now() + 7 * 3_600_000).getUTCFullYear() + offset;
   return { from: year + '-01-01', to: year + '-12-31' };
 };
+/** Satu kartu ramping: empat pilihan cepat dalam satu baris, lalu satu tombol rentang tanggal (Cak Ed, 21 Des 2026). */
 function periodBar(rerun: () => void, days: number): HTMLElement {
-  const from = field({ name: 'date_from', label: 'Dari Tanggal', type: 'date', value: financePeriod?.from ?? '' });
-  const to = field({ name: 'date_to', label: 'Sampai Tanggal', type: 'date', value: financePeriod?.to ?? '' });
   const pick = (range: { from: string; to: string } | null) => { financePeriod = range; rerun(); };
-  return card('Periode', h('div', { class: 'ce-form' },
-    h('div', { class: 'ce-row' },
-      button('Bulan Ini', { variant: 'ghost', onClick: () => pick(monthBounds(0)) }),
-      button('Bulan Lalu', { variant: 'ghost', onClick: () => pick(monthBounds(-1)) }),
-      button('Tahun Ini', { variant: 'ghost', onClick: () => pick(yearBounds(0)) }),
-      button('Tahun Lalu', { variant: 'ghost', onClick: () => pick(yearBounds(-1)) }),
-      financePeriod ? button('Kembali Ke ' + days + ' Hari Terakhir', { variant: 'ghost', onClick: () => pick(null) }) : null),
-    h('div', { class: 'ce-two' }, from.root, to.root),
-    button('Terapkan Rentang', { variant: 'primary', icon: 'check', onClick: () => {
-      if (!from.value() || !to.value()) { toast('Isi Tanggal Dari Dan Sampai.', 'error'); return; }
-      if (from.value() > to.value()) { toast('Tanggal Dari Harus Sebelum Atau Sama Dengan Tanggal Sampai.', 'error'); return; }
-      pick({ from: from.value(), to: to.value() });
-    } })));
+  const same = (range: { from: string; to: string }): boolean => !!financePeriod && financePeriod.from === range.from && financePeriod.to === range.to;
+  const chips = ([['Bulan Ini', monthBounds(0)], ['Bulan Lalu', monthBounds(-1)], ['Tahun Ini', yearBounds(0)], ['Tahun Lalu', yearBounds(-1)]] as const)
+    .map(([label, range]) => h('button', { type: 'button', class: 'ce-pq', 'aria-pressed': String(same(range)), onClick: () => pick(range) }, label));
+  const picker = rangePicker({ label: 'Rentang Tanggal', value: financePeriod ? { ...financePeriod } : null, placeholder: 'Rentang Tanggal ' + days + ' Hari Terakhir', clearable: true, onChange: (range) => pick(range) });
+  return h('div', { class: 'ce-periodbar' }, h('div', { class: 'ce-pqs', role: 'group', 'aria-label': 'Periode' }, chips), picker.root);
 }
 const periodLabel = (data: { days: number; period?: { from: string; to: string } }): string => (financePeriod && data.period ? dateOnly(data.period.from) + ' – ' + dateOnly(data.period.to) : data.days + ' Hari Terakhir');
 
@@ -360,8 +369,7 @@ async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
       cols([
         card('Rincian Per Komponen', h('div', { class: 'ce-stack' },
           h('p', { class: 'ce-muted' }, 'Ketuk Nama Komponen Untuk Melihat Transaksi Di Baliknya.'),
-          dataTable([{ label: 'Komponen', title: true }, { label: 'Jenis' }, { label: 'Jumlah', num: true }],
-            data.components.map((row) => [button(row.label, { variant: 'ghost', label: 'Lihat Transaksi ' + row.label, onClick: () => { void openComponentDetail(row, days); } }), badge(row.kind === 'income' ? 'Pendapatan' : 'Biaya', row.kind === 'income' ? 'success' : 'warning'), rupiah(row.amount)])))),
+          compactRows(data.components.map((row) => ({ name: row.label, sub: row.kind === 'income' ? 'Pendapatan' : 'Biaya', value: rupiah(row.amount), ariaLabel: 'Lihat Transaksi ' + row.label, onClick: () => { void openComponentDetail(row, days); } }))))),
         card('Biaya Operasional Per Kategori', data.operating_expense_by_category.length
           ? shareRows(data.operating_expense_by_category.map((row) => ({ label: row.category, value: rupiah(row.amount), percent: (row.amount / Math.max(1, ...data.operating_expense_by_category.map((item) => item.amount))) * 100 })))
           : h('p', { class: 'ce-muted' }, 'Belum Ada Biaya Operasional Tercatat Pada Periode Ini.'))], true)));
@@ -584,7 +592,7 @@ type RewardStats = {
 
 /** "naik 12%" / "turun 3%" next to a figure, against the period before; `goodWhenDown` flips the colour for things like cancellations. */
 function changeNote(delta: Delta, format: (value: number) => string = String): string {
-  if (delta.change === 0) return 'Sama Dengan Periode Sebelumnya (' + format(delta.previous) + ')';
+  if (delta.change === 0) return 'Sama Dengan Sebelumnya (' + format(delta.previous) + ')';
   return (delta.change > 0 ? 'Naik ' : 'Turun ') + format(Math.abs(delta.change)) + (delta.change_percent !== null ? ' (' + Math.abs(delta.change_percent) + '%)' : '') + ' dari ' + format(delta.previous);
 }
 const percentText = (value: number | null): string => (value === null ? '—' : String(value).replace('.', ',') + '%');
@@ -593,13 +601,14 @@ const percentText = (value: number | null): string => (value === null ? '—' : 
 async function ringkasanTab(host: HTMLElement): Promise<void> {
   let mode: 'harian' | 'mingguan' | 'bulanan' | 'tahunan' = 'harian';
   let date = '';
-  const picker = field({ name: 'date', label: 'Berakhir Pada Tanggal', type: 'date' });
-  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Jenis Ringkasan' });
+  const picker = rangePicker({ label: 'Berakhir Pada Tanggal', mode: 'single', placeholder: 'Berakhir Hari Ini', value: { from: wibToday(), to: wibToday() }, onChange: (range) => { date = range?.from ?? ''; void load(); } });
+  const dateRow = h('div', { class: 'ce-dateend' }, h('span', null, 'Berakhir Pada'), picker.root);
+  const tabs = h('div', { class: 'ce-tabs ce-tabs-four', role: 'group', 'aria-label': 'Jenis Ringkasan' });
   const body = h('div', { class: 'ce-stack' });
 
   async function load(): Promise<void> {
     mount(tabs, (['harian', 'mingguan', 'bulanan', 'tahunan'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(mode === value), onClick: () => { mode = value; void load(); } }, { harian: 'Hari Ini', mingguan: 'Mingguan', bulanan: 'Bulanan', tahunan: 'Tahunan' }[value])));
-    picker.root.hidden = mode === 'bulanan' || mode === 'tahunan';
+    dateRow.hidden = mode === 'bulanan' || mode === 'tahunan';
     if (mode === 'bulanan') { await bulananTab(body); return; }
     if (mode === 'tahunan') { await tahunanTab(body); return; }
     mount(body, skeleton(3));
@@ -615,15 +624,15 @@ async function ringkasanTab(host: HTMLElement): Promise<void> {
             kpiCard('skin', 'wallet', 'Komisi', rupiah(c.commission.current), changeNote(c.commission, rupiah)),
             kpiCard('orange', 'alert', 'Dibatalkan', String(c.cancelled.current), 'Tingkat Batal ' + percentText(data.cancel_rate.current) + ' (sebelumnya ' + percentText(data.cancel_rate.previous) + ')'),
           ]),
-          h('p', { class: 'ce-muted' }, 'Dibandingkan Dengan ' + (data.previous_from === data.previous_to ? dateOnly(data.previous_from) : dateOnly(data.previous_from) + ' – ' + dateOnly(data.previous_to)) + '.'))),
+          h('p', { class: 'ce-muted' }, 'Dibanding ' + (data.previous_from === data.previous_to ? dateOnly(data.previous_from) : dateOnly(data.previous_from) + ' – ' + dateOnly(data.previous_to)) + '.'))),
         cols([
-        card('Rincian', dataTable([{ label: 'Ukuran', title: true }, { label: 'Periode Ini', num: true }, { label: 'Sebelumnya', num: true }, { label: 'Perubahan', num: true }], [
+        card('Rincian', compactRows([
           ['Order Masuk', c.orders_created, String], ['Order Selesai', c.completed, String], ['Rata-rata Omset Per Order', c.average_per_order, rupiah], ['Driver Yang Menyelesaikan Order', c.active_drivers, String],
           ['Pelanggan Baru', c.new_customers, String], ['Keluhan Pelanggan', c.complaints, String], ['Potongan Reward Gratis Ongkir', c.reward_discount, rupiah],
         ].map(([name, delta, format]) => {
           const d = delta as Delta; const f = format as (value: number) => string;
-          return [String(name), f(d.current), f(d.previous), d.change === 0 ? '—' : (d.change > 0 ? '+' : '−') + f(Math.abs(d.change)) + (d.change_percent !== null ? ' (' + Math.abs(d.change_percent) + '%)' : '')];
-        }).concat([['Rating Driver (Rata-rata)', data.rating.current === null ? '—' : data.rating.current.toFixed(1) + ' dari ' + data.rating.count + ' ulasan', data.rating.previous === null ? '—' : data.rating.previous.toFixed(1), '—']]))),
+          return { name: String(name), value: f(d.current), sub: 'Sebelumnya ' + f(d.previous) + (d.change === 0 ? '' : ' · ' + (d.change > 0 ? '+' : '−') + f(Math.abs(d.change)) + (d.change_percent !== null ? ' (' + Math.abs(d.change_percent) + '%)' : '')) };
+        }).concat([{ name: 'Rating Driver (Rata-rata)', value: data.rating.current === null ? '—' : data.rating.current.toFixed(1), sub: 'Dari ' + data.rating.count + ' ulasan · Sebelumnya ' + (data.rating.previous === null ? '—' : data.rating.previous.toFixed(1)) }]))),
         card(mode === 'harian' ? 'Order Selesai 7 Hari Terakhir' : 'Order Selesai 8 Minggu Terakhir', h('div', { class: 'ce-stack' }, (() => {
           const peak = Math.max(1, ...data.series.map((point) => point.completed));
           return data.series.map((point) => { const text = (mode === 'harian' ? dateOnly(point.from) : dateOnly(point.from) + ' – ' + dateOnly(point.to)) + ' · ' + point.completed + ' Order · ' + rupiah(point.omset); return h('div', null, h('small', null, text), progressBar(Math.round((point.completed / peak) * 100), text)); });
@@ -633,8 +642,7 @@ async function ringkasanTab(host: HTMLElement): Promise<void> {
         card('Driver Teratas', data.top_drivers.length ? dataTable([{ label: 'Driver', title: true }, { label: 'Order', num: true }, { label: 'Omset', num: true }], data.top_drivers.map((row) => [row.name + ' (' + row.code + ')', String(row.total), rupiah(row.omset)])) : h('p', { class: 'ce-muted' }, 'Belum Ada Order Selesai Pada Periode Ini.'))]));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Ringkasan Tidak Dapat Dimuat.', () => { void load(); })); }
   }
-  picker.input.addEventListener('change', () => { date = picker.value(); void load(); });
-  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-toolbar' }, tabs, picker.root), body));
+  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-toolbar ce-toolbar-tight' }, tabs, dateRow), body));
   await load();
 }
 
@@ -752,8 +760,10 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
     ...(canAdvise ? [{ id: 'advisor', label: 'Advisor AI', group: 'Pajak dan analisis', icon: 'star' as const, render: (panel: HTMLElement) => advisorTab(panel) }] : []),
   ];
 
-  const pills = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Periode Laporan' });
-  const paintPills = () => mount(pills, ([7, 30, 90] as const).map((value) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(days === value), onClick: () => { days = value; paintPills(); hub?.refresh(); } }, value + ' hari')));
+  const pillGroup = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Periode Laporan' });
+  rangeSlot = h('span', { class: 'ce-range-slot' });
+  const pills = h('div', { class: 'ce-periodrow' }, pillGroup, rangeSlot);
+  const paintPills = () => mount(pillGroup, ([7, 30, 90] as const).map((value) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(days === value), onClick: () => { days = value; paintPills(); hub?.refresh(); } }, value + ' hari')));
   paintPills();
 
   const kpis = async (): Promise<HTMLElement | null> => {
@@ -765,7 +775,9 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
       kpiCard('skin', 'gauge', 'Laba Bersih', rupiah(profit.net), 'Pendapatan Dikurangi Biaya', () => hub?.select('laba-rugi')),
     ]);
   };
-  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections, toolbar: pills, kpis, toolbarHiddenOn: ['ringkasan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor'], kpiHiddenOn: ['omset', 'ringkasan', 'reward', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  // Tombol rentang tanggal hanya ada di tab yang mendukungnya; tab lain mengosongkannya.
+  const sectionsWithSlot: HubSection[] = sections.map((section) => ({ ...section, render: (panel, refresh) => { rangeSlot.replaceChildren(); return section.render(panel, refresh); } }));
+  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections: sectionsWithSlot, toolbar: pills, kpis, toolbarHiddenOn: ['ringkasan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor'], kpiHiddenOn: ['omset', 'ringkasan', 'reward', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
   // Kartu angka di Laporan rata tengah tanpa ikon (Cak Ed, 21 Des 2026); hanya Beranda yang memakai ikon dan rata kiri.
   host.querySelector('.ce-hub')?.classList.add('ce-ctr');
 }

@@ -7,6 +7,7 @@ import { routeQuery } from '../ui/router.js';
 import { authImage } from '../ui/files.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
+import { rangePicker } from '../ui/range-picker.js';
 import { CLAIM_STATUS, type Claim } from './driver-claims.js';
 import { DEPOSIT_STATUS, ENTRY_LABEL, entryRow, signed } from './driver-wallet.js';
 import { photoField } from './register.js';
@@ -401,15 +402,15 @@ type BalanceEntryRow = { id: string; type: string; amount: number; balance_after
 
 function allEntriesTab(host: HTMLElement): void {
   let rows: BalanceEntryRow[] = [];
-  const from = field({ name: 'date_from', label: 'Dari Tanggal', type: 'date' });
-  const to = field({ name: 'date_to', label: 'Sampai Tanggal', type: 'date' });
+  const range = rangePicker({ label: 'Rentang Tanggal', placeholder: 'Semua Tanggal', clearable: true, onChange: () => { more.reset(); void load(false); } });
   const list = h('div', { class: 'ce-stack' });
   const more = loadMore('5', (append) => load(append));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
-      const q = (from.value() ? '&date_from=' + from.value() : '') + (to.value() ? '&date_to=' + to.value() : '');
+      const picked = range.value();
+      const q = picked ? '&date_from=' + picked.from + '&date_to=' + picked.to : '';
       const { data, page } = await get<BalanceEntryRow[]>('admin/finance/balance-entries?limit=' + pageSize(20) + q + pageParam(more.page()));
       rows = data;
       if (!rows.length) {
@@ -429,10 +430,7 @@ function allEntriesTab(host: HTMLElement): void {
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
   mount(host, pageHead('Riwayat Saldo Driver', 'Setiap Transaksi Saldo Semua Driver Dalam Satu Tempat — Top-up, Komisi, Iuran, Denda, Reward, Penyesuaian, Dan Klaim Transfer.'),
-    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-two' }, from.root, to.root),
-      button('Terapkan', { variant: 'primary', icon: 'check', onClick: () => { more.reset(); void load(false); } }),
-      button('Hapus Filter', { variant: 'ghost', onClick: () => { from.input.value = ''; to.input.value = ''; void load(false); } })),
-    list, more.root);
+    h('div', { class: 'ce-toolbar ce-toolbar-tight' }, range.root), list, more.root);
   void load(false);
 }
 

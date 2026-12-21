@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { pager } from '../ui/pager.js';
+import { rangePicker, type DateRange } from '../ui/range-picker.js';
 
 type Row = { id: string; occurred_at: string; action: string; entity_type: string; entity_id: string | null; source: string; actor_type: string; actor_id: string | null; actor_name: string | null; correlation_id: string };
 type Detail = Row & { before: unknown; after: unknown; metadata: unknown };
@@ -20,14 +21,17 @@ export function renderAdminAudit(host: HTMLElement, _app: AppContext): void {
   const entity = field({ name: 'entity_type', label: 'Jenis Data', options: [], placeholder: 'Semua Jenis' });
   const actor = field({ name: 'actor', label: 'Pengguna', placeholder: 'Nama Pengguna', maxlength: 80 });
   const query = field({ name: 'q', label: 'Cari', placeholder: 'ID Data Atau Kode Permintaan', maxlength: 80 });
-  const from = field({ name: 'from', label: 'Dari Tanggal', type: 'date', value: isoDay(-7) });
-  const to = field({ name: 'to', label: 'Sampai Tanggal', type: 'date' });
+  // Bawaan 7 hari terakhir tanpa batas akhir; setelah rentang dipilih, kedua ujungnya dikirim.
+  let range: DateRange | null = { from: isoDay(-7), to: isoDay(0) };
+  let picked = false;
+  const dates = rangePicker({ label: 'Rentang Tanggal', value: range, clearable: true, onChange: (next) => { range = next; picked = true; } });
   const list = h('div', { class: 'ce-stack' });
   const more = pager('admin-audit:1', () => { void load(true); });
 
   const params = (_append: boolean): string => {
     const search = new URLSearchParams({ limit: String(pageSize(25)) });
-    for (const item of [action, entity, actor, query, from, to]) if (item.value()) search.set(item.name, item.value());
+    for (const item of [action, entity, actor, query]) if (item.value()) search.set(item.name, item.value());
+    if (range) { search.set('from', range.from); if (picked) search.set('to', range.to); }
     if (more.page() > 1) search.set('page', String(more.page()));
     return search.toString();
   };
@@ -70,7 +74,7 @@ export function renderAdminAudit(host: HTMLElement, _app: AppContext): void {
 
   const apply = button('Terapkan', { variant: 'primary', icon: 'search', onClick: (_event, target) => { void withBusy(target, () => { more.reset(); return load(false); }); } });
   mount(host, pageHead('Log Audit', 'Catatan Siapa Mengubah Apa Dan Kapan, Lengkap Dengan Nilai Sebelum Dan Sesudah. Kata Sandi, Token, PIN, Dan Kode Selalu Disamarkan. Membuka Detail Juga Tercatat.'),
-    card('Filter', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-filter-grid' }, action.root, entity.root, actor.root, query.root, from.root, to.root), apply)), list, more.root);
+    card('Filter', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-filter-grid' }, action.root, entity.root, actor.root, query.root, h('div', { class: 'ce-field' }, h('label', null, 'Tanggal'), dates.root)), apply)), list, more.root);
   void get<Facets>('admin/audit-logs/facets').then(({ data }) => {
     for (const [target, values] of [[action.input, data.actions], [entity.input, data.entity_types]] as const) for (const value of values) target.append(h('option', { value }, value));
   }).catch(() => undefined);
