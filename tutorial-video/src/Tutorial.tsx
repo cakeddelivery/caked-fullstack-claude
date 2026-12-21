@@ -158,7 +158,7 @@ export const Tutorial: FC<{ video: Video }> = ({ video }) => {
       <Sequence durationInFrames={lengths[0]}><Intro video={video} /></Sequence>
       <Sequence name="Latar langkah" from={starts[1]} durationInFrames={starts[last] - starts[1]}><Backdrop horizon={1400} /><Rider height={560} left={56} top={1420} from={0} /></Sequence>
       {video.scenes.map((scene, i) => (
-        <Sequence key={scene.shot} name={scene.title} from={starts[i + 1]} durationInFrames={lengths[i + 1]}>
+        <Sequence key={starts[i + 1]} name={scene.title} from={starts[i + 1]} durationInFrames={lengths[i + 1]}>
           <Step videoId={video.id} scene={scene} index={i} total={video.scenes.length} end={lengths[i + 1]} />
         </Sequence>
       ))}
