@@ -1,5 +1,7 @@
 import { button, field } from './components.js';
 import { h } from './dom.js';
+import { icon } from './icons.js';
+import { rangePicker, type DateRange } from './range-picker.js';
 
 /**
  * Filter daftar order (Cak Ed, 22 Nov 2026, poin 11): tanggal, layanan and (admin, merchant) driver. The values stay for the session so
@@ -14,21 +16,35 @@ export function orderFilterBar(options: { name: string; driver: boolean; onChang
   const storeKey = 'ce:order-filter:' + options.name;
   let saved: Record<string, string> = {};
   try { saved = JSON.parse(sessionStorage.getItem(storeKey) ?? '{}') as Record<string, string>; } catch { saved = {}; }
-  const from = field({ name: 'date_from', label: 'Dari Tanggal', type: 'date', value: saved.date_from ?? '' });
-  const to = field({ name: 'date_to', label: 'Sampai Tanggal', type: 'date', value: saved.date_to ?? '' });
+  // Cak Ed, 22 Des 2026: one date-range button on the row; the arrow beside it opens Layanan (and Driver).
+  let range: DateRange | null = saved.date_from ? { from: saved.date_from, to: saved.date_to || saved.date_from } : null;
   const service = field({ name: 'service_code', label: 'Layanan', options: SERVICES, placeholder: 'Semua Layanan', value: saved.service_code ?? '' });
   const driver = options.driver ? field({ name: 'driver_q', label: 'Driver', placeholder: 'Nama Atau Kode Driver', value: saved.driver_q ?? '', maxlength: 60 }) : null;
-  const fields = [from, to, service, ...(driver ? [driver] : [])];
-  const values = (): Record<string, string> => Object.fromEntries(fields.map((item) => [item.name, item.value()]).filter(([, value]) => value));
+  const extra = [service, ...(driver ? [driver] : [])];
+  const values = (): Record<string, string> => ({
+    ...(range ? { date_from: range.from, date_to: range.to } : {}),
+    ...Object.fromEntries(extra.map((item) => [item.name, item.value()]).filter(([, value]) => value)),
+  });
   const save = () => { try { sessionStorage.setItem(storeKey, JSON.stringify(values())); } catch { /* not kept in private mode */ } };
   let timer: number | undefined;
-  const changed = () => { save(); options.onChange(); };
-  for (const item of [from, to, service]) item.input.addEventListener('change', changed);
+  const changed = () => { save(); paintToggle(); options.onChange(); };
+  service.input.addEventListener('change', changed);
   driver?.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(changed, 400); });
-  const clear = button('Hapus Filter', { size: 'sm', variant: 'ghost', icon: 'x', onClick: () => { for (const item of fields) item.input.value = ''; changed(); } });
+  const picker = rangePicker({ label: 'Tanggal', placeholder: 'Semua Tanggal', value: range, clearable: true, onChange: (next) => { range = next; changed(); } });
+  const clear = button('Hapus Filter', { size: 'sm', variant: 'ghost', icon: 'x', onClick: () => { range = null; picker.set(null); for (const item of extra) item.input.value = ''; changed(); } });
   const query = () => Object.entries(values()).map(([key, value]) => '&' + key + '=' + encodeURIComponent(value)).join('');
-  const active = Object.keys(saved).length > 0;
-  const root = h('details', { class: 'ce-fold ce-list-filter', open: active }, h('summary', null, 'Filter Tanggal, Layanan' + (driver ? ', Driver' : '')),
-    h('div', { class: 'ce-list-filters' }, fields.map((item) => item.root), clear));
+  const panel = h('div', { class: 'ce-ofilter-panel', hidden: !(saved.service_code || saved.driver_q) }, h('div', { class: 'ce-list-filters' }, extra.map((item) => item.root), clear));
+  const toggle = h('button', { type: 'button', class: 'ce-icon-btn ce-ofilter-toggle', 'aria-controls': 'ce-ofilter-' + options.name }, icon('maximize', { size: 18 }));
+  panel.id = 'ce-ofilter-' + options.name;
+  function paintToggle(): void {
+    const open = !panel.hidden;
+    toggle.replaceChildren(icon(open ? 'minimize' : 'maximize', { size: 18 }));
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', (open ? 'Tutup' : 'Buka') + ' Filter Layanan' + (driver ? ' Dan Driver' : ''));
+    toggle.classList.toggle('is-set', Boolean(service.value() || driver?.value()));
+  }
+  toggle.addEventListener('click', () => { panel.hidden = !panel.hidden; paintToggle(); });
+  paintToggle();
+  const root = h('div', { class: 'ce-ofilter' }, h('div', { class: 'ce-ofilter-row' }, picker.root, toggle), panel);
   return { root, query, key: () => options.name + query() };
 }

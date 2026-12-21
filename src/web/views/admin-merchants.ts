@@ -75,7 +75,26 @@ function outletCard(outlet: MerchantOutlet, canEdit: boolean, onSaved: () => voi
         outlet.merchant_id && outlet.merchant_slug ? button('Katalog Dan QR', { size: 'sm', icon: 'download', onClick: () => openStoreCatalogDialog({ id: outlet.merchant_id!, slug: outlet.merchant_slug!, name: outlet.merchant_name ?? outlet.name, merchant_type: outlet.merchant_type ?? 'FOOD' }) }) : null,
         canEdit ? button('Ubah', { size: 'sm', onClick: () => editOutlet(outlet, onSaved) }) : null,
         canEdit && !outlet.merchant_id ? button('Gabung', { size: 'sm', variant: 'secondary', onClick: () => mergeOutlet(outlet, onSaved) }) : null,
-        canEdit && !outlet.merchant_id ? button('Hapus', { size: 'sm', variant: 'ghost', onClick: () => { void deleteOutlet(outlet, onSaved); } }) : null)));
+        canEdit && !outlet.merchant_id ? button('Hapus', { size: 'sm', variant: 'ghost', onClick: () => { void deleteOutlet(outlet, onSaved); } }) : null)),
+    // On a phone the buttons fold into this menu so the card stays two lines tall (Cak Ed, 22 Des 2026).
+    h('button', { type: 'button', class: 'ce-icon-btn ce-outlet-more', 'aria-label': 'Aksi ' + outlet.name, 'aria-expanded': 'false', onClick: (event: MouseEvent) => toggleOutletMenu(event.currentTarget as HTMLElement) }, icon('more', { size: 20 })));
+}
+
+let outletMenuBound = false;
+function closeOutletMenus(except?: Element | null): void {
+  for (const open of Array.from(document.querySelectorAll('.ce-outlet.is-menu'))) {
+    if (open === except) continue;
+    open.classList.remove('is-menu');
+    open.querySelector('.ce-outlet-more')?.setAttribute('aria-expanded', 'false');
+  }
+}
+function toggleOutletMenu(trigger: HTMLElement): void {
+  const card = trigger.closest('.ce-outlet');
+  if (!card) return;
+  if (!outletMenuBound) { outletMenuBound = true; document.addEventListener('click', (event) => { if (!(event.target instanceof Element) || !event.target.closest('.ce-outlet-more')) closeOutletMenus(); }); }
+  closeOutletMenus(card);
+  const on = card.classList.toggle('is-menu');
+  trigger.setAttribute('aria-expanded', String(on));
 }
 
 function outletsTab(panel: HTMLElement, canEdit: boolean): void {

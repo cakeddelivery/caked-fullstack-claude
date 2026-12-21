@@ -2,6 +2,7 @@ import type { AppContext } from '../session.js';
 import { get, type PageInfo } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, keyValues, listTotal, openDialog, pageHead, progressBar, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
@@ -71,7 +72,11 @@ function openCustomerDetail(customer: Customer, app: AppContext): void {
 export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
   let rows: Customer[] = [];
   const search = field({ name: 'q', label: 'Cari Nama Atau Nomor WhatsApp', type: 'search', placeholder: 'Ketik Kata Kunci…', value: routeQuery('q') ?? '' });
-  const account = field({ name: 'account', label: 'Akun', options: [{ value: 'REGISTERED', label: 'Terdaftar' }, { value: 'GUEST', label: 'Tamu' }], placeholder: 'Semua Akun' });
+  // Cak Ed, 22 Des 2026: Akun is a tab on the row beside the search icon; Order, Reward, and Region open from the filter button.
+  let accountFilter = '';
+  const accountTabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Akun' });
+  const ACCOUNT_OPTIONS = [['', 'Semua'], ['REGISTERED', 'Terdaftar'], ['GUEST', 'Tamu']] as const;
+  const drawAccountTabs = () => mount(accountTabs, ACCOUNT_OPTIONS.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(accountFilter === value), onClick: () => { accountFilter = value; drawAccountTabs(); more.reset(); void load(false); } }, label)));
   const orders = field({ name: 'orders', label: 'Order', options: [{ value: 'HAS', label: 'Pernah Order' }, { value: 'NONE', label: 'Belum Pernah Order' }], placeholder: 'Semua' });
   const reward = field({ name: 'reward', label: 'Reward', options: [{ value: 'AVAILABLE', label: 'Siap Diklaim' }, { value: 'CLAIMED', label: 'Sudah Diklaim' }], placeholder: 'Semua Reward' });
   const region = field({ name: 'region', label: 'Region', type: 'search', placeholder: 'Nama Desa/Kelurahan…' });
@@ -80,7 +85,8 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
   let timer = 0;
   const reload = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { more.reset(); void load(false); }, 300); };
   for (const item of [search, region]) item.input.addEventListener('input', reload);
-  for (const item of [account, orders, reward]) item.input.addEventListener('change', () => { more.reset(); void load(false); });
+  for (const item of [orders, reward]) item.input.addEventListener('change', () => { more.reset(); paintFilterButton(); void load(false); });
+  region.input.addEventListener('input', () => paintFilterButton());
 
   const COLUMNS = [
     { label: 'Pelanggan', title: true }, { label: 'Akun' }, { label: 'Alamat' }, { label: 'Order Selesai', num: true }, { label: 'Terakhir Order' }, { label: 'Loyalty' }, { label: 'Aksi', action: true },
@@ -101,12 +107,23 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
     })));
   }
 
+  const filterPanel = h('div', { class: 'ce-ofilter-panel', hidden: true }, h('div', { class: 'ce-list-filters' }, orders.root, reward.root, region.root));
+  const filterButton = h('button', { type: 'button', class: 'ce-icon-btn ce-ofilter-toggle ce-fbar-keep', 'aria-label': 'Buka Filter Order, Reward, Dan Region', 'aria-expanded': 'false' }, icon('maximize', { size: 18 }));
+  function paintFilterButton(): void {
+    const open = !filterPanel.hidden;
+    filterButton.replaceChildren(icon(open ? 'minimize' : 'maximize', { size: 18 }));
+    filterButton.setAttribute('aria-expanded', String(open));
+    filterButton.setAttribute('aria-label', (open ? 'Tutup' : 'Buka') + ' Filter Order, Reward, Dan Region');
+    filterButton.classList.toggle('is-set', Boolean(orders.value() || reward.value() || region.value()));
+  }
+  filterButton.addEventListener('click', () => { filterPanel.hidden = !filterPanel.hidden; paintFilterButton(); });
   const total = listTotal('Pelanggan');
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const params = new URLSearchParams({ limit: String(pageSize(20)) });
-      for (const [key, item] of [['q', search], ['account', account], ['orders', orders], ['reward', reward], ['region', region]] as const) if (item.value()) params.set(key, item.value());
+      for (const [key, item] of [['q', search], ['orders', orders], ['reward', reward], ['region', region]] as const) if (item.value()) params.set(key, item.value());
+      if (accountFilter) params.set('account', accountFilter);
       if (more.page() > 1) params.set('page', String(more.page()));
       const { data, page } = await get<Customer[]>('admin/customers?' + params.toString());
       rows = data;
@@ -118,6 +135,7 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
   mount(host, h('div', { class: 'ce-stack' }, pageHead('Daftar Pelanggan', 'Pelanggan, Akun, Alamat, Progres Loyalty, Dan Reward Yang Belum Dipakai.'),
-    h('div', { class: 'ce-toolbar ce-filter-bar' }, h('div', { class: 'ce-toolbar-search' }, search.root), account.root, orders.root, reward.root, region.root), total.root, list, more.root));
+    h('div', { class: 'ce-toolbar' }, accountTabs, filterButton, h('div', { class: 'ce-toolbar-search' }, search.root)), filterPanel, total.root, list, more.root));
+  drawAccountTabs();
   void load(false);
 }

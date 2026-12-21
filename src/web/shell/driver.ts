@@ -2,6 +2,7 @@ import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { watchOrderOffers } from '../ui/order-offer.js';
+import { watchListChrome } from '../ui/list-chrome.js';
 import { createRouter } from '../ui/router.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
@@ -82,5 +83,6 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
   watchOrderOffers(shell, router.navigate);
   // Reopening the app on any screen must resume sharing the position when the driver is still ON BID.
   void get<{ driver: { bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK' } }>('driver/home').then(({ data }) => locationReporter.sync(data.driver.bid_status), () => undefined);
-  return () => { document.documentElement.classList.remove('is-driver-portal'); router.stop(); locationReporter.stop() };
+  const stopChrome = watchListChrome(content);
+  return () => { stopChrome(); document.documentElement.classList.remove('is-driver-portal'); router.stop(); locationReporter.stop() };
 }
