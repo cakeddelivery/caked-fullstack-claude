@@ -121,7 +121,7 @@ describe.skipIf(!databaseUrl)('Salary quota, payroll recap, money map and reward
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
     const keys = data.components.map((c: { key: string }) => c.key);
-    expect(keys).toEqual(['DRIVER_BALANCE', 'MERCHANT_BALANCE', 'BPJS', 'SALARY_QUOTA', 'TAX']);
+    expect(keys).toEqual(['DRIVER_BALANCE', 'BPJS', 'SALARY_QUOTA', 'TAX']);
     expect(data.components.find((c: { key: string }) => c.key === 'SALARY_QUOTA').amount).toBeGreaterThanOrEqual(3_000_000);
     expect(data.plotted_total).toBe(data.components.reduce((s: number, c: { amount: number }) => s + c.amount, 0));
     expect(data.company_free_money).toBe(data.reference_balance - data.plotted_total);

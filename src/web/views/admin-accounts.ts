@@ -14,6 +14,7 @@ type MoneyMap = {
   last_check: { business_date: string; actual_balance: number; difference: number; checked_today: boolean } | null;
   components: { key: string; label: string; amount: number; note: string }[];
   pending_topups: { count: number; amount: number };
+  merchant_sales_record: number;
   separate_accounts: { transfer_claims: { name: string; balance: number }[] };
 };
 
@@ -163,11 +164,12 @@ async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: b
       h('p', { class: 'ce-muted' }, 'Uang Di Rekening Saldo Dibagi Menurut Pemiliknya. Angka Acuan Memakai Saldo Riil Bank Bila Sudah Dicek Hari Ini, Kalau Belum Memakai Saldo Catatan Aplikasi.'),
       kpiGrid([
         kpiCard('purple', 'wallet', data.reference_source === 'ACTUAL' ? 'Saldo Riil Rekening (Dicek Hari Ini)' : 'Saldo Catatan Aplikasi', rupiah(data.reference_balance), data.reference_source === 'ACTUAL' ? 'Dari Mutasi Bank' : 'Belum Dicek Dengan Bank Hari Ini'),
-        kpiCard('orange', 'file', 'Sudah Ada Pemiliknya', rupiah(data.plotted_total), 'Driver, Merchant, BPJS, Kuota Gaji'),
+        kpiCard('orange', 'file', 'Sudah Ada Pemiliknya', rupiah(data.plotted_total), 'Titipan Driver, BPJS, Gaji, Pajak'),
         kpiCard(data.shortfall ? 'skin' : 'mint', data.shortfall ? 'alert' : 'shield', data.shortfall ? 'Uang Rekening KURANG' : 'Uang Bebas Milik Perusahaan', rupiah(Math.abs(data.company_free_money)), data.shortfall ? 'Kewajiban Lebih Besar Dari Saldo Rekening' : 'Sisa Setelah Kewajiban')]),
       dataTable([{ label: 'Bagian', title: true }, { label: 'Jumlah', num: true }],
         [...data.components.map((part) => [h('div', null, h('strong', null, part.label), h('small', { class: 'ce-hint ce-block' }, part.note)), rupiah(part.amount)]),
           [h('strong', null, 'Uang Bebas Milik Perusahaan'), h('strong', { class: data.shortfall ? 'ce-money-out' : '' }, (data.shortfall ? '- ' : '') + rupiah(Math.abs(data.company_free_money)))]]),
+      data.merchant_sales_record > 0 ? h('p', { class: 'ce-muted' }, 'Catatan Penjualan Merchant Yang Belum Diselesaikan ' + rupiah(data.merchant_sales_record) + ' Hanya Data Penjualan; Uangnya Tidak Ada Di Rekening CV, Jadi Tidak Mengurangi Uang Bebas.') : null,
       data.pending_topups.count > 0 ? h('p', { class: 'ce-muted' }, 'Ada ' + data.pending_topups.count + ' Top-up Driver Menunggu Verifikasi (' + rupiah(data.pending_topups.amount) + '). Uangnya Mungkin Sudah Masuk Bank Tetapi Belum Ada Di Catatan Aplikasi, Jadi Bisa Menjelaskan Selisih Saat Crosscheck.') : null,
       data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted' }, 'Dana Titipan Klaim TF Ada Di Rekening Terpisah Dan Tidak Termasuk Hitungan Di Atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,
       check ? h('p', { class: check.difference === 0 ? 'ce-muted' : 'ce-money-out' }, 'Pengecekan Terakhir ' + check.business_date + ': Saldo Riil ' + rupiah(check.actual_balance) + (check.difference === 0 ? ', Cocok Dengan Catatan Aplikasi.' : ', Selisih ' + (check.difference > 0 ? '+ ' : '- ') + rupiah(Math.abs(check.difference)) + ' Dari Catatan Aplikasi. Periksa Mutasi, Lalu Gunakan Koreksi Bila Perlu.')) : h('p', { class: 'ce-muted' }, 'Belum Pernah Dicek Dengan Saldo Bank.'),

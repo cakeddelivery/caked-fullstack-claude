@@ -49,8 +49,7 @@ export async function computeMoneyMap(db: Database) {
 
   const components = [
     { key: 'DRIVER_BALANCE', label: 'Saldo semua driver (termasuk reward)', amount: asNumber(driverRow?.total), note: 'Titipan driver yang belum dipakai. Saldo driver yang minus tidak dihitung.' },
-    { key: 'MERCHANT_BALANCE', label: 'Dana Merchant belum dicairkan', amount: asNumber(merchantRow?.total), note: 'Hasil penjualan Merchant yang belum dibayarkan.' },
-    { key: 'BPJS', label: 'BPJS terkumpul, belum disetor', amount: Math.max(asNumber(bpjsCollected?.total) - asNumber(bpjsRemitted?.total), 0), note: 'Potongan BPJS driver dikurangi Pengeluaran kategori Setoran BPJS Driver. Sama dengan Utang BPJS Driver di Neraca.' },
+      { key: 'BPJS', label: 'BPJS terkumpul, belum disetor', amount: Math.max(asNumber(bpjsCollected?.total) - asNumber(bpjsRemitted?.total), 0), note: 'Potongan BPJS driver dikurangi Pengeluaran kategori Setoran BPJS Driver. Sama dengan Utang BPJS Driver di Neraca.' },
     { key: 'SALARY_QUOTA', label: 'Gaji belum dibayar', amount: unpaidSalary, note: 'Slip gaji Admin Ops/HRD yang belum dibayar dan sisa kuota Admin Finance/Owner. Sama dengan Utang Gaji di Neraca.' },
     { key: 'TAX', label: 'Pajak belum disetor', amount: taxPayable, note: 'PPh (Final 0,5% atau estimasi PPh Badan, sesuai skema pajak) yang sudah dicatat sebagai beban dikurangi Pengeluaran kategori Setoran Pajak. Sama dengan Utang Pajak di Neraca.' },
   ];
@@ -66,6 +65,8 @@ export async function computeMoneyMap(db: Database) {
     reference_balance: reference,
     reference_source: checkedToday ? 'ACTUAL' : 'LEDGER',
     components, plotted_total: plotted,
+    // Cak Ed, 21 Des 2026: penjualan Merchant tidak masuk rekening CV (Merchant dibayar driver tunai atau jalur Merchant sendiri), jadi saldo ini hanya catatan penjualan untuk Owner, bukan kewajiban dari rekening.
+    merchant_sales_record: asNumber(merchantRow?.total),
     company_free_money: reference - plotted,
     shortfall: reference - plotted < 0,
     pending_topups: { count: pendingTopups?.count ?? 0, amount: asNumber(pendingTopups?.total) },
