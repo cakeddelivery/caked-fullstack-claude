@@ -484,7 +484,8 @@ export function dataTable(columns: readonly TableColumn[], rows: readonly (reado
         const column = columns[index]!;
         return h('td', { class: cellClass(column), 'data-label': column.label }, cell);
       });
-      if (compact) tds.splice(titleAt + 1, 0, summary(cells));
+      // Last in the row (the grid CSS places it) so a text search finds the real cell before this duplicate.
+      if (compact) tds.push(summary(cells));
       return h('tr', null, tds);
     })),
   ));
