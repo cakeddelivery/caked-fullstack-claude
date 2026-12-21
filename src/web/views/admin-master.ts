@@ -284,7 +284,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
         rows.map((row) => [serviceName(row.service_code), row.min_qty + '–' + (row.max_qty ?? '∞'), row.ratio_percent + '%',
           badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
           ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editTier(row) })] : [])]))
-      : h('p', { class: 'ce-muted' }, 'Belum Ada Tingkatan Qty Untuk Satuan Ini.');
+      : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Tingkatan Qty Untuk Satuan Ini.');
     openDialog({ title: 'Tarif · ' + unitRow.name + ' (' + (FAMILY_LABEL[unitRow.service_family] ?? unitRow.service_family) + ')', variant: 'sheet',
       body: [h('p', { class: 'ce-muted' }, 'Biaya Tambahan = Rasio × Ongkir, Dibulatkan Ke Atas Kelipatan Rp1.000, Berdasarkan Jumlah Order (Qty) Untuk Satuan Ini.'), table],
       footer: canWrite ? button('Tambah Tingkatan', { variant: 'primary', icon: 'plus', full: true, onClick: () => addTier(unitRow) }) : null });
@@ -360,7 +360,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
             badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
             ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editItemTier(row) })] : []),
           ]))
-        : h('p', { class: 'ce-muted' }, 'Belum Ada Aturan Biaya Jumlah Item.')), { action: addButton('Tambah Aturan', addItemTier) }),
+        : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Aturan Biaya Jumlah Item.')), { action: addButton('Tambah Aturan', addItemTier) }),
     card('Validasi Barang Ed Send (Dimensi Dan Berat)', h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-muted' }, 'Driver Mengisi Panjang, Lebar, Tinggi, Dan Berat Di "Validasi Barang". Charge Diambil Dari Tingkatan Di Bawah (Charge Mulai Rp, Atau Persen Dari Ongkir Bila Lebih Besar); Bila Dimensi Dan Berat Sama-sama Kena, Yang Terbesar Berlaku. Nilai Di Atas Batas Tertinggi Ditolak. Tambahan: Bila Salah Satu Sisi (Panjang/Lebar/Tinggi) Mencapai Angka "Dari" Terendah Tingkatan Panjang Sisi (Mis. 121 Cm), Charge Dari Tingkatan "Panjang Sisi" (Cm) Menurut Sisi Terpanjang Ikut Dibandingkan Dan Yang Terbesar Dari Ketiganya Berlaku; Sebelum Tabel Ini Diisi, Aturan Dimensi/Berat Berjalan Seperti Biasa.'),
       sizeTiers.length
@@ -373,7 +373,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
             badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
             ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editSizeTier(row) })] : []),
           ]))
-        : h('p', { class: 'ce-muted' }, 'Belum Ada Tingkatan: Tidak Ada Charge Dan Tidak Ada Batas.')), { action: addButton('Tambah Tingkatan', addSizeTier) })));
+        : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Tingkatan: Tidak Ada Charge Dan Tidak Ada Batas.')), { action: addButton('Tambah Tingkatan', addSizeTier) })));
 }
 
 // ---- Jam operasional dan geofence -----------------------------------------------------------

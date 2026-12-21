@@ -168,7 +168,7 @@ async function loadDanaDenda(host: HTMLElement): Promise<void> {
         kpiCard('orange', 'file', 'Santunan Bulan Ini', rupiah(data.spent_month), 'Total Sejak Awal ' + rupiah(data.spent))]),
       data.recent.length ? dataTable([{ label: 'Tanggal' }, { label: 'Keterangan', title: true }, { label: 'Jumlah', num: true }],
         data.recent.map((row) => [row.expense_date, h('div', null, h('strong', null, row.category), row.description ? h('small', { class: 'ce-hint ce-block' }, row.description) : null), h('strong', { class: 'ce-money-out' }, '- ' + rupiah(row.amount))]))
-        : h('p', { class: 'ce-muted' }, 'Belum Ada Santunan Yang Dicatat.'))));
+        : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Santunan Yang Dicatat.'))));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Dana Denda Tidak Dapat Dimuat.', () => { void loadDanaDenda(host); })); }
 }
 
@@ -191,15 +191,16 @@ async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: b
       data.merchant_sales_record > 0 ? h('p', { class: 'ce-muted' }, 'Catatan Penjualan Merchant Yang Belum Diselesaikan ' + rupiah(data.merchant_sales_record) + ' Hanya Data Penjualan; Uangnya Tidak Ada Di Rekening CV, Jadi Tidak Mengurangi Uang Bebas.') : null,
       data.pending_topups.count > 0 ? h('p', { class: 'ce-muted' }, 'Ada ' + data.pending_topups.count + ' Top-up Driver Menunggu Verifikasi (' + rupiah(data.pending_topups.amount) + '). Uangnya Mungkin Sudah Masuk Bank Tetapi Belum Ada Di Catatan Aplikasi, Jadi Bisa Menjelaskan Selisih Saat Crosscheck.') : null,
       data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted' }, 'Dana Titipan Klaim TF Ada Di Rekening Terpisah Dan Tidak Termasuk Hitungan Di Atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,
-      check ? h('p', { class: check.difference === 0 ? 'ce-muted' : 'ce-money-out' }, 'Pengecekan Terakhir ' + check.business_date + ': Saldo Riil ' + rupiah(check.actual_balance) + (check.difference === 0 ? ', Cocok Dengan Catatan Aplikasi.' : ', Selisih ' + (check.difference > 0 ? '+ ' : '- ') + rupiah(Math.abs(check.difference)) + ' Dari Catatan Aplikasi. Periksa Mutasi, Lalu Gunakan Koreksi Bila Perlu.')) : h('p', { class: 'ce-muted' }, 'Belum Pernah Dicek Dengan Saldo Bank.'),
+      check ? h('p', { class: check.difference === 0 ? 'ce-muted' : 'ce-money-out' }, 'Pengecekan Terakhir ' + check.business_date + ': Saldo Riil ' + rupiah(check.actual_balance) + (check.difference === 0 ? ', Cocok Dengan Catatan Aplikasi.' : ', Selisih ' + (check.difference > 0 ? '+ ' : '- ') + rupiah(Math.abs(check.difference)) + ' Dari Catatan Aplikasi. Periksa Mutasi, Lalu Gunakan Koreksi Bila Perlu.')) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Pernah Dicek Dengan Saldo Bank.'),
       saldo && canManage ? button('Catat Saldo Riil Bank', { variant: 'primary', icon: 'check', onClick: () => openReconcile(saldo, reload) }) : null)));
+    host.querySelector('.ce-data-wrap')?.classList.add('ce-twocol');
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Peta Uang Tidak Dapat Dimuat.', () => { void loadMoneyMap(host, accounts, canManage, reload); })); }
 }
 
 /** Owner/Finance view of the real company bank accounts — the Saldo account (driver top-ups, opex) and Klaim TF pass-through accounts, kept separate per the Owner's actual business model. */
 export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded = false): void {
   const canManage = app.identity.permissions.includes('settlements.adjust');
-  const list = h('div', { class: 'ce-stack' });
+  const list = h('div', { class: 'ce-stack ce-acct' });
   const moneyMap = h('div', { class: 'ce-stack' });
   const danaDenda = h('div', { class: 'ce-stack' });
 
@@ -212,7 +213,7 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
       if (!data.length) { mount(list, emptyState('wallet', 'Belum Ada Rekening', 'Tambah Rekening Saldo Dan/Atau Rekening Klaim TF Untuk Mulai Mencatat Mutasi.')); return; }
       mount(list, dataTable([{ label: 'Rekening', title: true }, { label: 'Tipe' }, { label: 'Bank Dan Nomor' }, { label: 'Saldo Berjalan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
         data.map((account) => [
-          h('strong', null, account.name),
+          h('div', null, h('strong', null, account.name), account.status === 'ACTIVE' ? null : [' ', h('span', { class: 'ce-phone-only' }, badge('Nonaktif', 'neutral'))]),
           badge(TYPE_LABEL[account.type] ?? account.type, account.type === 'SALDO' ? 'brand' : 'info' as Tone),
           [account.bank_name, account.account_number, account.account_holder ? 'a.n. ' + account.account_holder : null].filter(Boolean).join(' · ') || h('span', { class: 'ce-muted' }, 'Belum Ada Info Bank'),
           h('strong', null, rupiah(account.balance)),

@@ -1,3 +1,4 @@
+import { compactRows } from '../ui/layout-rows.js';
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
@@ -55,15 +56,17 @@ async function staffTab(host: HTMLElement, canManageRate: boolean): Promise<void
   try {
     const { data } = await get<Staff[]>('admin/staff');
     if (!data.length) { mount(host, emptyState('users', 'Belum Ada Admin Ops Atau HRD', 'Akun Admin Ops Dan HRD Dibuat Lewat Data Pengguna.')); return; }
-    mount(host, dataTable([{ label: 'Nama', title: true }, { label: 'Peran' }, { label: 'Status' }, { label: 'Gaji', num: true }, { label: 'BPJSTK / Bulan', num: true }, { label: 'Aksi', action: true }],
-      data.map((staff) => [
-        h('strong', null, staff.display_name),
-        staff.is_hrd ? 'HRD' : 'Admin Ops',
-        staff.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral'),
-        staff.is_hrd ? rupiah(staff.base_salary) + ' + ' + staff.incentive_bps / 100 + '% Komisi' : rupiah(staff.daily_rate) + ' / Hari',
-        rupiah(staff.bpjstk_monthly) + ' (' + staff.bpjstk_company_bps / 100 + '% Perusahaan)',
-        canManageRate ? button('Ubah Gaji', { size: 'sm', icon: 'sliders', onClick: () => openRateDialog(staff, () => { void staffTab(host, canManageRate); }) }) : h('span', { class: 'ce-muted' }, '—'),
-      ])));
+    const active = data.filter((staff) => staff.status === 'ACTIVE').length;
+    const hrd = data.filter((staff) => staff.is_hrd).length;
+    const tile = (label: string, value: string): HTMLElement => h('div', { class: 'ce-ms-tile' }, h('small', null, label), h('strong', null, value));
+    // Satu baris pendek per karyawan (nama + peran + status, gaji dan BPJSTK di bawahnya), bukan tabel enam kolom yang di HP menjadi kartu tinggi.
+    mount(host, h('div', { class: 'ce-stack' },
+      h('div', { class: 'ce-ms' }, tile('Karyawan', String(data.length)), tile('Aktif', String(active)), tile('Admin Ops / HRD', (data.length - hrd) + ' / ' + hrd)),
+      compactRows(data.map((staff) => ({
+        name: [h('strong', null, staff.display_name), ' ', h('span', { class: 'ce-muted' }, staff.is_hrd ? 'HRD' : 'Admin Ops'), ' ', staff.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral')],
+        sub: (staff.is_hrd ? rupiah(staff.base_salary) + ' + ' + staff.incentive_bps / 100 + '% Komisi' : rupiah(staff.daily_rate) + ' / Hari') + ' · BPJSTK ' + rupiah(staff.bpjstk_monthly),
+        value: canManageRate ? button('Ubah Gaji', { size: 'sm', icon: 'sliders', onClick: () => openRateDialog(staff, () => { void staffTab(host, canManageRate); }) }) : '',
+      })))));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Data Karyawan Tidak Dapat Dimuat.', () => { void staffTab(host, canManageRate); })); }
 }
 
@@ -95,7 +98,7 @@ async function shiftReportsTab(host: HTMLElement): Promise<void> {
     mount(host, data.map((report) => card(dateOnly(report.business_date) + ' · ' + (report.display_name ?? '—'), [
       h('div', { class: 'ce-two' }, h('div', null, h('small', { class: 'ce-muted' }, 'Order Ditolak'), h('strong', { class: 'ce-block' }, String(report.rejected_order_count))),
         h('div', null, h('small', { class: 'ce-muted' }, 'Order Pending'), h('strong', { class: 'ce-block' }, String(report.pending_order_count)))),
-      report.complaints.length ? h('div', { class: 'ce-stack' }, report.complaints.map((row) => complaintRow(row, () => { void shiftReportsTab(host); }))) : h('p', { class: 'ce-muted' }, 'Tidak Ada Komplain Pada Shift Ini.'),
+      report.complaints.length ? h('div', { class: 'ce-stack' }, report.complaints.map((row) => complaintRow(row, () => { void shiftReportsTab(host); }))) : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Komplain Pada Shift Ini.'),
     ])));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Shift Tidak Dapat Dimuat.', () => { void shiftReportsTab(host); })); }
 }

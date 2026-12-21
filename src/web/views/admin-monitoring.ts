@@ -79,7 +79,7 @@ function healthCard(data: Snapshot): HTMLElement {
 
 function backupCard(data: Snapshot): HTMLElement {
   const b = data.backups;
-  if (!b.configured) return card('Riwayat Cadangan', h('p', { class: 'ce-muted' }, 'Belum Dipantau: Isi BACKUP_OFFSITE_PATH Dan Kunci R2 Di .env.production.'));
+  if (!b.configured) return card('Riwayat Cadangan', h('p', { class: 'ce-muted ce-keep' }, 'Belum Dipantau: Isi BACKUP_OFFSITE_PATH Dan Kunci R2 Di .env.production.'));
   if (!b.ok) return card('Riwayat Cadangan', h('div', { class: 'ce-inline-notice ce-inline-notice-danger' }, b.error ?? 'Gagal Membaca.'));
   const age = b.age_hours;
   return card('Riwayat Cadangan', h('div', { class: 'ce-stack' },
@@ -97,7 +97,7 @@ function walCard(data: Snapshot): HTMLElement | null {
   const w = data.wal;
   if (!w.configured) return null;
   if (!w.ok) return card('Arsip WAL (Pulih Ke Menit Tertentu)', h('div', { class: 'ce-inline-notice ce-inline-notice-danger' }, w.error ?? 'Gagal Membaca.'));
-  if (w.missing || !w.status) return card('Arsip WAL (Pulih Ke Menit Tertentu)', h('p', { class: 'ce-muted' }, 'Belum Aktif: Container wal Belum Melapor. Lihat docs/PEMULIHAN_BENCANA.md.'));
+  if (w.missing || !w.status) return card('Arsip WAL (Pulih Ke Menit Tertentu)', h('p', { class: 'ce-muted ce-keep' }, 'Belum Aktif: Container wal Belum Melapor. Lihat docs/PEMULIHAN_BENCANA.md.'));
   const s = w.status;
   const stale = (w.age_minutes ?? 0) > 10;
   return card('Arsip WAL (Pulih Ke Menit Tertentu)', h('div', { class: 'ce-stack' },
@@ -114,7 +114,7 @@ function walCard(data: Snapshot): HTMLElement | null {
 
 function cloudflareCard(data: Snapshot): HTMLElement {
   const c = data.cloudflare;
-  if (!c.configured) return card('Cloudflare', h('p', { class: 'ce-muted' }, 'Belum Tersambung. Buat API Token Cloudflare Read-Only Lalu Isi CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, Dan CLOUDFLARE_ZONE_ID Di .env.production (Lihat docs/MONITORING.md).'));
+  if (!c.configured) return card('Cloudflare', h('p', { class: 'ce-muted ce-keep' }, 'Belum Tersambung. Buat API Token Cloudflare Read-Only Lalu Isi CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, Dan CLOUDFLARE_ZONE_ID Di .env.production (Lihat docs/MONITORING.md).'));
   return card('Cloudflare', h('div', { class: 'ce-stack' },
     c.error ? h('div', { class: 'ce-inline-notice ce-inline-notice-warning' }, c.error) : null,
     c.zone ? keyValues([['Zona', c.zone.name], ['Status', badge(c.zone.status === 'active' && !c.zone.paused ? 'Aktif' : c.zone.status, c.zone.status === 'active' && !c.zone.paused ? 'success' : 'danger')], ['Paket', c.zone.plan ?? '-']]) : null,

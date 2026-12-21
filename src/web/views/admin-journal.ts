@@ -35,7 +35,7 @@ async function openLedger(account: Account): Promise<void> {
         ? h('div', { class: 'ce-list' }, data.rows.slice().reverse().map((row) => h('div', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.description), h('small', { class: 'ce-muted' }, dateOnly(row.date) + ' · Saldo ' + rupiah(row.balance))),
           h('strong', { class: row.credit ? 'ce-money-out' : undefined }, (row.debit ? 'D ' + rupiah(row.debit) : 'K ' + rupiah(row.credit))))))
-        : h('p', { class: 'ce-muted' }, 'Tidak Ada Transaksi Di Akun Ini Pada Periode Ini.')));
+        : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Transaksi Di Akun Ini Pada Periode Ini.')));
   } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Buku Besar Tidak Dapat Dimuat.')); }
 }
 
@@ -66,7 +66,7 @@ export async function journalTab(host: HTMLElement): Promise<void> {
         ? h('div', { class: 'ce-list' }, used.map((row) => h('div', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.code + ' ' + row.name), h('small', { class: 'ce-muted' }, TYPE_LABEL[row.type] + ' · Debit ' + rupiah(row.debit) + ' · Kredit ' + rupiah(row.credit))),
           h('div', { class: 'ce-row' }, h('strong', null, rupiah(row.closing)), button('Buku Besar', { variant: 'ghost', size: 'sm', onClick: () => { void openLedger(row); } })))))
-        : h('p', { class: 'ce-muted' }, 'Belum Ada Transaksi Pada Periode Ini.')),
+        : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Transaksi Pada Periode Ini.')),
       card('Jurnal Umum', h('div', { class: 'ce-stack' },
         journal.total_entries > journal.entries.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + journal.entries.length + ' Jurnal Terbaru Dari ' + journal.total_entries + '. Persempit Rentang Tanggal Untuk Melihat Semuanya.') : null,
         journal.entries.length
@@ -74,6 +74,6 @@ export async function journalTab(host: HTMLElement): Promise<void> {
             h('div', null, h('strong', null, entry.description), h('small', { class: 'ce-muted' }, dateOnly(entry.date)),
               ...entry.lines.map((line) => h('small', { class: 'ce-block' }, (line.debit ? 'D ' : '    K ') + line.account + ' ' + nameOf(line.account) + ' · ' + rupiah(line.debit || line.credit)))),
             badge(entry.source.replace(/_/g, ' '), 'neutral'))))
-          : h('p', { class: 'ce-muted' }, 'Belum Ada Jurnal Pada Periode Ini.')))));
+          : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Jurnal Pada Periode Ini.')))));
   } catch (error) { mount(host, h('div', { class: 'ce-stack' }, bar, errorState(error instanceof Error ? error.message : 'Jurnal Tidak Dapat Dimuat.', rerun))); }
 }

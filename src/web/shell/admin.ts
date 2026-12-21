@@ -124,7 +124,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       { path: '/mitra-master', label: 'Master Mitra', hint: 'Tujuan, Ongkir, Dan Driver Terpilih Tiap Mitra', icon: 'shop', permission: 'orders.read.all', ...(partnerMenu.length ? {} : { heading: 'Rumah Sakit' }) },
     ] },
     { label: 'Keuangan', hub: { path: financePage, label: 'Keuangan', hint: 'Top-up, Klaim, Refund, Saldo, Tutup Hari', icon: 'wallet', permission: 'settlements.read.all' },
-      items: [...financeTabs(['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'close'])] },
+      items: [...financeTabs(['summary', 'deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'close'])] },
     { label: 'Laporan', hub: { path: reportPage, label: 'Laporan', hint: 'Omset, Performa, Dan Ringkasan Bisnis', icon: 'chart', permission: 'settlements.read.all' },
       items: [...reportTabs(['omset', 'ringkasan', 'bulanan', 'tahunan', 'reward', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor']), ...leftover(reportPage, reportLinks, 'settlements.read.all')] },
     { label: 'Tim', items: [

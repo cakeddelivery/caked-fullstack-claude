@@ -18,6 +18,7 @@ import { renderAdminExpenses } from './admin-expenses.js';
 import { renderAdminIncomes } from './admin-incomes.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
+import { financeMiniStats, financeSummary } from './admin-finance-summary.js';
 import { pageParam, pager, type Pager } from '../ui/pager.js';
 
 type DepositRow = {
@@ -107,7 +108,7 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
     body: h('div', { class: 'ce-stack' },
       h('div', null, badge(status.label, status.tone)),
       card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ['Nominal', rupiah(row.amount)], ['Diajukan', dateTime(row.submitted_at)], ['Catatan Driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, ['Catatan Verifikasi', row.review_note ?? '—'] as const])])),
-      card('Bukti Transfer', row.proof_file_id ? authImage(row.proof_file_id, 'Bukti Transfer ' + row.deposit_number) : h('p', { class: 'ce-muted' }, 'Tidak Ada Bukti.')),
+      card('Bukti Transfer', row.proof_file_id ? authImage(row.proof_file_id, 'Bukti Transfer ' + row.deposit_number) : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Bukti.')),
       row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, elevationNotice(() => openDeposit(row, canVerify, onDecided)), note.root, button('Verifikasi Top-up', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
@@ -614,7 +615,7 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
               statusBadge(level.status),
               ...(canManage ? [button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openLevel(level, () => { void load(); }) })] : []),
             ]))
-          : h('p', { class: 'ce-muted' }, 'Belum Ada Level Reward.'),
+          : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Level Reward.'),
         { action: canManage ? button('Tambah Level', { variant: 'primary', size: 'sm', icon: 'plus', onClick: () => openLevel(null, () => { void load(); }) }) : null }),
         canManage ? null : h('p', { class: 'ce-hint' }, 'Perubahan Aturan Hanya Untuk Admin Keuangan Dan Owner.'));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Aturan Tidak Dapat Dimuat.', () => { void load(); })); }
@@ -696,6 +697,7 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
 export function financeSectionLinks(app: AppContext): { id: string; label: string; icon: IconName; permission: string }[] {
   const adjust = app.identity.permissions.includes('settlements.adjust');
   return [
+    { id: 'summary', label: 'Ringkasan', icon: 'chart', permission: 'settlements.read.all' },
     { id: 'deposits', label: 'Top-up Saldo', icon: 'upload', permission: 'settlements.read.all' }, { id: 'claims', label: 'Klaim Transfer', icon: 'file', permission: 'settlements.read.all' },
     { id: 'refunds', label: 'Refund Resign Driver', icon: 'wallet', permission: 'settlements.read.all' }, { id: 'balances', label: 'Saldo Driver', icon: 'bike', permission: 'settlements.read.all' },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', icon: 'history', permission: 'settlements.read.all' }, { id: 'merchants', label: 'Saldo Merchant', icon: 'shop', permission: 'settlements.read.all' },
@@ -726,17 +728,24 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
   appRef = app;
   const can = (permission: string) => app.identity.permissions.includes(permission);
   const pending = { deposits: 0, claims: 0, low: 0, refunds: 0 };
+  /** Kartu mini 3 angka di atas tabel tiap submenu (Cak Ed, 21 Des 2026); tabelnya sendiri tetap dimuat apa adanya di bawahnya. */
+  const withStats = (id: string, draw: (panel: HTMLElement) => void | Promise<void>) => async (panel: HTMLElement): Promise<void> => {
+    const body = h('div', { class: 'ce-stack' });
+    mount(panel, financeMiniStats(id), body);
+    await draw(body);
+  };
   const sections: HubSection[] = [
-    { id: 'deposits', label: 'Top-up Saldo', group: 'Verifikasi', icon: 'upload', badge: () => pending.deposits, render: (panel) => { depositsTab(panel, can('settlements.verify')); } },
-    { id: 'claims', label: 'Klaim Transfer', group: 'Verifikasi', icon: 'file', badge: () => pending.claims, render: (panel) => { claimsTab(panel, can('settlements.verify')); } },
-    { id: 'refunds', label: 'Refund Resign Driver', group: 'Verifikasi', icon: 'wallet', badge: () => pending.refunds, render: (panel) => { refundsTab(panel, can('settlements.verify')); } },
+    { id: 'summary', label: 'Ringkasan', group: 'Ringkasan', icon: 'chart', render: (panel) => { financeSummary(panel, (id) => { hub?.select(id); }); } },
+    { id: 'deposits', label: 'Top-up Saldo', group: 'Verifikasi', icon: 'upload', badge: () => pending.deposits, render: withStats('deposits', (panel) => { depositsTab(panel, can('settlements.verify')); }) },
+    { id: 'claims', label: 'Klaim Transfer', group: 'Verifikasi', icon: 'file', badge: () => pending.claims, render: withStats('claims', (panel) => { claimsTab(panel, can('settlements.verify')); }) },
+    { id: 'refunds', label: 'Refund Resign Driver', group: 'Verifikasi', icon: 'wallet', badge: () => pending.refunds, render: withStats('refunds', (panel) => { refundsTab(panel, can('settlements.verify')); }) },
     { id: 'balances', label: 'Saldo Driver', group: 'Saldo', icon: 'bike', badge: () => pending.low, render: (panel) => { balancesTab(panel, can('settlements.adjust')); } },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', group: 'Saldo', icon: 'history', render: (panel) => { allEntriesTab(panel); } },
-    { id: 'merchants', label: 'Saldo Merchant', group: 'Saldo', icon: 'shop', render: (panel) => { merchantBalancesTab(panel, can('settlements.adjust')); } },
-    ...(can('settlements.adjust') ? [{ id: 'transactions', label: 'Transaksi', group: 'Transaksi', icon: 'chart' as const, aliases: ['expenses', 'incomes'], render: (panel: HTMLElement) => { transactionsTab(panel, app); } }] : []),
+    { id: 'merchants', label: 'Saldo Merchant', group: 'Saldo', icon: 'shop', render: withStats('merchants', (panel) => { merchantBalancesTab(panel, can('settlements.adjust')); }) },
+    ...(can('settlements.adjust') ? [{ id: 'transactions', label: 'Transaksi', group: 'Transaksi', icon: 'chart' as const, aliases: ['expenses', 'incomes'], render: withStats('transactions', (panel: HTMLElement) => { transactionsTab(panel, app); }) }] : []),
     { id: 'accounts', label: 'Rekening', group: 'Pengelolaan', icon: 'wallet', render: (panel) => { renderAdminAccounts(panel, app, true); } },
     { id: 'rules', label: 'Aturan Iuran Dan Reward', group: 'Pengelolaan', icon: 'sliders', render: (panel) => { rulesTab(panel, can('finance.rules.manage')); } },
-    { id: 'close', label: 'Tutup Hari', group: 'Pengelolaan', icon: 'history', render: (panel) => { closeTab(panel, can('settlements.adjust')); } },
+    { id: 'close', label: 'Tutup Hari', group: 'Pengelolaan', icon: 'history', render: withStats('close', (panel) => { closeTab(panel, can('settlements.adjust')); }) },
   ];
   let hub: { select: (id: string) => void; refresh: () => void } | null = null;
   const kpis = async (): Promise<HTMLElement | null> => {
@@ -764,5 +773,6 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
         grid)
       : grid;
   };
-  hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['accounts'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'rules', 'close'], centered: true, phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  host.querySelector('.ce-hub')?.classList.add('ce-hub-six');
 }

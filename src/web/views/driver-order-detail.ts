@@ -621,7 +621,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     async function loadMessages(): Promise<void> {
       try {
         const { data } = await get<Message[]>(endpoint);
-        mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'DRIVER') : h('p', { class: 'ce-muted' }, 'Belum Ada Pesan.'));
+        mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'DRIVER') : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Pesan.'));
         list.scrollTop = list.scrollHeight;
       } catch { /* keep the last successful render on a transient poll failure */ }
     }

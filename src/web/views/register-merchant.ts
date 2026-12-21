@@ -76,7 +76,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     mount(categoryHost, h('p', { class: 'ce-muted' }, 'Memuat Kategori…'));
     void get<Category[]>('public/merchant-categories?merchant_type=' + type, { anonymous: true }).then(({ data }) => {
       if (text.merchant_type.value() !== type) return;
-      if (!data.length) { mount(categoryHost, h('p', { class: 'ce-muted' }, 'Belum Ada Kategori Untuk Jenis Usaha Ini. Hubungi Admin Cak Ed.')); return; }
+      if (!data.length) { mount(categoryHost, h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Kategori Untuk Jenis Usaha Ini. Hubungi Admin Cak Ed.')); return; }
       category = field({ name: 'category_id', label: 'Kategori Usaha', required: true, buttons: true, options: data.map((item) => ({ value: item.id, label: item.name })) });
       mount(categoryHost, category.root);
       if (pendingCategory) { applyValues(category.root, { category_id: pendingCategory }); pendingCategory = ''; }

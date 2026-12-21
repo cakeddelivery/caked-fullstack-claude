@@ -99,7 +99,7 @@ function road(data: Snapshot): HTMLElement {
 
 function details(data: Snapshot): HTMLElement {
   const queue = data.queue.length ? h('ul', { class: 'ce-rel-list' }, data.queue.map((item) => { const [text, tone] = QUEUE_LABEL[item.state]; return h('li', null, h('b', null, '#' + item.number), h('span', null, item.title), badge(text, tone)); })) : h('p', { class: 'ce-muted' }, 'Tidak ada perubahan yang antre.');
-  const events = data.events.length ? h('ul', { class: 'ce-rel-time' }, data.events.map((item) => h('li', null, h('i', { class: 'ce-rel-dot is-' + item.tone }), h('time', null, clock(item.at)), h('span', null, item.text)))) : h('p', { class: 'ce-muted' }, 'Belum ada kejadian.');
+  const events = data.events.length ? h('ul', { class: 'ce-rel-time' }, data.events.map((item) => h('li', null, h('i', { class: 'ce-rel-dot is-' + item.tone }), h('time', null, clock(item.at)), h('span', null, item.text)))) : h('p', { class: 'ce-muted ce-keep' }, 'Belum ada kejadian.');
   const runner = data.runner.known ? (data.runner.online === false ? badge('Mati', 'danger') : data.runner.busy ? badge('Sibuk', 'warning') : badge('Menganggur', 'success')) : badge(data.working ? 'Sibuk' : 'Menganggur', data.working ? 'warning' : 'success');
   return h('details', { class: 'ce-card ce-rel-details' }, h('summary', null, 'Lihat rincian: antrean perubahan, kejadian, arti istilah'),
     h('div', { class: 'ce-card-body' }, h('div', { class: 'ce-stack' },

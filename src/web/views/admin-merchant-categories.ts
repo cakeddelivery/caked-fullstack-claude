@@ -33,7 +33,7 @@ export function merchantCategoriesTab(panel: HTMLElement, canWrite: boolean): vo
           h('div', null, h('strong', null, row.name), h('small', null, 'Urutan ' + row.sort_order)),
           h('div', { class: 'ce-actions-row' },
             badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
-            canWrite ? button('Ubah', { variant: 'ghost', size: 'sm', onClick: () => openEditor(row) }) : null))) : h('p', { class: 'ce-muted' }, 'Belum Ada Kategori.'));
+            canWrite ? button('Ubah', { variant: 'ghost', size: 'sm', onClick: () => openEditor(row) }) : null))) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Kategori.'));
     });
     mount(list, groups);
   }

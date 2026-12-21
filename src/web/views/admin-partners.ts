@@ -94,7 +94,7 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
         coordinator.addEventListener('change', () => chosen.set(driver.id, coordinator.checked));
         return h('div', { class: 'ce-check-row' }, h('label', { class: 'ce-check' }, pick, h('span', null, driver.name)), h('label', { class: 'ce-check ce-check-end' }, coordinator, h('small', null, 'Koordinator')));
       }));
-      if (!rows.length) mount(list, h('p', { class: 'ce-muted' }, 'Tidak Ada Driver Yang Cocok.'));
+      if (!rows.length) mount(list, h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Driver Yang Cocok.'));
     };
     search.input.addEventListener('input', draw);
     draw();
@@ -141,7 +141,7 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
   function driversTab(partners: PartnerRow[]): HTMLElement[] {
     return partners.map((partner) => card(partner.name,
       h('div', { class: 'ce-stack' },
-        partner.drivers.length ? h('div', { class: 'ce-badges' }, partner.drivers.map((member) => badge(member.name + (member.is_coordinator ? ' · Koordinator' : ''), 'info'))) : h('p', { class: 'ce-muted' }, 'Belum Ada Driver Yang Dipilih. Tanpa Driver Terpilih Tidak Ada Yang Bisa Input Order.'),
+        partner.drivers.length ? h('div', { class: 'ce-badges' }, partner.drivers.map((member) => badge(member.name + (member.is_coordinator ? ' · Koordinator' : ''), 'info'))) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Driver Yang Dipilih. Tanpa Driver Terpilih Tidak Ada Yang Bisa Input Order.'),
         canManage ? button('Atur Driver', { icon: 'users', size: 'sm', onClick: () => driversDialog(partner) }) : null)));
   }
 

@@ -47,7 +47,7 @@ function openDriverChat(order: Order): void {
   const load = async (): Promise<void> => {
     try {
       const { data } = await get<ChatMessage[]>('merchant/orders/' + order.id + '/messages');
-      mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'MERCHANT') : h('p', { class: 'ce-muted' }, 'Belum Ada Pesan.'));
+      mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'MERCHANT') : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Pesan.'));
       list.scrollTop = list.scrollHeight;
     } catch { /* keep the last render on a transient failure */ }
   };

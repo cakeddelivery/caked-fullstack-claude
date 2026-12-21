@@ -94,7 +94,7 @@ function settlementCard(): HTMLElement {
       keyValues([['Saldo Berjalan', rupiah(data.balance_amount)]]),
       data.entries.length ? h('div', { class: 'ce-list' }, data.entries.map((row) => h('article', { class: 'ce-list-item' },
         h('div', null, h('strong', null, SETTLEMENT_LABEL[row.kind]), h('small', null, row.period_start && row.period_end ? dateTime(row.period_start) + ' – ' + dateTime(row.period_end) : (row.note ?? '—')), h('small', null, dateTime(row.created_at))),
-        h('strong', { class: 'ce-money' }, (row.net_amount >= 0 ? '+ ' : '− ') + rupiah(Math.abs(row.net_amount)))))) : h('p', { class: 'ce-muted' }, 'Belum Ada Riwayat Tagihan.'),
+        h('strong', { class: 'ce-money' }, (row.net_amount >= 0 ? '+ ' : '− ') + rupiah(Math.abs(row.net_amount)))))) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Riwayat Tagihan.'),
     ),
     (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.')),
   );

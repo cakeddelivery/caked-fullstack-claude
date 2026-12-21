@@ -79,7 +79,7 @@ export function resignPanel(): HTMLElement {
       const { data } = await get<{ balance: number }>('driver/wallet');
       mount(root, refundSection({ balance: data.balance }, () => { void load(); }), h('h2', { class: 'ce-section-title' }, 'Riwayat Pengajuan'), history);
       const rows = await get<RefundRequest[]>('driver/refund-requests?limit=15');
-      mount(history, rows.data.length ? rows.data.map(refundRow) : h('p', { class: 'ce-muted' }, 'Belum Ada Pengajuan Resign Dan Refund Saldo.'));
+      mount(history, rows.data.length ? rows.data.map(refundRow) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Pengajuan Resign Dan Refund Saldo.'));
     } catch (error) { mount(root, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.')); }
   }
   void load();

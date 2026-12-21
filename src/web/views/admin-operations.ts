@@ -55,7 +55,7 @@ export function renderAdminOperations(host: HTMLElement, _app: AppContext, navig
                   String(row.orders),
                   button('Buka Outlet', { size: 'sm', onClick: () => navigate('/master?tab=outlets') }),
                 ]))
-              : h('p', { class: 'ce-muted' }, 'Belum Ada Order Dari Outlet Hari Ini. Order Yang Memilih Outlet Saat Dibuat Akan Dihitung Di Sini.')))),
+              : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Order Dari Outlet Hari Ini. Order Yang Memilih Outlet Saat Dibuat Akan Dihitung Di Sini.')))),
         card('Order Yang Sedang Berjalan Menurut Tahap', stageRows.length || other.length
           ? h('div', { class: 'ce-stat-grid' }, [...stageRows.map((stage) => stat(STATUS_LABEL[stage] ?? stage, String(data.orders.active_by_status[stage]))), ...other.map(([status, total]) => stat(STATUS_LABEL[status] ?? status, String(total)))])
           : emptyState('package', 'Tidak Ada Order Berjalan', 'Order Yang Dibuat Driver Akan Muncul Di Sini Lengkap Dengan Tahapnya.')),
