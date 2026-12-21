@@ -291,7 +291,8 @@ try {
   const orderRows = await phone.page.$$eval('.ce-pdrawer-row span', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
   for (const label of barLabels) if (orderRows.includes(label)) fail('HP Menu', 'menu "' + label + '" sudah ada di bilah bawah tetapi diulang di drawer');
   await phone.page.locator('.ce-pdrawer-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di grup Order'));
-  if (await phone.page.locator('.ce-pdrawer:not([hidden])').count()) fail('HP Menu', 'drawer tidak menutup setelah memilih menu');
+  // The drawer slides away for 200 ms before it is hidden.
+  await phone.page.waitForSelector('.ce-pdrawer:not([hidden])', { state: 'detached', timeout: 1500 }).catch(() => fail('HP Menu', 'drawer tidak menutup setelah memilih menu'));
   phone.at('HP Live Tracking');
   await checkPage(phone.page, 'HP Live Tracking', true);
   if (!(await phone.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('HP Live Tracking', 'peta tidak tampil');
