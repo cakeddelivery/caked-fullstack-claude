@@ -1,0 +1,122 @@
+import type { FC } from 'react';
+import { AbsoluteFill, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { FPS, color, font } from './theme';
+
+export type Box = { x: number; y: number; w: number; h: number };
+export type Scene = { shot: string; title: string; caption: string; tap?: Box; look?: Box; seconds: number };
+export type Video = { id: string; title: string; subtitle: string; scenes: Scene[]; recap: string[] };
+
+const INTRO = 3.2;
+const OUTRO = 6;
+const SCREEN = { w: 390, h: 720 };
+const SCALE = 720 / SCREEN.w;
+const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+const ease = { ...clamp, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
+
+export const durationOf = (video: Video): number => Math.round((INTRO + OUTRO + video.scenes.reduce((sum, scene) => sum + scene.seconds, 0)) * FPS);
+
+const Rise: FC<{ delay?: number; children: React.ReactNode }> = ({ delay = 0, children }) => {
+  const p = interpolate(useCurrentFrame(), [delay, delay + 14], [0, 1], ease);
+  return <div style={{ opacity: p, transform: `translateY(${(1 - p) * 28}px)` }}>{children}</div>;
+};
+
+const Intro: FC<{ video: Video }> = ({ video }) => {
+  const { fps } = useVideoConfig();
+  const pop = spring({ frame: useCurrentFrame(), fps, config: { damping: 16 }, from: 0.94, to: 1 });
+  return (
+    <AbsoluteFill style={{ justifyContent: 'center', padding: '0 90px' }}>
+      <Img src={staticFile('logo-inverse.png')} style={{ width: 520, marginBottom: 90, transform: `scale(${pop})`, transformOrigin: 'left' }} />
+      <div style={{ fontSize: 34, fontWeight: 600, color: color.lavender, marginBottom: 22 }}>Tutorial Driver</div>
+      <div style={{ fontSize: 104, fontWeight: 800, lineHeight: 1.1, letterSpacing: -2 }}>{video.title}</div>
+      <Rise delay={12}><div style={{ fontSize: 44, lineHeight: 1.4, color: color.lavender, marginTop: 36 }}>{video.subtitle}</div></Rise>
+    </AbsoluteFill>
+  );
+};
+
+const Hand: FC = () => (
+  <svg width={104} height={104} viewBox="0 0 34 34" style={{ filter: 'drop-shadow(0 6px 10px rgb(38 34 55 / 35%))' }}>
+    <path d="M10 3.5c-1.4 0-2.5 1.1-2.5 2.5v13.2l-1.5-1.6a2.3 2.3 0 0 0-3.4.1c-.8.9-.7 2.2.1 3l6.5 7.3c1.3 1.5 3.2 2.4 5.2 2.4h5.1c3.6 0 6.5-2.9 6.5-6.5v-7.1c0-1.2-1-2.1-2.1-2.1s-2.1.9-2.1 2.1v-1.4c0-1.2-1-2.1-2.1-2.1s-2.1.9-2.1 2.1v-1.9c0-1.2-1-2.1-2.1-2.1-.9 0-1.6.5-2 1.2V6c0-1.4-1.1-2.5-2.5-2.5z" fill="#fff" stroke={color.ink} strokeWidth={1.6} strokeLinejoin="round" />
+  </svg>
+);
+
+const Ring: FC<{ box: Box; from: number }> = ({ box, from }) => {
+  const p = interpolate(useCurrentFrame(), [from, from + 10], [0, 1], ease);
+  const pad = 6;
+  return <div style={{ position: 'absolute', left: (box.x - pad) * SCALE, top: (box.y - pad) * SCALE, width: (box.w + pad * 2) * SCALE, height: (box.h + pad * 2) * SCALE, borderRadius: 30, border: `7px solid ${color.accent}`, opacity: p, transform: `scale(${1.12 - p * 0.12})` }} />;
+};
+
+/** Tangan mengetuk tepat sebelum pindah layar, jadi setiap perubahan layar punya sebab yang terlihat. */
+const Tap: FC<{ box: Box; end: number }> = ({ box, end }) => {
+  const frame = useCurrentFrame();
+  const at = end - 12;
+  const x = (box.x + box.w * 0.6) * SCALE;
+  const y = (box.y + box.h * 0.55) * SCALE;
+  const move = interpolate(frame, [at - 34, at - 6], [0, 1], { ...clamp, easing: Easing.inOut(Easing.cubic) });
+  const press = interpolate(frame, [at - 4, at, at + 6], [1, 0.84, 1], clamp);
+  const ripple = interpolate(frame, [at, at + 12], [0, 1], clamp);
+  return (
+    <>
+      <div style={{ position: 'absolute', left: x - 90, top: y - 90, width: 180, height: 180, borderRadius: 90, background: color.accent, opacity: ripple ? 0.5 * (1 - ripple) : 0, transform: `scale(${ripple})` }} />
+      <div style={{ position: 'absolute', left: x - 30 + (1 - move) * 130, top: y - 12 + (1 - move) * 230, opacity: interpolate(frame, [at - 34, at - 26], [0, 1], clamp), transform: `scale(${press})`, transformOrigin: '30px 12px' }}><Hand /></div>
+    </>
+  );
+};
+
+const Step: FC<{ videoId: string; scene: Scene; index: number; total: number }> = ({ videoId, scene, index, total }) => {
+  const end = Math.round(scene.seconds * FPS);
+  const box = scene.tap ?? scene.look;
+  return (
+    <AbsoluteFill>
+      <div style={{ position: 'absolute', top: 84, left: 90, right: 90 }}>
+        <div style={{ display: 'flex', gap: 10, marginBottom: 34 }}>
+          {Array.from({ length: total }, (_, i) => <div key={i} style={{ flex: 1, height: 10, borderRadius: 5, background: i <= index ? color.accent : 'rgb(255 255 255 / 22%)' }} />)}
+        </div>
+        <Rise><div style={{ fontSize: 64, fontWeight: 800, letterSpacing: -1, lineHeight: 1.15 }}>{scene.title}</div></Rise>
+      </div>
+      <div style={{ position: 'absolute', top: 272, left: 166, width: 748, height: SCREEN.h * SCALE + 28, borderRadius: 62, background: color.ink, boxShadow: '0 30px 70px rgb(20 4 45 / 45%)' }}>
+        <div style={{ position: 'absolute', inset: 14, borderRadius: 48, overflow: 'hidden', background: '#fff' }}>
+          <Img src={staticFile(`shots/${videoId}/${scene.shot}.png`)} style={{ width: 720, display: 'block' }} />
+          {box ? <Ring box={box} from={14} /> : null}
+          {scene.tap ? <Tap box={scene.tap} end={end} /> : null}
+        </div>
+      </div>
+      <div style={{ position: 'absolute', top: 1660, left: 80, right: 80, height: 190, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Rise delay={5}><div style={{ fontSize: 44, fontWeight: 600, lineHeight: 1.35, textAlign: 'center' }}>{scene.caption}</div></Rise>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+const Outro: FC<{ video: Video }> = ({ video }) => (
+  <AbsoluteFill style={{ justifyContent: 'center', padding: '0 90px' }}>
+    <div style={{ fontSize: 76, fontWeight: 800, letterSpacing: -1, marginBottom: 56 }}>Ingat, ya</div>
+    {video.recap.map((line, i) => (
+      <Rise key={line} delay={6 + i * 10}>
+        <div style={{ display: 'flex', gap: 30, alignItems: 'flex-start', marginBottom: 40 }}>
+          <div style={{ flex: 'none', width: 64, height: 64, borderRadius: 20, background: color.accent, color: color.ink, fontSize: 36, fontWeight: 800, display: 'grid', placeItems: 'center' }}>{i + 1}</div>
+          <div style={{ fontSize: 46, lineHeight: 1.35, fontWeight: 600 }}>{line}</div>
+        </div>
+      </Rise>
+    ))}
+    <Rise delay={45}>
+      <div style={{ marginTop: 50, fontSize: 38, lineHeight: 1.45, color: color.lavender }}>Ada kendala? Buka Panduan Dan FAQ di Profil, atau hubungi Admin.</div>
+      <Img src={staticFile('logo-inverse.png')} style={{ width: 380, marginTop: 80 }} />
+    </Rise>
+  </AbsoluteFill>
+);
+
+export const Tutorial: FC<{ video: Video }> = ({ video }) => {
+  let at = Math.round(INTRO * FPS);
+  return (
+    <AbsoluteFill style={{ background: `linear-gradient(170deg, ${color.primary}, ${color.deep})`, color: color.white, fontFamily: font, textWrap: 'balance' }}>
+      <Sequence durationInFrames={at}><Intro video={video} /></Sequence>
+      {video.scenes.map((scene, index) => {
+        const from = at;
+        const length = Math.round(scene.seconds * FPS);
+        at += length;
+        return <Sequence key={scene.shot} name={scene.title} from={from} durationInFrames={length}><Step videoId={video.id} scene={scene} index={index} total={video.scenes.length} /></Sequence>;
+      })}
+      <Sequence from={at}><Outro video={video} /></Sequence>
+    </AbsoluteFill>
+  );
+};

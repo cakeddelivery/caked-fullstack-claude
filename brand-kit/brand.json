@@ -1,0 +1,98 @@
+{
+  "schema": "video-creation-skills.brand/1",
+  "name": "Cak Ed Delivery",
+  "slug": "cak-ed-delivery",
+  "website": "https://app.caked.id",
+  "tagline": "Antar cepat, belanja mudah, sampai selamat.",
+  "cta": "Ada kendala? Buka Panduan Dan FAQ di Profil, atau hubungi Admin.",
+  "colors": {
+    "ink": "#262237",
+    "primary": "#51159B",
+    "secondary": "#CDB8F0",
+    "highlight": "#F59B46",
+    "positive": "#247052",
+    "background": "#F7F8FB",
+    "paper": "#FFFFFF",
+    "frame": "#3A0E70",
+    "muted": "#70697F",
+    "text": "#625C72",
+    "line": "#E7E3ED"
+  },
+  "gradient": "",
+  "fonts": {
+    "display": {
+      "family": "Plus Jakarta Sans",
+      "file": "fonts/plus-jakarta-sans-latin.woff2",
+      "weights": "600 800",
+      "google": "Plus Jakarta Sans"
+    },
+    "body": {
+      "family": "Plus Jakarta Sans",
+      "file": "fonts/plus-jakarta-sans-latin.woff2",
+      "weights": "400 600",
+      "google": "Plus Jakarta Sans"
+    },
+    "mono": {
+      "family": "DM Mono",
+      "file": "",
+      "weights": "400 500",
+      "google": "DM Mono"
+    }
+  },
+  "logo": {
+    "color": "logos/logo-color.png",
+    "inverse": "logos/logo-inverse.png",
+    "mark": "logos/logo-mark.png"
+  },
+  "voice": {
+    "tone": ["ramah", "cepat tanggap", "jelas", "suportif"],
+    "person": "kami / kamu (ngomong langsung ke Driver)",
+    "reading_level": "plain, Bahasa Indonesia sehari-hari",
+    "do": [
+      "Bahasa Indonesia sehari-hari, kalimat pendek dan jelas",
+      "sebut nama fitur, tombol dan istilah persis seperti di aplikasi (ON BID, STAY, Klaim TF, dll.)",
+      "nada hangat dan membimbing, seperti kakak senior menjelaskan ke Driver baru"
+    ],
+    "dont": [
+      "jangan jargon teknis/backend (API, migrasi, database, dsb.)",
+      "jangan nada menggurui, kaku, atau formal berlebihan"
+    ],
+    "banned": {
+      "pengemudi": "Driver",
+      "ojek online": "Driver Cak Ed"
+    },
+    "soft": {},
+    "pronunciations": {},
+    "product_terms": [
+      "Cak Ed",
+      "Driver",
+      "ON BID",
+      "OFF BID",
+      "STAY",
+      "ON PROGRESS",
+      "BREAK",
+      "Klaim TF",
+      "Top Up",
+      "Saldo",
+      "Gacor",
+      "Ed Food",
+      "Ed Bike",
+      "Ed Send",
+      "Ed Shop",
+      "Ed Car"
+    ]
+  },
+  "audio": {
+    "music_mood": "playful-keys",
+    "voice_hint": "narator Bahasa Indonesia, ramah dan jelas, tempo sedang"
+  },
+  "sources": [
+    {"kind": "user", "ref": "Owner, chat", "used_for": "primary #51159B, secondary lavender"},
+    {"kind": "local", "ref": "src/web/tokens.css", "used_for": "colors, radius, shadow, font family"},
+    {"kind": "local", "ref": "DESIGN_SYSTEM.md", "used_for": "brand color rules (ungu primary, oranye accent), icon style, rounded corners"},
+    {"kind": "local", "ref": "public/brand/logo-cak-ed-ungu.png, logo-cak-ed-putih.png, logo-mark.png", "used_for": "logo color/inverse/mark"},
+    {"kind": "local", "ref": "public/fonts/plus-jakarta-sans-latin.woff2", "used_for": "confirms Plus Jakarta Sans as the app's font"},
+    {"kind": "local", "ref": "company-site/index.html", "used_for": "tagline and brand description"}
+  ],
+  "updated": "2026-12-21"
+}
