@@ -98,7 +98,7 @@ export async function journalEntries(db: Database, since: string | null, until: 
   for (const item of await unpaidSalaryOf(db, today)) push(item.date, 'GAJI_BELUM_DIBAYAR', 'Gaji belum dibayar: ' + item.party + ' (' + item.description + ')', pair('6-1100', '2-1500', item.amount));
 
   // Beban Pajak PPh Final per bulan (Owner, 13 Nov 2026); setoran pajak (Pengeluaran kategori Pajak) melunasi Utang Pajak.
-  for (const row of await taxAccrualOf(db, TAX_ACCRUAL_FROM, today)) push(row.date, 'PAJAK', 'Beban PPh Final 0,5% ' + row.month + ' (peredaran Rp' + row.turnover.toLocaleString('id-ID') + ')', pair('6-9200', '2-1700', row.amount));
+  for (const row of await taxAccrualOf(db, TAX_ACCRUAL_FROM, today)) push(row.date, 'PAJAK', (row.scheme === 'FINAL' ? 'Beban PPh Final 0,5% ' : 'Beban PPh Badan (estimasi) ') + row.month + ' (peredaran Rp' + row.turnover.toLocaleString('id-ID') + ')', pair('6-9200', '2-1700', row.amount));
 
   // Pemasukan (modal, bunga, lain-lain, iklan banner).
   const incomes = await db.select().from(otherIncomes).where(and(isNull(otherIncomes.deletedAt), lte(otherIncomes.incomeDate, until)));

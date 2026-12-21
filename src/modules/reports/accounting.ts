@@ -85,7 +85,33 @@ const notDriverBpjsRemittance = () => sql`not (${operatingExpenses.category} ili
 export const PPH_FINAL_UMKM_RATE = 0.005;
 export const TAX_ACCRUAL_FROM = '2026-11-01';
 export const TAX_EXPENSE_CATEGORY = 'Beban Pajak (PPh Final 0,5%)';
-export type TaxAccrual = { month: string; date: string; turnover: number; amount: number; breakdown: { driver: number; merchant: number; other: number } };
+export const TAX_BADAN_CATEGORY = 'Beban Pajak (PPh Badan, Estimasi)';
+export type TaxSchemeKind = 'FINAL' | 'UMUM';
+export type TaxAccrual = { month: string; date: string; turnover: number; amount: number; breakdown: { driver: number; merchant: number; other: number }; scheme: TaxSchemeKind };
+/**
+ * Skema pajak (Cak Ed, 21 Des 2026, tahap 2): CV memakai PPh Final 0,5% hanya sampai tahun pajak terakhir masa fasilitas PP 55/2022
+ * (PP 20/2026 mencabutnya untuk CV baru). `final_until_year` diisi Owner/Finance setelah mengecek ke Coretax/KPP; kosong = 0,5% terus
+ * (perilaku lama). Tahun setelahnya memakai tarif umum PPh Badan (Pasal 17 ayat 2 huruf b, 22%) dengan fasilitas Pasal 31E.
+ */
+export type TaxScheme = { final_until_year: number | null };
+const TAX_SCHEME_KEY = 'tax_scheme';
+export async function loadTaxScheme(db: Database): Promise<TaxScheme> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, TAX_SCHEME_KEY));
+  const year = (row?.value as { final_until_year?: unknown } | undefined)?.final_until_year;
+  return { final_until_year: typeof year === 'number' && Number.isInteger(year) ? year : null };
+}
+export async function saveTaxScheme(db: Database, value: TaxScheme, actorId: string): Promise<void> {
+  await db.insert(appSettings).values({ key: TAX_SCHEME_KEY, value, updatedBy: actorId }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedBy: actorId, updatedAt: new Date() } });
+}
+export const taxSchemeOfYear = (scheme: TaxScheme, year: number): TaxSchemeKind => (scheme.final_until_year === null || year <= scheme.final_until_year ? 'FINAL' : 'UMUM');
+/** Tarif PPh Badan efektif: 22% dengan Pasal 31E, pengurangan 50% atas bagian penghasilan kena pajak yang sebanding dengan peredaran sampai Rp4,8 miliar (peredaran sampai Rp50 miliar). */
+export const PPH_BADAN_RATE = 0.22;
+export function badanEffectiveRate(turnover: number): number {
+  if (turnover > 50_000_000_000) return PPH_BADAN_RATE;
+  const share = turnover <= 4_800_000_000 ? 1 : 4_800_000_000 / turnover;
+  return PPH_BADAN_RATE * (1 - 0.5 * share);
+}
+export type TaxEstimate = { pretax_income: number; turnover: number; effective_rate: number; tax_ytd: number; monthly_average: number; months: number };
 const pad2 = (n: number) => String(n).padStart(2, '0');
 function monthSegments(since: string, until: string): { month: string; from: string; to: string }[] {
   const out: { month: string; from: string; to: string }[] = [];
@@ -101,28 +127,74 @@ function monthSegments(since: string, until: string): { month: string; from: str
   }
   return out;
 }
-/** Peredaran bruto = pendapatan driver + biaya admin Merchant + pendapatan lain (modal bukan peredaran). Pajak dihitung per bulan. */
+async function monthFigures(db: Database, from: string, to: string): Promise<{ driver: number; merchant: number; other: number }> {
+  const [driver, merchant, other] = await Promise.all([revenueOf(db, from, to), merchantRevenueOf(db, from, to), otherIncomeOf(db, from, to)]);
+  return { driver, merchant, other: other.income };
+}
+/** Laba sebelum pajak = Laba Rugi tanpa baris Beban Pajak (dasar PPh Badan; tanpa koreksi fiskal). */
+async function pretaxIncomeOf(db: Database, since: string, until: string): Promise<{ turnover: number; pretax: number }> {
+  const [figures, reward, opex] = await Promise.all([monthFigures(db, since, until), rewardExpenseOf(db, since, until), operatingExpenseOf(db, since, until, { excludeTax: true })]);
+  const turnover = figures.driver + figures.merchant + figures.other;
+  return { turnover, pretax: turnover - reward - opex.total };
+}
+/**
+ * Beban PPh Badan estimasi sepanjang tahun: tiap bulan memakai angka kumulatif Januari sampai akhir bulan itu (laba sebelum pajak x tarif efektif),
+ * dikurangi beban bulan-bulan sebelumnya, tidak pernah di bawah nol. Selisih akhir tahun menjadi urusan Pasal 29 saat SPT Tahunan.
+ */
+async function badanYearAccruals(db: Database, year: number, start: string, today: string): Promise<{ rows: TaxAccrual[]; estimate: TaxEstimate | null }> {
+  const rows: TaxAccrual[] = [];
+  let accrued = 0;
+  let estimate: TaxEstimate | null = null;
+  const from = year + '-01-01' > start ? year + '-01-01' : start;
+  for (const segment of monthSegments(from, year + '-12-31')) {
+    const monthEnd = segment.to < today ? segment.to : today;
+    if (segment.from > today) break;
+    const ytd = await pretaxIncomeOf(db, from, monthEnd);
+    const rate = badanEffectiveRate(ytd.turnover);
+    const taxYtd = Math.round(Math.max(ytd.pretax, 0) * rate);
+    const amount = Math.max(taxYtd - accrued, 0);
+    accrued += amount;
+    const figures = await monthFigures(db, segment.from, monthEnd);
+    rows.push({ month: segment.month, date: monthEnd, turnover: figures.driver + figures.merchant + figures.other, amount, breakdown: figures, scheme: 'UMUM' });
+    estimate = { pretax_income: ytd.pretax, turnover: ytd.turnover, effective_rate: rate, tax_ytd: taxYtd, monthly_average: 0, months: rows.length };
+  }
+  if (estimate) estimate.monthly_average = Math.round(estimate.tax_ytd / estimate.months);
+  return { rows, estimate };
+}
+/** Peredaran bruto = pendapatan driver + biaya admin Merchant + pendapatan lain (modal bukan peredaran). PPh Final dihitung per bulan; PPh Badan (tarif umum) memakai laba kumulatif dan dicatat di akhir bulan (atau hari ini), masuk periode hanya bila tanggal itu ada di dalamnya. */
 export async function taxAccrualOf(db: Database, since: string, until: string): Promise<TaxAccrual[]> {
   const booksStart = await booksStartDate(db);
   const start = booksStart && booksStart > TAX_ACCRUAL_FROM ? booksStart : TAX_ACCRUAL_FROM;
-  const from = since > start ? since : start;
-  const to = until < businessDate() ? until : businessDate();
-  if (from > to) return [];
+  const today = businessDate();
+  const scheme = await loadTaxScheme(db);
   const rows: TaxAccrual[] = [];
-  for (const segment of monthSegments(from, to)) {
-    const [driver, merchant, other] = await Promise.all([revenueOf(db, segment.from, segment.to), merchantRevenueOf(db, segment.from, segment.to), otherIncomeOf(db, segment.from, segment.to)]);
-    const turnover = driver + merchant + other.income;
-    const amount = Math.round(Math.max(turnover, 0) * PPH_FINAL_UMKM_RATE);
-    if (amount > 0) rows.push({ month: segment.month, date: segment.to, turnover, amount, breakdown: { driver, merchant, other: other.income } });
+  const from = since > start ? since : start;
+  const to = until < today ? until : today;
+  if (from <= to) {
+    for (const segment of monthSegments(from, to)) {
+      if (taxSchemeOfYear(scheme, Number(segment.month.slice(0, 4))) !== 'FINAL') continue;
+      const figures = await monthFigures(db, segment.from, segment.to);
+      const turnover = figures.driver + figures.merchant + figures.other;
+      const amount = Math.round(Math.max(turnover, 0) * PPH_FINAL_UMKM_RATE);
+      if (amount > 0) rows.push({ month: segment.month, date: segment.to, turnover, amount, breakdown: figures, scheme: 'FINAL' });
+    }
   }
-  return rows;
+  if (scheme.final_until_year !== null && since <= today) {
+    const lastYear = Number(today.slice(0, 4));
+    for (let year = Math.max(scheme.final_until_year + 1, Number(start.slice(0, 4))); year <= lastYear; year += 1) {
+      if (year + '-12-31' < since || year + '-01-01' > until) continue;
+      const { rows: yearRows } = await badanYearAccruals(db, year, start, today);
+      rows.push(...yearRows.filter((row) => row.amount > 0 && row.date >= since && row.date <= until));
+    }
+  }
+  return rows.sort((a, b) => a.month.localeCompare(b.month));
 }
 export async function taxExpenseOf(db: Database, since: string, until: string): Promise<number> {
   return (await taxAccrualOf(db, since, until)).reduce((sum, row) => sum + row.amount, 0);
 }
 export type TaxRecapStatus = 'TIDAK_BERLAKU' | 'NIHIL' | 'BERJALAN' | 'BELUM_BAYAR' | 'TELAT' | 'LUNAS';
 export type TaxRecapMonth = { month: string; label: string; turnover: number; breakdown: { driver: number; merchant: number; other: number }; tax_due: number; paid: number; remaining: number; due_date: string; status: TaxRecapStatus };
-export type TaxRecap = { year: number; rate: number; months: TaxRecapMonth[]; totals: { turnover: number; tax_due: number; paid: number; remaining: number }; unassigned_paid: number; payable_total: number; settlements: { id: string; tax_period: string | null; amount: number; expense_date: string; ntpn: string | null; description: string | null }[] };
+export type TaxRecap = { year: number; scheme: TaxSchemeKind; final_until_year: number | null; estimate: TaxEstimate | null; rate: number; months: TaxRecapMonth[]; totals: { turnover: number; tax_due: number; paid: number; remaining: number }; unassigned_paid: number; payable_total: number; settlements: { id: string; tax_period: string | null; amount: number; expense_date: string; ntpn: string | null; description: string | null }[] };
 const MONTH_LABELS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 /** Batas setor PPh Final UMKM: tanggal 15 bulan berikutnya (Coretax: Mandiri Kode Billing, KAP 411128 KJS 420). */
 export function taxDueDate(month: string): string {
@@ -136,7 +208,11 @@ export function taxDueDate(month: string): string {
  */
 export async function taxRecapOf(db: Database, year: number): Promise<TaxRecap> {
   const today = businessDate();
+  const scheme = await loadTaxScheme(db);
+  const kind = taxSchemeOfYear(scheme, year);
   const accruals = await taxAccrualOf(db, year + '-01-01', year + '-12-31');
+  const bookStart = await booksStartDate(db);
+  const estimate = kind === 'UMUM' && year <= Number(today.slice(0, 4)) ? (await badanYearAccruals(db, year, bookStart && bookStart > TAX_ACCRUAL_FROM ? bookStart : TAX_ACCRUAL_FROM, today)).estimate : null;
   const paidRows = await db.select({ id: operatingExpenses.id, taxPeriod: operatingExpenses.taxPeriod, amount: operatingExpenses.amount, expenseDate: operatingExpenses.expenseDate, ntpn: operatingExpenses.taxNtpn, description: operatingExpenses.description }).from(operatingExpenses)
     .where(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null and ${operatingExpenses.category} ilike '%pajak%'`)
     .orderBy(operatingExpenses.expenseDate);
@@ -162,7 +238,7 @@ export async function taxRecapOf(db: Database, year: number): Promise<TaxRecap> 
   const booked = await taxExpenseOf(db, TAX_ACCRUAL_FROM, today);
   const paidAll = await taxPaidOf(db, today);
   return {
-    year, rate: PPH_FINAL_UMKM_RATE, months,
+    year, scheme: kind, final_until_year: scheme.final_until_year, estimate, rate: kind === 'FINAL' ? PPH_FINAL_UMKM_RATE : estimate?.effective_rate ?? badanEffectiveRate(0), months,
     totals: { turnover: sum((row) => row.turnover), tax_due: sum((row) => row.tax_due), paid: sum((row) => row.paid), remaining: sum((row) => row.remaining) },
     unassigned_paid: unassigned, payable_total: booked - paidAll,
     settlements: paidRows.filter((row) => !row.taxPeriod || row.taxPeriod.startsWith(String(year))).map((row) => ({ id: row.id, tax_period: row.taxPeriod, amount: row.amount, expense_date: row.expenseDate, ntpn: row.ntpn, description: row.description })),
@@ -175,7 +251,7 @@ export async function taxPaidOf(db: Database, until: string): Promise<number> {
   return Number(row?.total ?? 0);
 }
 const expenseReportDate = () => sql`least(coalesce(${operatingExpenses.accrualDate}, ${operatingExpenses.expenseDate}), ${businessDate()})`;
-export async function operatingExpenseOf(db: Database, since: string, until: string): Promise<{ total: number; by_category: { category: string; amount: number }[] }> {
+export async function operatingExpenseOf(db: Database, since: string, until: string, options: { excludeTax?: boolean } = {}): Promise<{ total: number; by_category: { category: string; amount: number }[] }> {
   const raw = await db.select({ category: operatingExpenses.category, amount: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses)
     .where(and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, notDriverBpjsRemittance(), sql`${expenseReportDate()} >= ${since} and ${expenseReportDate()} <= ${until}`)).groupBy(operatingExpenses.category);
   const rows = raw.map((row) => ({ category: row.category, amount: Number(row.amount) }));
@@ -183,8 +259,13 @@ export async function operatingExpenseOf(db: Database, since: string, until: str
   if (unpaid > 0) rows.push({ category: UNPAID_SALARY_CATEGORY, amount: unpaid });
   const writeoff = await driverWriteoffOf(db, since, until);
   if (writeoff > 0) rows.push({ category: DRIVER_WRITEOFF_CATEGORY, amount: writeoff });
-  const tax = await taxExpenseOf(db, since, until);
-  if (tax > 0) rows.push({ category: TAX_EXPENSE_CATEGORY, amount: tax });
+  if (!options.excludeTax) {
+    const taxRows = await taxAccrualOf(db, since, until);
+    const final = taxRows.filter((row) => row.scheme === 'FINAL').reduce((sum, row) => sum + row.amount, 0);
+    const badan = taxRows.filter((row) => row.scheme === 'UMUM').reduce((sum, row) => sum + row.amount, 0);
+    if (final > 0) rows.push({ category: TAX_EXPENSE_CATEGORY, amount: final });
+    if (badan > 0) rows.push({ category: TAX_BADAN_CATEGORY, amount: badan });
+  }
   return { total: rows.reduce((sum, row) => sum + row.amount, 0), by_category: rows };
 }
 
@@ -283,7 +364,7 @@ export async function labaRugiDetailOf(db: Database, key: LabaRugiComponentKey, 
       .from(driverBalanceEntries).innerJoin(drivers, eq(drivers.id, driverBalanceEntries.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(writeoffWhereRows).orderBy(desc(driverBalanceEntries.businessDate)).limit(LABA_RUGI_DETAIL_LIMIT);
     const all = [...rows.map((row) => ({ date: String(row.date), reference: '-', party: row.category, description: row.description ?? '-', amount: row.amount })),
       ...unpaid.map((item) => ({ date: item.date, reference: '-', party: UNPAID_SALARY_CATEGORY + ' · ' + item.party, description: item.description, amount: item.amount })),
-      ...taxRows.map((row) => ({ date: row.date, reference: '-', party: TAX_EXPENSE_CATEGORY, description: 'Peredaran bruto ' + row.month + ' Rp' + row.turnover.toLocaleString('id-ID') + ' x 0,5%', amount: row.amount })),
+      ...taxRows.map((row) => ({ date: row.date, reference: '-', party: row.scheme === 'FINAL' ? TAX_EXPENSE_CATEGORY : TAX_BADAN_CATEGORY, description: row.scheme === 'FINAL' ? 'Peredaran bruto ' + row.month + ' Rp' + row.turnover.toLocaleString('id-ID') + ' x 0,5%' : 'Estimasi PPh Badan sampai ' + row.month + ' (laba kumulatif x tarif efektif)', amount: row.amount })),
       ...writeoffs.map((row) => ({ date: row.date, reference: '-', party: DRIVER_WRITEOFF_CATEGORY + ' · ' + row.driverName + ' (' + row.driverCode + ')', description: row.description, amount: row.amount }))]
       .sort((a, b) => b.date.localeCompare(a.date)).slice(0, LABA_RUGI_DETAIL_LIMIT);
     return { rows: all, total_rows: (sum?.count ?? 0) + unpaid.length + taxRows.length + writeoffs.length, total_amount: Number(sum?.total ?? 0) + unpaid.reduce((acc, item) => acc + item.amount, 0) + taxRows.reduce((acc, item) => acc + item.amount, 0) + writeoffs.reduce((acc, item) => acc + item.amount, 0) };

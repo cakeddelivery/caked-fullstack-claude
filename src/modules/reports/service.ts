@@ -10,7 +10,7 @@ import { dayRange } from '../finance/daily-close.js';
 import { orderOmsetSql, mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { trialBalance } from '../accounting/journal.js';
-import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, saveCompanyProfile, taxRecapOf } from './accounting.js';
+import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, saveCompanyProfile, loadTaxScheme, saveTaxScheme, taxRecapOf } from './accounting.js';
 import { loadBranding } from '../settings/service.js';
 import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
 import { buildXlsx } from './xlsx.js';
@@ -33,6 +33,7 @@ const pajakQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100) 
 const bulananQuery = z.object({ months: z.coerce.number().int().min(2).max(36).default(12) }).strict();
 const tahunanQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100).optional() }).strict();
 const kepadatanQuery = z.object({ days: z.coerce.number().int().min(7).max(90).default(30), service: z.string().trim().max(20).optional() }).strict();
+const taxSchemeSchema = z.object({ final_until_year: z.number().int().min(2020).max(2040).nullable() }).strict();
 const profileSchema = z.object({ name: z.string().trim().min(2).max(120), npwp: z.string().trim().regex(/^[\d.\-]{10,25}$/).nullable() }).strict();
 /** Laba Rugi / Arus Kas: a calendar month or any [date_from, date_to] range (Owner, 11 Nov 2026), else the rolling N days ending today. */
 function periodOf(days: number, range?: { date_from?: string | undefined; date_to?: string | undefined }) {
@@ -350,6 +351,13 @@ export function createReportService(db: Database) {
     },
 
     async companyProfile(principal: Principal) { await requireAccess(principal); return loadCompanyProfile(db); },
+    async taxScheme(principal: Principal) { await requireAccess(principal); return loadTaxScheme(db); },
+    /** Tahun terakhir CV boleh PPh Final 0,5% (cek Coretax/KPP). Mengubahnya menggeser Beban Pajak di Laba Rugi, Jurnal, dan Neraca untuk tahun yang berubah skema. */
+    async setTaxScheme(principal: Principal, input: z.infer<typeof taxSchemeSchema>) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
+      await saveTaxScheme(db, input, actor.user.id);
+      return loadTaxScheme(db);
+    },
     async setCompanyProfile(principal: Principal, input: z.infer<typeof profileSchema>) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
       await saveCompanyProfile(db, input, actor.user.id);
@@ -433,6 +441,14 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
   app.get('/api/v1/admin/reports/kepadatan', async (request) => {
     const principal = await authenticate(request);
     return { data: await service.kepadatan(principal, kepadatanQuery.parse(request.query)), meta: { request_id: request.id } };
+  });
+  app.get('/api/v1/admin/reports/tax-scheme', async (request) => {
+    const principal = await authenticate(request);
+    return { data: await service.taxScheme(principal), meta: { request_id: request.id } };
+  });
+  app.put('/api/v1/admin/reports/tax-scheme', async (request) => {
+    const principal = await authenticate(request);
+    return { data: await service.setTaxScheme(principal, taxSchemeSchema.parse(request.body)), meta: { request_id: request.id } };
   });
   app.get('/api/v1/admin/reports/company-profile', async (request) => {
     const principal = await authenticate(request);

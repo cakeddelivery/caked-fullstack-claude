@@ -53,7 +53,7 @@ export function createMoneyMapService(db: Database) {
         { key: 'MERCHANT_BALANCE', label: 'Dana Merchant belum dicairkan', amount: asNumber(merchantRow?.total), note: 'Hasil penjualan Merchant yang belum dibayarkan.' },
         { key: 'BPJS', label: 'BPJS terkumpul, belum disetor', amount: Math.max(asNumber(bpjsCollected?.total) - asNumber(bpjsRemitted?.total), 0), note: 'Potongan BPJS driver dikurangi Pengeluaran kategori Setoran BPJS Driver. Sama dengan Utang BPJS Driver di Neraca.' },
         { key: 'SALARY_QUOTA', label: 'Gaji belum dibayar', amount: unpaidSalary, note: 'Slip gaji Admin Ops/HRD yang belum dibayar dan sisa kuota Admin Finance/Owner. Sama dengan Utang Gaji di Neraca.' },
-        { key: 'TAX', label: 'Pajak belum disetor', amount: taxPayable, note: 'PPh Final 0,5% yang sudah dicatat sebagai beban dikurangi Pengeluaran kategori Setoran Pajak. Sama dengan Utang Pajak di Neraca.' },
+        { key: 'TAX', label: 'Pajak belum disetor', amount: taxPayable, note: 'PPh (Final 0,5% atau estimasi PPh Badan, sesuai skema pajak) yang sudah dicatat sebagai beban dikurangi Pengeluaran kategori Setoran Pajak. Sama dengan Utang Pajak di Neraca.' },
       ];
       const plotted = components.reduce((sum, c) => sum + c.amount, 0);
       const checkedToday = lastCheck?.businessDate === today;

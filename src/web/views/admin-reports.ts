@@ -37,7 +37,8 @@ type Neraca = {
 type CompanyProfile = { name: string; npwp: string | null };
 type TaxStatus = 'TIDAK_BERLAKU' | 'NIHIL' | 'BERJALAN' | 'BELUM_BAYAR' | 'TELAT' | 'LUNAS';
 type PajakRekap = {
-  year: number; rate: number; company: CompanyProfile; unassigned_paid: number; payable_total: number;
+  year: number; scheme: 'FINAL' | 'UMUM'; final_until_year: number | null; rate: number;
+  estimate: { pretax_income: number; turnover: number; effective_rate: number; tax_ytd: number; monthly_average: number; months: number } | null; company: CompanyProfile; unassigned_paid: number; payable_total: number;
   months: { month: string; label: string; turnover: number; breakdown: { driver: number; merchant: number; other: number }; tax_due: number; paid: number; remaining: number; due_date: string; status: TaxStatus }[];
   totals: { turnover: number; tax_due: number; paid: number; remaining: number };
   settlements: { id: string; tax_period: string | null; amount: number; expense_date: string; ntpn: string | null; description: string | null }[];
@@ -482,6 +483,15 @@ async function pajakTab(host: HTMLElement, year: number): Promise<void> {
         } });
     };
 
+    const umum = data.scheme === 'UMUM';
+    const ratePct = (value: number): string => (value * 100).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+    const schemeSelect = h('select', { class: 'ce-input', 'aria-label': 'Tahun Terakhir PPh Final 0,5%' },
+      h('option', { value: '', selected: data.final_until_year === null ? '' : undefined }, 'Belum Diisi (0,5% Terus)'),
+      [...new Set([...Array.from({ length: 6 }, (_, i) => 2026 + i), ...(data.final_until_year === null ? [] : [data.final_until_year])])].sort().map((y) => h('option', { value: String(y), selected: y === data.final_until_year ? '' : undefined }, 'Sampai Tahun Pajak ' + y)));
+    const saveScheme = (): void => { void (async () => {
+      try { await put('admin/reports/tax-scheme', { final_until_year: schemeSelect.value ? Number(schemeSelect.value) : null }); toast('Skema Pajak Tersimpan.', 'success'); void pajakTab(host, year); } catch (error) { toast(error instanceof Error ? error.message : 'Skema Pajak Gagal Disimpan.', 'error'); }
+    })(); };
+
     const shownMonths = data.months.filter((row) => row.status !== 'TIDAK_BERLAKU');
     const late = shownMonths.filter((row) => row.status === 'TELAT');
     const due = shownMonths.find((row) => row.status === 'BELUM_BAYAR');
@@ -497,25 +507,45 @@ async function pajakTab(host: HTMLElement, year: number): Promise<void> {
     const settlementRows = data.settlements.map((row) => [row.tax_period ? taxMonthLabel(row.tax_period) : 'Tanpa Masa Pajak', taxShortDate(row.expense_date), row.ntpn ?? '-', rupiah(row.amount)]);
 
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-warnc', role: 'note' }, badge('Rekap Internal, Bukan Formulir DJP', 'warning'), h('p', null, 'Angka Dihitung Dari Pembukuan Aplikasi (PPh Final UMKM ' + (data.rate * 100).toLocaleString('id-ID') + '% Dari Peredaran Bruto). Tarif Ini Hanya Berlaku Selama CV Masih Dalam Masa Fasilitas PP 55/2022 (PP 20/2026 Mencabutnya Untuk CV Baru). Cek Ke Konsultan Pajak Atau KPP Sebelum Setor Dan Melapor.')),
+      h('div', { class: 'ce-warnc', role: 'note' }, badge('Rekap Internal, Bukan Formulir DJP', 'warning'), h('p', null, umum
+        ? 'Tahun ' + year + ' Memakai Tarif Umum PPh Badan (22% Dengan Fasilitas Pasal 31E, Tarif Efektif ' + ratePct(data.rate) + '%). Angka Adalah Estimasi Dari Laba Pembukuan Tanpa Koreksi Fiskal. Cek Ke Konsultan Pajak Atau KPP Sebelum Setor Dan Melapor.'
+        : 'Angka Dihitung Dari Pembukuan Aplikasi (PPh Final UMKM ' + ratePct(data.rate) + '% Dari Peredaran Bruto). Tarif Ini Hanya Berlaku Selama CV Masih Dalam Masa Fasilitas PP 55/2022 (PP 20/2026 Mencabutnya Untuk CV Baru). Cek Ke Konsultan Pajak Atau KPP Sebelum Setor Dan Melapor.')),
+      card('Skema Pajak', h('div', { class: 'ce-stack' },
+        data.final_until_year === null ? h('p', null, badge('Belum Diisi', 'warning'), ' Sistem Memakai PPh Final 0,5% Untuk Semua Tahun. Cek Di Coretax Atau KPP Tahun Terakhir CV Boleh 0,5%, Lalu Isi Di Sini. Tahun Sesudahnya Otomatis Memakai Tarif Umum PPh Badan.')
+          : h('p', null, 'PPh Final 0,5% Sampai Tahun Pajak ' + data.final_until_year + '. Tahun Sesudahnya Memakai Tarif Umum PPh Badan (Estimasi).'),
+        h('div', { class: 'ce-row' }, schemeSelect, button('Simpan Skema', { variant: 'secondary', onClick: saveScheme })),
+        h('p', { class: 'ce-hint' }, 'Mengubah Skema Menggeser Beban Pajak Di Laba Rugi, Jurnal, Dan Neraca Untuk Tahun Yang Berubah. Hanya Owner Dan Finance.'))),
       card('Status Setoran', h('div', { class: 'ce-stack' }, alert)),
       h('div', { class: 'ce-row' }, yearStep, exportBar('pajak', 7, null, year), button('Catat Setoran', { icon: 'wallet', onClick: () => recordPayment() })),
       cols([kpiGrid([
         kpiCard('purple', 'chart', 'Peredaran Bruto ' + year, rupiah(data.totals.turnover), 'Komisi, Iuran, Denda, Biaya Admin Merchant, Iklan, Pendapatan Lain'),
-        kpiCard('orange', 'wallet', 'PPh Terutang ' + year, rupiah(data.totals.tax_due), 'Tarif ' + (data.rate * 100).toLocaleString('id-ID') + '%'),
+        kpiCard('orange', 'wallet', (umum ? 'Beban PPh Badan ' : 'PPh Terutang ') + year, rupiah(data.totals.tax_due), umum ? 'Estimasi, Tarif Efektif ' + ratePct(data.rate) + '%' : 'Tarif ' + ratePct(data.rate) + '%'),
         kpiCard('mint', 'check', 'Sudah Disetor ' + year, rupiah(data.totals.paid), 'Setoran Dengan Masa Pajak ' + year),
         kpiCard('skin', 'shield', 'Utang Pajak Total', rupiah(data.payable_total), 'Sama Dengan Utang Pajak Di Neraca'),
       ]),
       card('Profil Wajib Pajak', h('div', { class: 'ce-stack' }, nameInput, npwpInput, h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', onClick: () => { void saveProfile(); } }, 'Simpan Profil')))], true),
       card('Rekap Per Masa Pajak', h('div', { class: 'ce-stack' },
-        dataTable([{ label: 'Masa' }, { label: 'Peredaran Bruto', num: true }, { label: 'PPh Terutang', num: true }, { label: 'Disetor', num: true }, { label: 'Sisa', num: true }, { label: 'Jatuh Tempo' }, { label: 'Status' }, { label: '', action: true }], monthRows),
+        dataTable([{ label: 'Masa' }, { label: 'Peredaran Bruto', num: true }, { label: umum ? 'Beban Estimasi' : 'PPh Terutang', num: true }, { label: 'Disetor', num: true }, { label: 'Sisa', num: true }, { label: 'Jatuh Tempo' }, { label: 'Status' }, { label: '', action: true }], monthRows),
         data.unassigned_paid > 0 ? h('p', { class: 'ce-hint' }, 'Setoran Lama Tanpa Masa Pajak ' + rupiah(data.unassigned_paid) + ' Tidak Dibagi Ke Bulan Mana Pun, Tapi Sudah Mengurangi Utang Pajak Total. Batalkan Dan Catat Ulang Dengan Masa Pajak Bila Mau Dirinci.') : null)),
+      umum && data.estimate ? card('Estimasi PPh Badan ' + year, h('div', { class: 'ce-stack' },
+        kpiGrid([
+          kpiCard('purple', 'chart', 'Laba Sebelum Pajak', rupiah(data.estimate.pretax_income), 'Dari Laba Rugi, Tanpa Koreksi Fiskal'),
+          kpiCard('orange', 'wallet', 'Estimasi PPh Badan', rupiah(data.estimate.tax_ytd), 'Tarif Efektif ' + ratePct(data.estimate.effective_rate) + '%'),
+          kpiCard('mint', 'check', 'Rata-Rata Angsuran/Bulan', rupiah(data.estimate.monthly_average), 'Taksiran, Angsuran Pasal 25 Mengikuti SPT Tahun Lalu'),
+        ]),
+        h('p', { class: 'ce-hint' }, 'Tarif 22% Dengan Pengurangan 50% (Pasal 31E) Atas Bagian Laba Dari Peredaran Sampai Rp4,8 Miliar. Kekurangan Dilunasi Lewat Pasal 29 Saat SPT Tahunan Badan (Batas 30 April).'))) : null,
       card('Catatan Setoran (NTPN)', settlementRows.length ? dataTable([{ label: 'Masa Pajak' }, { label: 'Tanggal Setor' }, { label: 'NTPN' }, { label: 'Nominal', num: true }], settlementRows) : h('p', { class: 'ce-muted' }, 'Belum Ada Setoran Tercatat.')),
-      card('Cara Setor Di Coretax', h('ol', { class: 'ce-steps' },
+      card('Cara Setor Di Coretax', h('ol', { class: 'ce-steps' }, umum ? [
+        h('li', null, '1. Tarif Umum: Angsuran Bulanan PPh Pasal 25 Badan Dibayar Lewat Coretax, Menu Pembayaran, Mandiri Kode Billing.'),
+        h('li', null, '2. Besar Angsuran Mengikuti SPT Tahunan Tahun Lalu (Tanya Konsultan Pajak). Angka Di Atas Hanya Taksiran.'),
+        h('li', null, '3. Bayar Paling Lambat Tanggal 15 Bulan Berikutnya, Lalu Tekan Catat Setoran Dan Isi NTPN.'),
+        h('li', null, '4. Kekurangan Dilunasi Lewat Pasal 29 Saat SPT Tahunan Badan. Unduh Rekap Ini Untuk Bahan Konsultan.'),
+      ] : [
         h('li', null, '1. Masuk Coretax, Menu Pembayaran, Layanan Mandiri Kode Billing.'),
         h('li', null, '2. Isi KAP 411128 Dan KJS 420 (PPh Final UMKM Setor Sendiri), Masa Pajak, Dan Jumlah PPh Terutang Dari Tabel Di Atas.'),
         h('li', null, '3. Bayar Paling Lambat Tanggal 15 Bulan Berikutnya. Setoran Yang Tervalidasi (NTPN) Dianggap Sekaligus Lapor, Jadi Tidak Ada SPT Masa Untuk PPh Final UMKM.'),
-        h('li', null, '4. Kembali Ke Sini, Tekan Catat Setoran, Isi NTPN. Akhir Tahun, Unduh Rekap Ini Untuk Dasar SPT Tahunan Badan.'))),
+        h('li', null, '4. Kembali Ke Sini, Tekan Catat Setoran, Isi NTPN. Akhir Tahun, Unduh Rekap Ini Untuk Dasar SPT Tahunan Badan.'),
+      ])),
     ));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Pajak Tidak Dapat Dimuat.', () => { void pajakTab(host, year); })); }
 }

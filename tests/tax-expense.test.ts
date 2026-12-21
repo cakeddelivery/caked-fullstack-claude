@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { operatingExpenses, otherIncomes } from '../src/db/schema.js';
-import { operatingExpenseOf, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM, TAX_EXPENSE_CATEGORY } from '../src/modules/reports/accounting.js';
+import { appSettings, operatingExpenses, otherIncomes } from '../src/db/schema.js';
+import { badanEffectiveRate, operatingExpenseOf, taxAccrualOf, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM, TAX_BADAN_CATEGORY, TAX_EXPENSE_CATEGORY } from '../src/modules/reports/accounting.js';
 import { businessDate } from '../src/shared/time.js';
 import { authHeader, createActor, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
@@ -77,5 +77,40 @@ describe.skipIf(!databaseUrl)('Pajak dicatat sebagai beban (Owner, 13 Nov 2026)'
     const after = await recap();
     expect(after.months.find((row) => row.month === month)!.paid).toBe(before.paid);
     expect(after.settlements.some((row) => row.id === id)).toBe(false);
+  });
+
+  it('computes the Pasal 31E effective rate: 11% up to Rp4,8 miliar, then phased out, 22% above Rp50 miliar', () => {
+    expect(badanEffectiveRate(0)).toBeCloseTo(0.11, 10);
+    expect(badanEffectiveRate(4_800_000_000)).toBeCloseTo(0.11, 10);
+    expect(badanEffectiveRate(9_600_000_000)).toBeCloseTo(0.165, 10);
+    expect(badanEffectiveRate(50_000_001_000)).toBeCloseTo(0.22, 10);
+  });
+
+  it('switches Beban Pajak to an estimated PPh Badan (cumulative profit x effective rate) in years after the Final facility ends, and back again', async () => {
+    if (today < TAX_ACCRUAL_FROM) return;
+    const year = Number(today.slice(0, 4));
+    const call = (method: 'GET' | 'PUT', url: string, payload?: Record<string, unknown>) => app.inject({ method, url: '/api/v1/admin/reports/' + url, headers: authHeader(owner.token), ...(payload ? { payload } : {}) });
+    expect((await call('PUT', 'tax-scheme', { final_until_year: 2019 })).statusCode).toBe(400);
+    const startOfYear = year + '-01-01';
+    const finalBefore = await taxExpenseOf(db, startOfYear, today);
+    try {
+      expect((await call('PUT', 'tax-scheme', { final_until_year: year - 1 })).statusCode).toBe(200);
+      const rows = await taxAccrualOf(db, startOfYear, today);
+      expect(rows.every((row) => row.scheme === 'UMUM')).toBe(true);
+      const recap = (await call('GET', 'pajak/rekap?year=' + year)).json().data as { scheme: string; final_until_year: number; estimate: { tax_ytd: number; effective_rate: number; pretax_income: number } | null; totals: { tax_due: number } };
+      expect(recap).toMatchObject({ scheme: 'UMUM', final_until_year: year - 1 });
+      expect(recap.estimate).not.toBeNull();
+      expect(recap.estimate!.effective_rate).toBeGreaterThanOrEqual(0.11);
+      expect(recap.estimate!.tax_ytd).toBe(Math.round(Math.max(recap.estimate!.pretax_income, 0) * recap.estimate!.effective_rate));
+      expect(recap.totals.tax_due).toBeGreaterThanOrEqual(recap.estimate!.tax_ytd); // accruals never go below zero, so a loss month cannot give tax back
+      const opex = await operatingExpenseOf(db, startOfYear, today);
+      expect(opex.by_category.some((row) => row.category === TAX_EXPENSE_CATEGORY)).toBe(false);
+      expect(opex.by_category.find((row) => row.category === TAX_BADAN_CATEGORY)?.amount ?? 0).toBe(rows.reduce((sum, row) => sum + row.amount, 0));
+      const neraca = (await app.inject({ method: 'GET', url: '/api/v1/admin/reports?type=neraca', headers: authHeader(owner.token) })).json().data as { liabilities: { payable_tax: number } };
+      expect(neraca.liabilities.payable_tax).toBe(await taxExpenseOf(db, TAX_ACCRUAL_FROM, today) - await taxPaidOf(db, today));
+    } finally {
+      await db.delete(appSettings).where(eq(appSettings.key, 'tax_scheme'));
+    }
+    expect(await taxExpenseOf(db, startOfYear, today)).toBe(finalBefore); // back to Final 0,5% when the setting is cleared
   });
 });
