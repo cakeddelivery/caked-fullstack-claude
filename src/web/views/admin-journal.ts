@@ -1,7 +1,8 @@
 import { get } from '../ui/api.js';
-import { badge, button, card, errorState, field, openDialog, skeleton, toast } from '../ui/components.js';
+import { badge, button, card, errorState, openDialog, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateOnly, rupiah } from '../ui/format.js';
+import { rangePicker } from '../ui/range-picker.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type Line = { account: string; debit: number; credit: number };
@@ -45,17 +46,10 @@ async function openLedger(account: Account): Promise<void> {
 export async function journalTab(host: HTMLElement): Promise<void> {
   mount(host, skeleton(3));
   const rerun = () => { void journalTab(host); };
-  const from = field({ name: 'date_from', label: 'Dari Tanggal', type: 'date', value: period.from });
-  const to = field({ name: 'date_to', label: 'Sampai Tanggal', type: 'date', value: period.to });
-  const bar = card('Periode', h('div', { class: 'ce-form' },
-    h('div', { class: 'ce-row' },
-      button('Bulan Ini', { variant: 'ghost', onClick: () => { period = monthOf(0); rerun(); } }),
-      button('Bulan Lalu', { variant: 'ghost', onClick: () => { period = monthOf(-1); rerun(); } })),
-    h('div', { class: 'ce-two' }, from.root, to.root),
-    button('Terapkan Rentang', { variant: 'primary', icon: 'check', onClick: () => {
-      if (!from.value() || !to.value() || from.value() > to.value()) { toast('Isi Tanggal Dari Dan Sampai Dengan Benar.', 'error'); return; }
-      period = { from: from.value(), to: to.value() }; rerun();
-    } })));
+  const same = (range: { from: string; to: string }): boolean => period.from === range.from && period.to === range.to;
+  const picker = rangePicker({ label: 'Rentang Tanggal Jurnal', value: { ...period }, onChange: (range) => { if (range) { period = range; rerun(); } } });
+  const bar = h('div', { class: 'ce-periodbar' }, h('div', { class: 'ce-pqs ce-pqs-two', role: 'group', 'aria-label': 'Periode' },
+    ([['Bulan Ini', monthOf(0)], ['Bulan Lalu', monthOf(-1)]] as const).map(([label, range]) => h('button', { type: 'button', class: 'ce-pq', 'aria-pressed': String(same(range)), onClick: () => { period = range; rerun(); } }, label))), picker.root);
   try {
     const query = '?date_from=' + period.from + '&date_to=' + period.to;
     const [{ data: trial }, { data: journal }] = await Promise.all([get<Trial>('admin/accounting/trial-balance' + query), get<Journal>('admin/accounting/journal' + query)]);

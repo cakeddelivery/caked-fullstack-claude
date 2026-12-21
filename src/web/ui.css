@@ -3108,3 +3108,65 @@ button.ce-svr-row { min-height: 44px; cursor: pointer; }
 .ce-chat-chip { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--surface-card); color: var(--text-primary); font: inherit; font-size: var(--text-small); text-align: left; cursor: pointer; }
 .ce-chat-chip:hover { border-color: var(--brand-primary); color: var(--brand-primary); }
 @media (max-width: 767px) { .ce-chat-compose { position: sticky; bottom: 0; padding-top: var(--space-2); background: var(--surface-card); } .ce-cm { max-width: 96%; } }
+
+/* ---- Laporan di HP, revisi audit (Cak Ed, 21 Des 2026) -----------------------------------------------------------------
+   Pemilih rentang satu tombol + kalender, baris periode satu baris, empat tab Ringkasan sebaris, dan rincian per hari yang pendek. */
+.ce-periodrow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.ce-range-slot { display: inline-flex; min-width: 0; max-width: 100%; }
+.ce-range-slot:empty { display: none; }
+.ce-range { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0 14px; border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); color: var(--brand-primary); font: inherit; font-size: var(--text-small); font-weight: 700; cursor: pointer; }
+.ce-range.is-set { border-color: #d9c7ef; background: var(--brand-primary-soft); }
+.ce-range:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
+.ce-range-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-toolbar .ce-range, .ce-filter-grid .ce-range, .ce-periodbar .ce-range { width: 100%; justify-content: center; border-radius: var(--radius-control); min-height: 44px; }
+.ce-periodrow .ce-range { width: auto; border-radius: var(--radius-pill); min-height: 36px; }
+@media (max-width: 479px) { .ce-periodrow .ce-range:not(.is-set) { padding: 0 10px; } .ce-periodrow .ce-range:not(.is-set) .ce-range-text { display: none; } }
+.ce-periodbar { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border-default); border-radius: 14px; background: var(--surface-card); }
+.ce-pqs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ce-pqs-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ce-pq { min-height: 38px; padding: 0 4px; border: 0; border-radius: var(--radius-pill); background: var(--surface-lavender-soft); color: var(--brand-hero); font: inherit; font-size: var(--text-small); font-weight: 700; white-space: nowrap; cursor: pointer; }
+.ce-pq[aria-pressed="true"] { background: var(--brand-hero); color: var(--brand-on-primary); }
+.ce-pq:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
+@media (max-width: 359px) { .ce-pq, .ce-tabs.ce-tabs-four .ce-tab { font-size: 11px; } }
+.ce-tabs.ce-tabs-four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: 100%; overflow: visible; }
+.ce-tabs.ce-tabs-four .ce-tab { padding: 0 2px; text-align: center; font-size: var(--text-caption); white-space: nowrap; min-height: 38px; }
+.ce-toolbar.ce-toolbar-tight { gap: var(--space-2); }
+.ce-dateend { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-small); }
+.ce-dateend .ce-range { width: auto; min-height: 38px; }
+.ce-dayrows-list { display: grid; padding-bottom: var(--space-2); }
+.ce-dayrow { display: grid; grid-template-columns: minmax(0, 1fr) 44px auto; align-items: center; gap: 2px var(--space-3); width: 100%; min-height: 38px; padding: 4px 2px; border: 0; border-bottom: 1px solid var(--border-default); background: none; color: inherit; font: inherit; font-size: var(--text-small); text-align: left; }
+button.ce-dayrow { cursor: pointer; }
+button.ce-dayrow:hover { background: var(--brand-primary-soft); }
+button.ce-dayrow:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: -2px; }
+.ce-dayrow-head { min-height: 28px; color: var(--text-secondary); font-size: var(--text-caption); font-weight: 700; }
+.ce-dayrow > :nth-child(2), .ce-dayrow > :nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+.ce-dayrow-date b { font-weight: 700; }
+.ce-dayrow.is-zero > * { color: var(--text-secondary); font-weight: 400; }
+.ce-dayrow > .ce-progress { display: none; height: 6px; }
+@media (min-width: 640px) { .ce-dayrow { grid-template-columns: 96px 56px 130px minmax(0, 1fr); } .ce-dayrow > .ce-progress { display: block; } .ce-dayrow-head > :nth-child(3) { grid-column: 3; } }
+.ce-cal { display: grid; gap: var(--space-2); width: min(100%, 340px); margin: 0 auto; }
+.ce-cal-head { display: flex; align-items: center; justify-content: space-between; }
+.ce-cal-nav { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--surface-card); color: var(--brand-primary); cursor: pointer; }
+.ce-cal-nav.is-prev > svg { transform: rotate(180deg); }
+.ce-cal-nav:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
+.ce-cal-week, .ce-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.ce-cal-week { color: var(--text-secondary); font-size: var(--text-caption); font-weight: 700; text-align: center; }
+.ce-cal-day { min-height: 42px; border: 0; border-radius: 0; background: none; color: var(--text-primary); font: inherit; font-size: var(--text-small); font-variant-numeric: tabular-nums; cursor: pointer; }
+.ce-cal-day:hover { background: var(--brand-primary-soft); }
+.ce-cal-day:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: -2px; }
+.ce-cal-day.is-today { font-weight: 800; box-shadow: inset 0 0 0 1px var(--brand-primary); border-radius: 10px; }
+.ce-cal-day.is-in { background: var(--brand-primary-soft); color: var(--brand-primary); border-radius: 0; box-shadow: none; }
+.ce-cal-day.is-start, .ce-cal-day.is-end { background: var(--brand-primary); color: var(--brand-on-primary); font-weight: 800; border-radius: 10px; }
+.ce-cal-day.is-start.has-range { border-radius: 10px 0 0 10px; }
+.ce-cal-day.is-end:not(.is-start) { border-radius: 0 10px 10px 0; }
+.ce-cal-summary { margin: 0; color: var(--text-secondary); font-size: var(--text-small); text-align: center; }
+.ce-lrows { display: grid; }
+.ce-lrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 var(--space-3); width: 100%; min-height: 44px; padding: 6px 2px; border: 0; border-bottom: 1px solid var(--border-default); background: none; color: inherit; font: inherit; font-size: var(--text-small); text-align: left; }
+.ce-lrow:last-child { border-bottom: 0; }
+button.ce-lrow { cursor: pointer; }
+button.ce-lrow:hover { background: var(--brand-primary-soft); }
+button.ce-lrow:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: -2px; }
+button.ce-lrow .ce-lrow-name { color: var(--brand-primary); font-weight: 700; }
+.ce-lrow-name { min-width: 0; overflow-wrap: anywhere; }
+.ce-lrow-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-lrow-sub { grid-column: 1 / -1; color: var(--text-secondary); font-size: var(--text-caption); }
