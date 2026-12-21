@@ -18,6 +18,8 @@ type MoneyMap = {
   separate_accounts: { transfer_claims: { name: string; balance: number }[] };
 };
 
+type DanaDenda = { since: string; income: number; spent: number; balance: number; income_month: number; spent_month: number; recent: { id: string; category: string; amount: number; expense_date: string; description: string | null }[] };
+
 const TYPE_LABEL: Record<string, string> = { SALDO: 'Saldo (Kas Perusahaan)', PASS_THROUGH: 'Klaim TF (Pass-through)' };
 const SOURCE_LABEL: Record<string, string> = {
   OPENING_BALANCE: 'Saldo Awal', DRIVER_DEPOSIT: 'Top-up Driver', OPERATING_EXPENSE: 'Biaya Operasional', OPERATING_EXPENSE_REVERSAL: 'Pembatalan Biaya',
@@ -153,6 +155,23 @@ function openHistory(account: Account): void {
   void load();
 }
 
+/** Dana Denda (Cak Ed, 21 Des 2026): denda tetap pendapatan, tetapi diniatkan untuk Santunan Driver. Kartu ini melacak masuk, keluar, dan saldonya. */
+async function loadDanaDenda(host: HTMLElement): Promise<void> {
+  mount(host, skeleton(2));
+  try {
+    const { data } = await get<DanaDenda>('admin/accounts/dana-denda');
+    mount(host, card('Dana Denda Untuk Santunan Driver', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Semua Denda Driver Dihitung Sebagai Dana Santunan Sejak ' + data.since + '. Denda Tetap Pendapatan Di Laba Rugi; Uangnya Hanya Disisihkan Dan Tidak Ikut Uang Bebas. Catat Santunan Lewat Pengeluaran Kategori Santunan Driver.'),
+      kpiGrid([
+        kpiCard('mint', 'wallet', 'Saldo Dana Denda', rupiah(data.balance), data.balance < 0 ? 'Santunan Melebihi Denda Terkumpul' : 'Siap Dipakai Untuk Santunan'),
+        kpiCard('purple', 'file', 'Denda Masuk Bulan Ini', rupiah(data.income_month), 'Total Sejak Awal ' + rupiah(data.income)),
+        kpiCard('orange', 'file', 'Santunan Bulan Ini', rupiah(data.spent_month), 'Total Sejak Awal ' + rupiah(data.spent))]),
+      data.recent.length ? dataTable([{ label: 'Tanggal' }, { label: 'Keterangan', title: true }, { label: 'Jumlah', num: true }],
+        data.recent.map((row) => [row.expense_date, h('div', null, h('strong', null, row.category), row.description ? h('small', { class: 'ce-hint ce-block' }, row.description) : null), h('strong', { class: 'ce-money-out' }, '- ' + rupiah(row.amount))]))
+        : h('p', { class: 'ce-muted' }, 'Belum Ada Santunan Yang Dicatat.'))));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Dana Denda Tidak Dapat Dimuat.', () => { void loadDanaDenda(host); })); }
+}
+
 /** Owner, 25 Okt 2026: the real bank money split into what already belongs to drivers, Merchants, BPJS and salary quotas, and what is left for the company. */
 async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: boolean, reload: () => void): Promise<void> {
   mount(host, skeleton(2));
@@ -182,12 +201,14 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
   const canManage = app.identity.permissions.includes('settlements.adjust');
   const list = h('div', { class: 'ce-stack' });
   const moneyMap = h('div', { class: 'ce-stack' });
+  const danaDenda = h('div', { class: 'ce-stack' });
 
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     try {
       const { data } = await get<Account[]>('admin/accounts');
       void loadMoneyMap(moneyMap, data, canManage, () => { void load(); });
+      void loadDanaDenda(danaDenda);
       if (!data.length) { mount(list, emptyState('wallet', 'Belum Ada Rekening', 'Tambah Rekening Saldo Dan/Atau Rekening Klaim TF Untuk Mulai Mencatat Mutasi.')); return; }
       mount(list, dataTable([{ label: 'Rekening', title: true }, { label: 'Tipe' }, { label: 'Bank Dan Nomor' }, { label: 'Saldo Berjalan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
         data.map((account) => [
@@ -209,6 +230,6 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Rekening'),
     pageHead('Rekening', 'Rekening Saldo Adalah Kas Riil Perusahaan (Top-up Driver Masuk, Biaya Operasional Keluar). Rekening Klaim TF Hanya Tempat Lewat Uang Pelanggan Sebelum Diteruskan Ke Driver — Bukan Uang Perusahaan.',
       canManage ? button('Tambah Rekening', { variant: 'primary', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null),
-    moneyMap, list));
+    moneyMap, danaDenda, list));
   void load();
 }

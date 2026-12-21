@@ -28,6 +28,7 @@ export const COA = [
   { code: '6-1500', name: 'Beban Fee Collector Data', type: 'EXPENSE' },
   { code: '6-1600', name: 'Kerugian Driver Tidak Ada Kabar', type: 'EXPENSE' },
   { code: '6-1700', name: 'Beban Bonus / Kompensasi Driver', type: 'EXPENSE' },
+  { code: '6-1800', name: 'Beban Santunan Driver', type: 'EXPENSE' },
   { code: '6-2100', name: 'Beban Sewa', type: 'EXPENSE' },
   { code: '6-2200', name: 'Beban Listrik & Air', type: 'EXPENSE' },
   { code: '6-2300', name: 'Beban Internet', type: 'EXPENSE' },
@@ -64,6 +65,7 @@ export const EXPENSE_CATEGORIES = [
   { name: 'Transportasi', account: '6-2700' },
   { name: 'Biaya Bank', account: '6-9100' },
   { name: 'Setoran Pajak', account: '2-1700' },
+  { name: 'Santunan Driver', account: '6-1800' },
   { name: 'Lainnya', account: '6-9900' },
 ] as const satisfies readonly { name: string; account: AccountCode }[];
 
@@ -78,6 +80,7 @@ export function expenseAccountFor(category: string): AccountCode {
   if (exact) return exact.account;
   const text = squash(category);
   if (text.includes('bpjs')) return text.includes('staf') ? '6-1200' : '2-1400'; // Setoran BPJS driver pays the debt, it is not an expense.
+  if (text.includes('santunan')) return '6-1800';
   if (text.includes('hadiah bulanan')) return '6-1400'; // Hadiah bulanan driver yang dibayar transfer (kategori buatan rewards/monthly.ts) = Beban Reward, bukan Beban Lain-lain.
   if (text.includes('gaji')) return '6-1100';
   if (text.includes('sewa')) return '6-2100';

@@ -7,6 +7,7 @@ import type { Principal } from '../auth/service.js';
 import { accountBalanceAsOf, passThroughBalances, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM } from '../reports/accounting.js';
 import { authorize } from '../rbac/policy.js';
 import { findActiveSaldoAccount } from './accounts.js';
+import { danaDendaOf } from './dana-denda.js';
 import { unpaidSalaryOf } from '../reports/salary-accrual.js';
 
 const asNumber = (value: string | number | null | undefined): number => Number(value ?? 0);
@@ -53,6 +54,9 @@ export async function computeMoneyMap(db: Database) {
     { key: 'SALARY_QUOTA', label: 'Gaji belum dibayar', amount: unpaidSalary, note: 'Slip gaji Admin Ops/HRD yang belum dibayar dan sisa kuota Admin Finance/Owner. Sama dengan Utang Gaji di Neraca.' },
     { key: 'TAX', label: 'Pajak belum disetor', amount: taxPayable, note: 'PPh (Final 0,5% atau estimasi PPh Badan, sesuai skema pajak) yang sudah dicatat sebagai beban dikurangi Pengeluaran kategori Setoran Pajak. Sama dengan Utang Pajak di Neraca.' },
   ];
+  // Dana Denda (Cak Ed, 21 Des 2026): denda yang diniatkan untuk Santunan Driver tidak termasuk Uang Bebas. Saldo minus (santunan melebihi dana, hanya peringatan) tidak mengurangi yang lain.
+  const danaDenda = await danaDendaOf(db);
+  components.push({ key: 'DANA_DENDA', label: 'Dana Denda (diikat untuk Santunan Driver)', amount: Math.max(danaDenda.balance, 0), note: 'Semua denda dikurangi Santunan Driver yang sudah dibayar sejak awal pembukuan. Denda tetap pendapatan di Laba Rugi; uangnya hanya disisihkan.' });
   const plotted = components.reduce((sum, c) => sum + c.amount, 0);
   // Top-up yang sudah ditransfer driver tetapi belum diverifikasi: uang mungkin sudah di bank, belum di catatan aplikasi.
   const [pendingTopups] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${driverDeposits.amount}), 0)::bigint` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW'));
@@ -76,6 +80,11 @@ export async function computeMoneyMap(db: Database) {
 
 export function createMoneyMapService(db: Database) {
   return {
+    async danaDenda(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      return danaDendaOf(db);
+    },
+
     async get(principal: Principal) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
       return computeMoneyMap(db);
@@ -86,5 +95,6 @@ export function createMoneyMapService(db: Database) {
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 export function registerMoneyMapRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate): void {
   const service = createMoneyMapService(db);
+  app.get('/api/v1/admin/accounts/dana-denda', async (request) => ({ data: await service.danaDenda(await authenticate(request)), meta: { request_id: request.id } }));
   app.get('/api/v1/admin/accounts/money-map', async (request) => ({ data: await service.get(await authenticate(request)), meta: { request_id: request.id } }));
 }
