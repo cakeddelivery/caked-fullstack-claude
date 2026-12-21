@@ -4,8 +4,8 @@ import type { Chapter } from './types.js';
  * `permission` mengikuti izin yang dipakai menu di src/web/shell/admin.ts: bab hanya tampil bila akun punya izin itu. */
 export const adminOpsChapters: readonly Chapter[] = [
   {
-    id: 'mulai', title: 'Mengenal Portal Admin', summary: 'Masuk, menu samping, menu bawah di HP, dan profil.', routes: ['/menu', '/menu/:group', '/profil'], checked: '2026-12-21',
-    features: ['Menu samping (layar lebar) dan bilah bawah (HP)', 'Menu samping HP (drawer) dan grup menu', 'Kotak pencarian menu', 'Profil Saya', 'Verifikasi Tambahan dan PIN 6 digit', 'Email Login dan Akun Google', 'Perangkat dan sesi', 'Peran Admin Operasional dan HRD'],
+    id: 'mulai', title: 'Mengenal Portal Admin', summary: 'Masuk, menu samping, menu bawah di HP, dan profil.', routes: ['/menu', '/menu/:group', '/profil'], checked: '2026-12-22',
+    features: ['Menu samping (layar lebar) dan bilah bawah (HP)', 'Menu samping HP (drawer) dan grup menu', 'Kotak pencarian menu', 'Tab filter satu baris dan pencarian ikon', 'Mode gelap', 'Profil Saya', 'Verifikasi Tambahan dan PIN 6 digit', 'Email Login dan Akun Google', 'Perangkat dan sesi', 'Peran Admin Operasional dan HRD'],
     blocks: [
       { kind: 'p', text: 'Portal Admin dipakai Admin Operasional, HRD, Admin Keuangan, dan Owner. Menu yang tampil mengikuti izin akun Anda, jadi sebagian menu yang disebut di panduan ini tidak muncul di akun lain. Panduan ini juga hanya menampilkan bab untuk menu yang bisa Anda buka.' },
       { kind: 'list', title: 'Cara berpindah halaman', items: [
@@ -13,6 +13,11 @@ export const adminOpsChapters: readonly Chapter[] = [
         'HP: bilah bawah berisi empat tab sesuai peran Anda (misalnya Dashboard, Order, Absensi, dan Live). Menu lainnya ada di drawer: ketuk ikon tiga garis di kiri atas, lalu ketuk sebuah grup untuk membuka daftar halamannya. Halaman yang sudah ada di bilah bawah tidak diulang di drawer.',
         'Di drawer ada kotak pencarian: ketik nama halaman, hasilnya langsung muncul dari semua grup yang boleh Anda buka.',
         'Titik oranye pada ikon Absensi di bilah bawah berarti Anda belum absen hari ini.',
+      ] },
+      { kind: 'list', title: 'Tab filter, pencarian, dan mode gelap', items: [
+        'Tab filter di tiap daftar selalu satu baris. Bila lebih lebar dari layar, geser ke samping; tab yang aktif otomatis terlihat.',
+        'Di HP, pencarian berupa ikon kaca pembesar di baris yang sama dengan tab. Ketuk ikonnya: tab diganti kolom pencarian. Ketuk X untuk menutup pencarian dan menampilkan tab lagi. Di layar lebar, kolom pencarian selalu terlihat.',
+        'Mode gelap: ketuk foto profil di kanan atas, lalu geser saklar Mode Gelap. Pilihan tersimpan di perangkat ini.',
       ] },
       { kind: 'list', title: 'Profil Saya (grup Akun Dan Keamanan)', items: [
         'Verifikasi Tambahan: aksi sensitif meminta PIN 6 digit. Bila belum punya PIN, verifikasi sekali dengan cara lama (Google atau kata sandi), lalu buat PIN. Verifikasi berlaku maksimal lima menit untuk sesi ini.',

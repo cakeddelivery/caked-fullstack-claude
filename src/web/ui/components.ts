@@ -129,7 +129,10 @@ export function openDialog(options: DialogOptions): DialogHandle {
       window.setTimeout(() => { if (root.open) root.close(); }, 280);
       return;
     }
-    root.close();
+    // Every other dialog fades out (a drawer or sheet slides away) before it closes (Cak Ed, 22 Des 2026).
+    if (root.classList.contains('is-closing')) return;
+    root.classList.add('is-closing');
+    window.setTimeout(() => { if (root.open) root.close(); }, 170);
   }
   let pushed = false;
   function releasePush(): void {
@@ -481,7 +484,8 @@ export function dataTable(columns: readonly TableColumn[], rows: readonly (reado
         const column = columns[index]!;
         return h('td', { class: cellClass(column), 'data-label': column.label }, cell);
       });
-      if (compact) tds.splice(titleAt + 1, 0, summary(cells));
+      // Last in the row (the grid CSS places it) so a text search finds the real cell before this duplicate.
+      if (compact) tds.push(summary(cells));
       return h('tr', null, tds);
     })),
   ));

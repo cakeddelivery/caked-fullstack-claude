@@ -405,8 +405,8 @@ export const driverGuide: Guide = {
       ],
     },
     {
-      id: 'profil', title: 'Profil Dan Pengaturan', summary: 'Data diri, ajukan perubahan, foto profil, rating, pengaturan akun, resign.', routes: ['/profil'], checked: '2026-11-15',
-      features: ['Kartu profil', 'Rating Saya', 'Data Driver', 'Kendaraan', 'Dokumen', 'Ajukan Perubahan', 'Ganti Foto Profil', 'Pengaturan', 'Notifikasi push', 'Kata Sandi', 'PIN Verifikasi', 'Email Login', 'Akun Google', 'Perangkat', 'Sesi Aktif dan riwayat', 'Resign dan Refund Saldo', 'Pasang aplikasi', 'Pindah portal', 'Keluar'],
+      id: 'profil', title: 'Profil Dan Pengaturan', summary: 'Data diri, ajukan perubahan, foto profil, rating, pengaturan akun, resign.', routes: ['/profil'], checked: '2026-12-22',
+      features: ['Kartu profil', 'Rating Saya', 'Data Driver', 'Kendaraan', 'Dokumen', 'Ajukan Perubahan', 'Ganti Foto Profil', 'Mode Gelap', 'Pengaturan', 'Notifikasi push', 'Kata Sandi', 'PIN Verifikasi', 'Email Login', 'Akun Google', 'Perangkat', 'Sesi Aktif dan riwayat', 'Resign dan Refund Saldo', 'Pasang aplikasi', 'Pindah portal', 'Keluar'],
       blocks: [
         { kind: 'list', title: 'Isi halaman Profil', items: [
           'Kartu profil: nama, kode driver, area, status (Aktif atau Training), dan Terverifikasi.',
@@ -414,6 +414,7 @@ export const driverGuide: Guide = {
           'Data Driver: data pribadi, kendaraan, dan dokumen (selfie, SIM, STNK, motor, KTP) beserta masa berlaku. Rekening tampil sebagian saja demi keamanan.',
           'Ganti Foto Profil: selfie otomatis diberi jaket Cak Ed.',
           'Pengaturan: Notifikasi Push, Kata Sandi, PIN Verifikasi, Email Login, Akun Google, Perangkat, Sesi Aktif Dan Riwayat, serta Resign Dan Refund Saldo.',
+          'Mode Gelap: saklar di dekat bagian bawah halaman Profil mengganti tampilan terang dan gelap. Pilihan tersimpan di HP ini.',
           'Pasang aplikasi, pindah ke portal lain bila akun Anda punya, dan Keluar.',
         ] },
         { kind: 'steps', title: 'Mengubah data diri', items: [

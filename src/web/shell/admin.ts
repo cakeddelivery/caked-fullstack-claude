@@ -6,6 +6,7 @@ import { confirmDialog, emptyState } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { watchListChrome } from '../ui/list-chrome.js';
+import { themeSwitch } from '../ui/theme.js';
 import { createRouter, routeQuery } from '../ui/router.js';
 import { openStepUpPopup, renderAccount } from '../views/account.js';
 import { renderAdminCollector } from '../views/admin-collector.js';
@@ -167,6 +168,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   accountMenu.append(
     accountItem('user', 'Profil Saya', () => router.navigate('/profil')),
     accountItem('file', 'Panduan Dan FAQ', () => router.navigate('/panduan')),
+    themeSwitch({ class: 'ce-account-item' }),
     accountItem('logout', 'Keluar', () => { void confirmDialog('Keluar', 'Anda Akan Keluar Dari Akun Ini Di Perangkat Ini.', 'Keluar', true).then((ok) => { if (ok) void app.logout(); }); }, true),
   );
   userButton.addEventListener('click', () => setAccountMenu(accountMenu.hidden));
@@ -456,8 +458,15 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   let drawerGroup: string | null = null;
   const closeDrawer = (): void => {
     if (!drawerOpen) return;
-    drawerOpen = false; drawerPanel.hidden = true; drawerScrim.hidden = true;
+    drawerOpen = false;
     drawerBtn.setAttribute('aria-expanded', 'false'); drawerBtn.focus();
+    // The drawer slides back and the scrim fades before both are hidden (Cak Ed, 22 Des 2026).
+    drawerPanel.classList.add('is-leaving'); drawerScrim.classList.add('is-leaving');
+    window.setTimeout(() => {
+      if (drawerOpen) return;
+      drawerPanel.hidden = true; drawerScrim.hidden = true;
+      drawerPanel.classList.remove('is-leaving'); drawerScrim.classList.remove('is-leaving');
+    }, 200);
   };
   const drawerRow = (item: NavItem): HTMLElement => h('button', { type: 'button', class: 'ce-pdrawer-row' + (item.path === router.path ? ' is-active' : ''), onClick: () => { closeDrawer(); router.navigate(item.path); } }, icon(item.icon, { size: 18 }), h('span', null, item.label));
   const paintDrawer = (): void => {
@@ -472,7 +481,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       const key = slug(entry.group.label);
       const open = drawerGroup === key;
       return h('section', { class: 'ce-pdrawer-group' + (open ? ' is-open' : '') },
-        h('button', { type: 'button', class: 'ce-pdrawer-gh', 'aria-expanded': String(open), onClick: () => { drawerGroup = open ? null : key; paintDrawer(); } }, icon(GROUP_ICON[entry.group.label] ?? 'grid', { size: 18 }), h('span', null, entry.group.label), icon('chevron', { size: 16 })),
+        h('button', { type: 'button', class: 'ce-pdrawer-gh', 'aria-expanded': String(open), onClick: (event: MouseEvent) => { if (!open) { drawerGroup = key; paintDrawer(); return; } const items = (event.currentTarget as HTMLElement).parentElement?.querySelector('.ce-pdrawer-items'); items?.classList.add('is-collapsing'); window.setTimeout(() => { drawerGroup = null; paintDrawer(); }, items ? 150 : 0); } }, icon(GROUP_ICON[entry.group.label] ?? 'grid', { size: 18 }), h('span', null, entry.group.label), icon('chevron', { size: 16 })),
         open ? h('div', { class: 'ce-pdrawer-items' }, entry.items.flatMap((item) => [...(item.heading ? [h('p', { class: 'ce-pdrawer-sub' }, item.heading)] : []), drawerRow(item)])) : null);
     }));
   };
@@ -480,6 +489,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     drawerGroup = slug(groupLabel ?? activeGroup ?? '') || null;
     drawerSearch.value = '';
     drawerOpen = true; drawerPanel.hidden = false; drawerScrim.hidden = false;
+    drawerPanel.classList.remove('is-leaving'); drawerScrim.classList.remove('is-leaving');
     drawerBtn.setAttribute('aria-expanded', 'true');
     paintDrawer();
     drawerClose.focus();
