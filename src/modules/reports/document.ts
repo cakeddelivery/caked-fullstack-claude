@@ -113,25 +113,36 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
     const bulan = d.months.filter((row) => row.status !== 'TIDAK_BERLAKU');
     return { ...base, period: 'Tahun pajak ' + d.year, tables: [
       { title: 'Wajib pajak', columns: [textCol('Keterangan'), textCol('Isi')], rows: [
-        { cells: ['Nama Wajib Pajak', d.company.name] }, { cells: ['NPWP', d.company.npwp ?? '(belum diisi)'] }, { cells: ['Jenis pajak', 'PPh Final UMKM ' + (d.rate * 100).toLocaleString('id-ID') + '% dari peredaran bruto'] },
+        { cells: ['Nama Wajib Pajak', d.company.name] }, { cells: ['NPWP', d.company.npwp ?? '(belum diisi)'] }, { cells: ['Jenis pajak', d.scheme === 'FINAL' ? 'PPh Final UMKM ' + (d.rate * 100).toLocaleString('id-ID') + '% dari peredaran bruto' : 'PPh Badan tarif umum (estimasi), tarif efektif ' + (d.rate * 100).toLocaleString('id-ID', { maximumFractionDigits: 2 }) + '%'] },
       ] },
       { title: 'Peredaran bruto per bulan', columns: [textCol('Masa'), idrCol('Komisi, iuran, denda'), idrCol('Biaya admin Merchant'), idrCol('Pendapatan lain'), idrCol('Peredaran bruto')], rows: [
         ...bulan.map((row) => ({ cells: [row.label, row.breakdown.driver, row.breakdown.merchant, row.breakdown.other, row.turnover] })),
         { cells: ['Total ' + d.year, bulan.reduce((n, r) => n + r.breakdown.driver, 0), bulan.reduce((n, r) => n + r.breakdown.merchant, 0), bulan.reduce((n, r) => n + r.breakdown.other, 0), d.totals.turnover], strong: true },
       ] },
-      { title: 'PPh terutang dan setoran per Masa Pajak', columns: [textCol('Masa'), idrCol('PPh terutang'), idrCol('Sudah disetor'), idrCol('Sisa'), textCol('Jatuh tempo'), textCol('Status')], rows: [
+      { title: d.scheme === 'FINAL' ? 'PPh terutang dan setoran per Masa Pajak' : 'Beban PPh Badan (estimasi) dan setoran per Masa Pajak', columns: [textCol('Masa'), idrCol(d.scheme === 'FINAL' ? 'PPh terutang' : 'Beban estimasi'), idrCol('Sudah disetor'), idrCol('Sisa'), textCol('Jatuh tempo'), textCol('Status')], rows: [
         ...bulan.map((row) => ({ cells: [row.label, row.tax_due, row.paid, row.remaining, longDate(row.due_date), TAX_STATUS_LABEL[row.status]] })),
         { cells: ['Total ' + d.year, d.totals.tax_due, d.totals.paid, d.totals.remaining, '', ''], strong: true },
       ] },
+      ...(d.scheme === 'UMUM' && d.estimate ? [{ title: 'Estimasi PPh Badan tahun berjalan', columns: [textCol('Keterangan'), idrCol('Jumlah')], rows: [
+        { cells: ['Peredaran bruto sampai bulan ini', d.estimate.turnover] }, { cells: ['Laba sebelum pajak (tanpa koreksi fiskal)', d.estimate.pretax_income] },
+        { cells: ['Tarif efektif ' + (d.estimate.effective_rate * 100).toLocaleString('id-ID', { maximumFractionDigits: 2 }) + '% (22% dengan Pasal 31E)', Math.round(d.estimate.tax_ytd)], strong: true },
+        { cells: ['Rata-rata angsuran per bulan (taksiran)', d.estimate.monthly_average] },
+      ] }] : []),
       { title: 'Catatan setoran (NTPN)', columns: [textCol('Masa Pajak'), textCol('Tanggal setor'), textCol('NTPN'), idrCol('Nominal')], rows: d.settlements.length
         ? d.settlements.map((row) => ({ cells: [row.tax_period ? monthLabel(row.tax_period) : '(tanpa Masa Pajak)', longDate(row.expense_date), row.ntpn ?? '-', row.amount] }))
         : [{ cells: ['Belum ada setoran tercatat', '', '', 0] }] },
-      { title: 'Cara setor', columns: [textCol('Langkah'), textCol('Keterangan')], rows: [
+      { title: 'Cara setor', columns: [textCol('Langkah'), textCol('Keterangan')], rows: d.scheme === 'FINAL' ? [
         { cells: ['1', 'Masuk Coretax, menu Pembayaran, layanan Mandiri Kode Billing.'] },
         { cells: ['2', 'Isi KAP 411128, KJS 420 (PPh Final UMKM setor sendiri), Masa Pajak, dan jumlah PPh terutang.'] },
         { cells: ['3', 'Bayar paling lambat tanggal 15 bulan berikutnya, lalu catat NTPN di Laporan > Pajak.'] },
         { cells: ['Catatan', 'Rekap internal dari pembukuan aplikasi, bukan formulir resmi DJP.'] },
         { cells: ['', 'Cocokkan dengan Coretax dan konsultan pajak sebelum dipakai untuk SPT Tahunan.'] },
+      ] : [
+        { cells: ['1', 'Tarif umum: angsuran bulanan PPh Pasal 25 Badan lewat Mandiri Kode Billing Coretax.'] },
+        { cells: ['2', 'Besar angsuran mengikuti SPT Tahunan tahun lalu (konsultan pajak); angka di sini taksiran saja.'] },
+        { cells: ['3', 'Bayar paling lambat tanggal 15 bulan berikutnya, lalu catat NTPN di Laporan > Pajak.'] },
+        { cells: ['4', 'Kekurangan dilunasi lewat Pasal 29 saat SPT Tahunan Badan (batas 30 April).'] },
+        { cells: ['Catatan', 'Estimasi dari laba pembukuan tanpa koreksi fiskal, bukan formulir resmi DJP.'] },
       ] },
     ] };
   }

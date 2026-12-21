@@ -187,12 +187,13 @@ export const adminFinanceChapters: readonly Chapter[] = [
       ] },
       { kind: 'steps', title: 'Pajak', items: [
         'Buka Laporan > Pajak, pilih Tahun Pajak. Isi Profil Wajib Pajak (Nama dan NPWP) lalu Simpan Profil.',
+        'Cek kartu Skema Pajak: pilih tahun terakhir CV boleh PPh Final 0,5% (lihat Coretax atau tanya KPP), lalu Simpan Skema. Tahun sesudahnya otomatis memakai estimasi PPh Badan tarif umum (hanya Owner dan Finance).',
         'Lihat Rekap Per Masa Pajak: peredaran bruto, PPh terutang, sudah disetor, sisa, jatuh tempo (tanggal 15 bulan berikutnya), dan status (Lunas, Belum Disetor, Telat).',
         'Buat kode billing di Coretax (Pembayaran > Mandiri Kode Billing, KAP 411128, KJS 420) sebesar PPh terutang, lalu bayar.',
         'Kembali ke aplikasi, ketuk Catat Setoran, pilih Masa Pajak, isi nominal, tanggal setor, dan NTPN, lalu Simpan Setoran.',
         'Akhir tahun, ketuk Unduh Excel atau Unduh JPG pada halaman Pajak sebagai rekap dasar SPT Tahunan Badan.',
       ] },
-      { kind: 'note', tone: 'warn', title: 'Rekap internal, bukan formulir DJP', text: 'Angka dihitung dari pembukuan aplikasi. Tarif PPh Final 0,5% hanya berlaku selama CV masih dalam masa fasilitas PP 55/2022; PP 20/2026 mencabutnya untuk CV baru. Cocokkan dengan konsultan pajak atau KPP sebelum setor dan melapor.' },
+      { kind: 'note', tone: 'warn', title: 'Rekap internal, bukan formulir DJP', text: 'Angka dihitung dari pembukuan aplikasi. Untuk tarif umum, PPh Badan adalah estimasi dari laba pembukuan tanpa koreksi fiskal (tarif 22% dengan fasilitas Pasal 31E). Tarif PPh Final 0,5% hanya berlaku selama CV masih dalam masa fasilitas PP 55/2022; PP 20/2026 mencabutnya untuk CV baru. Cocokkan dengan konsultan pajak atau KPP sebelum setor dan melapor.' },
     ],
     faq: [
       { q: 'Kenapa Neraca bertanda "Perlu Dicek"?', a: 'Ada selisih belum terekonsiliasi antara kas di jurnal dan kas rekening. Cek crosscheck bank dan transaksi yang belum tercatat.' },
