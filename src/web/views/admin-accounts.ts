@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
-import { h, mount } from '../ui/dom.js';
+import { h, mount, type Child } from '../ui/dom.js';
 import { dayKey, rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
@@ -155,19 +155,25 @@ function openHistory(account: Account): void {
   void load();
 }
 
+/** Baris angka rapat: label di kiri, jumlah di kanan satu baris (HP tidak menumpuk label "Jumlah"); keterangan kecil disembunyikan di HP. */
+function amountRow(title: string, note: string | null, amount: Child, strong = false): HTMLElement {
+  return h('div', { class: 'ce-amt-row' + (strong ? ' is-total' : '') },
+    h('div', null, h('strong', null, title), note ? h('small', { class: 'ce-hint ce-block ce-amt-note' }, note) : null),
+    h('span', { class: 'ce-amt-value' }, amount));
+}
+
 /** Dana Denda (Cak Ed, 21 Des 2026): denda tetap pendapatan, tetapi diniatkan untuk Santunan Driver. Kartu ini melacak masuk, keluar, dan saldonya. */
 async function loadDanaDenda(host: HTMLElement): Promise<void> {
   mount(host, skeleton(2));
   try {
     const { data } = await get<DanaDenda>('admin/accounts/dana-denda');
     mount(host, card('Dana Denda Untuk Santunan Driver', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Semua Denda Driver Dihitung Sebagai Dana Santunan Sejak ' + data.since + '. Denda Tetap Pendapatan Di Laba Rugi; Uangnya Hanya Disisihkan Dan Tidak Ikut Uang Bebas. Catat Santunan Lewat Pengeluaran Kategori Santunan Driver.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Semua Denda Driver Dihitung Sebagai Dana Santunan Sejak ' + data.since + '. Denda Tetap Pendapatan Di Laba Rugi; Uangnya Hanya Disisihkan Dan Tidak Ikut Uang Bebas. Catat Santunan Lewat Pengeluaran Kategori Santunan Driver.'),
       kpiGrid([
         kpiCard('mint', 'wallet', 'Saldo Dana Denda', rupiah(data.balance), data.balance < 0 ? 'Santunan Melebihi Denda Terkumpul' : 'Siap Dipakai Untuk Santunan'),
         kpiCard('purple', 'file', 'Denda Masuk Bulan Ini', rupiah(data.income_month), 'Total Sejak Awal ' + rupiah(data.income)),
         kpiCard('orange', 'file', 'Santunan Bulan Ini', rupiah(data.spent_month), 'Total Sejak Awal ' + rupiah(data.spent))]),
-      data.recent.length ? dataTable([{ label: 'Tanggal' }, { label: 'Keterangan', title: true }, { label: 'Jumlah', num: true }],
-        data.recent.map((row) => [row.expense_date, h('div', null, h('strong', null, row.category), row.description ? h('small', { class: 'ce-hint ce-block' }, row.description) : null), h('strong', { class: 'ce-money-out' }, '- ' + rupiah(row.amount))]))
+      data.recent.length ? h('div', { class: 'ce-amt-list' }, data.recent.map((row) => amountRow(row.category, row.expense_date + (row.description ? ' · ' + row.description : ''), h('strong', { class: 'ce-money-out' }, '- ' + rupiah(row.amount)))))
         : h('p', { class: 'ce-muted' }, 'Belum Ada Santunan Yang Dicatat.'))));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Dana Denda Tidak Dapat Dimuat.', () => { void loadDanaDenda(host); })); }
 }
@@ -180,14 +186,14 @@ async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: b
     const saldo = accounts.find((account) => account.type === 'SALDO' && account.status === 'ACTIVE');
     const check = data.last_check;
     mount(host, card('Peta Uang Di Rekening', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Uang Di Rekening Saldo Dibagi Menurut Pemiliknya. Angka Acuan Memakai Saldo Riil Bank Bila Sudah Dicek Hari Ini, Kalau Belum Memakai Saldo Catatan Aplikasi.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Uang Di Rekening Saldo Dibagi Menurut Pemiliknya. Angka Acuan Memakai Saldo Riil Bank Bila Sudah Dicek Hari Ini, Kalau Belum Memakai Saldo Catatan Aplikasi.'),
       kpiGrid([
         kpiCard('purple', 'wallet', data.reference_source === 'ACTUAL' ? 'Saldo Riil Rekening (Dicek Hari Ini)' : 'Saldo Catatan Aplikasi', rupiah(data.reference_balance), data.reference_source === 'ACTUAL' ? 'Dari Mutasi Bank' : 'Belum Dicek Dengan Bank Hari Ini'),
         kpiCard('orange', 'file', 'Sudah Ada Pemiliknya', rupiah(data.plotted_total), 'Titipan Driver, BPJS, Gaji, Pajak'),
         kpiCard(data.shortfall ? 'skin' : 'mint', data.shortfall ? 'alert' : 'shield', data.shortfall ? 'Uang Rekening KURANG' : 'Uang Bebas Milik Perusahaan', rupiah(Math.abs(data.company_free_money)), data.shortfall ? 'Kewajiban Lebih Besar Dari Saldo Rekening' : 'Sisa Setelah Kewajiban')]),
-      dataTable([{ label: 'Bagian', title: true }, { label: 'Jumlah', num: true }],
-        [...data.components.map((part) => [h('div', null, h('strong', null, part.label), h('small', { class: 'ce-hint ce-block' }, part.note)), rupiah(part.amount)]),
-          [h('strong', null, 'Uang Bebas Milik Perusahaan'), h('strong', { class: data.shortfall ? 'ce-money-out' : '' }, (data.shortfall ? '- ' : '') + rupiah(Math.abs(data.company_free_money)))]]),
+      h('div', { class: 'ce-amt-list' },
+        ...data.components.map((part) => amountRow(part.label, part.note, rupiah(part.amount))),
+        amountRow('Uang Bebas Milik Perusahaan', null, h('strong', { class: data.shortfall ? 'ce-money-out' : '' }, (data.shortfall ? '- ' : '') + rupiah(Math.abs(data.company_free_money))), true)),
       data.merchant_sales_record > 0 ? h('p', { class: 'ce-muted' }, 'Catatan Penjualan Merchant Yang Belum Diselesaikan ' + rupiah(data.merchant_sales_record) + ' Hanya Data Penjualan; Uangnya Tidak Ada Di Rekening CV, Jadi Tidak Mengurangi Uang Bebas.') : null,
       data.pending_topups.count > 0 ? h('p', { class: 'ce-muted' }, 'Ada ' + data.pending_topups.count + ' Top-up Driver Menunggu Verifikasi (' + rupiah(data.pending_topups.amount) + '). Uangnya Mungkin Sudah Masuk Bank Tetapi Belum Ada Di Catatan Aplikasi, Jadi Bisa Menjelaskan Selisih Saat Crosscheck.') : null,
       data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted' }, 'Dana Titipan Klaim TF Ada Di Rekening Terpisah Dan Tidak Termasuk Hitungan Di Atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,

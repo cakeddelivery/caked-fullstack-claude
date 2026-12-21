@@ -1125,6 +1125,17 @@ button.ce-alert:hover { filter: brightness(.97); }
 
 .ce-block { display: block; }
 
+/* Audit dana titipan (Cak Ed, 21 Des 2026): baris angka rapat (label kiri, jumlah kanan), Buku Besar tidak melar di drawer, keterangan panjang disembunyikan di HP. */
+.ce-amt-list { display: grid; gap: var(--space-2); }
+.ce-amt-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 10px var(--space-3); border-radius: var(--radius-control); background: var(--surface-section); }
+.ce-amt-row > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ce-amt-row .ce-amt-value { flex: none; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+.ce-amt-row.is-total { background: var(--surface-lavender-soft); }
+.ce-ledger, .ce-dialog-body:has(> .ce-ledger) { align-content: start; }
+button.ce-list-item.ce-account-row { align-items: center; flex-wrap: nowrap; }
+button.ce-list-item.ce-account-row > .ce-acct-amount { flex: none; font-weight: 700; text-align: right; }
+@media (max-width: 767px) { .ce-desc-hide, .ce-amt-note { display: none; } }
+
 
 /* Driver portal: inputs at 16px so iOS does not zoom in on focus; touch-action stops double-tap zoom. */
 .ce-shell-driver { touch-action: manipulation; }
