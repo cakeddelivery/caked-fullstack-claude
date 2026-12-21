@@ -23,6 +23,8 @@ type HubOptions = {
   phoneMenu?: { path: string; label: string };
   /** Desktop and tablet: the sections are submenus of the sidebar group, so the pills are not drawn on the page. */
   inSidebar?: boolean;
+  /** Cards of the summary strip are centred, without icons (Cak Ed, 21 Des 2026). */
+  centered?: boolean;
 };
 
 /**
@@ -36,7 +38,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   const matched = sections.find((item) => item.id === requested) ?? sections.find((item) => requested !== undefined && item.aliases?.includes(requested));
   let active = matched?.id ?? sections[0]?.id ?? '';
   if (matched && requested !== matched.id && routeQuery('tab') !== null) window.history.replaceState(null, '', (window.location.hash.split('?')[0] || '#/') + '?tab=' + encodeURIComponent(matched.id));
-  const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') + (options.inSidebar ? ' ce-hub-in-sidebar' : '') });
+  const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') + (options.inSidebar ? ' ce-hub-in-sidebar' : '') + (options.centered ? ' ce-ctr' : '') });
   const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
   const panel = h('section', { class: 'ce-hub-panel' });
   const kpiHost = h('div', null);

@@ -303,7 +303,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         }
         if (data.last_close !== undefined) extra.push(card('Penutupan Harian 23:59', data.last_close
           ? h('div', { class: 'ce-row-between' }, h('span', { class: 'ce-truncate' }, data.last_close.business_date + ' · ' + (data.last_close.trigger === 'SCHEDULE' ? 'otomatis' : 'manual') + ' · ' + dateTime(data.last_close.finished_at)), data.last_close.status === 'COMPLETED' ? badge('Selesai', 'success') : badge(data.last_close.status, 'danger'))
-          : h('p', { class: 'ce-muted' }, 'Belum Ada Penutupan Harian.')));
+          : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Penutupan Harian.')));
         mount(container, extra.length ? h('div', { class: 'ce-dash-three' }, extra) : emptyState('wallet', 'Belum Ada Data', 'Ringkasan Keuangan Dan Dokumen Muncul Di Sini.'));
       }
 

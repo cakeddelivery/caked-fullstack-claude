@@ -214,7 +214,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
               driver.order ? minutes(driver.order.minutes_in_status) : '-',
               mapAction(driver),
             ]))
-          : h('p', { class: 'ce-muted' }, 'Tidak Ada Driver Yang Sedang Mengantar.'))),
+          : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Driver Yang Sedang Mengantar.'))),
       card('Driver BREAK (Saldo Minim)', resting.length
         ? dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Lama BREAK', num: true }, { label: 'Aksi', action: true }],
           resting.map((driver) => [
@@ -223,7 +223,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
             minutes(driver.break_minutes),
             h('a', { class: 'ce-btn ce-btn-sm', href: 'https://wa.me/' + driver.whatsapp_number.replace(/^\+/, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           ]))
-        : h('p', { class: 'ce-muted' }, 'Tidak Ada Driver BREAK Karena Saldo Minim.')),
+        : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Driver BREAK Karena Saldo Minim.')),
       card('Semua Driver ON', data.drivers.length
         ? dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Status' }, { label: 'Posisi Terakhir' }, { label: 'Aksi', action: true }],
           data.drivers.map((driver) => [

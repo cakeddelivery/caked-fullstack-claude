@@ -1,3 +1,4 @@
+import { driverStats } from './admin-driver-stats.js';
 import type { AppContext } from '../session.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, listTotal, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Tone } from '../ui/components.js';
@@ -415,8 +416,9 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
   }
 
   const toolbar = h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root));
-  directoryParts.push(toolbar, total.root, list, more.root);
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), toolbar, tabs, total.root, list, more.root, applicantsHost));
+  const stats = driverStats();
+  directoryParts.push(stats, toolbar, total.root, list, more.root);
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), stats, toolbar, tabs, total.root, list, more.root, applicantsHost));
   showStatus();
   if (status !== 'APPLICANT') void load(false);
   // The applicant count shows on its tab before the tab is opened.

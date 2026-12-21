@@ -228,7 +228,7 @@ function selfStepUpForm(app: AppContext, hint: string, onVerified: () => void): 
   void get<PinStatus>('auth/step-up-pin').then(({ data }) => {
     if (data.has_pin) { showPin(); return; }
     if (isElevated(app)) { showCreate(); return; }
-    mount(slot, h('p', { class: 'ce-muted' }, 'Belum Ada PIN. Verifikasi Sekali Dengan Cara Lama, Lalu Buat PIN 6 Digit.'), legacyStepUpForm(app, '', showCreate));
+    mount(slot, h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada PIN. Verifikasi Sekali Dengan Cara Lama, Lalu Buat PIN 6 Digit.'), legacyStepUpForm(app, '', showCreate));
   }).catch((error: Error) => mount(slot, errorState(error.message, () => onVerified())));
   return slot;
 }

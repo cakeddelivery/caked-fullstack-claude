@@ -27,7 +27,7 @@ function ratingBody(): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
   void get<Rating>('driver/rating').then(({ data }) => {
     if (!data.active) { mount(body, h('p', { class: 'ce-muted' }, 'Penilaian Sedang Dinonaktifkan Oleh Admin.')); return; }
-    if (data.score === null) { mount(body, h('p', { class: 'ce-muted' }, 'Belum Ada Rating. Rating Mulai Dihitung Setelah Anda Punya Riwayat ON BID, Order, Atau Absensi.')); return; }
+    if (data.score === null) { mount(body, h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Rating. Rating Mulai Dihitung Setelah Anda Punya Riwayat ON BID, Order, Atau Absensi.')); return; }
     const row = (label: string, value: number, note: string, pill: string) => h('article', { class: 'ce-list-item ce-dw-row' },
       h('div', null, h('strong', null, label), h('small', null, note)),
       h('div', { class: 'ce-dw-row-side' }, h('strong', null, value.toFixed(1)), h('span', { class: 'ce-badge ce-tone-success' }, pill)));

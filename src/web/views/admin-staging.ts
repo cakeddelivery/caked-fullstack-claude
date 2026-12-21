@@ -98,7 +98,7 @@ export function renderAdminStaging(host: HTMLElement, _app: AppContext): void {
       mount(side, checklistPanel(list, () => { void load(); }));
       if (!release.configured) { mount(bar, card('Keputusan', h('p', null, release.message))); return; }
       const summary = list.failed ? 'Ada ' + list.failed + ' poin gagal. Sebaiknya tahan produksi.' : list.total === 0 ? 'Tidak ada daftar cek untuk perubahan ini.' : list.total > list.done ? 'Masih ada ' + (list.total - list.done) + ' poin yang belum dicek.' : 'Semua poin sudah lolos.';
-      mount(bar, h('div', { class: 'ce-stack' }, h('p', { class: 'ce-stg-summary is-' + (list.failed ? 'bad' : list.total > list.done ? 'open' : 'ok') }, summary), decisions(release, () => { void load(); }, warning) ?? h('p', { class: 'ce-muted' }, 'Belum ada keputusan yang perlu diambil saat ini.')));
+      mount(bar, h('div', { class: 'ce-stack' }, h('p', { class: 'ce-stg-summary is-' + (list.failed ? 'bad' : list.total > list.done ? 'open' : 'ok') }, summary), decisions(release, () => { void load(); }, warning) ?? h('p', { class: 'ce-muted ce-keep' }, 'Belum ada keputusan yang perlu diambil saat ini.')));
     } catch (error) { mount(side, errorState(error instanceof Error ? error.message : 'Gagal memuat daftar cek.', () => { void load(); })); }
   };
   void load();

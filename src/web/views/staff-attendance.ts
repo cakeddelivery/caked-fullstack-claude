@@ -111,7 +111,7 @@ function shiftReportCard(report: ShiftReport, canResolve: boolean, onResolved: (
       h('div', null, h('small', { class: 'ce-muted' }, 'Order Pending'), h('strong', { class: 'ce-block' }, String(report.pending_order_count)))),
     h('div', { class: 'ce-two' }, h('div', null, h('small', { class: 'ce-muted' }, 'Save Contact'), h('strong', { class: 'ce-block' }, String(report.saved_contact_count))),
       h('div', null, h('small', { class: 'ce-muted' }, 'Cancel'), h('strong', { class: 'ce-block' }, report.cancels.length ? report.cancels.map((item) => cancelLabel(item.reason) + ' ' + item.count).join(', ') : '0'))),
-    report.complaints.length ? h('div', { class: 'ce-stack' }, report.complaints.map((row) => complaintRow(row, canResolve, onResolved))) : h('p', { class: 'ce-muted' }, 'Tidak Ada Komplain Pada Shift Ini.'),
+    report.complaints.length ? h('div', { class: 'ce-stack' }, report.complaints.map((row) => complaintRow(row, canResolve, onResolved))) : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Komplain Pada Shift Ini.'),
     report.display_name ? button('Salin Laporan WhatsApp', { size: 'sm', variant: 'secondary', onClick: () => { void copyText(shiftReportText(report, report.display_name!)); } }) : null,
   ]);
 }

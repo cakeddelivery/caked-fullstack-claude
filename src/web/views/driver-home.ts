@@ -40,7 +40,7 @@ type StayQueue = { total: number; my_position: number | null; rows: { position: 
 
 /** Antrian Stay: up to five rows around this driver's place (the driver is marked "Anda"). Names only. */
 function stayQueueCard(queue: StayQueue | null): HTMLElement {
-  if (!queue || queue.total === 0) return card('Antrian Stay', h('p', { class: 'ce-muted' }, 'Belum Ada Driver Yang Menunggu Di Area Anda.'));
+  if (!queue || queue.total === 0) return card('Antrian Stay', h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Driver Yang Menunggu Di Area Anda.'));
   const rows = queue.rows.map((row) => h('li', { class: 'ce-queue-row' + (row.is_me ? ' is-me' : '') },
     h('span', { class: 'ce-queue-pos' }, String(row.position)),
     h('span', { class: 'ce-queue-name' }, row.name),
@@ -103,7 +103,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
         } },
           h('div', null, h('strong', null, item.title), h('small', null, dateTime(item.created_at))),
           !item.read ? badge('Belum Dibaca', 'danger', 'alert') : null)))
-      : h('p', { class: 'ce-muted' }, 'Belum Ada Informasi Dari Admin.') });
+      : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Informasi Dari Admin.') });
   }
 
   async function setStatus(target: 'ON_BID' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {

@@ -3181,3 +3181,64 @@ button.ce-lrow .ce-lrow-name { color: var(--brand-primary); font-weight: 700; }
 .ce-lrow-name { min-width: 0; overflow-wrap: anywhere; }
 .ce-lrow-val { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ce-lrow-sub { grid-column: 1 / -1; color: var(--text-secondary); font-size: var(--text-caption); }
+
+/* ---- Keuangan, tata letak padat (Cak Ed, 21 Des 2026): Ringkasan 6 kartu 3x2, submenu lain 3 kartu mini rata tengah ---- */
+.ce-shell-admin .ce-hub-six .ce-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@container (max-width: 479px) { .ce-shell-admin .ce-hub-six .ce-kpi-grid { grid-template-columns: 1fr 1fr; } }
+.ce-ms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--border-default); border-radius: 14px; background: var(--border-default); box-shadow: var(--shadow-card, none); }
+.ce-ms[hidden] { display: none; }
+.ce-ms-tile { display: grid; align-content: center; gap: 2px; min-width: 0; padding: 10px 8px; background: var(--surface-card); text-align: center; }
+.ce-ms-tile small { color: var(--text-secondary); font-size: var(--text-caption); font-weight: 600; }
+.ce-ms-tile strong { font-size: clamp(14px, 1.6vw + 8px, 20px); line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ce-ms-tile.is-hot strong { color: var(--brand-primary); }
+.ce-fin-total { display: grid; justify-items: center; gap: 0; margin: 0; text-align: center; }
+.ce-fin-total small { color: var(--text-secondary); font-size: var(--text-caption); font-weight: 600; }
+.ce-fin-total strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.ce-lazy { min-width: 0; }
+
+/* Data Driver (Cak Ed, 21 Des 2026): empat kartu angka dan Status BID dalam satu baris */
+.ce-dstat { display: grid; gap: var(--space-3); align-items: stretch; }
+.ce-dstat:empty, .ce-dstat[hidden] { display: none; }
+@media (min-width: 1100px) { .ce-dstat { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.ce-ms-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 719px) { .ce-ms-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ce-ms-note { color: var(--text-secondary); font-size: var(--text-caption); font-weight: 400; }
+.ce-sbar-card { display: grid; align-content: center; gap: var(--space-2); padding: 12px 16px; border: 1px solid var(--border-default); border-radius: 14px; background: var(--surface-card); box-shadow: var(--shadow-card, none); }
+.ce-sbar-title { font-size: var(--text-small); }
+.ce-sbar { display: flex; gap: 2px; height: 12px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-section); }
+.ce-sbar-part { min-width: 6px; }
+.ce-sbar-part.is-stay, .ce-sbar-dot.is-stay { background: #15803d; }
+.ce-sbar-part.is-prog, .ce-sbar-dot.is-prog { background: var(--brand-primary); }
+.ce-sbar-part.is-break, .ce-sbar-dot.is-break { background: #a16207; }
+.ce-sbar-part.is-off, .ce-sbar-dot.is-off { background: #9aa1ad; }
+.ce-sbar-leg { display: flex; flex-wrap: wrap; gap: 4px var(--space-3); font-size: var(--text-caption); color: var(--text-secondary); }
+.ce-sbar-leg > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ce-sbar-leg b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.ce-sbar-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+
+/* ---- HP: tanpa teks deskripsi, baris data rapi (Cak Ed, 21 Des 2026) -------------------------------------------------
+   Subjudul di bawah judul, penjelasan di dalam kartu, catatan kecil di kartu angka, dan keterangan tiap baris disembunyikan
+   di HP semua peran. Yang tetap tampil: judul, angka, tombol, status kosong/gagal (kelas ce-keep atau ce-empty). Baris tabel:
+   nama kolom di kiri, nilainya (angka, jumlah, status) di kanan, supaya angka berjajar rapi di satu sisi. */
+@media (max-width: 767px) {
+  :is(.ce-shell-admin, .ce-shell-driver) :is(.ce-page-head p.ce-muted, .ce-card p.ce-muted:not(.ce-keep), .ce-card p.ce-hint:not(.ce-keep), .ce-hub-panel p.ce-muted:not(.ce-keep), .ce-hub-panel p.ce-hint:not(.ce-keep), .ce-card .ce-hint.ce-block, .ce-hub-panel .ce-hint.ce-block, .ce-kpi-text small, .ce-ms-note, .ce-stat small, .ce-fold-card .ce-hint:not(.ce-keep)) { display: none; }
+  .ce-data td { justify-content: flex-end; text-align: right; }
+  .ce-data td::before { flex: 0 0 auto; margin-right: auto; text-align: left; }
+  .ce-data .is-num { text-align: right; }
+  .ce-data .ce-total-cell { justify-items: end; }
+  .ce-data td.is-title { justify-content: flex-start; text-align: left; }
+  .ce-ms-tile strong { font-size: 15px; }
+}
+.ce-phone-only { display: none; }
+@media (max-width: 767px) {
+  .ce-phone-only { display: inline; }
+  /* Rekening di HP: satu kartu ramping per rekening — nama, bank dan nomor, saldo, lalu empat tombol sebaris. */
+  .ce-acct .ce-data td[data-label="Status"] { display: none; }
+  .ce-acct .ce-data td.is-action { grid-column: 1 / -1; grid-row: auto; justify-content: stretch; margin-top: 4px; }
+  .ce-acct .ce-data td.is-action .ce-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; width: 100%; }
+  .ce-acct .ce-data td.is-action .ce-btn { min-width: 0; min-height: 36px; padding: 0 4px; font-size: 13px; }
+  .ce-acct .ce-data td.is-action .ce-btn svg { display: none; }
+}
+
+.ce-cols-fill { align-items: stretch; }
+.ce-cols-fill > .ce-lazy > .ce-card, .ce-cols-fill > .ce-lazy { height: 100%; }

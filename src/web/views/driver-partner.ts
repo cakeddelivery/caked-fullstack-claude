@@ -193,7 +193,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
   }
 
   function historyCard(mine: Mine[]): HTMLElement {
-    if (!mine.length) return card('Riwayat Order Mitra', h('p', { class: 'ce-muted' }, 'Belum Ada Order Mitra.'));
+    if (!mine.length) return card('Riwayat Order Mitra', h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Order Mitra.'));
     return card('Riwayat Order Mitra', h('ul', { class: 'ce-stack' }, mine.slice(0, 15).map((row) => {
       const status = STATUS[row.status] ?? { label: row.status, tone: 'info' as never };
       return h('li', { class: 'ce-row ce-row-between' },

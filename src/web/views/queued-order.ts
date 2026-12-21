@@ -69,7 +69,7 @@ export function renderQueuedOrder(host: HTMLElement, ref: string, navigate: (pat
       ])),
       card('Progress Menunggu Sinkron', queued.length
         ? h('div', { class: 'ce-list' }, queued.map((step) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, nextActionLabel((step.body as { progress_type: string }).progress_type, family, serviceCode())), h('br', null, h('small', { class: 'ce-hint' }, dateTime(new Date(step.queuedAt).toISOString())))))))
-        : h('p', { class: 'ce-muted' }, 'Belum Ada Langkah Yang Dicatat.')),
+        : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Langkah Yang Dicatat.')),
       multi ? h('small', { class: 'ce-hint' }, 'Order Dengan Banyak Tempat: Progress Dilanjutkan Dari Detail Order Setelah Terkirim.') : null,
       nextControl,
       button('Buang Order Ini', { variant: 'ghost', icon: 'x', full: true, onClick: () => {
