@@ -62,7 +62,7 @@ const api = async (method, path, token, payload) => {
 const area = async (id = '') => {
   id ||= await createArea(db, 'TUT');
   await db.update(areas).set({ name: 'Lamongan' }).where(eq(areas.id, id));
-  await db.insert(geofenceConfigs).values({ areaId: id, name: 'Kantor Cak Ed', latitude: '-7.119000', longitude: '112.415000', radiusM: 5000 });
+  await db.insert(geofenceConfigs).values({ areaId: id, name: 'Kantor Cak Ed', latitude: '-7.119000', longitude: '112.415000', radiusM: 5000 }).onConflictDoNothing();
   for (const [name, amount] of [['Tumenggungan', 8000], ['Sukomulyo', 9000], ['Banjarmendalan', 10000]]) await db.insert(setupCharges).values({ areaId: id, regionName: name, regionKey: regionKey(name), tariffType: 'LAMKOT', amount }).onConflictDoNothing();
   return id;
 };
@@ -121,6 +121,17 @@ async function phone(id, token, { path = '/beranda', camera = nota.video, permis
     if (target && scroll) { await target.scrollIntoViewIfNeeded(); await page.waitForTimeout(250); }
     if (target) targets[name] = await boxOf(target);
     for (const [key, item] of Object.entries(also)) targets[key] = await boxOf(item);
+    // Nomor contoh dibuat acak, jadi disamarkan supaya tidak menampilkan nomor milik orang lain.
+    const masked = await page.evaluate(() => {
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let count = 0;
+      while (walker.nextNode()) {
+        const next = walker.currentNode.data.replace(/(?:\+?62|\b0)8\d{7,}/g, '+62812xxxxxxxx');
+        if (next !== walker.currentNode.data) { walker.currentNode.data = next; count += 1; }
+      }
+      return count;
+    });
+    if (masked) console.log('nomor disamarkan', id, name);
     await page.screenshot({ path: join(out, name + '.png') });
   };
   const button = (name, exact = true) => page.getByRole('button', { name, exact });

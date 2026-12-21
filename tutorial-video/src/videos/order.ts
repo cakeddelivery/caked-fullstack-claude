@@ -56,7 +56,7 @@ export const orderVideos: Script[] = [
       { shot: 'tiba', title: 'Tiba Di Alamat Ambil', caption: 'Ketuk setelah sampai di tempat pengirim.', tap: send.tiba, say: 'Sampai di tempat pengirim, ketuk Tiba Di Alamat Ambil.' },
       { shot: 'ambil', title: 'Pesanan Sudah Diambil', caption: 'Ketuk setelah barang kamu terima.', tap: send.ambil, say: 'Barang sudah kamu terima? Ketuk Pesanan Sudah Diambil.' },
       { shot: 'rincian', title: 'Isi rincian barang', caption: 'Isi jumlah barang, pilih satuan, lalu tulis deskripsinya.', look: send.rincian, say: 'Isi jumlah barang, pilih satuannya, lalu tulis deskripsi barangnya.' },
-      { shot: 'validasi', title: 'Ketuk Validasi Barang', caption: 'Wajib untuk Ed Send, supaya ukuran barang tercatat.', tap: send.validasi, say: 'Berikutnya ketuk Validasi Barang. Untuk Ed Send, langkah ini wajib.' },
+      { shot: 'validasi', title: 'Ketuk Validasi Barang', caption: 'Wajib untuk Ed\u00a0Send, supaya ukuran barang tercatat.', tap: send.validasi, say: 'Berikutnya ketuk Validasi Barang. Untuk Ed Send, langkah ini wajib.' },
       { shot: 'foto-barang', title: 'Foto barang di atas motor', caption: 'Letakkan barang di atas motor supaya ukurannya bisa dibandingkan.', tap: send['foto-barang'], say: 'Letakkan barang di atas motor, lalu ketuk Ambil Foto Barang.' },
       { shot: 'ukuran', title: 'Pilih ukuran', caption: 'Kecil tanpa isi angka. Sedang dan Besar diminta mengisi berat.', tap: send.ukuran, say: 'Pilih ukurannya dibanding motor. Kecil tidak perlu isi angka. Sedang dan Besar diminta mengisi berat.' },
       { shot: 'simpan', title: 'Simpan Validasi', caption: 'Setelah foto dan ukuran terisi, simpan.', tap: send.simpan, say: 'Lalu ketuk Simpan Validasi.' },
