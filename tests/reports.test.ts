@@ -290,16 +290,24 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(await cashBalanceAsOf(db)).toBe(before);
   });
 
-  it('computes PPh Final UMKM from commission+dues+penalty revenue (not total delivery fee), at 0.5%', async () => {
-    const [y, m] = businessDate().split('-');
-    const response = await call('GET', '/admin/reports/pajak?month=' + Number(m) + '&year=' + y, owner.token);
+  it('builds the yearly PPh Final recap: turnover per month, tax due at 0.5%, and the settlement list', async () => {
+    const year = Number(businessDate().slice(0, 4));
+    const response = await call('GET', '/admin/reports/pajak/rekap?year=' + year, owner.token);
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
-    const omset = (await report('omset', owner.token)).json().data;
-    expect(data.gross_turnover).not.toBe(omset.total.omset);
-    expect(data.gross_turnover).toBeGreaterThan(0);
     expect(data.rate).toBe(0.005);
-    expect(data.tax_due).toBe(Math.round(data.gross_turnover * 0.005));
+    expect(data.months).toHaveLength(12);
+    for (const row of data.months) {
+      expect(row.tax_due).toBe(Math.round(Math.max(row.turnover, 0) * 0.005));
+      expect(row.turnover).toBe(row.breakdown.driver + row.breakdown.merchant + row.breakdown.other);
+      expect(row.due_date).toMatch(/^\d{4}-\d{2}-15$/);
+    }
+    expect(data.totals.tax_due).toBe(data.months.reduce((sum: number, row: { tax_due: number }) => sum + row.tax_due, 0));
+    expect((await call('GET', '/admin/reports/pajak/rekap?year=' + year, ops.token)).statusCode).toBe(403);
+    const doc = await call('GET', '/admin/reports/document?type=pajak&year=' + year, owner.token);
+    expect(doc.statusCode).toBe(200);
+    expect(doc.json().data.tables.map((table: { title: string }) => table.title)).toContain('Catatan setoran (NTPN)');
+    expect((await call('GET', '/admin/reports/export.xlsx?type=pajak&year=' + year, owner.token)).statusCode).toBe(200);
   });
 
   it('summarizes the current month vs the previous month with a status and a monthly series', async () => {

@@ -18,13 +18,20 @@ const createSchema = z.object({
   amount: z.number().int().min(1).max(1_000_000_000),
   expense_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   description: z.string().trim().max(500).optional(),
-}).strict();
+  // Khusus Setoran Pajak: Masa Pajak yang dilunasi (YYYY-MM) dan NTPN dari Coretax (16 karakter huruf/angka; dibiarkan 8-20 supaya tidak menolak format sah).
+  tax_period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Masa Pajak harus berformat tahun-bulan.').optional(),
+  tax_ntpn: z.string().trim().regex(/^[A-Za-z0-9]{8,20}$/, 'NTPN hanya huruf dan angka (biasanya 16 karakter).').optional(),
+}).strict().superRefine((value, ctx) => {
+  const isTax = value.category === 'Setoran Pajak';
+  if (isTax && !value.tax_period) ctx.addIssue({ code: 'custom', path: ['tax_period'], message: 'Setoran Pajak wajib memilih Masa Pajak. Catat lewat Laporan > Pajak > Catat Setoran.' });
+  if (!isTax && (value.tax_period || value.tax_ntpn)) ctx.addIssue({ code: 'custom', path: ['tax_period'], message: 'Masa Pajak dan NTPN hanya untuk kategori Setoran Pajak.' });
+});
 const voidSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 const listQuery = z.object({ since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }).strict();
 
-type ExpenseRow = { id: string; category: string; amount: number; expenseDate: string; description: string | null; createdAt: Date; createdByName: string | null; voidedAt: Date | null; voidReason: string | null };
+type ExpenseRow = { id: string; category: string; amount: number; expenseDate: string; description: string | null; taxPeriod: string | null; taxNtpn: string | null; createdAt: Date; createdByName: string | null; voidedAt: Date | null; voidReason: string | null };
 const view = (row: ExpenseRow) => ({
-  id: row.id, category: row.category, amount: row.amount, expense_date: row.expenseDate, description: row.description, created_by: row.createdByName, created_at: row.createdAt,
+  id: row.id, category: row.category, amount: row.amount, expense_date: row.expenseDate, description: row.description, tax_period: row.taxPeriod, tax_ntpn: row.taxNtpn, created_by: row.createdByName, created_at: row.createdAt,
   voided: row.voidedAt !== null, voided_at: row.voidedAt, void_reason: row.voidReason,
 });
 
@@ -34,9 +41,9 @@ const view = (row: ExpenseRow) => ({
  * A wrong entry is VOID-ed with a reason: the row stays on record, its Saldo mutation is reversed, and reports skip it.
  */
 /** Books one Pengeluaran and its Saldo cash-out inside the caller's transaction (also used by typed Koreksi Manual, audit B1). */
-export async function recordExpense(tx: Transaction, actorId: string, input: { category: string; amount: number; expense_date: string; description?: string | undefined }, requestId: string) {
+export async function recordExpense(tx: Transaction, actorId: string, input: { category: string; amount: number; expense_date: string; description?: string | undefined; tax_period?: string | undefined; tax_ntpn?: string | undefined }, requestId: string) {
   await assertPeriodOpen(tx, input.expense_date);
-  const [created] = await tx.insert(operatingExpenses).values({ category: input.category, amount: input.amount, expenseDate: input.expense_date, description: input.description ?? null, createdBy: actorId }).returning();
+  const [created] = await tx.insert(operatingExpenses).values({ category: input.category, amount: input.amount, expenseDate: input.expense_date, description: input.description ?? null, taxPeriod: input.tax_period ?? null, taxNtpn: input.tax_ntpn ?? null, createdBy: actorId }).returning();
   const saldoAccount = await findActiveSaldoAccount(tx);
   if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'OUT', amount: input.amount, source: 'OPERATING_EXPENSE', referenceId: created!.id, businessDate: input.expense_date, description: input.category });
   await writeAudit(tx, { correlationId: requestId, actorId, action: 'reports.expense.created', entityType: 'operating_expense', entityId: created!.id, after: { category: input.category, amount: input.amount, expense_date: input.expense_date } });
@@ -47,7 +54,7 @@ export function createExpenseService(db: Database) {
   return {
     async list(principal: Principal, query: z.infer<typeof listQuery>) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
-      const rows = await db.select({ id: operatingExpenses.id, category: operatingExpenses.category, amount: operatingExpenses.amount, expenseDate: operatingExpenses.expenseDate, description: operatingExpenses.description, createdAt: operatingExpenses.createdAt, createdByName: users.displayName, voidedAt: operatingExpenses.voidedAt, voidReason: operatingExpenses.voidReason })
+      const rows = await db.select({ id: operatingExpenses.id, category: operatingExpenses.category, amount: operatingExpenses.amount, expenseDate: operatingExpenses.expenseDate, description: operatingExpenses.description, taxPeriod: operatingExpenses.taxPeriod, taxNtpn: operatingExpenses.taxNtpn, createdAt: operatingExpenses.createdAt, createdByName: users.displayName, voidedAt: operatingExpenses.voidedAt, voidReason: operatingExpenses.voidReason })
         .from(operatingExpenses).leftJoin(users, eq(users.id, operatingExpenses.createdBy))
         .where(and(isNull(operatingExpenses.deletedAt), query.since ? gte(operatingExpenses.expenseDate, query.since) : undefined, query.until ? lte(operatingExpenses.expenseDate, query.until) : undefined))
         .orderBy(desc(operatingExpenses.expenseDate), desc(operatingExpenses.createdAt)).limit(query.limit);
@@ -58,7 +65,7 @@ export function createExpenseService(db: Database) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
         const created = await recordExpense(tx, actor.user.id, input, requestId);
-        return view({ id: created!.id, category: created!.category, amount: created!.amount, expenseDate: created!.expenseDate, description: created!.description, createdAt: created!.createdAt, createdByName: actor.user.displayName ?? null, voidedAt: null, voidReason: null });
+        return view({ id: created!.id, category: created!.category, amount: created!.amount, expenseDate: created!.expenseDate, description: created!.description, taxPeriod: created!.taxPeriod, taxNtpn: created!.taxNtpn, createdAt: created!.createdAt, createdByName: actor.user.displayName ?? null, voidedAt: null, voidReason: null });
       });
     },
 

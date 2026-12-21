@@ -6,8 +6,8 @@ import { rupiah } from '../ui/format.js';
 
 type Expense = { id: string; category: string; amount: number; expense_date: string; description: string | null; created_by: string | null; created_at: string; voided: boolean; void_reason: string | null };
 
-/** Same fixed list as src/modules/accounting/coa.ts EXPENSE_CATEGORIES (kategori terkunci, audit A3). */
-const CATEGORIES = ['Gaji', 'BPJSTK Staf', 'Setoran BPJS Driver', 'Sewa', 'Listrik & Air', 'Internet', 'Server & Aplikasi', 'Marketing', 'Perlengkapan', 'Transportasi', 'Biaya Bank', 'Setoran Pajak', 'Lainnya'];
+/** Same fixed list as src/modules/accounting/coa.ts EXPENSE_CATEGORIES (kategori terkunci, audit A3), minus Setoran Pajak: itu wajib punya Masa Pajak dan NTPN, jadi dicatat di Laporan > Pajak. */
+const CATEGORIES = ['Gaji', 'BPJSTK Staf', 'Setoran BPJS Driver', 'Sewa', 'Listrik & Air', 'Internet', 'Server & Aplikasi', 'Marketing', 'Perlengkapan', 'Transportasi', 'Biaya Bank', 'Lainnya'];
 
 const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
@@ -37,7 +37,7 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
   }
 
   function addExpense(): void {
-    const category = field({ name: 'category', label: 'Kategori', required: true, options: CATEGORIES.map((c) => ({ value: c, label: c })), hint: 'Setoran BPJS Driver Bukan Biaya: Mengurangi Utang BPJS Driver.' });
+    const category = field({ name: 'category', label: 'Kategori', required: true, options: CATEGORIES.map((c) => ({ value: c, label: c })), hint: 'Setoran BPJS Driver Bukan Biaya: Mengurangi Utang BPJS Driver. Setoran Pajak Dicatat Lewat Laporan > Pajak.' });
     const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, min: 1 });
     const date = field({ name: 'expense_date', label: 'Tanggal', type: 'date', required: true, value: new Date().toISOString().slice(0, 10) });
     const description = field({ name: 'description', label: 'Deskripsi (Opsional)', multiline: true, capitalize: true });

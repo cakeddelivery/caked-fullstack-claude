@@ -1053,6 +1053,9 @@ export const operatingExpenses = pgTable('operating_expenses', {
   expenseDate: text('expense_date').notNull(),
   /** Tanggal Laba Rugi bila beda dari tanggal bayar (gaji dicatat di bulan kerja, bukan bulan dibayar; Owner 11 Nov 2026). Kosong = sama dengan expense_date. Arus Kas tetap memakai tanggal bayar. */
   accrualDate: text('accrual_date'),
+  /** Khusus kategori Setoran Pajak: Masa Pajak (YYYY-MM) yang dilunasi dan NTPN dari Coretax. Kosong untuk pengeluaran lain dan setoran lama. */
+  taxPeriod: text('tax_period'),
+  taxNtpn: text('tax_ntpn'),
   description: text('description'),
   createdBy: uuid('created_by').references(() => users.id),
   // VOID (AGENTS.md §8.2): a wrong entry is cancelled with a reason and kept on record; it never counts in reports.

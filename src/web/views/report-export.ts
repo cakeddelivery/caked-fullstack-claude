@@ -79,18 +79,22 @@ export async function reportJpg(doc: ReportDoc): Promise<Blob> {
     ctx.font = '700 14px ' + FONT;
     ctx.fillText(table.title, pad, y + 14);
     y += 40;
-    // Column widths: the first (label) column takes 60%, the rest share what is left.
-    const firstWidth = tableWidth * 0.6;
-    const restWidth = (tableWidth - firstWidth) / Math.max(1, table.columns.length - 1);
+    // Column widths: with up to three columns the first (label) column takes 60% and the rest share what is left. A two-column table whose
+    // second column is text (e.g. instructions) gives the text most of the width; four or more columns (Rekap Pajak) share the width evenly after a narrow first column.
+    const count = table.columns.length;
+    const textSecond = count === 2 && table.columns[1]?.kind === 'text';
+    const firstWidth = tableWidth * (textSecond ? 0.2 : count >= 4 ? (count >= 6 ? 0.14 : 0.2) : 0.6);
+    const restWidth = (tableWidth - firstWidth) / Math.max(1, count - 1);
     const columnX = (index: number) => pad + (index === 0 ? 0 : firstWidth + (index - 1) * restWidth);
     const columnWidth = (index: number) => (index === 0 ? firstWidth : restWidth);
+    const leftAligned = (index: number) => index === 0 || textSecond;
     ctx.fillStyle = BRAND_SOFT;
     ctx.fillRect(pad, y, tableWidth, 34);
     ctx.fillStyle = BRAND;
-    ctx.font = '700 11px ' + FONT;
+    ctx.font = '700 ' + (count >= 4 ? '10' : '11') + 'px ' + FONT;
     table.columns.forEach((column, index) => {
-      ctx.textAlign = index === 0 ? 'left' : 'right';
-      ctx.fillText(column.label.toUpperCase(), index === 0 ? columnX(index) + 12 : columnX(index) + columnWidth(index) - 12, y + 21);
+      ctx.textAlign = leftAligned(index) ? 'left' : 'right';
+      ctx.fillText(column.label.toUpperCase(), leftAligned(index) ? columnX(index) + 12 : columnX(index) + columnWidth(index) - 12, y + 21);
     });
     y += 34;
     for (const item of table.rows) {
@@ -100,8 +104,8 @@ export async function reportJpg(doc: ReportDoc): Promise<Blob> {
       ctx.font = (item.strong ? '700 ' : '400 ') + '13px ' + FONT;
       item.cells.forEach((value, index) => {
         const kind = table.columns[index]?.kind ?? 'text';
-        ctx.textAlign = index === 0 ? 'left' : 'right';
-        ctx.fillText(cellText(value, kind), index === 0 ? columnX(index) + 12 : columnX(index) + columnWidth(index) - 12, y + 20);
+        ctx.textAlign = leftAligned(index) ? 'left' : 'right';
+        ctx.fillText(cellText(value, kind), leftAligned(index) ? columnX(index) + 12 : columnX(index) + columnWidth(index) - 12, y + 20);
       });
       y += row;
     }
@@ -128,15 +132,15 @@ function saveBlob(blob: Blob, filename: string): void {
 }
 
 /** Excel and JPG buttons for one report; both use the same document, so the two files always agree. */
-export function exportBar(type: string, days: number, range?: { from: string; to: string } | null): HTMLElement {
-  const query = 'type=' + type + '&days=' + days + (range ? '&date_from=' + range.from + '&date_to=' + range.to : '');
+export function exportBar(type: string, days: number, range?: { from: string; to: string } | null, year?: number): HTMLElement {
+  const query = 'type=' + type + '&days=' + days + (range ? '&date_from=' + range.from + '&date_to=' + range.to : '') + (year ? '&year=' + year : '');
   const excel = button('Unduh Excel', { icon: 'file', onClick: (_event, target) => {
-    void withBusy(target, () => downloadFile('admin/reports/export.xlsx?' + query, type + '-' + today() + '.xlsx'), (error) => toast(error.message, 'error'));
+    void withBusy(target, () => downloadFile('admin/reports/export.xlsx?' + query, type + (year ? '-' + year : '') + '-' + today() + '.xlsx'), (error) => toast(error.message, 'error'));
   } });
   const jpg = button('Unduh JPG', { icon: 'download', onClick: (_event, target) => {
     void withBusy(target, async () => {
       const { data } = await get<ReportDoc>('admin/reports/document?' + query);
-      saveBlob(await reportJpg(data), type + '-' + today() + '.jpg');
+      saveBlob(await reportJpg(data), type + (year ? '-' + year : '') + '-' + today() + '.jpg');
     }, (error) => toast(error.message, 'error'));
   } });
   return h('div', { class: 'ce-actions ce-export-bar' }, excel, jpg);
