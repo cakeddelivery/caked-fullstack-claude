@@ -78,6 +78,7 @@ export function expenseAccountFor(category: string): AccountCode {
   if (exact) return exact.account;
   const text = squash(category);
   if (text.includes('bpjs')) return text.includes('staf') ? '6-1200' : '2-1400'; // Setoran BPJS driver pays the debt, it is not an expense.
+  if (text.includes('hadiah bulanan')) return '6-1400'; // Hadiah bulanan driver yang dibayar transfer (kategori buatan rewards/monthly.ts) = Beban Reward, bukan Beban Lain-lain.
   if (text.includes('gaji')) return '6-1100';
   if (text.includes('sewa')) return '6-2100';
   if (text.includes('listrik') || text.includes('air')) return '6-2200';

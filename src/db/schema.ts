@@ -1451,6 +1451,7 @@ export const accountReconciliations = pgTable('account_reconciliations', {
   ledgerBalance: integer('ledger_balance').notNull(),
   actualBalance: integer('actual_balance').notNull(),
   difference: integer('difference').notNull(),
+  pendingTopupAmount: integer('pending_topup_amount').notNull().default(0),
   note: text('note'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: time('created_at').notNull().defaultNow(),

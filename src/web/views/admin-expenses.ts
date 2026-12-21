@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post, put } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton } from '../ui/components.js';
+import { badge, button, confirmDialog, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 
@@ -46,6 +46,9 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
       onSubmit: async () => {
         const value = Number(amount.value());
         if (!category.value() || !value || value <= 0 || !date.value()) throw new ApiError('Lengkapi Kategori, Nominal, Dan Tanggal.', 422, 'VALIDATION');
+        // Peringatan Uang Bebas (Cak Ed, 21 Des 2026): biaya lebih besar dari uang bebas boleh dicatat, tetapi harus dikonfirmasi.
+        const warning = await get<{ over_free_money: boolean; message: string | null }>('admin/expenses/check?category=' + encodeURIComponent(category.value()) + '&amount=' + value).then((result) => result.data, () => null);
+        if (warning?.over_free_money && !await confirmDialog('Uang Bebas Tidak Cukup', warning.message ?? '', 'Tetap Catat')) throw new ApiError('Pencatatan Dibatalkan. Ubah Nominal Atau Isi Saldo Rekening Dulu.', 422, 'CANCELLED');
         await post('admin/expenses', { category: category.value(), amount: value, expense_date: date.value(), description: description.value() || undefined });
         await load();
       } });

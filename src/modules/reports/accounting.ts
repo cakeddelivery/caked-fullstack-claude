@@ -419,6 +419,13 @@ export async function accountBalanceAsOf(db: Database | Transaction, accountId: 
   return (row?.opening ?? 0) + Number(row?.movement ?? 0);
 }
 
+/** Saldo catatan satu rekening pada akhir tanggal tertentu (saldo awal + mutasi bertanggal sampai tanggal itu), untuk pencocokan dengan mutasi bank pada tanggal potong yang sama. */
+export async function accountBalanceOnDate(db: Database | Transaction, accountId: string, date: string): Promise<number> {
+  const [account] = await db.select({ opening: companyAccounts.openingBalance }).from(companyAccounts).where(eq(companyAccounts.id, accountId));
+  const [row] = await db.select({ movement: movementExpr }).from(accountTransactions).where(and(eq(accountTransactions.accountId, accountId), lte(accountTransactions.businessDate, date)));
+  return (account?.opening ?? 0) + Number(row?.movement ?? 0);
+}
+
 export async function cashBalanceAsOf(db: Database): Promise<number> {
   const saldo = await findActiveSaldoAccount(db);
   if (!saldo) return 0;

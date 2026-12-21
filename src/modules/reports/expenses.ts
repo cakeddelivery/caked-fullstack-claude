@@ -9,6 +9,7 @@ import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
+import { computeMoneyMap } from '../finance/money-map.js';
 import { authorize } from '../rbac/policy.js';
 import { assertPeriodOpen } from './period-lock.js';
 
@@ -26,6 +27,9 @@ const createSchema = z.object({
   if (isTax && !value.tax_period) ctx.addIssue({ code: 'custom', path: ['tax_period'], message: 'Setoran Pajak wajib memilih Masa Pajak. Catat lewat Laporan > Pajak > Catat Setoran.' });
   if (!isTax && (value.tax_period || value.tax_ntpn)) ctx.addIssue({ code: 'custom', path: ['tax_period'], message: 'Masa Pajak dan NTPN hanya untuk kategori Setoran Pajak.' });
 });
+/** Kategori yang melunasi kewajiban yang sudah disisihkan di Peta Uang (gaji, BPJS driver, pajak): uang bebas tidak berkurang, jadi tidak diperingatkan. */
+const PAYS_EARMARKED = new Set(['Gaji', 'Setoran BPJS Driver', 'Setoran Pajak']);
+const checkQuery = z.object({ category: z.string().trim().min(1).max(60), amount: z.coerce.number().int().min(1).max(1_000_000_000) }).strict();
 const voidSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 const listQuery = z.object({ since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }).strict();
 
@@ -61,6 +65,16 @@ export function createExpenseService(db: Database) {
       return rows.map(view);
     },
 
+    /** Peringatan Uang Bebas (Cak Ed, 21 Des 2026): bukan blokir. Dipanggil layar sebelum menyimpan; biaya lebih besar dari Uang Bebas Peta Uang berarti memakai uang titipan driver, BPJS, Merchant, gaji, atau pajak. */
+    async check(principal: Principal, query: z.infer<typeof checkQuery>) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust');
+      const category = canonicalExpenseCategory(query.category) ?? query.category;
+      const map = await computeMoneyMap(db);
+      const over = Boolean(map.account_id) && !PAYS_EARMARKED.has(category) && query.amount > map.company_free_money;
+      return { over_free_money: over, free_money: map.company_free_money, amount: query.amount,
+        message: over ? 'Uang bebas milik perusahaan hanya Rp' + Math.max(map.company_free_money, 0).toLocaleString('id-ID') + ', sedangkan pengeluaran ini Rp' + query.amount.toLocaleString('id-ID') + '. Selisihnya akan memakai uang titipan driver, BPJS, Merchant, gaji, atau pajak. Tetap catat?' : null };
+    },
+
     async create(principal: Principal, input: z.infer<typeof createSchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
@@ -93,6 +107,7 @@ export function registerExpenseRoutes(app: FastifyInstance, db: Database, authen
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
 
   app.get('/api/v1/admin/expenses', async (request) => envelope(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
+  app.get('/api/v1/admin/expenses/check', async (request) => envelope(request, await service.check(await authenticate(request), checkQuery.parse(request.query))));
   app.post('/api/v1/admin/expenses', async (request, reply) => reply.code(201).send(envelope(request, await service.create(await authenticate(request), createSchema.parse(request.body), request.id))));
   app.post('/api/v1/admin/expenses/:id/void', async (request) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);

@@ -2,17 +2,18 @@ import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { rupiah } from '../ui/format.js';
+import { dayKey, rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; account_holder: string | null; opening_balance: number; status: 'ACTIVE' | 'INACTIVE'; balance: number };
 type AccountTx = { id: string; direction: 'IN' | 'OUT'; amount: number; source: string; business_date: string; description: string | null; created_by: string | null; created_at: string };
-type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; note: string | null; created_by: string | null; created_at: string };
+type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; pending_topup_amount: number; unexplained_difference: number; note: string | null; created_by: string | null; created_at: string };
 
 type MoneyMap = {
   account_id: string | null; ledger_balance: number; reference_balance: number; reference_source: 'ACTUAL' | 'LEDGER'; plotted_total: number; company_free_money: number; shortfall: boolean;
   last_check: { business_date: string; actual_balance: number; difference: number; checked_today: boolean } | null;
   components: { key: string; label: string; amount: number; note: string }[];
+  pending_topups: { count: number; amount: number };
   separate_accounts: { transfer_claims: { name: string; balance: number }[] };
 };
 
@@ -90,7 +91,8 @@ function openManualEntryDialog(account: Account, onSaved: () => void): void {
 function openReconcile(account: Account, onSaved: () => void): void {
   const history = h('div', { class: 'ce-stack' }, skeleton(2));
   const actualBalance = field({ name: 'actual_balance', label: 'Saldo Riil Di Rekening Bank (Rp)', type: 'number', required: true, min: 0, hint: 'Lihat Langsung Dari Mutasi/Aplikasi Bank, Lalu Masukkan Angkanya Di Sini.' });
-  const note = field({ name: 'note', label: 'Catatan (Opsional)', multiline: true, maxlength: 300 });
+  const asOf = field({ name: 'as_of_date', label: 'Tanggal Potong Saldo Bank', type: 'date', required: true, value: dayKey(), hint: 'Tanggal Saldo Bank Yang Diketik. Hari Ini = Saldo Sekarang; Tanggal Lain (Mis. Akhir Bulan) Dibandingkan Dengan Catatan Pada Tanggal Itu.' });
+  const note = field({ name: 'note', label: 'Catatan Penjelasan Selisih', multiline: true, maxlength: 300, hint: 'Wajib Diisi Bila Saldo Riil Berbeda Dari Catatan Aplikasi, Mis. Biaya Bank Atau Salah Catat.' });
   const submit = button('Simpan Crosscheck', { variant: 'primary', icon: 'check', type: 'submit' });
   const form = h('form', { class: 'ce-form', novalidate: true,
     onSubmit: (event: Event) => {
@@ -98,7 +100,7 @@ function openReconcile(account: Account, onSaved: () => void): void {
       void withBusy(submit, async () => {
         const value = Number(actualBalance.value());
         if (!Number.isInteger(value) || value < 0) { actualBalance.setError('Masukkan Angka Saldo Yang Valid.'); return; }
-        await post('admin/accounts/' + account.id + '/reconciliations', { actual_balance: value, note: note.value() || undefined });
+        await post('admin/accounts/' + account.id + '/reconciliations', { actual_balance: value, as_of_date: asOf.value() || undefined, note: note.value() || undefined });
         toast('Crosscheck Tersimpan.', 'success');
         actualBalance.input.value = ''; note.input.value = '';
         onSaved();
@@ -106,19 +108,20 @@ function openReconcile(account: Account, onSaved: () => void): void {
       });
     },
   }, h('div', { class: 'ce-row-between' }, h('span', null, 'Saldo Ledger Saat Ini (Realtime)'), h('strong', { class: 'ce-money' }, rupiah(account.balance))),
-  actualBalance.root, note.root, h('div', { class: 'ce-dialog-foot' }, submit));
+  actualBalance.root, asOf.root, note.root, h('div', { class: 'ce-dialog-foot' }, submit));
 
   async function loadHistory(): Promise<void> {
     mount(history, skeleton(2));
     try {
       const { data } = await get<Reconciliation[]>('admin/accounts/' + account.id + '/reconciliations?limit=20');
       if (!data.length) { mount(history, emptyState('history', 'Belum Ada Crosscheck', 'Riwayat Crosscheck Saldo Akan Muncul Di Sini Setelah Disimpan.')); return; }
-      mount(history, dataTable([{ label: 'Tanggal' }, { label: 'Ledger', num: true }, { label: 'Riil', num: true }, { label: 'Selisih', num: true }, { label: 'Catatan', title: true }],
+      mount(history, dataTable([{ label: 'Tanggal' }, { label: 'Ledger', num: true }, { label: 'Riil', num: true }, { label: 'Selisih', num: true }, { label: 'Belum Dijelaskan', num: true }, { label: 'Catatan', title: true }],
         data.map((row) => [
           row.business_date,
           rupiah(row.ledger_balance),
           rupiah(row.actual_balance),
           h('strong', { class: row.difference === 0 ? '' : row.difference > 0 ? 'ce-money-in' : 'ce-money-out' }, (row.difference > 0 ? '+ ' : row.difference < 0 ? '- ' : '') + rupiah(Math.abs(row.difference))),
+          row.pending_topup_amount > 0 ? h('div', null, rupiah(Math.abs(row.unexplained_difference)), h('small', { class: 'ce-hint ce-block' }, 'Top-up Menunggu ' + rupiah(row.pending_topup_amount))) : rupiah(Math.abs(row.unexplained_difference)),
           h('div', null, row.note ?? '—', row.created_by ? h('small', { class: 'ce-hint ce-block' }, row.created_by) : null),
         ])));
     } catch (error) { mount(history, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.', () => { void loadHistory(); })); }
@@ -165,6 +168,7 @@ async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: b
       dataTable([{ label: 'Bagian', title: true }, { label: 'Jumlah', num: true }],
         [...data.components.map((part) => [h('div', null, h('strong', null, part.label), h('small', { class: 'ce-hint ce-block' }, part.note)), rupiah(part.amount)]),
           [h('strong', null, 'Uang Bebas Milik Perusahaan'), h('strong', { class: data.shortfall ? 'ce-money-out' : '' }, (data.shortfall ? '- ' : '') + rupiah(Math.abs(data.company_free_money)))]]),
+      data.pending_topups.count > 0 ? h('p', { class: 'ce-muted' }, 'Ada ' + data.pending_topups.count + ' Top-up Driver Menunggu Verifikasi (' + rupiah(data.pending_topups.amount) + '). Uangnya Mungkin Sudah Masuk Bank Tetapi Belum Ada Di Catatan Aplikasi, Jadi Bisa Menjelaskan Selisih Saat Crosscheck.') : null,
       data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted' }, 'Dana Titipan Klaim TF Ada Di Rekening Terpisah Dan Tidak Termasuk Hitungan Di Atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,
       check ? h('p', { class: check.difference === 0 ? 'ce-muted' : 'ce-money-out' }, 'Pengecekan Terakhir ' + check.business_date + ': Saldo Riil ' + rupiah(check.actual_balance) + (check.difference === 0 ? ', Cocok Dengan Catatan Aplikasi.' : ', Selisih ' + (check.difference > 0 ? '+ ' : '- ') + rupiah(Math.abs(check.difference)) + ' Dari Catatan Aplikasi. Periksa Mutasi, Lalu Gunakan Koreksi Bila Perlu.')) : h('p', { class: 'ce-muted' }, 'Belum Pernah Dicek Dengan Saldo Bank.'),
       saldo && canManage ? button('Catat Saldo Riil Bank', { variant: 'primary', icon: 'check', onClick: () => openReconcile(saldo, reload) }) : null)));
