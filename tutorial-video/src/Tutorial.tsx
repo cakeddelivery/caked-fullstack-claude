@@ -1,5 +1,6 @@
 import type { FC } from 'react';
 import { AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { Backdrop, Rider } from './DriverBackdrop';
 import { FPS, color, font } from './theme';
 
 export type Box = { x: number; y: number; w: number; h: number };
@@ -17,7 +18,8 @@ const MUSIC = 0.13;
 const TYPE_FROM = 6;
 const TYPE_SPEED = 2;
 const SCREEN = { w: 390, h: 720 };
-const SCALE = 720 / SCREEN.w;
+const SCREEN_W = 640;
+const SCALE = SCREEN_W / SCREEN.w;
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 const ease = { ...clamp, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
 
@@ -41,7 +43,7 @@ const Sfx: FC<{ name: 'click' | 'typing' | 'done'; at: number; length?: number; 
 
 const Rise: FC<{ delay?: number; children: React.ReactNode }> = ({ delay = 0, children }) => {
   const p = interpolate(useCurrentFrame(), [delay, delay + 14], [0, 1], ease);
-  return <div style={{ opacity: p, transform: `translateY(${(1 - p) * 28}px)` }}>{children}</div>;
+  return <div style={{ opacity: p, position: 'relative', transform: `translateY(${(1 - p) * 28}px)` }}>{children}</div>;
 };
 
 const Intro: FC<{ video: Video }> = ({ video }) => {
@@ -50,12 +52,13 @@ const Intro: FC<{ video: Video }> = ({ video }) => {
   const typed = Math.max(0, Math.floor((frame - TYPE_FROM) / TYPE_SPEED));
   const pop = spring({ frame, fps, config: { damping: 16 }, from: 0.94, to: 1 });
   return (
-    <AbsoluteFill style={{ justifyContent: 'center', padding: '0 90px' }}>
-      <Img src={staticFile('logo-inverse.png')} style={{ width: 520, marginBottom: 90, transform: `scale(${pop})`, transformOrigin: 'left' }} />
-      <div style={{ fontSize: 34, fontWeight: 600, color: color.lavender, marginBottom: 22 }}>Tutorial Driver</div>
-      <div style={{ fontSize: 104, fontWeight: 800, lineHeight: 1.1, letterSpacing: -2, textWrap: 'wrap' }}>{video.title.slice(0, typed)}<span style={{ opacity: 0 }}>{video.title.slice(typed)}</span></div>
+    <AbsoluteFill style={{ padding: '110px 88px 0' }}>
+      <Backdrop horizon={1280} />
+      <Rider height={1000} left={290} top={820} from={0} />
+      <Img src={staticFile('logo-inverse.png')} style={{ position: 'relative', width: 420, marginBottom: 56, transform: `scale(${pop})`, transformOrigin: 'left' }} />
+      <div style={{ position: 'relative', fontSize: 104, fontWeight: 800, lineHeight: 1.1, letterSpacing: -2, textWrap: 'wrap' }}>{video.title.slice(0, typed)}<span style={{ opacity: 0 }}>{video.title.slice(typed)}</span></div>
       <Sfx name="typing" at={TYPE_FROM} length={Math.ceil(video.title.length * TYPE_SPEED)} volume={0.5} />
-      <Rise delay={12}><div style={{ fontSize: 44, lineHeight: 1.4, color: color.lavender, marginTop: 36 }}>{video.subtitle}</div></Rise>
+      <Rise delay={12}><div style={{ fontSize: 44, lineHeight: 1.4, color: color.lavender, marginTop: 28, maxWidth: 820 }}>{video.subtitle}</div></Rise>
     </AbsoluteFill>
   );
 };
@@ -95,21 +98,26 @@ const Step: FC<{ videoId: string; scene: Scene; index: number; total: number; en
     <AbsoluteFill>
       {scene.tap ? <Sfx name="click" at={end - 12} volume={0.9} /> : null}
       {scene.done ? <Sfx name="done" at={4} volume={0.45} /> : null}
-      <div style={{ position: 'absolute', top: 84, left: 90, right: 90 }}>
-        <div style={{ display: 'flex', gap: 10, marginBottom: 34 }}>
+      <div style={{ position: 'absolute', top: 84, left: 88, right: 88 }}>
+        <div style={{ display: 'flex', gap: 10, marginBottom: 30 }}>
           {Array.from({ length: total }, (_, i) => <div key={i} style={{ flex: 1, height: 10, borderRadius: 5, background: i <= index ? color.accent : 'rgb(255 255 255 / 22%)' }} />)}
         </div>
-        <Rise><div style={{ fontSize: 64, fontWeight: 800, letterSpacing: -1, lineHeight: 1.15 }}>{scene.title}</div></Rise>
+        <Rise><div style={{ fontSize: 66, fontWeight: 800, letterSpacing: -1, lineHeight: 1.15 }}>{scene.title}</div></Rise>
       </div>
-      <div style={{ position: 'absolute', top: 272, left: 166, width: 748, height: SCREEN.h * SCALE + 28, borderRadius: 62, background: color.ink, boxShadow: '0 30px 70px rgb(20 4 45 / 45%)' }}>
-        <div style={{ position: 'absolute', inset: 14, borderRadius: 48, overflow: 'hidden', background: '#fff' }}>
-          <Img src={staticFile(`shots/${videoId}/${scene.shot}.png`)} style={{ width: 720, display: 'block' }} />
+      <div style={{ position: 'absolute', top: 256, left: (1080 - SCREEN_W) / 2 - 14, width: SCREEN_W + 28, height: SCREEN.h * SCALE + 28, borderRadius: 60, background: color.ink, boxShadow: '0 30px 70px rgb(20 4 45 / 45%)' }}>
+        <div style={{ position: 'absolute', inset: 14, borderRadius: 46, overflow: 'hidden', background: '#fff' }}>
+          <Img src={staticFile(`shots/${videoId}/${scene.shot}.png`)} style={{ width: SCREEN_W, display: 'block' }} />
           {box ? <Ring box={box} from={14} /> : null}
           {scene.tap ? <Tap box={scene.tap} end={end} /> : null}
         </div>
       </div>
-      <div style={{ position: 'absolute', top: 1660, left: 80, right: 80, height: 190, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <Rise delay={5}><div style={{ fontSize: 44, fontWeight: 600, lineHeight: 1.35, textAlign: 'center' }}>{scene.caption}</div></Rise>
+      <div style={{ position: 'absolute', top: 1510, left: 344, right: 64, height: 310, display: 'flex', alignItems: 'center' }}>
+        <Rise delay={5}>
+          <div style={{ position: 'relative', background: color.white, color: color.ink, borderRadius: 44, padding: '34px 42px', fontSize: 43, fontWeight: 600, lineHeight: 1.36 }}>
+            <div style={{ position: 'absolute', left: -28, top: '50%', marginTop: -22, borderTop: '22px solid transparent', borderBottom: '22px solid transparent', borderRight: '32px solid #fff' }} />
+            {scene.caption}
+          </div>
+        </Rise>
       </div>
     </AbsoluteFill>
   );
@@ -119,8 +127,10 @@ const Outro: FC<{ video: Video }> = ({ video }) => {
   const [start] = video.voice.parts[video.voice.parts.length - 1];
   const cue = (i: number) => frames(LEAD + video.voice.cues[i] - start) - 5;
   return (
-  <AbsoluteFill style={{ justifyContent: 'center', padding: '0 90px' }}>
-    <div style={{ fontSize: 76, fontWeight: 800, letterSpacing: -1, marginBottom: 56 }}>Ingat, ya</div>
+  <AbsoluteFill style={{ padding: '150px 88px 0' }}>
+    <Backdrop horizon={1400} />
+    <Rider height={680} left={700} top={1230} from={0} />
+    <div style={{ position: 'relative', fontSize: 84, fontWeight: 800, letterSpacing: -1, marginBottom: 56 }}>Ingat, ya</div>
     {video.recap.map((line, i) => (
       <Rise key={line} delay={cue(i)}>
         <div style={{ display: 'flex', gap: 30, alignItems: 'flex-start', marginBottom: 40 }}>
@@ -130,8 +140,8 @@ const Outro: FC<{ video: Video }> = ({ video }) => {
       </Rise>
     ))}
     <Rise delay={cue(video.recap.length)}>
-      <div style={{ marginTop: 50, fontSize: 38, lineHeight: 1.45, color: color.lavender }}>Ada kendala? Buka Panduan Dan FAQ di Profil, atau hubungi Admin.</div>
-      <Img src={staticFile('logo-inverse.png')} style={{ width: 380, marginTop: 80 }} />
+      <div style={{ marginTop: 40, fontSize: 42, lineHeight: 1.45, color: color.lavender }}>Ada kendala? Buka Panduan Dan FAQ di Profil, atau hubungi Admin.</div>
+      <Img src={staticFile('logo-inverse.png')} style={{ width: 360, marginTop: 56 }} />
     </Rise>
   </AbsoluteFill>
   );
@@ -143,9 +153,10 @@ export const Tutorial: FC<{ video: Video }> = ({ video }) => {
   const total = durationOf(video);
   const last = lengths.length - 1;
   return (
-    <AbsoluteFill style={{ background: `linear-gradient(170deg, ${color.primary}, ${color.deep})`, color: color.white, fontFamily: font, textWrap: 'balance' }}>
+    <AbsoluteFill style={{ background: color.primary, color: color.white, fontFamily: font, textWrap: 'balance' }}>
       <Audio loop src={staticFile('audio/bgm.mp3')} volume={(frame) => interpolate(frame, [0, 15, total - 45, total - 1], [0, MUSIC, MUSIC, 0], clamp)} loopVolumeCurveBehavior="extend" />
       <Sequence durationInFrames={lengths[0]}><Intro video={video} /></Sequence>
+      <Sequence name="Latar langkah" from={starts[1]} durationInFrames={starts[last] - starts[1]}><Backdrop horizon={1400} /><Rider height={560} left={56} top={1420} from={0} /></Sequence>
       {video.scenes.map((scene, i) => (
         <Sequence key={scene.shot} name={scene.title} from={starts[i + 1]} durationInFrames={lengths[i + 1]}>
           <Step videoId={video.id} scene={scene} index={i} total={video.scenes.length} end={lengths[i + 1]} />
