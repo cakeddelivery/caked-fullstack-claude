@@ -1,19 +1,43 @@
 import type { FC } from 'react';
-import { AbsoluteFill, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { FPS, color, font } from './theme';
 
 export type Box = { x: number; y: number; w: number; h: number };
-export type Scene = { shot: string; title: string; caption: string; tap?: Box; look?: Box; seconds: number };
-export type Video = { id: string; title: string; subtitle: string; scenes: Scene[]; recap: string[] };
+export type Scene = { shot: string; title: string; caption: string; tap?: Box; look?: Box; done?: boolean };
+/** Potongan [mulai, selesai] dalam detik di berkas narasi, urut: pembuka, tiap adegan, penutup. `cues`: saat tiap poin penutup lalu ajakan bertanya disebut. */
+export type Voice = { file: string; parts: number[][]; cues: number[] };
+export type Video = { id: string; title: string; subtitle: string; scenes: Scene[]; recap: string[]; voice: Voice };
 
-const INTRO = 3.2;
-const OUTRO = 6;
+/** Jeda sebelum suara mulai, dan setelah selesai. Adegan berketuk butuh waktu untuk gerak tangan. */
+const LEAD = 0.35;
+const REST = 0.6;
+const TAP_REST = 1;
+const OUTRO_REST = 2.2;
+const MUSIC = 0.13;
+const TYPE_FROM = 6;
+const TYPE_SPEED = 2;
 const SCREEN = { w: 390, h: 720 };
 const SCALE = 720 / SCREEN.w;
 const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
 const ease = { ...clamp, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
 
-export const durationOf = (video: Video): number => Math.round((INTRO + OUTRO + video.scenes.reduce((sum, scene) => sum + scene.seconds, 0)) * FPS);
+const spoken = ([start, end]: number[]) => end - start;
+const frames = (seconds: number) => Math.round(seconds * FPS);
+
+/** Panjang tiap bagian mengikuti narasinya. */
+const lengthsOf = ({ scenes, voice }: Video): number[] => {
+  if (voice.parts.length !== scenes.length + 2) throw new Error(`${voice.file}: jumlah potongan narasi tidak sama dengan jumlah adegan`);
+  return voice.parts.map((part, i) => frames(LEAD + spoken(part) + (i > scenes.length ? OUTRO_REST : scenes[i - 1]?.tap ? TAP_REST : REST)));
+};
+export const durationOf = (video: Video): number => lengthsOf(video).reduce((sum, length) => sum + length, 0);
+
+const Say: FC<{ voice: Voice; part: number }> = ({ voice, part }) => {
+  const [start, end] = voice.parts[part];
+  return <Sequence from={frames(LEAD)} layout="none"><Audio src={staticFile(voice.file)} trimBefore={frames(start)} trimAfter={frames(end)} /></Sequence>;
+};
+const Sfx: FC<{ name: 'click' | 'typing' | 'done'; at: number; length?: number; volume: number }> = ({ name, at, length, volume }) => (
+  <Sequence from={at} durationInFrames={length} layout="none"><Audio src={staticFile(`audio/sfx-${name}.mp3`)} volume={volume} /></Sequence>
+);
 
 const Rise: FC<{ delay?: number; children: React.ReactNode }> = ({ delay = 0, children }) => {
   const p = interpolate(useCurrentFrame(), [delay, delay + 14], [0, 1], ease);
@@ -22,12 +46,15 @@ const Rise: FC<{ delay?: number; children: React.ReactNode }> = ({ delay = 0, ch
 
 const Intro: FC<{ video: Video }> = ({ video }) => {
   const { fps } = useVideoConfig();
-  const pop = spring({ frame: useCurrentFrame(), fps, config: { damping: 16 }, from: 0.94, to: 1 });
+  const frame = useCurrentFrame();
+  const typed = Math.max(0, Math.floor((frame - TYPE_FROM) / TYPE_SPEED));
+  const pop = spring({ frame, fps, config: { damping: 16 }, from: 0.94, to: 1 });
   return (
     <AbsoluteFill style={{ justifyContent: 'center', padding: '0 90px' }}>
       <Img src={staticFile('logo-inverse.png')} style={{ width: 520, marginBottom: 90, transform: `scale(${pop})`, transformOrigin: 'left' }} />
       <div style={{ fontSize: 34, fontWeight: 600, color: color.lavender, marginBottom: 22 }}>Tutorial Driver</div>
-      <div style={{ fontSize: 104, fontWeight: 800, lineHeight: 1.1, letterSpacing: -2 }}>{video.title}</div>
+      <div style={{ fontSize: 104, fontWeight: 800, lineHeight: 1.1, letterSpacing: -2, textWrap: 'wrap' }}>{video.title.slice(0, typed)}<span style={{ opacity: 0 }}>{video.title.slice(typed)}</span></div>
+      <Sfx name="typing" at={TYPE_FROM} length={Math.ceil(video.title.length * TYPE_SPEED)} volume={0.5} />
       <Rise delay={12}><div style={{ fontSize: 44, lineHeight: 1.4, color: color.lavender, marginTop: 36 }}>{video.subtitle}</div></Rise>
     </AbsoluteFill>
   );
@@ -62,11 +89,12 @@ const Tap: FC<{ box: Box; end: number }> = ({ box, end }) => {
   );
 };
 
-const Step: FC<{ videoId: string; scene: Scene; index: number; total: number }> = ({ videoId, scene, index, total }) => {
-  const end = Math.round(scene.seconds * FPS);
+const Step: FC<{ videoId: string; scene: Scene; index: number; total: number; end: number }> = ({ videoId, scene, index, total, end }) => {
   const box = scene.tap ?? scene.look;
   return (
     <AbsoluteFill>
+      {scene.tap ? <Sfx name="click" at={end - 12} volume={0.9} /> : null}
+      {scene.done ? <Sfx name="done" at={4} volume={0.45} /> : null}
       <div style={{ position: 'absolute', top: 84, left: 90, right: 90 }}>
         <div style={{ display: 'flex', gap: 10, marginBottom: 34 }}>
           {Array.from({ length: total }, (_, i) => <div key={i} style={{ flex: 1, height: 10, borderRadius: 5, background: i <= index ? color.accent : 'rgb(255 255 255 / 22%)' }} />)}
@@ -87,36 +115,44 @@ const Step: FC<{ videoId: string; scene: Scene; index: number; total: number }> 
   );
 };
 
-const Outro: FC<{ video: Video }> = ({ video }) => (
+const Outro: FC<{ video: Video }> = ({ video }) => {
+  const [start] = video.voice.parts[video.voice.parts.length - 1];
+  const cue = (i: number) => frames(LEAD + video.voice.cues[i] - start) - 5;
+  return (
   <AbsoluteFill style={{ justifyContent: 'center', padding: '0 90px' }}>
     <div style={{ fontSize: 76, fontWeight: 800, letterSpacing: -1, marginBottom: 56 }}>Ingat, ya</div>
     {video.recap.map((line, i) => (
-      <Rise key={line} delay={6 + i * 10}>
+      <Rise key={line} delay={cue(i)}>
         <div style={{ display: 'flex', gap: 30, alignItems: 'flex-start', marginBottom: 40 }}>
           <div style={{ flex: 'none', width: 64, height: 64, borderRadius: 20, background: color.accent, color: color.ink, fontSize: 36, fontWeight: 800, display: 'grid', placeItems: 'center' }}>{i + 1}</div>
           <div style={{ fontSize: 46, lineHeight: 1.35, fontWeight: 600 }}>{line}</div>
         </div>
       </Rise>
     ))}
-    <Rise delay={45}>
+    <Rise delay={cue(video.recap.length)}>
       <div style={{ marginTop: 50, fontSize: 38, lineHeight: 1.45, color: color.lavender }}>Ada kendala? Buka Panduan Dan FAQ di Profil, atau hubungi Admin.</div>
       <Img src={staticFile('logo-inverse.png')} style={{ width: 380, marginTop: 80 }} />
     </Rise>
   </AbsoluteFill>
-);
+  );
+};
 
 export const Tutorial: FC<{ video: Video }> = ({ video }) => {
-  let at = Math.round(INTRO * FPS);
+  const lengths = lengthsOf(video);
+  const starts = lengths.map((_, i) => lengths.slice(0, i).reduce((sum, length) => sum + length, 0));
+  const total = durationOf(video);
+  const last = lengths.length - 1;
   return (
     <AbsoluteFill style={{ background: `linear-gradient(170deg, ${color.primary}, ${color.deep})`, color: color.white, fontFamily: font, textWrap: 'balance' }}>
-      <Sequence durationInFrames={at}><Intro video={video} /></Sequence>
-      {video.scenes.map((scene, index) => {
-        const from = at;
-        const length = Math.round(scene.seconds * FPS);
-        at += length;
-        return <Sequence key={scene.shot} name={scene.title} from={from} durationInFrames={length}><Step videoId={video.id} scene={scene} index={index} total={video.scenes.length} /></Sequence>;
-      })}
-      <Sequence from={at}><Outro video={video} /></Sequence>
+      <Audio loop src={staticFile('audio/bgm.mp3')} volume={(frame) => interpolate(frame, [0, 15, total - 45, total - 1], [0, MUSIC, MUSIC, 0], clamp)} loopVolumeCurveBehavior="extend" />
+      <Sequence durationInFrames={lengths[0]}><Intro video={video} /></Sequence>
+      {video.scenes.map((scene, i) => (
+        <Sequence key={scene.shot} name={scene.title} from={starts[i + 1]} durationInFrames={lengths[i + 1]}>
+          <Step videoId={video.id} scene={scene} index={i} total={video.scenes.length} end={lengths[i + 1]} />
+        </Sequence>
+      ))}
+      <Sequence from={starts[last]}><Outro video={video} /></Sequence>
+      {starts.map((from, i) => <Sequence key={from} name={`Narasi ${i}`} from={from} durationInFrames={lengths[i]} layout="none"><Say voice={video.voice} part={i} /></Sequence>)}
     </AbsoluteFill>
   );
 };
