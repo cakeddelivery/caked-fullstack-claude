@@ -4,14 +4,14 @@ import type { Chapter } from './types.js';
  * `permission` mengikuti izin yang dipakai menu di src/web/shell/admin.ts: bab hanya tampil bila akun punya izin itu. */
 export const adminOpsChapters: readonly Chapter[] = [
   {
-    id: 'mulai', title: 'Mengenal Portal Admin', summary: 'Masuk, menu samping, menu bawah di HP, dan profil.', routes: ['/menu', '/menu/:group', '/profil'], checked: '2026-11-16',
-    features: ['Menu samping (layar lebar) dan bilah bawah (HP)', 'Halaman Menu dan grup menu', 'Kotak pencarian menu', 'Profil Saya', 'Verifikasi Tambahan dan PIN 6 digit', 'Email Login dan Akun Google', 'Perangkat dan sesi', 'Peran Admin Operasional dan HRD'],
+    id: 'mulai', title: 'Mengenal Portal Admin', summary: 'Masuk, menu samping, menu bawah di HP, dan profil.', routes: ['/menu', '/menu/:group', '/profil'], checked: '2026-12-21',
+    features: ['Menu samping (layar lebar) dan bilah bawah (HP)', 'Menu samping HP (drawer) dan grup menu', 'Kotak pencarian menu', 'Profil Saya', 'Verifikasi Tambahan dan PIN 6 digit', 'Email Login dan Akun Google', 'Perangkat dan sesi', 'Peran Admin Operasional dan HRD'],
     blocks: [
       { kind: 'p', text: 'Portal Admin dipakai Admin Operasional, HRD, Admin Keuangan, dan Owner. Menu yang tampil mengikuti izin akun Anda, jadi sebagian menu yang disebut di panduan ini tidak muncul di akun lain. Panduan ini juga hanya menampilkan bab untuk menu yang bisa Anda buka.' },
       { kind: 'list', title: 'Cara berpindah halaman', items: [
         'Layar lebar: menu ada di samping kiri, dikelompokkan menjadi Harian, Mitra, Finance, Karyawan, dan Pengaturan. Ketuk nama grup untuk membuka atau menutup isinya.',
-        'HP: bilah bawah berisi Dashboard, Order, Absensi, Live, dan Menu. Ketuk Menu untuk melihat semua grup, lalu ketuk grup untuk melihat halaman di dalamnya.',
-        'Di halaman Menu ada kotak pencarian: ketik nama halaman, hasilnya langsung muncul dari semua grup yang boleh Anda buka.',
+        'HP: bilah bawah berisi empat tab sesuai peran Anda (misalnya Dashboard, Order, Absensi, dan Live). Menu lainnya ada di drawer: ketuk ikon tiga garis di kiri atas, lalu ketuk sebuah grup untuk membuka daftar halamannya. Halaman yang sudah ada di bilah bawah tidak diulang di drawer.',
+        'Di drawer ada kotak pencarian: ketik nama halaman, hasilnya langsung muncul dari semua grup yang boleh Anda buka.',
         'Titik oranye pada ikon Absensi di bilah bawah berarti Anda belum absen hari ini.',
       ] },
       { kind: 'list', title: 'Profil Saya (grup Akun Dan Keamanan)', items: [
@@ -26,7 +26,7 @@ export const adminOpsChapters: readonly Chapter[] = [
     faq: [
       { q: 'Kenapa menu di akun saya tidak sama dengan yang disebut teman?', a: 'Menu mengikuti peran dan izin akun. Admin Operasional dan HRD punya wewenang yang sama, sedangkan menu Keuangan dan Akuntansi hanya untuk Admin Keuangan dan Owner.' },
       { q: 'Muncul "Akses Tidak Tersedia", apa artinya?', a: 'Akun Anda tidak punya izin untuk halaman itu. Hubungi Owner bila Anda memang memerlukannya.' },
-      { q: 'Di mana saya mencari sebuah halaman bila lupa grupnya?', a: 'Buka Menu lalu ketik namanya di kotak pencarian, atau gunakan panduan ini: ketuk bab yang sesuai lalu ketuk Buka halaman bila tersedia.' },
+      { q: 'Di mana saya mencari sebuah halaman bila lupa grupnya?', a: 'Buka drawer menu (ikon tiga garis di kiri atas, HP) atau kotak Cari Menu di menu samping, lalu ketik namanya, atau gunakan panduan ini: ketuk bab yang sesuai lalu ketuk Buka halaman bila tersedia.' },
       { q: 'PIN saya salah terus, bagaimana?', a: 'Pakai Lupa PIN di Verifikasi Tambahan: verifikasi dulu dengan cara lama, lalu buat PIN 6 digit yang baru.' },
     ],
   },
