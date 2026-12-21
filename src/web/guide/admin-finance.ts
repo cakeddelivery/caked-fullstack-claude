@@ -112,7 +112,7 @@ export const adminFinanceChapters: readonly Chapter[] = [
     blocks: [
       { kind: 'steps', title: 'Mencatat pengeluaran', items: [
         'Buka Transaksi lalu Catat Pengeluaran.',
-        'Pilih Kategori (Gaji, BPJSTK Staf, Setoran BPJS Driver, Sewa, Listrik & Air, Internet, Server & Aplikasi, Marketing, Perlengkapan, Transportasi, Biaya Bank, Setoran Pajak, atau Lainnya), isi Nominal (Rp), Tanggal, dan Deskripsi (opsional).',
+        'Pilih Kategori (Gaji, BPJSTK Staf, Setoran BPJS Driver, Sewa, Listrik & Air, Internet, Server & Aplikasi, Marketing, Perlengkapan, Transportasi, Biaya Bank, atau Lainnya; Setoran Pajak dicatat lewat Laporan > Pajak), isi Nominal (Rp), Tanggal, dan Deskripsi (opsional).',
         'Ketuk Simpan Pengeluaran: "Pengeluaran Tersimpan." Saldo rekening berkurang dan laporan laba rugi, arus kas, dan neraca ikut.',
       ] },
       { kind: 'note', tone: 'info', title: 'Setoran BPJS Driver', text: 'Setoran BPJS Driver bukan biaya: ia mengurangi utang BPJS Driver yang dikumpulkan dari potongan harian.' },
@@ -186,16 +186,18 @@ export const adminFinanceChapters: readonly Chapter[] = [
         'Ketuk satu akun (Aset, Kewajiban, Ekuitas, Pendapatan, Beban) untuk membuka Buku Besar-nya.',
       ] },
       { kind: 'steps', title: 'Pajak', items: [
-        'Isi Profil Wajib Pajak (Nama Wajib Pajak) lalu Simpan Profil.',
-        'Lihat Pajak PPh Final UMKM: peredaran bruto, tarif 0,5%, PPh terutang, beban pajak tercatat, sudah disetor, dan sisa.',
-        'Ketuk Unduh CSV Untuk Coretax bila perlu.',
+        'Buka Laporan > Pajak, pilih Tahun Pajak. Isi Profil Wajib Pajak (Nama dan NPWP) lalu Simpan Profil.',
+        'Lihat Rekap Per Masa Pajak: peredaran bruto, PPh terutang, sudah disetor, sisa, jatuh tempo (tanggal 15 bulan berikutnya), dan status (Lunas, Belum Disetor, Telat).',
+        'Buat kode billing di Coretax (Pembayaran > Mandiri Kode Billing, KAP 411128, KJS 420) sebesar PPh terutang, lalu bayar.',
+        'Kembali ke aplikasi, ketuk Catat Setoran, pilih Masa Pajak, isi nominal, tanggal setor, dan NTPN, lalu Simpan Setoran.',
+        'Akhir tahun, ketuk Unduh Excel atau Unduh JPG pada halaman Pajak sebagai rekap dasar SPT Tahunan Badan.',
       ] },
-      { kind: 'note', tone: 'warn', title: 'Estimasi, bukan nasihat pajak', text: 'Perhitungan memakai struktur umum SPT Masa PPh Final PP 23/2018. Wajib diverifikasi konsultan pajak atau aplikasi Coretax resmi sebelum diunggah atau dibayarkan.' },
+      { kind: 'note', tone: 'warn', title: 'Rekap internal, bukan formulir DJP', text: 'Angka dihitung dari pembukuan aplikasi. Tarif PPh Final 0,5% hanya berlaku selama CV masih dalam masa fasilitas PP 55/2022; PP 20/2026 mencabutnya untuk CV baru. Cocokkan dengan konsultan pajak atau KPP sebelum setor dan melapor.' },
     ],
     faq: [
       { q: 'Kenapa Neraca bertanda "Perlu Dicek"?', a: 'Ada selisih belum terekonsiliasi antara kas di jurnal dan kas rekening. Cek crosscheck bank dan transaksi yang belum tercatat.' },
       { q: 'Jurnal "Tidak Seimbang", apa yang saya lakukan?', a: 'Seharusnya tidak terjadi karena jurnal otomatis. Catat periodenya dan laporkan ke Owner.' },
-      { q: 'Kapan pajak dicatat?', a: 'Beban pajak tercatat otomatis tiap bulan di Laba Rugi mulai 1 Nov 2026. Setoran pajak dicatat lewat pengeluaran kategori Setoran Pajak.' },
+      { q: 'Kapan pajak dicatat?', a: 'Beban pajak tercatat otomatis tiap bulan di Laba Rugi mulai 1 Nov 2026. Setoran pajak dicatat lewat Laporan > Pajak > Catat Setoran (Masa Pajak dan NTPN).' },
     ],
   },
   {

@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
-import { downloadFile, get, post, put } from '../ui/api.js';
-import { badge, button, capitalizeWords, card, dataTable, errorState, field, openDialog, progressBar, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { ApiError, get, post, put } from '../ui/api.js';
+import { badge, button, capitalizeWords, card, dataTable, errorState, field, formDialog, openDialog, progressBar, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { exportBar } from './report-export.js';
 import { journalTab } from './admin-journal.js';
 import { renderHub, type HubSection } from './admin-hub.js';
@@ -36,7 +36,13 @@ type Neraca = {
   cash_check: { journal: number; ledger: number; difference: number }; pass_through_accounts: { name: string; balance: number }[]; note: string;
 };
 type CompanyProfile = { name: string; npwp: string | null };
-type Pajak = { month: number; year: number; company: CompanyProfile; gross_turnover: number; rate: number; tax_due: number; tax_booked_total: number; tax_paid_total: number; tax_payable: number };
+type TaxStatus = 'TIDAK_BERLAKU' | 'NIHIL' | 'BERJALAN' | 'BELUM_BAYAR' | 'TELAT' | 'LUNAS';
+type PajakRekap = {
+  year: number; rate: number; company: CompanyProfile; unassigned_paid: number; payable_total: number;
+  months: { month: string; label: string; turnover: number; breakdown: { driver: number; merchant: number; other: number }; tax_due: number; paid: number; remaining: number; due_date: string; status: TaxStatus }[];
+  totals: { turnover: number; tax_due: number; paid: number; remaining: number };
+  settlements: { id: string; tax_period: string | null; amount: number; expense_date: string; ntpn: string | null; description: string | null }[];
+};
 type MonthlyPoint = { year: number; month: number; revenue: number; reward_expense: number; operating_expense: number; net: number };
 type YearFigures = { revenue: number; merchant_revenue: number; other_revenue: number; reward_expense: number; operating_expense: number; net: number };
 type RingkasanTahunan = { year: number; months: (YearFigures & { year: number; month: number; reached: boolean })[]; total: YearFigures; previous: (YearFigures & { year: number }) | null; delta: number | null; delta_percent: number | null; status: 'LABA' | 'RUGI' | 'IMPAS' };
@@ -434,35 +440,86 @@ async function neracaTab(host: HTMLElement): Promise<void> {
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Neraca Tidak Dapat Dimuat.', () => { void neracaTab(host); })); }
 }
 
-function monthYearPicker(month: number, year: number, onChange: (month: number, year: number) => void): HTMLElement {
-  const monthSelect = h('select', { class: 'ce-input', onChange: (e: Event) => onChange(Number((e.target as HTMLSelectElement).value), year) },
-    Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1), selected: i + 1 === month ? '' : undefined }, String(i + 1).padStart(2, '0'))));
-  const yearSelect = h('select', { class: 'ce-input', onChange: (e: Event) => onChange(month, Number((e.target as HTMLSelectElement).value)) },
-    Array.from({ length: 6 }, (_, i) => year - 3 + i).map((y) => h('option', { value: String(y), selected: y === year ? '' : undefined }, String(y))));
-  return h('div', { class: 'ce-row' }, monthSelect, yearSelect);
-}
+const taxShortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
+const taxMonthLabel = (month: string): string => new Date(month + '-15T12:00:00+07:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
+const TAX_STATUS: Record<TaxStatus, { label: string; tone: Tone }> = {
+  TIDAK_BERLAKU: { label: '-', tone: 'neutral' }, NIHIL: { label: 'Nihil', tone: 'neutral' }, BERJALAN: { label: 'Bulan Berjalan', tone: 'info' },
+  BELUM_BAYAR: { label: 'Belum Disetor', tone: 'warning' }, TELAT: { label: 'Telat', tone: 'danger' }, LUNAS: { label: 'Lunas', tone: 'success' },
+};
 
-async function pajakTab(host: HTMLElement, month: number, year: number): Promise<void> {
+/**
+ * Pajak (Cak Ed, 21 Des 2026): rekap PPh Final setahun. Finance membuat kode billing di Coretax (KAP 411128, KJS 420) dari angka di sini, lalu mencatat
+ * setoran dengan Masa Pajak dan NTPN. Setoran yang valid di Coretax dianggap sekaligus lapor; rekap ini juga dasar SPT Tahunan.
+ */
+async function pajakTab(host: HTMLElement, year: number): Promise<void> {
   mount(host, skeleton(3));
   try {
-    const { data } = await get<Pajak>('admin/reports/pajak?month=' + month + '&year=' + year);
+    const { data } = await get<PajakRekap>('admin/reports/pajak/rekap?year=' + year);
     const nameInput = h('input', { class: 'ce-input', value: data.company.name, placeholder: 'Nama Wajib Pajak' }) as HTMLInputElement;
     nameInput.addEventListener('blur', () => { const capped = capitalizeWords(nameInput.value); if (capped !== nameInput.value) nameInput.value = capped; });
     const npwpInput = h('input', { class: 'ce-input', value: data.company.npwp ?? '', placeholder: 'NPWP' }) as HTMLInputElement;
     const saveProfile = async () => {
       await put('admin/reports/company-profile', { name: nameInput.value, npwp: npwpInput.value.trim() || null });
-      void pajakTab(host, month, year);
+      void pajakTab(host, year);
     };
+    const yearSelect = h('select', { class: 'ce-input', 'aria-label': 'Tahun Pajak', onChange: (e: Event) => { void pajakTab(host, Number((e.target as HTMLSelectElement).value)); } },
+      Array.from({ length: 6 }, (_, i) => year - 3 + i).map((y) => h('option', { value: String(y), selected: y === year ? '' : undefined }, String(y))));
+
+    const recordPayment = (preset?: { month: string; amount: number }): void => {
+      const open = data.months.filter((row) => row.status !== 'TIDAK_BERLAKU');
+      const firstDueMonth = (): string => preset?.month ?? open.find((row) => row.remaining > 0 && row.status !== 'BERJALAN')?.month ?? '';
+      const period = field({ name: 'tax_period', label: 'Masa Pajak', required: true, value: firstDueMonth(), options: open.map((row) => ({ value: row.month, label: row.label + ' ' + year })), hint: 'Bulan Peredaran Yang Dibayar. Jatuh Tempo Tanggal 15 Bulan Berikutnya.' });
+      const firstDue = preset ?? open.filter((row) => row.remaining > 0 && row.status !== 'BERJALAN').map((row) => ({ month: row.month, amount: row.remaining }))[0];
+      const amount = field({ name: 'amount', label: 'Nominal Disetor (Rp)', type: 'number', required: true, min: 1, value: firstDue ? String(firstDue.amount) : '' });
+      const date = field({ name: 'expense_date', label: 'Tanggal Setor', type: 'date', required: true, value: new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10) });
+      const ntpn = field({ name: 'tax_ntpn', label: 'NTPN (Dari Bukti Penerimaan Negara)', maxlength: 20, hint: 'Boleh Dikosongkan Dulu, Tapi Isi Setelah Bukti Setor Terbit.' });
+      period.input.addEventListener('change', () => { const row = open.find((item) => item.month === period.value()); if (row && row.remaining > 0) amount.input.value = String(row.remaining); });
+      formDialog({ title: 'Catat Setoran Pajak', fields: [period, amount, date, ntpn], submitLabel: 'Simpan Setoran', successMessage: 'Setoran Pajak Tersimpan.', variant: 'drawer',
+        intro: 'Catat Setelah Pembayaran Di Coretax Berhasil. Setoran Mengurangi Utang Pajak Dan Tercatat Sebagai Pengeluaran Dari Rekening Saldo.',
+        onSubmit: async () => {
+          const value = Number(amount.value());
+          if (!period.value() || !value || value <= 0 || !date.value()) throw new ApiError('Lengkapi Masa Pajak, Nominal, Dan Tanggal Setor.', 422, 'VALIDATION');
+          await post('admin/expenses', { category: 'Setoran Pajak', amount: value, expense_date: date.value(), tax_period: period.value(), ...(ntpn.value().trim() ? { tax_ntpn: ntpn.value().trim() } : {}), description: 'Setoran PPh Final Masa ' + period.value() });
+          void pajakTab(host, year);
+        } });
+    };
+
+    const shownMonths = data.months.filter((row) => row.status !== 'TIDAK_BERLAKU');
+    const late = shownMonths.filter((row) => row.status === 'TELAT');
+    const due = shownMonths.find((row) => row.status === 'BELUM_BAYAR');
+    const alert = late.length > 0
+      ? h('p', null, badge('Telat Setor', 'danger'), ' ', late.map((row) => row.label).join(', ') + ' Sudah Lewat Jatuh Tempo. Setor Sekarang Dan Catat NTPN.')
+      : due ? h('p', null, badge('Segera Setor', 'warning'), ' ' + due.label + ' ' + year + ': ' + rupiah(due.remaining) + ', Batas ' + taxShortDate(due.due_date) + '.')
+      : h('p', null, badge('Tidak Ada Tunggakan', 'success'), ' Semua Masa Pajak Yang Sudah Berakhir Sudah Lunas Atau Nihil.');
+
+    const monthRows = shownMonths.map((row) => [
+      row.label, rupiah(row.turnover), rupiah(row.tax_due), rupiah(row.paid), rupiah(row.remaining), taxShortDate(row.due_date), badge(TAX_STATUS[row.status].label, TAX_STATUS[row.status].tone),
+      row.remaining > 0 && row.status !== 'BERJALAN' ? button('Catat Setoran', { size: 'sm', variant: 'secondary', onClick: () => recordPayment({ month: row.month, amount: row.remaining }) }) : '',
+    ]);
+    const settlementRows = data.settlements.map((row) => [row.tax_period ? taxMonthLabel(row.tax_period) : 'Tanpa Masa Pajak', taxShortDate(row.expense_date), row.ntpn ?? '-', rupiah(row.amount)]);
+
     mount(host, h('div', { class: 'ce-stack' },
-      card('Peringatan', h('p', null, badge('Estimasi, Bukan Nasihat Pajak Resmi', 'danger'), h('br'), 'Dihitung Berdasarkan Struktur Umum SPT Masa PPh Final PP 23/2018 (Tarif 0,5% Dari Peredaran Bruto). WAJIB Diverifikasi Konsultan Pajak Atau Aplikasi Coretax Resmi Sebelum Diunggah/Dibayarkan.')),
+      card('Peringatan', h('p', null, badge('Rekap Internal, Bukan Formulir DJP', 'danger'), h('br'), 'Angka Dihitung Dari Pembukuan Aplikasi (PPh Final UMKM ' + (data.rate * 100).toLocaleString('id-ID') + '% Dari Peredaran Bruto). Tarif Ini Hanya Berlaku Selama CV Masih Dalam Masa Fasilitas PP 55/2022 (PP 20/2026 Mencabutnya Untuk CV Baru). Cek Ke Konsultan Pajak Atau KPP Sebelum Setor Dan Melapor.')),
+      card('Status Setoran', h('div', { class: 'ce-stack' }, alert)),
+      h('div', { class: 'ce-row' }, yearSelect, exportBar('pajak', 7, null, year), button('Catat Setoran', { icon: 'wallet', onClick: () => recordPayment() })),
+      kpiGrid([
+        kpiCard('purple', 'chart', 'Peredaran Bruto ' + year, rupiah(data.totals.turnover), 'Komisi, Iuran, Denda, Biaya Admin Merchant, Iklan, Pendapatan Lain'),
+        kpiCard('orange', 'wallet', 'PPh Terutang ' + year, rupiah(data.totals.tax_due), 'Tarif ' + (data.rate * 100).toLocaleString('id-ID') + '%'),
+        kpiCard('mint', 'check', 'Sudah Disetor ' + year, rupiah(data.totals.paid), 'Setoran Dengan Masa Pajak ' + year),
+        kpiCard('skin', 'shield', 'Utang Pajak Total', rupiah(data.payable_total), 'Sama Dengan Utang Pajak Di Neraca'),
+      ]),
+      card('Rekap Per Masa Pajak', h('div', { class: 'ce-stack' },
+        dataTable([{ label: 'Masa' }, { label: 'Peredaran Bruto', num: true }, { label: 'PPh Terutang', num: true }, { label: 'Disetor', num: true }, { label: 'Sisa', num: true }, { label: 'Jatuh Tempo' }, { label: 'Status' }, { label: '', action: true }], monthRows),
+        data.unassigned_paid > 0 ? h('p', { class: 'ce-hint' }, 'Setoran Lama Tanpa Masa Pajak ' + rupiah(data.unassigned_paid) + ' Tidak Dibagi Ke Bulan Mana Pun, Tapi Sudah Mengurangi Utang Pajak Total. Batalkan Dan Catat Ulang Dengan Masa Pajak Bila Mau Dirinci.') : null)),
+      card('Catatan Setoran (NTPN)', settlementRows.length ? dataTable([{ label: 'Masa Pajak' }, { label: 'Tanggal Setor' }, { label: 'NTPN' }, { label: 'Nominal', num: true }], settlementRows) : h('p', { class: 'ce-muted' }, 'Belum Ada Setoran Tercatat.')),
+      card('Cara Setor Di Coretax', h('ol', { class: 'ce-steps' },
+        h('li', null, '1. Masuk Coretax, Menu Pembayaran, Layanan Mandiri Kode Billing.'),
+        h('li', null, '2. Isi KAP 411128 Dan KJS 420 (PPh Final UMKM Setor Sendiri), Masa Pajak, Dan Jumlah PPh Terutang Dari Tabel Di Atas.'),
+        h('li', null, '3. Bayar Paling Lambat Tanggal 15 Bulan Berikutnya. Setoran Yang Tervalidasi (NTPN) Dianggap Sekaligus Lapor, Jadi Tidak Ada SPT Masa Untuk PPh Final UMKM.'),
+        h('li', null, '4. Kembali Ke Sini, Tekan Catat Setoran, Isi NTPN. Akhir Tahun, Unduh Rekap Ini Untuk Dasar SPT Tahunan Badan.'))),
       card('Profil Wajib Pajak', h('div', { class: 'ce-stack' }, nameInput, npwpInput, h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', onClick: () => { void saveProfile(); } }, 'Simpan Profil'))),
-      card('Pajak PPh Final UMKM', h('div', { class: 'ce-stack' },
-        kpiGrid([kpiCard('purple', 'chart', 'Peredaran Bruto', rupiah(data.gross_turnover), 'Komisi, Iuran, Denda, Biaya Admin Merchant, Iklan, Pendapatan Lain'), kpiCard('mint', 'key', 'Tarif', (data.rate * 100).toFixed(2) + '%'), kpiCard('orange', 'wallet', 'PPh Terutang', rupiah(data.tax_due))]),
-        kpiGrid([kpiCard('skin', 'file', 'Beban Pajak Tercatat', rupiah(data.tax_booked_total), 'Otomatis Tiap Bulan Di Laba Rugi, Mulai 1 Nov 2026'), kpiCard('mint', 'wallet', 'Sudah Disetor', rupiah(data.tax_paid_total), 'Pengeluaran Kategori Setoran Pajak'), kpiCard('purple', 'shield', 'Utang Pajak', rupiah(data.tax_payable), 'Tercatat Dikurangi Disetor')]),
-        button('Unduh CSV Untuk Coretax', { variant: 'secondary', icon: 'download', onClick: (_event, target) => {
-          void withBusy(target, () => downloadFile('admin/reports/pajak/export?month=' + month + '&year=' + year, 'pajak-pph-final-' + year + '-' + String(month).padStart(2, '0') + '.csv'), (error) => toast(error.message, 'error'));
-        } })))));
-  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Pajak Tidak Dapat Dimuat.', () => { void pajakTab(host, month, year); })); }
+    ));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Pajak Tidak Dapat Dimuat.', () => { void pajakTab(host, year); })); }
 }
 
 async function bulananTab(host: HTMLElement): Promise<void> {
@@ -613,7 +670,6 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   const canAdvise = app.identity.roles.some((grant) => grant.role === 'OWNER' || grant.role === 'FINANCE_ADMIN');
   let days = 7;
   const now = new Date();
-  let month = now.getMonth() + 1;
   let year = now.getFullYear();
   let hub: { select: (id: string) => void; refresh: () => void } | null = null;
   appContext = app;
@@ -639,8 +695,8 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
     { id: 'jurnal', label: 'Jurnal Dan Buku Besar', group: 'Pembukuan', icon: 'file', render: (panel) => journalTab(panel) },
     { id: 'pajak', label: 'Pajak', group: 'Pajak dan analisis', icon: 'key', render: async (panel) => {
       const body = h('div', { class: 'ce-stack' });
-      const redraw = (): void => { mount(panel, monthYearPicker(month, year, (m, y) => { month = m; year = y; redraw(); }), body); void pajakTab(body, month, year); };
-      redraw();
+      mount(panel, body);
+      void pajakTab(body, year);
     } },
     ...(canAdvise ? [{ id: 'advisor', label: 'Advisor AI', group: 'Pajak dan analisis', icon: 'star' as const, render: (panel: HTMLElement) => advisorTab(panel) }] : []),
   ];

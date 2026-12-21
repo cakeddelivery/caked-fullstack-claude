@@ -10,8 +10,7 @@ import { dayRange } from '../finance/daily-close.js';
 import { orderOmsetSql, mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { trialBalance } from '../accounting/journal.js';
-import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, merchantRevenueOf, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, PPH_FINAL_UMKM_RATE, revenueOf, saveCompanyProfile, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM } from './accounting.js';
-import { toCsv } from '../import/csv.js';
+import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, saveCompanyProfile, taxRecapOf } from './accounting.js';
 import { loadBranding } from '../settings/service.js';
 import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
 import { buildXlsx } from './xlsx.js';
@@ -30,7 +29,7 @@ const orderListQuery = z.object({
   region: z.string().trim().min(1).max(120).optional(), payment_method: z.string().trim().min(1).max(30).optional(), category: z.enum(['driver', 'marketplace']).optional(),
 }).strict().refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
 const ORDER_LIST_LIMIT = 200;
-const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
+const pajakQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100) }).strict();
 const bulananQuery = z.object({ months: z.coerce.number().int().min(2).max(36).default(12) }).strict();
 const tahunanQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100).optional() }).strict();
 const kepadatanQuery = z.object({ days: z.coerce.number().int().min(7).max(90).default(30), service: z.string().trim().max(20).optional() }).strict();
@@ -42,7 +41,6 @@ function periodOf(days: number, range?: { date_from?: string | undefined; date_t
   return { sinceDate, today };
 }
 const daysIn = (from: string, to: string): number => Math.round((new Date(to + 'T00:00:00Z').getTime() - new Date(from + 'T00:00:00Z').getTime()) / 86_400_000) + 1;
-const monthRange = (year: number, month: number) => ({ since: year + '-' + String(month).padStart(2, '0') + '-01', until: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10) });
 
 /** Same "how far back" window every report shares: [since, end) in Jakarta business days, `days` inclusive of today. */
 function windowOf(days: number) {
@@ -246,32 +244,11 @@ export function createReportService(db: Database) {
       };
     },
 
-    async pajak(principal: Principal, month: number, year: number) {
+    /** Rekap pajak setahun (Cak Ed, 21 Des 2026): peredaran bruto, PPh terutang, setoran per Masa Pajak, dan status per bulan; dasar setor Coretax dan SPT Tahunan. */
+    async pajakRekap(principal: Principal, year: number) {
       await requireAccess(principal);
-      const { since, until } = monthRange(year, month);
-      // Peredaran bruto = all company income, not just Driver-side fees (audit C3): Marketplace admin fee, iklan banner and other income too. Modal is equity, never turnover.
-      const [driverRevenue, merchantRevenue, other] = await Promise.all([revenueOf(db, since, until), merchantRevenueOf(db, since, until), otherIncomeOf(db, since, until)]);
-      const grossTurnover = driverRevenue + merchantRevenue + other.income;
-      const profile = await loadCompanyProfile(db);
-      const taxDue = Math.round(grossTurnover * PPH_FINAL_UMKM_RATE);
-      // Pajak is booked as an expense each month (Beban Pajak); Setoran Pajak expenses pay it down (Utang Pajak).
-      const [booked, paid] = await Promise.all([taxExpenseOf(db, TAX_ACCRUAL_FROM, until), taxPaidOf(db, until)]);
-      return { month, year, company: profile, gross_turnover: grossTurnover, turnover_breakdown: { driver: driverRevenue, merchant: merchantRevenue, other: other.income }, rate: PPH_FINAL_UMKM_RATE, tax_due: taxDue, tax_booked_total: booked, tax_paid_total: paid, tax_payable: booked - paid };
-    },
-
-    async pajakCsv(principal: Principal, month: number, year: number) {
-      const result = await this.pajak(principal, month, year);
-      const rows = [
-        ['CATATAN', 'Estimasi berdasarkan struktur umum SPT Masa PPh Final PP 23. WAJIB diverifikasi konsultan pajak/aplikasi Coretax resmi sebelum digunakan. Bukan nasihat pajak resmi.'],
-        ['NPWP', result.company.npwp ?? ''],
-        ['Nama WP', result.company.name],
-        ['Masa Pajak', String(result.month)],
-        ['Tahun Pajak', String(result.year)],
-        ['Peredaran Bruto', String(result.gross_turnover)],
-        ['Tarif', String(result.rate)],
-        ['PPh Terutang', String(result.tax_due)],
-      ];
-      return toCsv(['Field', 'Value'], rows);
+      const [recap, profile] = await Promise.all([taxRecapOf(db, year), loadCompanyProfile(db)]);
+      return { ...recap, company: profile };
     },
 
     async ringkasanBulanan(principal: Principal, months: number) {
@@ -411,17 +388,18 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
 
   // Printable report: the letterhead comes from Branding (the same kop as the invoice); Excel and JPG both read this.
   // Excel and JPG follow the same month or date range as the screen (Owner, 13 Nov 2026), up to 366 days like the report itself.
-  const documentQuery = z.object({ type: z.enum(REPORT_TYPES), days: z.coerce.number().int().min(1).max(90).default(7), date_from: isoDate.optional(), date_to: isoDate.optional() }).strict()
+  const documentQuery = z.object({ type: z.enum(REPORT_TYPES), days: z.coerce.number().int().min(1).max(90).default(7), date_from: isoDate.optional(), date_to: isoDate.optional(), year: z.coerce.number().int().min(2020).max(2100).optional() }).strict()
     .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] })
     .refine((value) => !value.date_from || !value.date_to || (new Date(value.date_to).getTime() - new Date(value.date_from).getTime()) / (24 * 60 * 60 * 1000) <= 366, { message: 'Rentang tanggal maksimal 366 hari.', path: ['date_to'] });
   async function buildDocument(principal: Principal, query: z.infer<typeof documentQuery>) {
     const data: ReportData = query.type === 'laba-rugi' ? { 'laba-rugi': await service.labaRugi(principal, query.days, query) }
       : query.type === 'arus-kas' ? { 'arus-kas': await service.arusKas(principal, query.days, query) }
       : query.type === 'neraca' ? { neraca: await service.neraca(principal) }
+      : query.type === 'pajak' ? { pajak: await service.pajakRekap(principal, query.year ?? Number(businessDate().slice(0, 4))) }
       : { 'topup-klaim': await service.topupKlaim(principal, query.days) };
     const branding = await loadBranding(db);
     return composeReportDocument(query.type as ReportType, data, {
-      days: query.days, asOf: businessDate(), generatedAt: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' }),
+      days: query.days, year: query.year, asOf: businessDate(), generatedAt: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' }),
       company: { name: branding.business_name, address: branding.company_address ?? null, phone: branding.company_phone ?? null, logo_url: branding.logo_file_id ? '/api/v1/public/branding/logo' : null },
     });
   }
@@ -437,18 +415,10 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
       .header('content-disposition', 'attachment; filename="' + query.type + '-' + new Date().toISOString().slice(0, 10) + '.xlsx"')
       .send(file);
   });
-  app.get('/api/v1/admin/reports/pajak', async (request) => {
+  app.get('/api/v1/admin/reports/pajak/rekap', async (request) => {
     const principal = await authenticate(request);
     const query = pajakQuery.parse(request.query);
-    return { data: await service.pajak(principal, query.month, query.year), meta: { request_id: request.id } };
-  });
-  app.get('/api/v1/admin/reports/pajak/export', async (request, reply) => {
-    const principal = await authenticate(request);
-    const query = pajakQuery.parse(request.query);
-    const csv = await service.pajakCsv(principal, query.month, query.year);
-    return reply.header('content-type', 'text/csv; charset=utf-8')
-      .header('content-disposition', `attachment; filename="pajak-pph-final-umkm-${query.year}-${String(query.month).padStart(2, '0')}.csv"`)
-      .send(csv);
+    return { data: await service.pajakRekap(principal, query.year), meta: { request_id: request.id } };
   });
   app.get('/api/v1/admin/reports/bulanan', async (request) => {
     const principal = await authenticate(request);

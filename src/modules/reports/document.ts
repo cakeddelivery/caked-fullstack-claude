@@ -2,8 +2,9 @@
  * One printable document per report: the same content feeds the Excel file (server) and the JPG (browser), so the
  * two never disagree. Amounts stay numeric here; each side formats them for its own output.
  */
+import type { CompanyProfile, TaxRecap, TaxRecapStatus } from './accounting.js';
 
-export const REPORT_TYPES = ['laba-rugi', 'arus-kas', 'neraca', 'topup-klaim'] as const;
+export const REPORT_TYPES = ['laba-rugi', 'arus-kas', 'neraca', 'topup-klaim', 'pajak'] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
 
 export type ReportCell = string | number;
@@ -23,15 +24,20 @@ export type NeracaData = {
   liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_bpjs_drivers?: number; payable_salary?: number; payable_tax?: number; total: number };
   equity: { paid_in_capital?: number; prive?: number; retained_earnings: number; unclassified_corrections?: number; total?: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[];
 };
+export type PajakDocData = TaxRecap & { company: CompanyProfile };
 export type TopupKlaimData = { deposits: Record<string, { count: number; amount: number }>; claims: Record<string, { count: number; amount: number }> };
 
 const DEPOSIT_LABEL: Record<string, string> = { PENDING_REVIEW: 'Menunggu verifikasi', APPROVED: 'Terverifikasi', REJECTED: 'Ditolak' };
 const CLAIM_LABEL: Record<string, string> = { SUBMITTED: 'Diajukan', PAID_OUT: 'Dibayar', REJECTED: 'Ditolak' };
-const TITLES: Record<ReportType, string> = { 'laba-rugi': 'Laporan Laba Rugi', 'arus-kas': 'Laporan Arus Kas', neraca: 'Neraca', 'topup-klaim': 'Laporan Top-up dan Klaim Transfer' };
+const TITLES: Record<ReportType, string> = { 'laba-rugi': 'Laporan Laba Rugi', 'arus-kas': 'Laporan Arus Kas', neraca: 'Neraca', 'topup-klaim': 'Laporan Top-up dan Klaim Transfer', pajak: 'Rekap PPh Final dan Setoran Pajak' };
+const TAX_STATUS_LABEL: Record<TaxRecapStatus, string> = { TIDAK_BERLAKU: '-', NIHIL: 'Nihil', BERJALAN: 'Bulan berjalan', BELUM_BAYAR: 'Belum disetor', TELAT: 'Telat', LUNAS: 'Lunas' };
 
-type Meta = { days: number; company: ReportDocument['company']; generatedAt: string; asOf: string };
-export type ReportData = { 'laba-rugi'?: LabaRugiData; 'arus-kas'?: ArusKasData; neraca?: NeracaData; 'topup-klaim'?: TopupKlaimData };
+type Meta = { days: number; year?: number | undefined; company: ReportDocument['company']; generatedAt: string; asOf: string };
+export type ReportData = { 'laba-rugi'?: LabaRugiData; 'arus-kas'?: ArusKasData; neraca?: NeracaData; 'topup-klaim'?: TopupKlaimData; pajak?: PajakDocData };
 
+const MONTH_NAME = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const longDate = (date: string): string => Number(date.slice(8, 10)) + ' ' + MONTH_NAME[Number(date.slice(5, 7)) - 1] + ' ' + date.slice(0, 4);
+const monthLabel = (month: string): string => MONTH_NAME[Number(month.slice(5, 7)) - 1] + ' ' + month.slice(0, 4);
 const periodOf = (days: number, asOf: string, range?: { from: string; to: string }): string => (range ? range.from + ' s.d. ' + range.to : days + ' hari terakhir, s.d. ' + asOf);
 
 export function composeReportDocument(type: ReportType, data: ReportData, meta: Meta): ReportDocument {
@@ -98,6 +104,35 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
       { title: 'Rekening Klaim TF (pass-through)', columns: [{ label: 'Rekening', kind: 'text' }, { label: 'Saldo (Rp)', kind: 'idr' }], rows: d.pass_through_accounts.length
         ? d.pass_through_accounts.map((row) => ({ cells: [row.name, row.balance] }))
         : [{ cells: ['Belum ada rekening Klaim TF', 0] }] },
+    ] };
+  }
+  if (type === 'pajak') {
+    const d = data.pajak!;
+    const idrCol = (label: string): ReportColumn => ({ label, kind: 'idr' });
+    const textCol = (label: string): ReportColumn => ({ label, kind: 'text' });
+    const bulan = d.months.filter((row) => row.status !== 'TIDAK_BERLAKU');
+    return { ...base, period: 'Tahun pajak ' + d.year, tables: [
+      { title: 'Wajib pajak', columns: [textCol('Keterangan'), textCol('Isi')], rows: [
+        { cells: ['Nama Wajib Pajak', d.company.name] }, { cells: ['NPWP', d.company.npwp ?? '(belum diisi)'] }, { cells: ['Jenis pajak', 'PPh Final UMKM ' + (d.rate * 100).toLocaleString('id-ID') + '% dari peredaran bruto'] },
+      ] },
+      { title: 'Peredaran bruto per bulan', columns: [textCol('Masa'), idrCol('Komisi, iuran, denda'), idrCol('Biaya admin Merchant'), idrCol('Pendapatan lain'), idrCol('Peredaran bruto')], rows: [
+        ...bulan.map((row) => ({ cells: [row.label, row.breakdown.driver, row.breakdown.merchant, row.breakdown.other, row.turnover] })),
+        { cells: ['Total ' + d.year, bulan.reduce((n, r) => n + r.breakdown.driver, 0), bulan.reduce((n, r) => n + r.breakdown.merchant, 0), bulan.reduce((n, r) => n + r.breakdown.other, 0), d.totals.turnover], strong: true },
+      ] },
+      { title: 'PPh terutang dan setoran per Masa Pajak', columns: [textCol('Masa'), idrCol('PPh terutang'), idrCol('Sudah disetor'), idrCol('Sisa'), textCol('Jatuh tempo'), textCol('Status')], rows: [
+        ...bulan.map((row) => ({ cells: [row.label, row.tax_due, row.paid, row.remaining, longDate(row.due_date), TAX_STATUS_LABEL[row.status]] })),
+        { cells: ['Total ' + d.year, d.totals.tax_due, d.totals.paid, d.totals.remaining, '', ''], strong: true },
+      ] },
+      { title: 'Catatan setoran (NTPN)', columns: [textCol('Masa Pajak'), textCol('Tanggal setor'), textCol('NTPN'), idrCol('Nominal')], rows: d.settlements.length
+        ? d.settlements.map((row) => ({ cells: [row.tax_period ? monthLabel(row.tax_period) : '(tanpa Masa Pajak)', longDate(row.expense_date), row.ntpn ?? '-', row.amount] }))
+        : [{ cells: ['Belum ada setoran tercatat', '', '', 0] }] },
+      { title: 'Cara setor', columns: [textCol('Langkah'), textCol('Keterangan')], rows: [
+        { cells: ['1', 'Masuk Coretax, menu Pembayaran, layanan Mandiri Kode Billing.'] },
+        { cells: ['2', 'Isi KAP 411128, KJS 420 (PPh Final UMKM setor sendiri), Masa Pajak, dan jumlah PPh terutang.'] },
+        { cells: ['3', 'Bayar paling lambat tanggal 15 bulan berikutnya, lalu catat NTPN di Laporan > Pajak.'] },
+        { cells: ['Catatan', 'Rekap internal dari pembukuan aplikasi, bukan formulir resmi DJP.'] },
+        { cells: ['', 'Cocokkan dengan Coretax dan konsultan pajak sebelum dipakai untuk SPT Tahunan.'] },
+      ] },
     ] };
   }
   const d = data['topup-klaim']!;
