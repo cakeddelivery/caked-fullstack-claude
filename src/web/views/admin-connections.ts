@@ -151,6 +151,8 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
     const device = state.device;
     const switchesHost = h('div', { class: 'ce-stack' });
     void waSwitches(switchesHost);
+    const recipientsHost = h('div', { class: 'ce-stack' });
+    void waRecipients(recipientsHost);
     mount(host, h('div', { class: 'ce-stack' },
       card('Koneksi WhatsApp (Notifikasi)', h('div', { class: 'ce-stack' },
         keyValues([
@@ -176,6 +178,7 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
         ]),
         h('p', { class: 'ce-muted' }, 'Saat Menyala: Pelanggan Marketplace Memverifikasi Nomor Dengan Kode Saat Daftar, Dan Admin, Driver Aktif, Serta Merchant Terdaftar Bisa Masuk Dengan Kode WhatsApp. Saat Mati, Semua Kode WhatsApp Berhenti Dikirim Dan Diperiksa.'),
         h('div', { class: 'ce-import-actions' }, otpToggle))),
+      card('Penerima Tambahan Notifikasi Admin', recipientsHost),
       card('Jenis Notifikasi WhatsApp (Hemat Kuota Fonnte)', switchesHost),
       card('Panduan Singkat', h('div', { class: 'ce-stack' },
         h('h3', null, 'Fonnte'),
@@ -256,6 +259,62 @@ async function waSwitches(host: HTMLElement): Promise<void> {
   mount(host, skeleton(4));
   try { draw((await get<WaView>('admin/settings/whatsapp-notifications')).data); }
   catch { mount(host, h('p', { class: 'ce-muted' }, 'Pengaturan Jenis Notifikasi Hanya Bisa Dibuka Oleh Owner.')); }
+}
+
+// ---- Penerima tambahan: nomor WhatsApp di luar akun staf (mis. nomor Cak Ed) yang ikut menerima notifikasi admin pilihan ----
+
+type WaRecipient = { id?: string; name: string; phone: string; kinds: string[] };
+type WaRecipientsView = { recipients: (WaRecipient & { id: string })[]; kinds: { kind: string; label: string }[]; default_kinds: string[]; max: number };
+
+async function waRecipients(host: HTMLElement): Promise<void> {
+  const draw = (view: WaRecipientsView) => {
+    type Row = { id: string | undefined; name: ReturnType<typeof field>; phone: ReturnType<typeof field>; boxes: { kind: string; box: HTMLInputElement }[]; root: HTMLElement };
+    const rows: Row[] = [];
+    const list = h('div', { class: 'ce-stack' });
+    const empty = h('p', { class: 'ce-muted' }, 'Belum Ada Nomor Tambahan.');
+    const addRow = (item: WaRecipient) => {
+      empty.remove();
+      const name = field({ name: 'extra-name', label: 'Nama (Untuk Catatan)', maxlength: 60, value: item.name, placeholder: 'Contoh: Cak Ed' });
+      const phone = field({ name: 'extra-phone', label: 'Nomor WhatsApp', type: 'tel', inputmode: 'tel', maxlength: 20, value: item.phone, placeholder: '0812xxxxxxxx' });
+      const boxes = view.kinds.map((entry) => ({ kind: entry.kind, label: entry.label, box: h('input', { type: 'checkbox', checked: item.kinds.includes(entry.kind) }) }));
+      const root = h('div', { class: 'ce-stack' }, name.root, phone.root,
+        h('p', { class: 'ce-muted' }, 'Jenis Notifikasi Yang Dikirim Ke Nomor Ini:'),
+        h('div', { class: 'ce-checks' }, boxes.map((entry) => h('label', { class: 'ce-check' }, entry.box, ' ', entry.label))));
+      const row: Row = { id: item.id, name, phone, boxes: boxes.map((entry) => ({ kind: entry.kind, box: entry.box })), root };
+      const remove = button('Hapus Nomor', { variant: 'danger', icon: 'cross', onClick: () => { rows.splice(rows.indexOf(row), 1); wrapper.remove(); if (!rows.length) list.before(empty); } });
+      const wrapper = h('div', { class: 'ce-stack ce-recipient' }, root, h('div', { class: 'ce-import-actions' }, remove));
+      rows.push(row);
+      list.append(wrapper);
+    };
+    for (const item of view.recipients) addRow(item);
+
+    const add = button('Tambah Nomor', { icon: 'plus', onClick: () => {
+      if (rows.length >= view.max) { toast('Maksimal ' + view.max + ' Nomor Tambahan.', 'error'); return; }
+      addRow({ name: '', phone: '', kinds: view.default_kinds });
+    } });
+    const save = button('Simpan', { icon: 'check', onClick: (_event, self) => {
+      let valid = true;
+      for (const row of rows) {
+        row.name.setError(null); row.phone.setError(null);
+        if (!row.name.value().trim()) { row.name.setError('Nama Wajib Diisi.'); valid = false; }
+        if (!/^(\+?62|0)8\d{7,13}$/.test(row.phone.value().replace(/[\s-]/g, ''))) { row.phone.setError('Nomor WhatsApp Tidak Valid. Contoh: 0812xxxxxxxx.'); valid = false; }
+      }
+      if (!valid) return;
+      void withBusy(self, async () => {
+        const recipients = rows.map((row) => ({ ...(row.id ? { id: row.id } : {}), name: row.name.value().trim(), phone: row.phone.value().trim(), kinds: row.boxes.filter((entry) => entry.box.checked).map((entry) => entry.kind) }));
+        draw((await put<WaRecipientsView>('admin/settings/whatsapp-recipients', { recipients })).data);
+        toast('Penerima Tambahan Disimpan.', 'success');
+      }, (error) => toast(friendlyError(error), 'error'));
+    } });
+    mount(host, h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Selain Akun Staf Yang Berwenang, Nomor Di Sini Ikut Menerima Pesan WhatsApp Untuk Jenis Notifikasi Yang Dicentang (Contoh: Top-up, Klaim TF, Refund Driver). Nomor Tidak Perlu Punya Akun. Tidak Ada Pesan Push Ke Nomor Ini. Jenis Yang Dimatikan Di Bagian Bawah Tidak Akan Terkirim Ke Siapa Pun.'),
+      view.recipients.length ? null : empty,
+      list,
+      h('div', { class: 'ce-import-actions' }, add, save)));
+  };
+  mount(host, skeleton(2));
+  try { draw((await get<WaRecipientsView>('admin/settings/whatsapp-recipients')).data); }
+  catch { mount(host, h('p', { class: 'ce-muted' }, 'Pengaturan Penerima Tambahan Hanya Bisa Dibuka Oleh Owner.')); }
 }
 
 // ---- System status ------------------------------------------------------------------------------
