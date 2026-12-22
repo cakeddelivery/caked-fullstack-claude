@@ -1,5 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
+import { getCached, storedNote } from '../ui/offline-cache.js';
 import { backHead, badge, button, card, emptyState, errorState, field, openDialog, pageHead, skeleton, toast, type Tone, withBusy } from '../ui/components.js';
 import { cameraField, type CameraField } from '../ui/camera-field.js';
 import { h, mount } from '../ui/dom.js';
@@ -162,8 +163,8 @@ export function renderDriverLeaves(host: HTMLElement, onBack: () => void): void 
   const list = h('div', { class: 'ce-stack' }, skeleton(3));
   const load = async () => {
     try {
-      const { data } = await get<{ items: Leave[]; rates: LeaveRates; bpjstk_active: boolean }>('driver/leaves');
-      mount(list, data.items.length ? data.items.map((leave) => leaveRow({ ...leave, bpjstk_active: data.bpjstk_active }, data.rates)) : emptyState('history', 'Belum Ada Izin', 'Izin Yang Anda Ajukan Tampil Di Sini.'));
+      const { data, fromCache } = await getCached<{ items: Leave[]; rates: LeaveRates; bpjstk_active: boolean }>('driver/leaves');
+      mount(list, storedNote(fromCache), data.items.length ? data.items.map((leave) => leaveRow({ ...leave, bpjstk_active: data.bpjstk_active }, data.rates)) : emptyState('history', 'Belum Ada Izin', 'Izin Yang Anda Ajukan Tampil Di Sini.'));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Izin Tidak Dapat Dimuat.', () => void load())); }
   };
   mount(host, h('section', { class: 'ce-page ce-stack' },

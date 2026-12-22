@@ -204,7 +204,7 @@ export async function flush(): Promise<void> {
           await save(item);
         }
         if (item.refreshVersion && !item.versionPinned && typeof body?.expected_version === 'number') {
-          const { data } = await get<{ state_version: number }>(orderPathOf(path.split('/')[2]!), { timeoutMs: 30_000 });
+          const { data } = await get<{ state_version: number }>(orderPathOf(path.split('/')[2]!), { timeoutMs: 30_000, retry: false });
           body.expected_version = data.state_version;
           item.versionPinned = true;
           await save(item);

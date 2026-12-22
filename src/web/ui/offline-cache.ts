@@ -1,4 +1,5 @@
 import { ApiError, get, type ApiResult } from './api.js';
+import { h } from './dom.js';
 import { currentOwner } from './offline-queue.js';
 import { getRow, loadAll, putRow, removeRow, type StoredRow } from './offline-store.js';
 
@@ -19,7 +20,7 @@ export type CachedResult<T> = ApiResult<T> & { fromCache: boolean; savedAt?: num
 export async function getCached<T>(path: string, timeoutMs = WEAK_SIGNAL_MS): Promise<CachedResult<T>> {
   const owner = currentOwner();
   try {
-    const result = await get<T>(path, { timeoutMs });
+    const result = await get<T>(path, { timeoutMs, retry: false });
     if (owner) void putRow<CacheRow>('cache', { id: keyOf(owner, path), ownerId: owner, path, data: result.data, savedAt: Date.now() }).catch(() => undefined);
     return { ...result, fromCache: false };
   } catch (error) {
@@ -30,6 +31,9 @@ export async function getCached<T>(path: string, timeoutMs = WEAK_SIGNAL_MS): Pr
     throw error;
   }
 }
+
+/** Small line under a screen drawn from the stored copy, so an old balance or status is never mistaken for the current one. */
+export const storedNote = (fromCache: boolean): HTMLElement | null => (fromCache ? h('small', { class: 'ce-hint ce-keep' }, 'Tidak Ada Sinyal. Data Terakhir Yang Tersimpan Di HP.') : null);
 
 /** The stored copy of `path` right now (no network), or null. Lets a screen draw instantly and refresh behind it. */
 export async function peekCached<T>(path: string): Promise<T | null> {

@@ -1,6 +1,7 @@
 import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { ApiError, get, post, type PageInfo } from '../ui/api.js';
+import { getCached, storedNote } from '../ui/offline-cache.js';
 import { wasOpen } from '../ui/drafts.js';
 import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, toast, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
@@ -145,7 +146,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
       const query = '?limit=' + pageSize(15) + pageParam(more.page());
       let page: PageInfo | null;
       if (tab === 'ledger') {
-        const result = await get<Entry[]>('driver/wallet/ledger' + query);
+        const result = await getCached<Entry[]>('driver/wallet/ledger' + query);
         mount(list);
         if (!result.data.length) list.append(emptyState('wallet', 'Belum Ada Mutasi', 'Setoran Order, Potongan Harian, Dan Top-up Muncul Di Sini.'));
         for (const entry of result.data) list.append(entryRow(entry, true));
@@ -154,17 +155,17 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         if (newestReward && celebrateNewReward(newestReward.id)) toast('Reward Diterima: ' + rupiah(newestReward.amount), 'success');
         page = result.page;
       } else if (tab === 'claims') {
-        const result = await get<Claim[]>('driver/claims' + query);
+        const result = await getCached<Claim[]>('driver/claims' + query);
         mount(list);
         if (!result.data.length) list.append(emptyState('file', 'Belum Ada Klaim', 'Klaim Untuk Order Transfer Yang Sudah Selesai Tampil Di Sini.'));
         for (const claim of result.data) list.append(claimRow(claim));
         page = result.page;
       } else if (tab === 'simulation') {
         // Owner, 27 Okt 2026: the reward and day-closing section lives in its own "Simulasi" tab (it replaced the Resign tab).
-        mount(list, closeSection((await get<Wallet>('driver/wallet')).data));
+        mount(list, closeSection((await getCached<Wallet>('driver/wallet')).data));
         page = null;
       } else {
-        const result = await get<Deposit[]>('driver/deposits' + query);
+        const result = await getCached<Deposit[]>('driver/deposits' + query);
         mount(list);
         if (!result.data.length) list.append(emptyState('upload', 'Belum Ada Top-up', 'Ketuk “Top-up Saldo” Untuk Menambah Saldo.'));
         for (const deposit of result.data) {
@@ -181,8 +182,9 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
 
   async function loadSummary(): Promise<void> {
     try {
-      const { data } = await get<Wallet>('driver/wallet');
+      const { data, fromCache } = await getCached<Wallet>('driver/wallet');
       mount(summary,
+        storedNote(fromCache),
         h('section', { class: 'ce-hero ce-balance ce-dw-hero' },
           h('div', null, h('small', null, 'Saldo Aktif'), (() => { const value = h('strong', { class: 'ce-balance-value' }, rupiah(data.balance)); countUp(value, 'driver-balance', data.balance, rupiah); return value; })(),
             data.blocked ? badge('Saldo Minim — Top-up Diperlukan', 'danger', 'alert') : data.balance <= Math.max(10_000, data.min_on_bid_balance) ? badge('Saldo Hampir Habis — Segera Top-up', 'warning', 'alert') : null),

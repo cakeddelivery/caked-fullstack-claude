@@ -110,7 +110,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', wake);
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-type Options = { body?: unknown; /** Berkas biner (mis. video) yang dikirim apa adanya, tanpa JSON. */ raw?: Blob; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean; signal?: AbortSignal };
+type Options = { body?: unknown; /** Berkas biner (mis. video) yang dikirim apa adanya, tanpa JSON. */ raw?: Blob; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean; signal?: AbortSignal; /** Reads only: false when the caller has its own fallback (a stored copy) and should not wait for the silent retries. */ retry?: boolean };
 
 function issuesOf(details: unknown): FieldIssue[] {
   if (!Array.isArray(details)) return [];
@@ -157,7 +157,12 @@ export async function request<T>(method: Method, path: string, options: Options 
     }
     let envelope: Envelope<T>;
     try { envelope = (await response.json()) as Envelope<T>; }
-    catch { throw new ApiError('Respons layanan tidak dapat dibaca. Coba lagi nanti.', response.status, 'BAD_RESPONSE'); }
+    catch {
+      // While the server restarts, the proxy in front of it answers with a plain page (503); a weak signal can cut an answer off halfway (2xx).
+      if (response.status >= 500) throw new ApiError('Layanan sedang dimulai ulang. ' + (method === 'GET' ? 'Halaman ini dimuat lagi otomatis.' : 'Coba lagi sebentar lagi.'), response.status, 'RESTARTING');
+      if (response.ok) throw new ApiError('Koneksi terputus saat memuat data. Periksa koneksi Anda lalu coba lagi.', 0, 'NETWORK');
+      throw new ApiError('Respons layanan tidak dapat dibaca. Coba lagi nanti.', response.status, 'BAD_RESPONSE');
+    }
     if (!response.ok || envelope.error) {
       if (response.status === 401 && hadSession) { token = ''; onExpired?.(); }
       // Any refused sensitive action asks the shell to open the verification popup; the views only report the error.
@@ -172,7 +177,51 @@ export async function request<T>(method: Method, path: string, options: Options 
   }
 }
 
-export const get = <T>(path: string, options: Options = {}) => request<T>('GET', path, options);
+/** The request got no real answer: no signal, too slow, or the server is restarting. Stored data and the offline queue take over then. */
+export const isUnreachable = (error: unknown): boolean => error instanceof ApiError && ['NETWORK', 'TIMEOUT', 'RESTARTING'].includes(error.code);
+
+const RETRY_WAITS_MS = [1_500, 4_000];
+const isOutage = (error: unknown): boolean => isUnreachable(error) || (error instanceof ApiError && [502, 503, 504].includes(error.status));
+
+/** Reading is safe to repeat: a short outage (server restart, a lost signal) is retried silently before the screen reports it. */
+async function repeated<T>(send: () => Promise<ApiResult<T>>, options: Options): Promise<ApiResult<T>> {
+  for (let attempt = 0; ; attempt += 1) {
+    try { return await send(); } catch (error) {
+      if (!isOutage(error)) throw error;
+      const wait = RETRY_WAITS_MS[attempt];
+      const again = options.retry !== false && wait !== undefined && navigator.onLine && (error as ApiError).code !== 'TIMEOUT' && !options.signal?.aborted;
+      if (!again) { watchForReturn(); throw error; }
+      await new Promise((resolve) => { window.setTimeout(resolve, wait); });
+    }
+  }
+}
+
+export const get = <T>(path: string, options: Options = {}) => repeated(() => request<T>('GET', path, options), options);
+/** A POST that changes nothing (it signs a link, for example) is repeated like a read. */
+export const ask = <T>(path: string, body: unknown = {}, options: Options = {}) => repeated(() => request<T>('POST', path, { ...options, body }), options);
+
+/** Fired on `window` once the service answers again after an outage; screens showing "Gagal Memuat" then load themselves (errorState). */
+export const SERVICE_BACK_EVENT = 'ce-service-back';
+const PROBE_MS = 4_000;
+let probing = false;
+let probeDelay = PROBE_MS;
+let lastBackAt = 0;
+function watchForReturn(): void {
+  if (probing) return;
+  probing = true;
+  // An endpoint that keeps failing while the server is up must not make its screen reload every few seconds.
+  probeDelay = Date.now() - lastBackAt < 2 * 60_000 ? Math.min(probeDelay * 2, 60_000) : PROBE_MS;
+  const probe = async (): Promise<void> => {
+    let up = false;
+    if (navigator.onLine && document.visibilityState === 'visible') up = await fetch('/api/v1/health/live', { cache: 'no-store' }).then((response) => response.ok, () => false);
+    if (!up) { window.setTimeout(() => { void probe(); }, PROBE_MS); return; }
+    probing = false;
+    lastBackAt = Date.now();
+    window.dispatchEvent(new Event(SERVICE_BACK_EVENT));
+  };
+  window.setTimeout(() => { void probe(); }, probeDelay);
+}
+
 export const post = <T>(path: string, body: unknown = {}, options: Options = {}) => request<T>('POST', path, { ...options, body });
 export const patch = <T>(path: string, body: unknown = {}, options: Options = {}) => request<T>('PATCH', path, { ...options, body });
 export const put = <T>(path: string, body: unknown = {}, options: Options = {}) => request<T>('PUT', path, { ...options, body });
