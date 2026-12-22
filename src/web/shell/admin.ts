@@ -391,7 +391,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     .map((candidate) => allItems.find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
   // Owner, 22 Okt 2026 (desain Admin HP): the bottom bar carries short labels so none is cut off, and "Menu" is a full page
   // listing EVERY menu of every group (nothing is left out on a phone): one chip per group, one row per menu with a hint.
-  const SHORT_LABELS: Record<string, string> = { '/dashboard': 'Dashboard', '/order': 'Order', '/driver': 'Driver', '/laporan': 'Laporan', '/keuangan': 'Keuangan', '/live': 'Live', '/absensi': 'Absensi', '/interview': 'Interview' };
+  const SHORT_LABELS: Record<string, string> = { '/dashboard': 'Dashboard', '/order': 'Order', '/driver': 'Driver', '/laporan': 'Laporan', '/keuangan': 'Verifikasi', '/live': 'Live', '/absensi': 'Absensi', '/interview': 'Interview' };
   // Only Dashboard has its own bottom-bar tab; every other group (a single-item one such as Merchant included) is a chip here.
   const menuGroups = groups.filter((group) => !group.items.every((item) => item.path === '/dashboard'));
   // Phone "Menu" (Owner, 27 Okt 2026): first the group names; a group opens its list of menus. Master Data lists its
@@ -439,8 +439,10 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const barNodes = new Map<string, HTMLButtonElement>();
   const mobileBar = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-admin', 'aria-label': 'Navigasi Utama' },
     ...primaryItems.map((item) => {
-      const node = h('button', { type: 'button', class: 'ce-nav-item' + (item.path === '/absensi' ? ' ce-nav-item-hot' : ''), onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 20 }), h('span', null, SHORT_LABELS[item.path] ?? item.short ?? item.label));
-      navNodes.push({ item, node, size: 20 });
+      // The Keuangan tab opens the verification queues, so on the bar it is "Verifikasi" with a shield, not the group's wallet (Cak Ed, 22 Des 2026).
+      const barItem: NavItem = item.path === '/keuangan' ? { ...item, icon: 'shield' } : item;
+      const node = h('button', { type: 'button', class: 'ce-nav-item' + (item.path === '/absensi' ? ' ce-nav-item-hot' : ''), onClick: () => router.navigate(item.path) }, icon(barItem.icon, { size: 20 }), h('span', null, SHORT_LABELS[item.path] ?? item.short ?? item.label));
+      navNodes.push({ item: barItem, node, size: 20 });
       barNodes.set(item.path, node);
       return node;
     }));
