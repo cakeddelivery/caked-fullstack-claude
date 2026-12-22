@@ -1,0 +1,105 @@
+/** Video tutorial (Cak Ed, 22 Des 2026): daftar video yang tampil di tab Video pada Panduan Dan FAQ tiap portal.
+ * Berkas MP4 tidak ada di kode: Owner mengunggahnya, lalu disimpan di penyimpanan media (R2). Daftar ini dipakai server
+ * (siapa boleh melihat apa) dan tampilan (judul dan urutan). */
+export type VideoGroup = 'driver' | 'merchant' | 'admin' | 'hrd' | 'keuangan';
+export type VideoMode = 'hp' | 'desktop';
+export type TutorialVideo = {
+  id: string;
+  group: VideoGroup;
+  title: string;
+  summary: string;
+  /** Versi yang dibuat: Driver dan Merchant hanya HP, video Admin punya versi HP dan laptop. */
+  modes: readonly VideoMode[];
+  /** Ditahan: tidak tampil dan tidak bisa diunggah sampai Owner merilisnya. */
+  hold?: boolean;
+};
+
+const phone: readonly VideoMode[] = ['hp'];
+const both: readonly VideoMode[] = ['hp', 'desktop'];
+const video = (group: VideoGroup, id: string, title: string, summary: string, modes: readonly VideoMode[], hold?: boolean): TutorialVideo => ({ id, group, title, summary, modes, ...(hold ? { hold } : {}) });
+
+export const TUTORIAL_VIDEOS: readonly TutorialVideo[] = [
+  video('driver', 'masuk', 'Masuk Pertama Kali', 'Login, ganti kata sandi, dan nyalakan izin.', phone),
+  video('driver', 'beranda', 'Mengenal Beranda', 'Arti setiap kartu dan tombol.', phone),
+  video('driver', 'on-bid', 'Cara ON BID dan OFF BID', 'Order hanya masuk saat status kamu ON BID.', phone),
+  video('driver', 'penawaran', 'Cara Menerima Order Masuk', 'Baca dulu, lalu terima sebelum waktu habis.', phone),
+  video('driver', 'kerjakan', 'Proses Order Ed Food', 'Dari terima order sampai selesai.', phone),
+  video('driver', 'proses-shop', 'Proses Order Ed Shop', 'Belanja di toko, lalu antar ke pelanggan.', phone),
+  video('driver', 'proses-send', 'Proses Order Ed Send', 'Ambil barang, validasi, lalu antar.', phone),
+  video('driver', 'proses-bike', 'Proses Order Ed Bike', 'Jemput dan antar penumpang.', phone),
+  video('driver', 'proses-car', 'Proses Order Ed Car', 'Jemput dan antar pelanggan dengan mobil.', phone),
+  video('driver', 'proses-random', 'Proses Order Ed-Random', 'Membantu pelanggan di satu lokasi.', phone),
+  video('driver', 'order-baru', 'Membuat Order Sendiri', 'Saat pelanggan pesan langsung ke kamu.', phone),
+  video('driver', 'riwayat', 'Melihat Riwayat Order', 'Cari order lama dengan cepat.', phone),
+  video('driver', 'topup', 'Cara Top Up Saldo', 'Transfer, unggah bukti, tunggu verifikasi.', phone),
+  video('driver', 'klaim-tf', 'Cara Klaim TF', 'Untuk order yang dibayar lewat transfer.', phone),
+  video('driver', 'potongan', 'Sistem Potongan Saldo', 'Kapan saldo dipotong dan cara menghindarinya.', phone),
+  video('driver', 'klasemen', 'Klasemen dan Driver Gacor', 'Kejar hadiah bulanan dan lencana emas.', phone),
+  video('driver', 'izin', 'Cara Mengajukan Izin', 'Untuk sakit, musibah, atau acara keluarga.', phone),
+  video('driver', 'profil', 'Ubah Data dan Resign', 'Semua ada di menu Profil.', phone),
+  video('driver', 'masalah', 'Kalau Ada Masalah', 'Yang bisa dicek sendiri sebelum tanya Admin.', phone),
+
+  video('merchant', 'merchant-daftar', 'Daftar Jadi Merchant', 'Isi data, klaim outlet, lalu tunggu Admin.', phone),
+  video('merchant', 'merchant-profil', 'Atur Profil, Logo, dan Foto', 'Supaya toko Anda mudah dikenali pelanggan.', phone),
+  video('merchant', 'merchant-cabang', 'Atur Jam Buka dan Cabang', 'Termasuk cara menutup toko sementara.', phone),
+  video('merchant', 'merchant-produk', 'Tambah Produk dan Variasi', 'Foto, harga, ukuran, sampai pilihan tambahan.', phone),
+  video('merchant', 'merchant-order', 'Terima dan Siapkan Order', 'Dari order masuk sampai siap diambil driver.', phone),
+  video('merchant', 'merchant-chat', 'Chat dengan Driver', 'Kabari driver tanpa bertukar nomor.', phone),
+  // Ditahan sampai perbaikan formulir promo (PR #423) tayang di production (Cak Ed, 22 Des 2026).
+  video('merchant', 'merchant-promo', 'Buat Promo dan Gratis Ongkir', 'Berlaku otomatis, tanpa kode.', phone, true),
+  video('merchant', 'merchant-laporan', 'Banner Iklan dan Tagihan', 'Pasang iklan, lalu cek hasil penjualan.', phone),
+
+  video('admin', 'admin-dashboard', 'Mengenal Dashboard dan Live Tracking', 'Pantau order dan driver dari satu halaman.', both),
+  video('admin', 'admin-order-manual', 'Membuat Order Manual dan Cek Ongkir', 'Untuk pelanggan yang pesan lewat chat WhatsApp.', both),
+  video('admin', 'admin-tugaskan', 'Cara Menugaskan Driver', 'Order yang menunggu, langsung dapat driver.', both),
+  video('admin', 'admin-ubah-batal', 'Mengubah dan Membatalkan Order', 'Alamat salah atau pelanggan batal? Begini caranya.', both),
+  video('admin', 'admin-verifikasi-driver', 'Verifikasi Pendaftaran Driver', 'Dari cek dokumen, interview, sampai akun jadi.', both),
+  video('admin', 'admin-data-driver', 'Data Driver, Absensi, dan Izin', 'Cek driver, bukti absen, dan pengajuan izin.', both),
+  video('admin', 'admin-performa', 'Rating, Gacor, dan Klasemen', 'Pantau kualitas driver dan hadiah bulanannya.', both),
+  video('admin', 'admin-uang', 'Verifikasi Top Up, Klaim TF, dan Refund', 'Khusus Admin Keuangan dan Owner.', both),
+  video('admin', 'admin-tutup-hari', 'Tutup Hari, Mutasi, dan Laporan', 'Khusus Admin Keuangan dan Owner.', both),
+  video('admin', 'admin-merchant', 'Mengelola Outlet dan Merchant', 'Dari data outlet sampai akun Merchant jadi.', both),
+  video('admin', 'admin-bantuan', 'Bantuan, Pesan, dan Informasi Driver', 'Balas keluhan dan kabari semua driver.', both),
+  video('admin', 'admin-pengaturan', 'Master Data dan Hak Akses', 'Khusus Owner.', both),
+
+  video('hrd', 'hrd-interview', 'Jadwal Interview Pelamar Driver', 'Atur jadwal dan catat siapa yang datang.', both),
+  video('hrd', 'hrd-staf-baru', 'Menerima Staf Baru', 'Dari link pendaftaran sampai akunnya jadi.', both),
+  video('hrd', 'hrd-absensi', 'Absensi dan Laporan Shift', 'Untuk HRD dan Admin Operasional.', both),
+
+  video('keuangan', 'keuangan-gaji', 'Slip Gaji Karyawan', 'Hitung, bayar, dan simpan buktinya.', both),
+  video('keuangan', 'keuangan-transaksi', 'Transaksi dan Rekening', 'Catat uang keluar masuk, lalu cocokkan dengan bank.', both),
+  video('keuangan', 'keuangan-saldo-aturan', 'Penyesuaian Saldo dan Aturan Iuran', 'Betulkan salah potong dan atur iuran harian.', both),
+  video('keuangan', 'keuangan-pembukuan', 'Membaca Pembukuan', 'Laba rugi, arus kas, neraca, dan jurnal.', both),
+  video('keuangan', 'keuangan-pajak', 'Rekap dan Setoran Pajak', 'Cek yang harus disetor, lalu catat buktinya.', both),
+];
+
+export const GROUP_LABELS: Record<VideoGroup, string> = { driver: 'Driver', merchant: 'Merchant', admin: 'Admin Operasional', hrd: 'HRD', keuangan: 'Keuangan' };
+
+export const STAFF_ROLES_FOR_VIDEOS = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'] as const;
+
+/** Kelompok video yang boleh dilihat akun dengan peran-peran ini: staf Admin melihat semuanya, Driver dan Merchant hanya miliknya. */
+export function visibleGroups(roleCodes: readonly string[]): readonly VideoGroup[] {
+  if (roleCodes.some((role) => (STAFF_ROLES_FOR_VIDEOS as readonly string[]).includes(role))) return ['admin', 'hrd', 'keuangan', 'driver', 'merchant'];
+  const groups: VideoGroup[] = [];
+  if (roleCodes.includes('DRIVER')) groups.push('driver');
+  if (roleCodes.includes('MERCHANT')) groups.push('merchant');
+  return groups;
+}
+
+export const findVideo = (id: string): TutorialVideo | undefined => TUTORIAL_VIDEOS.find((item) => item.id === id);
+export const storageKey = (id: string, mode: VideoMode): string => 'tutorial-video/' + id + '-' + mode + '.mp4';
+export const STORAGE_KEY_PATTERN = /^tutorial-video\/[a-z0-9-]{2,60}-(hp|desktop)\.mp4$/;
+
+/** Mencocokkan nama berkas hasil render dengan video: "T01-merchant-daftar.mp4", "A02-admin-dashboard-desktop.mp4",
+ * "M02-admin-dashboard-hp.mp4", atau "kerjakan.mp4". Awalan kode (huruf+angka) dan akhiran -desktop atau -hp dibuang;
+ * tanpa akhiran berarti versi HP. */
+export function matchUploadName(filename: string): { id: string; mode: VideoMode } | null {
+  const base = filename.replace(/^.*[\\/]/, '').replace(/\.mp4$/i, '').toLowerCase().replace(/\s+/g, '-');
+  const parsed = /^(?:[a-z]\d{1,3}[-_])?(.+?)(?:[-_](desktop|hp))?$/.exec(base);
+  if (!parsed) return null;
+  const id = parsed[1]!.replace(/_/g, '-');
+  const mode: VideoMode = parsed[2] === 'desktop' ? 'desktop' : 'hp';
+  const known = findVideo(id);
+  if (!known || !known.modes.includes(mode)) return null;
+  return { id, mode };
+}

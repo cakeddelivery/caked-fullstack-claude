@@ -3,6 +3,7 @@ import { icon } from '../ui/icons.js';
 import { dateOnly } from '../ui/format.js';
 import { renderDemo, type DemoSpec } from './mockup.js';
 import type { Block, Chapter, Guide } from './types.js';
+import { renderVideoTab } from './video-view.js';
 
 type Navigate = (path: string) => void;
 
@@ -20,17 +21,25 @@ const faqItem = (question: string, answer: string, open = false): HTMLElement =>
 
 const norm = (text: string): string => text.toLowerCase();
 
-/** Guide list: Panduan (chapters) and FAQ (every question of every chapter) with one search box. */
-export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navigate, back: string, tab: 'panduan' | 'faq' = 'panduan'): void {
+/** Guide list: Panduan (chapters), FAQ (every question of every chapter) with one search box, and Video (tutorial videos the account may watch; the server decides which). */
+export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navigate, back: string, tab: 'panduan' | 'faq' | 'video' = 'panduan'): void {
   let current = tab;
   let query = '';
   const results = h('div', { class: 'ce-guide-results' });
+  const videoHost = h('div', { class: 'ce-guide-videos' });
+  let videoLoaded = false;
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Panduan Atau FAQ' });
   const search = h('input', { type: 'search', class: 'ce-guide-search', placeholder: 'Cari Panduan Atau Pertanyaan…', 'aria-label': 'Cari Panduan Atau Pertanyaan' }) as HTMLInputElement;
   const matches = (...parts: readonly string[]): boolean => !query || parts.some((part) => norm(part).includes(query));
 
   function paint(): void {
-    mount(tabs, (['panduan', 'faq'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current === value), onClick: () => { current = value; paint(); } }, value === 'panduan' ? 'Panduan' : 'FAQ')));
+    mount(tabs, (['panduan', 'faq', 'video'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current === value), onClick: () => { current = value; paint(); } }, value === 'panduan' ? 'Panduan' : value === 'faq' ? 'FAQ' : 'Video')));
+    search.hidden = current === 'video';
+    if (current === 'video') {
+      if (!videoLoaded) { videoLoaded = true; renderVideoTab(videoHost); }
+      mount(results, videoHost);
+      return;
+    }
     if (current === 'panduan') {
       const rows = guide.chapters.flatMap((chapter, index) => matches(chapter.title, chapter.summary, ...chapter.features, ...chapter.faq.flatMap((item) => [item.q, item.a]))
         ? [h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-guide-chapter', onClick: () => navigate('/panduan/' + chapter.id) },
