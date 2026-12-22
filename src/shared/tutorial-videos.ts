@@ -110,11 +110,11 @@ export const storageKey = (id: string, mode: VideoMode): string => 'tutorial-vid
 export const STORAGE_KEY_PATTERN = /^tutorial-video\/[a-z0-9-]{2,60}-(hp|desktop)\.mp4$/;
 
 /** Mencocokkan nama berkas hasil render dengan video: "T01-merchant-daftar.mp4", "A02-admin-dashboard-desktop.mp4",
- * "M02-admin-dashboard-hp.mp4", atau "kerjakan.mp4". Awalan kode (huruf+angka) dan akhiran -desktop atau -hp dibuang;
+ * "M02-admin-dashboard-hp.mp4", "03b-proses-shop.mp4", atau "kerjakan.mp4". Awalan kode (huruf+angka, atau angka dengan huruf opsional) dan akhiran -desktop atau -hp dibuang;
  * tanpa akhiran berarti versi HP. */
 export function matchUploadName(filename: string): { id: string; mode: VideoMode } | null {
   const base = filename.replace(/^.*[\\/]/, '').replace(/\.mp4$/i, '').toLowerCase().replace(/\s+/g, '-');
-  const parsed = /^(?:[a-z]\d{1,3}[-_])?(.+?)(?:[-_](desktop|hp))?$/.exec(base);
+  const parsed = /^(?:(?:[a-z]\d{1,3}|\d{1,3}[a-z]?)[-_])?(.+?)(?:[-_](desktop|hp))?$/.exec(base);
   if (!parsed) return null;
   const id = parsed[1]!.replace(/_/g, '-');
   const mode: VideoMode = parsed[2] === 'desktop' ? 'desktop' : 'hp';

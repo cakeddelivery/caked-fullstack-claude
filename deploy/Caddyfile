@@ -22,7 +22,13 @@
 (app_proxy) {
 	encode zstd gzip
 	# Photos are uploaded as compressed data URLs (a few MB at most).
-	request_body {
+	# Tutorial videos are whole MP4 files (up to 80 MiB, MAX_VIDEO_BYTES in src/modules/tutorial/routes.ts; Owner only).
+	@tutorial_video path /api/v1/tutorial-videos/*
+	@other_body not path /api/v1/tutorial-videos/*
+	request_body @tutorial_video {
+		max_size 84MB
+	}
+	request_body @other_body {
 		max_size 8MB
 	}
 	reverse_proxy app:3000 {
