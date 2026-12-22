@@ -1583,6 +1583,11 @@ export const orderItems = pgTable('order_items', {
   unit: text('unit'),
   // Which service of a mixed order this purchase belongs to; null = the order's own service (Owner, 21 Okt 2026).
   serviceCode: text('service_code'),
+  // Marketplace rows (Cak Ed, 22 Des 2026): the product, what the customer asked for (variant + choices) and the note, kept apart so the
+  // Merchant can read one product with several requests. name_snapshot stays the full text for the Driver and the invoice.
+  productName: text('product_name'),
+  requests: jsonb('requests').$type<string[]>(),
+  note: text('note'),
   unitPrice: integer('unit_price').notNull(),
   subtotal: integer('subtotal').notNull(),
 }, (t) => [index('order_items_order_index').on(t.orderId), check('order_items_qty_valid', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`)]);

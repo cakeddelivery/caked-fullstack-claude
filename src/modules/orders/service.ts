@@ -185,7 +185,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    * driver catalog, every item must also belong to the one branch being ordered from — no mixing branches.
    * Chosen option choices (size, topping, add-on — AC-MER-002) adjust the unit price server-side; a required
    * SINGLE group with no matching choice, or more than one choice picked from a SINGLE group, is rejected. */
-  async function priceMerchantItems(store: Store, branchId: string, items: { product_id: string; quantity: number; option_choice_ids?: string[] | undefined; sku_key?: string | undefined }[]) {
+  async function priceMerchantItems(store: Store, branchId: string, items: { product_id: string; quantity: number; option_choice_ids?: string[] | undefined; sku_key?: string | undefined; note?: string | undefined }[]) {
     const rows = await store.select().from(merchantProducts).where(and(inArray(merchantProducts.id, items.map((item) => item.product_id)), eq(merchantProducts.merchantBranchId, branchId), eq(merchantProducts.status, 'ACTIVE'), isNull(merchantProducts.deletedAt)));
     const missing = items.filter((item) => !rows.some((row) => row.id === item.product_id));
     if (missing.length) throw new AppError(422, 'PRODUCT_NOT_FOUND', 'Sebagian produk tidak tersedia atau sudah nonaktif.', { product_ids: missing.map((item) => item.product_id) });
@@ -214,8 +214,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       }
       const optionsTotal = chosenChoices.reduce((sum, choice) => sum + choice.priceDelta, 0);
       const unitPrice = (sku ? sku.price : product.price) + optionsTotal;
-      const label = product.name + (sku ? ' [' + sku.label + ']' : '') + (chosenChoices.length ? ' (' + chosenChoices.map((choice) => choice.name).join(', ') + ')' : '') + ' × ' + item.quantity;
-      return { kind: 'PRODUCT' as const, code: 'PRODUCT', label, amount: unitPrice * item.quantity, product, quantity: item.quantity, unitPrice, chosenChoices };
+      const label = product.name + (sku ? ' [' + sku.label + ']' : '') + (chosenChoices.length ? ' (' + chosenChoices.map((choice) => choice.name).join(', ') + ')' : '') + (item.note ? ' - Catatan: ' + item.note : '') + ' × ' + item.quantity;
+      const requests = [...(sku ? [sku.label] : []), ...chosenChoices.map((choice) => choice.name)];
+      return { kind: 'PRODUCT' as const, code: 'PRODUCT', label, amount: unitPrice * item.quantity, product, quantity: item.quantity, unitPrice, requests, note: item.note ?? null };
     });
   }
 
@@ -1447,7 +1448,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
           const invoiceNumber = await nextCode(tx, 'INV');
           const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
-          await tx.insert(orderItems).values(entry.productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.label.replace(/ × \d+$/, ''), productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.unitPrice, subtotal: line.amount })));
+          await tx.insert(orderItems).values(entry.productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.label.replace(/ × \d+$/, ''), productName: line.product.name, requests: line.requests, note: line.note, productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.unitPrice, subtotal: line.amount })));
           const invoiceLines = [...entry.lines, ...entry.productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(entry.promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(entry.best!.promo), amount: entry.promoDiscount }] : []), ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
           await tx.insert(invoiceItems).values(invoiceLines.map((line, lineIndex) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: lineIndex })));
           if (index === 0 && appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer.id, order!.id, rewardDiscount, requestId, null);
@@ -1520,7 +1521,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
-        await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.label.replace(/ × \d+$/, ''), productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.unitPrice, subtotal: line.amount })));
+        await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.label.replace(/ × \d+$/, ''), productName: line.product.name, requests: line.requests, note: line.note, productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.unitPrice, subtotal: line.amount })));
         const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(best!.promo), amount: promoDiscount }] : []), ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
         if (appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer.id, order!.id, rewardDiscount, requestId, null);

@@ -49,13 +49,6 @@ export function linePrice(basePrice: number, addOnDeltas: readonly number[], qua
   return { unit, total: unit * quantity };
 }
 
-/** Quantity of one product across all of its cart lines (every variant and add-on combination counts). */
-export function productQuantity(lines: Iterable<{ product: { id: string }; quantity: number }>, productId: string): number {
-  let total = 0;
-  for (const line of lines) if (line.product.id === productId) total += line.quantity;
-  return total;
-}
-
 export type Searchable = { name: string; category: string | null; description: string | null };
 const NO_CATEGORY = 'Lainnya';
 

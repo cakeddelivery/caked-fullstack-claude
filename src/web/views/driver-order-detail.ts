@@ -1024,7 +1024,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       progressCard(order),
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], [order.service_code === 'ED_RANDOM' ? 'Lokasi Bantuan' : 'Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),
-        h('div', { class: 'ce-actions ce-actions-row' },
+        h('div', { class: 'ce-actions ce-actions-row' + (order.has_merchant ? ' is-pairs' : '') },
           chatButton(order),
           order.has_merchant ? merchantChatButton(order) : null,
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),

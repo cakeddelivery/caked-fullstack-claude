@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activePriceRange, comboKey, groupProducts, linePrice, optionState, optionsDifferInPrice, productQuantity, type Variants } from '../src/web/ui/product-pricing.js';
+import { activePriceRange, comboKey, groupProducts, linePrice, optionState, optionsDifferInPrice, type Variants } from '../src/web/ui/product-pricing.js';
 
 const variants: Variants = {
   groups: [{ name: 'Warna', options: ['Navy', 'Maroon'] }, { name: 'Ukuran', options: ['S', 'M', 'XL'] }],
@@ -35,15 +35,10 @@ describe('variant picking', () => {
   });
 });
 
-describe('line price and cart quantity', () => {
+describe('line price', () => {
   it('adds add-ons to the variant price before multiplying by quantity', () => {
     expect(linePrice(22000, [4000, 3000], 2)).toEqual({ unit: 29000, total: 58000 });
     expect(linePrice(17000, [], 1)).toEqual({ unit: 17000, total: 17000 });
-  });
-  it('sums every cart line of one product', () => {
-    const lines = [{ product: { id: 'a' }, quantity: 2 }, { product: { id: 'b' }, quantity: 1 }, { product: { id: 'a' }, quantity: 3 }];
-    expect(productQuantity(lines, 'a')).toBe(5);
-    expect(productQuantity(lines, 'zzz')).toBe(0);
   });
 });
 

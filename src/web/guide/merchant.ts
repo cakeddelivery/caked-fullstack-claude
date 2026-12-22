@@ -67,13 +67,14 @@ export const merchantGuide: Guide = {
       ],
     },
     {
-      id: 'order', title: 'Order Masuk', summary: 'Menerima, memproses, menandai siap diambil, dan menolak order.', routes: ['/order'], checked: '2026-11-16',
+      id: 'order', title: 'Order Masuk', summary: 'Menerima, memproses, menandai siap diambil, dan menolak order.', routes: ['/order'], checked: '2026-12-22',
       features: ['Tab Masuk dan Riwayat beserta jumlahnya', 'Kartu order (kode, pelanggan, item, waktu, lencana)', 'Rincian order (Pesanan, Item, Catatan)', 'Mulai Diproses', 'Tandai Siap Diambil', 'Tolak Order dengan alasan', 'Nomor halaman', 'Filter tanggal, layanan, driver', 'Pesan Lengkapi Profil Dulu'],
       blocks: [
         { kind: 'demo', id: 'proses-order' },
         { kind: 'steps', title: 'Memproses order', items: [
           'Buka menu Order. Tab Masuk berisi order yang masih berjalan, tab Riwayat berisi yang sudah selesai atau batal.',
           'Ketuk order berlencana Baru untuk membuka rinciannya: nama pelanggan, waktu masuk, catatan, dan daftar item dengan harga.',
+          'Di kartu Item, satu produk bisa punya beberapa request. Tiap baris menulis jumlah porsinya di depan, misalnya 1× Tanpa Mie dan 2× Kuah Nyemek. Catatan pelanggan ada di bawah request itu.',
           'Kartu Progress menunjukkan sampai mana driver mengerjakan order ini beserta jamnya. Ketuk panahnya untuk melihat semua langkah.',
           'Ketuk Mulai Diproses saat Anda mulai menyiapkan pesanan. Lencana berubah menjadi Diproses.',
           'Setelah pesanan selesai dibungkus, ketuk Tandai Siap Diambil. Lencana menjadi Siap Diambil dan driver mengambil pesanan di toko Anda.',

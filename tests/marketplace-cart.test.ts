@@ -99,6 +99,41 @@ describe.skipIf(!databaseUrl)('Marketplace: keranjang multi toko (Cak Ed, 7 Des 
     expect(row).toMatchObject({ checkoutGroupId: null, checkoutSeq: null, deliveryFeeAmount: 7000 });
   });
 
+  it('keeps one product with different requests as separate lines the Merchant can read (Cak Ed, 22 Des 2026)', async () => {
+    const store = stores[0]!;
+    const product = (await call('POST', '/merchant/products', store.token, { branch_id: store.branchId, name: 'Seblak Ori Lv 1', price: 9000 })).json().data;
+    const choices = (await call('POST', '/merchant/options', store.token, { product_id: product.id, name: 'Request', selection_type: 'MULTIPLE', choices: [{ name: 'Tanpa Mie', price_delta: 0 }, { name: 'Kuah Nyemek', price_delta: 0 }] })).json().data.choices as { id: string; name: string }[];
+    const tanpaMie = choices.find((choice) => choice.name === 'Tanpa Mie'), nyemek = choices.find((choice) => choice.name === 'Kuah Nyemek');
+    const items = [
+      { product_id: product.id, quantity: 1, option_choice_ids: [tanpaMie!.id] },
+      { product_id: product.id, quantity: 2, option_choice_ids: [nyemek!.id] },
+      { product_id: product.id, quantity: 1, option_choice_ids: [nyemek!.id], note: 'Kuah Dipisah' },
+    ];
+    const token = await guestToken();
+    const created = await call('POST', '/customer/cart-orders', token, { stores: [{ merchant_branch_id: store.branchId, items }], destination: { address: 'Jl. Request No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD' }, idem());
+    expect(created.statusCode).toBe(201);
+    // The Merchant sees an order once a driver has it.
+    const orderId = created.json().data.orders[0].id as string;
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID' });
+    expect((await call('POST', '/admin/orders/' + orderId + '/assign-driver', ops.token, { driver_id: driver.driverId })).statusCode).toBe(200);
+    const order = (await call('GET', '/merchant/orders/' + orderId, store.token)).json().data;
+    expect(order.items.map((item: { product_name: string; requests: string[]; note: string | null; quantity: number; subtotal: number }) => [item.product_name, item.requests, item.note, item.quantity, item.subtotal])).toEqual([
+      ['Seblak Ori Lv 1', ['Tanpa Mie'], null, 1, 9000], ['Seblak Ori Lv 1', ['Kuah Nyemek'], null, 2, 18000], ['Seblak Ori Lv 1', ['Kuah Nyemek'], 'Kuah Dipisah', 1, 9000]]);
+    // The Driver and the invoice read the full name, so the note has to be in it too.
+    expect(order.items[2].name).toBe('Seblak Ori Lv 1 (Kuah Nyemek) - Catatan: Kuah Dipisah');
+  });
+
+  it('tells the Merchant when a product of that name is already in the branch', async () => {
+    const store = stores[1]!;
+    const add = (name: string) => call('POST', '/merchant/products', store.token, { branch_id: store.branchId, name, price: 5000 });
+    expect((await add('Es Teh Manis')).statusCode).toBe(200);
+    const again = await add('es teh  manis');
+    expect([again.statusCode, again.json().error.code]).toEqual([409, 'PRODUCT_NAME_TAKEN']);
+    const other = (await add('Es Jeruk')).json().data.id as string;
+    expect((await call('PATCH', '/merchant/products/' + other, store.token, { name: 'Es Teh Manis' })).statusCode).toBe(409);
+    expect((await call('PATCH', '/merchant/products/' + other, store.token, { name: 'Es Jeruk', price: 6000 })).statusCode).toBe(200);
+  });
+
   it('prices NO LAMKOT stores by the Rute the system decides (Beda arah when the map has no positions) and checks out the same amount it quoted', async () => {
     const mixed = [stores[0]!, stores[3]!, stores[4]!].map((store) => ({ merchant_branch_id: store.branchId, items: [{ product_id: store.productId, quantity: 1 }] }));
     const quote = await call('POST', '/marketplace/cart-quote', null, { stores: mixed, destination_region: 'Lamongan Kota' });

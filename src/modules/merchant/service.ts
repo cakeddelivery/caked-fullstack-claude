@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, ne, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { fileAssets, merchantProductPhotos, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders, otherIncomes, drivers, users } from '../../db/schema.js';
@@ -38,7 +38,7 @@ const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
   operating_status: row.operatingStatus, verification_status: row.verificationStatus, region_name: row.regionName, tariff_type: row.tariffType,
   opens_at: row.opensAt, closes_at: row.closesAt, closed_days: row.closedDays,
 });
-const shapeOrderItem = (row: typeof orderItems.$inferSelect) => ({ name: row.nameSnapshot, quantity: row.quantity, unit_price: row.unitPrice, subtotal: row.subtotal });
+const shapeOrderItem = (row: typeof orderItems.$inferSelect) => ({ name: row.nameSnapshot, product_name: row.productName ?? row.nameSnapshot, requests: row.requests ?? [], note: row.note, quantity: row.quantity, unit_price: row.unitPrice, subtotal: row.subtotal });
 const shapeMerchantOrder = (row: typeof orders.$inferSelect, items: (typeof orderItems.$inferSelect)[]) => ({
   id: row.id, order_code: row.orderCode, status: row.status, merchant_prep_status: row.merchantPrepStatus,
   customer_name: row.customerNameSnapshot, notes: row.notes, items: items.map(shapeOrderItem), created_at: row.createdAt,
@@ -85,6 +85,13 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     const [asset] = await store.insert(fileAssets).values({ ...uploaded, ownerType: 'MERCHANT', ownerId: merchantId, uploadedBy, visibility: 'PUBLIC' }).returning({ id: fileAssets.id });
     return asset!.id;
   }
+  /** One branch sells each product name once; the Merchant gets a sentence instead of the database's refusal. */
+  async function requireFreeProductName(branchId: string, name: string, exceptId?: string): Promise<void> {
+    const [taken] = await db.select({ id: merchantProducts.id }).from(merchantProducts)
+      .where(and(eq(merchantProducts.merchantBranchId, branchId), eq(merchantProducts.nameNormalized, normalizeName(name)), isNull(merchantProducts.deletedAt), exceptId ? ne(merchantProducts.id, exceptId) : undefined));
+    if (taken) throw new AppError(409, 'PRODUCT_NAME_TAKEN', 'Produk dengan nama ini sudah ada di cabang ini.');
+  }
+
   return {
     async createProfile(principal: Principal, input: { name: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; address: string; contact_reference?: string | undefined }, requestId: string) {
       const actor = await authorize(db, principal.userId, principal.sessionId, PERMISSION);
@@ -305,6 +312,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [branch] = await db.select({ id: merchantBranches.id }).from(merchantBranches).where(and(eq(merchantBranches.id, input.branch_id), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
       if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
+      await requireFreeProductName(branch.id, input.name);
       const [row] = await db.insert(merchantProducts).values({
         merchantBranchId: branch.id, name: input.name, nameNormalized: normalizeName(input.name), category: input.category ?? null,
         price: input.price, description: input.description ?? null, sortOrder: input.sort_order ?? 0,
@@ -334,6 +342,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
         .innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
         .where(and(eq(merchantProducts.id, productId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantProducts.deletedAt)));
       if (!existing) throw new AppError(404, 'NOT_FOUND', 'Produk tidak ditemukan.');
+      if (input.name) await requireFreeProductName(existing.product.merchantBranchId, input.name, productId);
       const before = shapeProduct(existing.product);
       const [updated] = await db.update(merchantProducts).set({
         ...(input.name ? { name: input.name, nameNormalized: normalizeName(input.name) } : {}),

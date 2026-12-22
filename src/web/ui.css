@@ -454,6 +454,9 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 .ce-btn-danger-solid:hover { background: var(--status-danger); opacity: .92; }
 .ce-actions-row { flex-wrap: nowrap; }
 .ce-actions-row > .ce-btn { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
+/* Three or four buttons with long names: two per row, the odd one out takes the whole row. */
+.ce-actions-row.is-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ce-actions-row.is-pairs > .ce-btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
 /* A group of checkboxes reads as part of the form, not as a framed browser box. */
 fieldset.ce-stack { min-width: 0; margin: 0; padding: 0; border: 0; }
 /* A notice that lists amounts: heading on top, label left and number right below it. */
@@ -1391,12 +1394,9 @@ html.is-driver-portal .ce-desc-hide { display: none; }
 .ce-product-text { display: grid; gap: 2px; min-width: 0; }
 .ce-product-text strong:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ce-product-action { display: flex; justify-content: stretch; }
-.ce-qty-box { display: inline-flex; align-items: stretch; }
-.ce-qty-box strong { min-width: 36px; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
 .ce-variant-group { display: grid; gap: var(--space-2); }
 .ce-variant-group h3 { margin: 0; }
 .ce-tab[data-option]:disabled, .ce-tab.is-soldout { text-decoration: line-through; opacity: 0.45; cursor: not-allowed; }
-.ce-cart-float { position: fixed; left: 16px; right: 16px; bottom: calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom, 0px) + 8px); z-index: 20; border-radius: var(--radius-card); box-shadow: var(--shadow-overlay); background: var(--surface-card); }
 @media (max-width: 380px) { .ce-product-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* Owner, 20 Okt 2026: on desktop and tablet an admin page's action buttons keep their natural width (Absen masuk,
@@ -1532,10 +1532,12 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp .ce-store { gap: var(--space-3); }
 .ce-mp .ce-store-cover { aspect-ratio: auto; height: 120px; border-radius: 0; background-color: #e7dcf6; background-image: var(--mp-flower-purple); background-repeat: no-repeat; background-size: 88px 88px; background-position: right -20px top -14px; }
 .ce-mp .ce-store-cover-fallback { background: transparent; }
-.ce-mp .ce-store-id { position: relative; margin-top: -28px; padding: 0 var(--space-5); }
+.ce-mp .ce-store-id { position: relative; align-items: flex-start; margin-top: -28px; padding: 0 var(--space-5); }
+/* The name starts below the cover photo and may take two lines. */
+.ce-mp .ce-store-name { padding-top: 34px; }
 .ce-mp .ce-store-avatar { width: 64px; height: 64px; border-width: 3px; border-radius: 18px; background: var(--tint-orange); color: var(--ink-orange); }
 .ce-mp .ce-store[data-accent='shop'] .ce-store-avatar { background: var(--tint-skin); color: var(--ink-skin); }
-.ce-mp .ce-store-name h2 { font-size: 1.1875rem; }
+.ce-mp .ce-store-name h2 { display: -webkit-box; font-size: 1.1875rem; line-height: 1.25; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .ce-mp .ce-product-row, .ce-mp .ce-product-card { border: 1px solid var(--border-default); border-radius: var(--radius-container); box-shadow: none; }
 .ce-mp .ce-product-row { grid-template-columns: 64px minmax(0, 1fr) auto; padding: var(--space-3); }
 .ce-mp .ce-product-row .ce-product-photo { width: 64px; height: 64px; border-radius: var(--radius-card); }
@@ -1543,15 +1545,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp .ce-product-text small { color: var(--text-tertiary); }
 .ce-mp .ce-product-text .ce-money { font-size: var(--text-body); }
 .ce-mp .ce-section-title + a, .ce-mp .ce-row-between > a { color: var(--brand-primary); font-size: var(--text-small); font-weight: 600; text-decoration: none; }
-.ce-mp .ce-qty-box { overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-card); }
-.ce-mp .ce-qty-box .ce-btn { width: 36px; min-height: 40px; height: 40px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text-secondary); }
-.ce-mp .ce-qty-box .ce-btn-primary { color: #fff; background: var(--brand-fill); }
-.ce-mp .ce-qty-box strong { min-width: 22px; }
 .ce-mp .ce-product-action .ce-btn-primary { min-height: 40px; border-radius: var(--radius-card); }
-.ce-mp .ce-cart-float { left: 0; right: 0; bottom: 0; max-width: 480px; margin: 0 auto; padding: var(--space-3) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border-default); border-radius: 0; box-shadow: none; }
-.ce-mp .ce-cart-float .ce-sticky-action-row { grid-template-columns: 1fr auto; align-items: center; }
-.ce-mp .ce-cart-float .ce-btn-primary { min-height: 48px; padding: 0 var(--space-6); border-radius: var(--radius-container); font-size: var(--text-large); }
-.ce-mp.ce-has-sticky { padding-bottom: 96px; }
 
 /* Cards and forms (checkout, Ed Bike/Send/Car). */
 .ce-mp-card { display: grid; gap: var(--space-3); padding: var(--space-4) 18px; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
@@ -2567,7 +2561,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 /* Order Manual in the driver form's order (Cak Ed, 29 Nov 2026): sections left, Ringkasan right on desktop; on phones the Ringkasan is a bar at the bottom. */
 .ce-dialog-drawer:has(.ce-om-form) { width: min(100vw, 1040px); }
 .ce-om-grid { display: grid; gap: var(--space-4); align-items: start; }
-.ce-om-side { position: sticky; z-index: 2; bottom: 0; margin: 0 calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-default); background: var(--surface-card); box-shadow: var(--shadow-overlay); }
+.ce-om-side { position: sticky; z-index: 2; bottom: calc(var(--space-4) * -1); margin: 0 calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-default); background: var(--surface-card); box-shadow: var(--shadow-overlay); }
 .ce-om-summary { display: grid; gap: var(--space-3); padding: 0; border: 0; box-shadow: none; background: transparent; }
 .ce-om-summary-title { margin: 0; font-size: var(--text-body); font-weight: 800; }
 .ce-om-summary .ce-inline-notice { margin: 0; }
@@ -2609,16 +2603,27 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-mp2-section-title { display: flex; align-items: baseline; justify-content: space-between; margin: 0; font-size: var(--text-large); }
 .ce-mp2-section-title small { color: var(--text-tertiary); font-weight: 500; }
 .ce-mp2-list { display: grid; gap: var(--space-2); }
-.ce-mp2-card { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-2); border-radius: 16px; background: var(--surface-card); }
+.ce-mp2-card { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: var(--space-2) var(--space-3); align-items: start; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: 16px; background: var(--surface-card); }
 .ce-mp2-card[role='button'] { cursor: pointer; }
 .ce-mp2-card.is-off { opacity: .6; }
-.ce-mp2-photo { position: relative; width: 84px; height: 84px; }
-.ce-mp2-photo .ce-product-photo { width: 84px; height: 84px; aspect-ratio: auto; border-radius: 12px; }
-.ce-mp2-badge { position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; color: #fff; border-radius: var(--radius-pill); background: var(--brand-fill); font-size: var(--text-caption); font-weight: 700; }
+.ce-mp2-photo .ce-product-photo { width: 104px; height: 92px; aspect-ratio: auto; border-radius: 14px; }
 .ce-mp2-text { gap: 3px; }
 .ce-mp2-text > strong:first-child { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ce-mp2-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-secondary); white-space: normal; }
-.ce-mp2-action { display: flex; align-items: center; justify-content: flex-end; }
+.ce-mp2-action { position: relative; display: grid; justify-items: center; margin-top: -18px; }
+.ce-mp2-action > .ce-btn { width: 96px; min-height: 36px; padding: 0 6px; border-radius: 12px; box-shadow: 0 0 0 3px var(--surface-card); white-space: nowrap; }
+.ce-mp2-action > .ce-btn-secondary { background: var(--surface-card); }
+.ce-mp2-action > .ce-qty-box { box-shadow: 0 0 0 3px var(--surface-card); }
+.ce-mp2-action > .ce-mp2-state { padding: 4px 12px; border-radius: var(--radius-pill); background: var(--surface-section); box-shadow: 0 0 0 3px var(--surface-card); }
+/* One row per request of this product, each with its own quantity. */
+.ce-mp2-lines { grid-column: 1 / -1; display: grid; margin-top: var(--space-1); border-top: 1px dashed var(--border-default); cursor: default; }
+.ce-mp2-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2); padding: 8px 0; }
+.ce-mp2-line + .ce-mp2-line { border-top: 1px solid var(--border-default); }
+.ce-mp2-line:last-child { padding-bottom: 0; }
+.ce-mp2-line-text { display: grid; min-width: 0; font-size: var(--text-small); overflow-wrap: anywhere; }
+.ce-mp2-line-text small { color: var(--text-secondary); }
+.ce-mp2-line > .ce-money { font-size: var(--text-small); font-weight: 600; white-space: nowrap; }
+.ce-mp2-sections > section { scroll-margin-top: 64px; }
 .ce-mp2-state { color: var(--text-tertiary); font-size: var(--text-small); font-weight: 700; }
 .ce-mp2-group { display: grid; gap: var(--space-2); }
 .ce-mp2-group h3 { display: flex; align-items: center; justify-content: space-between; margin: 0; font-size: var(--text-body); }
@@ -2729,7 +2734,6 @@ html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(
 .ce-queue-group.is-gacor .ce-queue-group-title { color: #8a5a00; }
 .ce-queue-group-empty { margin: 0; font-size: var(--text-small); }
 
-.ce-mp2-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
 .ce-ship-inline { margin-top: var(--space-3); }
 .ce-ship-inline select { min-height: 36px; padding: var(--space-1) var(--space-2); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; }
 
@@ -2769,10 +2773,11 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-three .ce-num-pill > input.ce-num-input { padding: 0 2px; }
 
 /* Cart quantity (marketplace) in the same pill: round − and + either side of the count. */
-.ce-mp .ce-qty-box { align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); overflow: visible; }
-.ce-mp .ce-qty-box .ce-btn { width: 30px; min-height: 30px; height: 30px; padding: 0; color: var(--brand-primary); border: 1.5px solid var(--brand-primary); border-radius: 50%; background: transparent; }
-.ce-mp .ce-qty-box .ce-btn-primary { color: var(--brand-primary); background: transparent; }
-.ce-mp .ce-qty-box strong { min-width: 28px; }
+.ce-stepper.ce-qty-box { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); overflow: visible; }
+.ce-stepper.ce-qty-box .ce-btn { position: relative; width: 30px; min-height: 30px; height: 30px; padding: 0; color: var(--brand-primary); border: 1.5px solid var(--brand-primary); border-radius: 50%; background: transparent; }
+.ce-stepper.ce-qty-box .ce-btn::after { position: absolute; inset: -8px; content: ''; }
+.ce-qty-box strong { display: grid; place-items: center; min-width: 28px; font-variant-numeric: tabular-nums; }
+.ce-stepper.ce-qty-box.is-last .ce-btn:first-child { color: var(--status-danger); border-color: var(--status-danger); }
 
 /* Pilihan cepat di bawah kolom isian: sentuh, bukan ketik (Cak Ed, 9 Des 2026). */
 .ce-quick-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
@@ -3088,7 +3093,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
    1600 px panel submenu menyingkir selama drawer terbuka supaya halaman tetap lega. */
 .ce-dialog-push, .ce-dialog-push:has(.ce-om-form) { width: 480px; }
 .ce-dialog-push .ce-om-grid { grid-template-columns: minmax(0, 1fr); }
-.ce-dialog-push .ce-om-side { top: auto; bottom: 0; margin: 0 calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4); border: 0; border-top: 1px solid var(--border-default); border-radius: 0; }
+.ce-dialog-push .ce-om-side { top: auto; bottom: calc(var(--space-4) * -1); margin: 0 calc(var(--space-4) * -1); padding: var(--space-3) var(--space-4); border: 0; border-top: 1px solid var(--border-default); border-radius: 0; }
 @media (min-width: 1440px) and (max-width: 1599px) {
   body.ce-drawer-pushed .ce-shell-admin.has-rail:not(.is-nav-solo) { grid-template-columns: 84px 0 minmax(0, 1fr); }
   body.ce-drawer-pushed .ce-shell-admin.has-rail .ce-sidebar { padding: 0; border-right: 0; visibility: hidden; }
@@ -3681,4 +3686,68 @@ html[data-theme='dark'] .ce-similar-choice:active { border-color: var(--brand-pr
 @media (prefers-reduced-motion: reduce) {
   .ce-op-step.is-current .ce-op-dot::after { animation: none; }
   .ce-op-toggle svg { transition: none; }
+}
+
+/* Halaman Merchant di app (Cak Ed, 22 Des 2026). The dock floats over the page: Menu always, the cart only while the page rests. Moving the
+   whole dock down by the height of the cart keeps Menu right above it, and right above the edge of the screen when the cart is away. */
+.ce-mp.ce-has-dock { padding-bottom: 168px; }
+.ce-mp-dock { --dock-bar: calc(68px + env(safe-area-inset-bottom, 0px)); position: fixed; z-index: var(--layer-sticky); right: 0; bottom: 0; left: 0; display: grid; justify-items: center; gap: 10px; max-width: 480px; margin: 0 auto; pointer-events: none; transform: translateY(calc(var(--dock-bar) - env(safe-area-inset-bottom, 0px) - 6px)); transition: transform 380ms cubic-bezier(.2, .8, .2, 1); }
+.ce-mp-dock.is-shown { transform: none; }
+.ce-mp-dock button { font-family: inherit; cursor: pointer; pointer-events: auto; }
+.ce-mp-dock-menu { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 18px; color: var(--brand-primary); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); box-shadow: 0 6px 18px rgb(29 11 54 / 20%); font-size: var(--text-body); font-weight: 700; }
+.ce-mp-dock-bar { display: grid; grid-template-columns: minmax(0, 1fr) 56px; gap: 10px; width: 100%; height: var(--dock-bar); padding: 0 var(--space-4) calc(12px + env(safe-area-inset-bottom, 0px)); visibility: hidden; transition: visibility 0s 380ms; }
+.is-shown .ce-mp-dock-bar { visibility: visible; transition-delay: 0s; }
+.ce-mp-dock-checkout { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 0 var(--space-4); color: #fff; border: 0; border-radius: 18px; background: var(--brand-fill); box-shadow: 0 8px 22px rgb(29 11 54 / 28%); text-align: left; }
+.ce-mp-dock-checkout > span { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
+.ce-mp-dock-checkout small { overflow: hidden; color: rgb(255 255 255 / 85%); font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
+.ce-mp-dock-checkout .ce-money { color: #fff; font-size: var(--text-large); white-space: nowrap; }
+.ce-mp-dock-cart { position: relative; display: grid; place-items: center; padding: 0; color: var(--brand-primary); border: 1px solid var(--border-default); border-radius: 18px; background: var(--surface-card); box-shadow: 0 8px 22px rgb(29 11 54 / 18%); }
+.ce-mp-dock-count { position: absolute; top: -6px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; color: var(--brand-on-accent, #1c1c22); border-radius: 99px; background: var(--brand-accent, #f59e0b); font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; }
+.ce-mp-dock button:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ce-mp-dock, .ce-mp-dock-bar { transition: none; } }
+.ce-mp-menu { display: grid; }
+.ce-mp-menu button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 48px; padding: 0; color: var(--text-primary); border: 0; border-bottom: 1px solid var(--border-default); background: none; font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.ce-mp-menu button:last-child { border-bottom: 0; }
+.ce-mp-menu small { color: var(--text-secondary); font-weight: 500; white-space: nowrap; }
+.ce-mp-report { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: var(--space-2) var(--space-3); padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
+.ce-mp-report-icon, .ce-mp-branch-icon { display: grid; flex: none; place-items: center; width: 42px; height: 42px; color: var(--brand-primary); border-radius: 14px; background: var(--brand-primary-soft); }
+.ce-mp-report-text { display: grid; gap: 2px; color: var(--text-secondary); font-size: var(--text-small); line-height: 1.4; }
+.ce-mp-report-text strong { color: var(--text-primary); font-size: var(--text-body); }
+.ce-mp-report-btn { grid-column: 2; justify-self: end; padding: 8px 18px; color: var(--brand-primary); border-radius: var(--radius-pill); background: var(--brand-primary-soft); font-size: var(--text-small); font-weight: 700; text-decoration: none; }
+/* Pilih Cabang. */
+.ce-mp-branches { display: grid; gap: var(--space-3); }
+.ce-mp-branch { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); width: 100%; padding: var(--space-4) var(--space-3); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); box-shadow: 0 2px 10px rgb(29 11 54 / 6%); font: inherit; text-align: left; cursor: pointer; }
+.ce-mp-branch > svg { color: var(--text-tertiary); }
+.ce-mp-branch-text { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+.ce-mp-branch-text small { display: -webkit-box; overflow: hidden; color: var(--text-secondary); line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ce-mp-branch.is-closed .ce-mp-branch-icon { color: var(--text-tertiary); background: var(--surface-section); }
+/* On a wide screen a sheet of the customer app stays as wide as the app's own column. */
+body:has(> #app > .ce-marketplace) > .ce-dialog-sheet { width: min(100%, 480px); margin: 0 auto; }
+
+/* Portal Merchant, isi order (Cak Ed, 22 Des 2026): product on top, then one row per request with its number of portions in front. */
+.ce-mo-items { display: grid; }
+.ce-mo-item { display: grid; gap: var(--space-2); padding: var(--space-3) 0; }
+.ce-mo-item:first-child { padding-top: 0; }
+.ce-mo-item + .ce-mo-item { border-top: 1px solid var(--border-default); }
+.ce-mo-item > header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.ce-mo-total { flex: none; color: var(--text-secondary); font-size: var(--text-small); font-weight: 700; }
+.ce-mo-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); }
+.ce-mo-qty { display: grid; place-items: center; min-height: 32px; color: var(--brand-ink, var(--brand-primary)); border-radius: 10px; background: var(--brand-primary-soft); font-weight: 800; }
+.ce-mo-row > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ce-mo-note { color: var(--text-secondary); font-size: var(--text-small); }
+.ce-mo-row > .ce-money { font-size: var(--text-body); font-weight: 600; white-space: nowrap; }
+.ce-mo-card { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
+.ce-mo-card .ce-badges { flex-wrap: nowrap; gap: 6px; }
+.ce-mo-card ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ce-mo-card li { display: grid; overflow-wrap: anywhere; }
+.ce-mo-card li > span { color: var(--text-secondary); font-size: var(--text-small); }
+.ce-mo-card > small { color: var(--text-tertiary); }
+body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h2) { margin: 0; }
+.ce-dialog-sheet .ce-dialog-body > .ce-stack:empty { display: none; }
+@media (max-width: 360px) {
+  /* The smallest phones: the price goes under the request, so its name keeps the width it needs. */
+  .ce-mp2-line { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+  .ce-mp2-line > .ce-money { grid-row: 2; }
+  .ce-mp2-line > .ce-qty-box { grid-row: 1 / 3; grid-column: 2; }
+  .ce-actions-row > .ce-btn { gap: 4px; padding: 0 4px; }
 }
