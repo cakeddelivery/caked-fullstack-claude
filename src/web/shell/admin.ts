@@ -641,7 +641,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/keuangan/rekening': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app, 'accounts')),
       '/profil': guarded('/profil', undefined, (host) => {
         const accountHost = h('div', { class: 'ce-stack' });
-        mount(host, accountHost);
+        mount(host, h('div', { class: 'ce-stack' }, pageHead('Profil Saya', 'Akun Dan Verifikasi Tambahan.'), accountHost));
         renderAccount(accountHost, app);
       }),
       // Panduan Dan FAQ (Cak Ed, 16 Nov 2026): loaded on demand; the chapters shown follow the account's permissions.

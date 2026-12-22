@@ -73,7 +73,7 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
     koneksi: h('div', { class: 'ce-stack' }, liveHost, providerHost),
     notifikasi: h('div', { class: 'ce-stack' }, prefsHost, switchesHost),
     penerima: h('div', { class: 'ce-stack' }, recipientsHost),
-    panduan: h('div', { class: 'ce-stack' }, card('Panduan Singkat', h('div', { class: 'ce-stack' },
+    panduan: h('div', { class: 'ce-stack' }, card('Panduan Singkat', h('div', { class: 'ce-stack ce-guide-text' },
       h('h3', null, 'Fonnte'),
       h('p', { class: 'ce-muted ce-keep' }, '1. Masuk Ke Dasbor Fonnte, Tambahkan Perangkat, Lalu Pindai Kode QR Dengan WhatsApp Nomor Cak Ed. 2. Salin Token Perangkat Dan Tempel Di Tab Koneksi. 3. Kirim Pesan Tes Ke Nomor Anda Sendiri.'),
       h('p', { class: 'ce-muted ce-keep' }, 'Fonnte Memakai WhatsApp Tidak Resmi. Gunakan Nomor Khusus (Bukan Nomor Pribadi Owner), Jangan Kirim Massal, Dan Siapkan Cadangan Bila Nomor Dibatasi.'),
@@ -82,7 +82,7 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
       h('p', { class: 'ce-muted ce-keep' }, 'Pesan Bebas Hanya Terkirim Dalam Jendela 24 Jam Sejak Pesan Terakhir Dari Penerima; Di Luar Itu Meta Mewajibkan Template Pesan Pra-disetujui. Cocok Untuk Uji Coba Dengan Nomor Test Dulu Sebelum Dipakai Produksi Penuh.')))),
   };
   let tab: WaTab = 'koneksi';
-  const tabBar = h('div', { class: 'ce-tabs', role: 'group' });
+  const tabBar = h('div', { class: 'ce-tabs ce-tabs-even', role: 'group' });
   const showTab = () => {
     mount(tabBar, WA_TABS.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; showTab(); } }, label)));
     for (const [value, node] of Object.entries(panels)) node.hidden = value !== tab;
@@ -215,7 +215,7 @@ async function waSwitches(host: HTMLElement): Promise<void> {
     const backlog = view.items.reduce((sum, item) => sum + item.pending + item.failed, 0);
     const heavy = [...view.items].sort((a, b) => b.sent_30d - a.sent_30d).filter((item) => item.sent_30d > 0).slice(0, 3);
 
-    const essentialOnly = button('Hemat Maksimal: Hanya Yang Penting', { icon: 'cross', onClick: (_event, self) => {
+    const essentialOnly = button('Hanya Yang Penting', { icon: 'cross', onClick: (_event, self) => {
       void (async () => {
         if (!(await confirmDialog('Matikan Semua Kecuali Yang Penting?', 'Semua Jenis Notifikasi WhatsApp Dimatikan Kecuali Yang Bertanda "Disarankan Menyala" (Hasil Top-up/Klaim/Refund Ke Driver, Peringatan Sistem Dan Keamanan). Pesan Yang Masih Mengantre Dibatalkan. Notifikasi Push Tidak Terpengaruh.', 'Matikan', true))) return;
         await withBusy(self, async () => { await reload(change(view.items.filter((item) => !item.locked && !item.keep_on && item.enabled).map((item) => ({ kind: item.kind, enabled: false }))), 'Notifikasi Non-penting Dimatikan.'); });
@@ -241,10 +241,11 @@ async function waSwitches(host: HTMLElement): Promise<void> {
     const sections = WA_GROUPS.map((group) => {
       const items = view.items.filter((item) => item.group === group);
       if (!items.length) return null;
-      const fold = h('details', { class: 'ce-fold ce-fold-card', open: openGroups.has(group) }, h('summary', null, group + ' (' + items.length + ')'), dataTable(
+      const off = items.filter((item) => !item.enabled && !item.locked).length;
+      const fold = h('details', { class: 'ce-fold ce-fold-card', open: openGroups.has(group) }, h('summary', null, group + ' (' + items.length + ')', h('span', { class: 'ce-fold-count' + (off ? ' is-off' : '') }, off ? off + ' Mati' : 'Semua Menyala')), dataTable(
         [{ label: 'Jenis Notifikasi', title: true }, { label: '7 Hari', num: true }, { label: '30 Hari', num: true }, { label: 'Antre / Gagal', num: true }, { label: 'Status', action: true }],
         items.map((item) => [
-          h('span', null, item.label, item.locked ? ' ' : '', item.locked ? badge('Keamanan, Selalu Menyala', 'info') : item.keep_on ? ' ' : '', !item.locked && item.keep_on ? badge('Disarankan Menyala', 'brand') : null),
+          h('span', null, shortKind(item.label), item.label === shortKind(item.label) ? null : h('span', { class: 'ce-desc-hide' }, item.label.slice(shortKind(item.label).length)), item.locked ? ' ' : '', item.locked ? badge('Keamanan, Selalu Menyala', 'info') : item.keep_on ? ' ' : '', !item.locked && item.keep_on ? badge('Disarankan Menyala', 'brand') : null),
           String(item.sent_7d), String(item.sent_30d), item.pending + item.failed ? item.pending + ' / ' + item.failed : '-',
           item.locked ? badge('Menyala', 'success') : button(item.enabled ? 'Menyala' : 'Mati', { variant: item.enabled ? 'secondary' : 'danger', icon: item.enabled ? 'check' : 'cross', onClick: (_event, self) => {
             void (async () => {
@@ -265,7 +266,7 @@ async function waSwitches(host: HTMLElement): Promise<void> {
       ]),
       h('p', { class: 'ce-muted ce-desc-hide' }, 'Jenis Yang Dimatikan Tidak Lagi Dibuat Dan Tidak Menumpuk Di Antrean. Hanya Mengatur WhatsApp: Notifikasi Push Tetap Jalan. Kode OTP WhatsApp Punya Saklar Sendiri Di Atas. Angka Menghitung Pesan Yang Benar-benar Terkirim (Pesan Ke Beberapa Penerima Dihitung Per Penerima).'),
       h('div', { class: 'ce-import-actions' }, essentialOnly, allOn, backlog ? clear : null),
-      ...sections)));
+      h('div', { class: 'ce-fold-list' }, ...sections))));
   };
   mount(host, skeleton(4));
   try { draw((await get<WaView>('admin/settings/whatsapp-notifications')).data); }
@@ -330,7 +331,7 @@ async function waRecipients(host: HTMLElement): Promise<void> {
           } })),
       ];
     });
-    mount(host, card('Penerima Tambahan Notifikasi Admin', h('div', { class: 'ce-stack' },
+    mount(host, card('Penerima Tambahan', h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-muted ce-desc-hide' }, 'Nomor Di Luar Akun Staf Yang Ikut Menerima WhatsApp Notifikasi Admin Pilihan (Contoh: Top-up, Klaim TF, Refund Driver). Hanya WhatsApp, Tanpa Push. Jenis Yang Dimatikan Di Tab Notifikasi Tidak Terkirim Ke Siapa Pun.'),
       rows.length
         ? dataTable([{ label: 'Nama', title: true }, { label: 'Nomor' }, { label: 'Notifikasi' }, { label: 'Aksi', action: true }], rows)
