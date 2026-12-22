@@ -321,7 +321,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         // Cak Ed, 29 Nov 2026: Operasional Langsung and Dashboard Operasional were nearly the same; one tab "Ringkasan" holds both (old ?tab=ops links still open it).
         { id: 'live', label: 'Ringkasan', heading: greeting() + ', ' + firstName, group: 'Ringkasan', icon: 'radar', aliases: ['ops'], badge: () => alerts.length, render: (panel) => { renderSummarySection(panel); } },
         ...(can('operations.read') ? [
-          { id: 'tracking', label: 'Peta Live', heading: 'Live Tracking Driver', group: 'Ringkasan', icon: 'radar' as const, render: (panel: HTMLElement) => { renderAdminLive(panel, app); } },
+          { id: 'tracking', label: 'Peta Live', heading: 'Live Tracking', group: 'Ringkasan', icon: 'radar' as const, render: (panel: HTMLElement) => { renderAdminLive(panel, app); } },
         ] : []),
         { id: 'orders', label: 'Order & Antrean', group: 'Order', icon: 'package', render: (panel) => {
           renderOrdersSection(panel);

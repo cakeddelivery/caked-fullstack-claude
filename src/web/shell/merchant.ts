@@ -23,7 +23,7 @@ const ITEMS: NavItem[] = [
  * larger hero), the page body, and a five-item bottom navigation. */
 export function mountMerchantShell(root: HTMLElement, app: AppContext): () => void {
   const title = h('h1', { class: 'ce-mh-bar-title' });
-  const back = h('button', { type: 'button', class: 'ce-mh-back', 'aria-label': 'Kembali Ke Saya', onClick: () => router.navigate(backTo) }, icon('back', { size: 20 }));
+  const back = h('button', { type: 'button', class: 'ce-mh-back', 'aria-label': 'Kembali Ke Saya', onClick: () => router.navigate(backTo) }, icon('back', { size: 22 }));
   let backTo = '/saya';
   const bar = h('header', { class: 'ce-mh-hero ce-mh-bar' }, back, title);
   const body = h('div', { class: 'ce-mh-body' });
@@ -66,7 +66,7 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
       '/ringkasan': (_route, host) => { renderMerchantSales(page(host, '/saya', 'Ringkasan Penjualan', true)); },
       '/tagihan': (_route, host) => { renderMerchantBills(page(host, '/saya', 'Tagihan Mingguan', true)); },
       '/panduan': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideList(host, router.navigate, route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
-      '/panduan/:bab': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true, '/panduan'); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideChapter(host, route.params.bab ?? '', router.navigate); }); },
+      '/panduan/:bab': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true, '/panduan'); void import('../guide/merchant-view.js').then((module) => { title.textContent = module.merchantChapterTitle(route.params.bab ?? '') ?? 'Panduan Dan FAQ'; module.renderMerchantGuideChapter(host, route.params.bab ?? '', router.navigate); }); },
     },
     '/beranda',
   );

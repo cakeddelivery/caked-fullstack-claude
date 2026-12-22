@@ -26,13 +26,14 @@ export const FAMILY_LABEL: Record<Submission['service_family'], string> = { FOOD
  * fee they earn per outlet is credited to their saldo once an Admin approves the data.
  */
 export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigate: (path: string) => void): void {
-  mount(host, h('div', { class: 'ce-stack' }, skeleton(5)));
+  const head = (): HTMLElement => backHead('Collect Data Outlet', () => navigate('/beranda'));
+  mount(host, h('div', { class: 'ce-stack' }, head(), skeleton(5)));
 
   async function load(): Promise<void> {
     try {
       const { data: me } = await get<Me>('driver/collector');
       if (!me.enabled) {
-        mount(host, h('div', { class: 'ce-stack' }, emptyState('shield', 'Belum Ditunjuk Sebagai Collector', 'Hubungi Admin Jika Anda Ingin Membantu Mengumpulkan Data Outlet.', button('Kembali Ke Beranda', { onClick: () => navigate('/beranda') }))));
+        mount(host, h('div', { class: 'ce-stack' }, head(), emptyState('shield', 'Belum Ditunjuk Sebagai Collector', 'Hubungi Admin Jika Anda Ingin Membantu Mengumpulkan Data Outlet.')));
         return;
       }
       const [{ data: list }, regions] = await Promise.all([get<Submission[]>('driver/collector/outlets?limit=30'), get<RegionOption[]>('driver/order-regions').catch(() => null)]);
@@ -113,7 +114,7 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
       }))
       : emptyState('file', 'Belum Ada Kiriman', 'Data Outlet Yang Anda Kirim Akan Tampil Di Sini.'));
 
-    mount(host, h('div', { class: 'ce-stack' }, backHead('Collect Data Outlet', () => navigate('/beranda')), summary, form, history));
+    mount(host, h('div', { class: 'ce-stack' }, head(), summary, form, history));
   }
 
   void load();

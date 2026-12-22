@@ -138,7 +138,7 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
   drawTabs();
 
   mount(host, h('div', { class: 'ce-stack' },
-    pageHead('Collector Data Outlet', 'Driver Yang Ditunjuk Mengumpulkan Data Outlet Food Dan Shop. Fee Masuk Saldo Driver Setelah Data Disetujui.', canManage ? button('Tambah Collector', { variant: 'primary', icon: 'plus', onClick: () => openDesignate(null) }) : undefined),
+    pageHead('Collector Outlet', 'Driver Yang Ditunjuk Mengumpulkan Data Outlet Food Dan Shop. Fee Masuk Saldo Driver Setelah Data Disetujui.', canManage ? button('Tambah Collector', { variant: 'primary', icon: 'plus', onClick: () => openDesignate(null) }) : undefined),
     card('Collector', collectorsHost),
     card('Data Outlet Masuk', h('div', { class: 'ce-stack' }, tabs, submissionsHost, more.root))));
   void loadCollectors();

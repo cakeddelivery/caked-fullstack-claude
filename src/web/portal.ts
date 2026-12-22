@@ -2,7 +2,8 @@ import './ui/no-zoom.js';
 import { credentials, get, post, restoreSession, type ApiError, type PageInfo } from './ui/api.js';
 import { badge, button, capitalizeWords, card, confirmDialog, emptyState, errorState, keyValues, openDialog, progressBar, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
-import { dateTime, lineLabel, rupiah } from './ui/format.js';
+import { brandLogo } from './ui/brand-logo.js';
+import { dateTime, lineLabel, lineMoney, rupiah } from './ui/format.js';
 import { openFilePreview } from './ui/files.js';
 import { icon } from './ui/icons.js';
 import { openCustomerLogin } from './ui/customer-login.js';
@@ -13,10 +14,13 @@ import { watchOrder, type OrderStream } from './ui/realtime-order.js';
 import { locationRequested } from './views/chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './views/chat-ui.js';
 import { extraDestinationRows, itemCheckCards, type ExtraDestination, type ItemCheckView } from './views/order-extras.js';
-import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RANDOM_CUSTOMER_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, TASK_STEPS, statusTone } from './views/order-meta.js';
+import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RANDOM_CUSTOMER_LABEL, STATUS_ICON, STATUS_LABEL, familyOf, statusLabel, statusTone } from './views/order-meta.js';
+import { orderProgress, orderProgressCard, progressSteps, type ProgressInput, type ProgressStep } from './views/order-progress.js';
 import { celebrate } from './ui/motion.js';
 
 type Line = { kind: string; label: string; amount: number };
+/** Steps of the order as the server sends them to the customer (orders/progress-view.ts). */
+type Progress = Pick<ProgressInput, 'service_code' | 'service_family' | 'stops' | 'events'>;
 type View = {
   service_name: string | null; service_code?: string | null; boncengan_driver: { name: string; plate_number: string | null } | null;
   order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null;
@@ -26,7 +30,7 @@ type View = {
   item_check: (ItemCheckView & { photo_url: string }) | null;
   item_checks?: (ItemCheckView & { photo_url: string })[];
   nota_url: string | null;
-  events: { status: string | null; occurred_at: string; stop?: string | null }[];
+  progress: Progress;
   reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
   rating: { can_rate: boolean; score: number | null; review: string | null; reason?: string | null; can_edit?: boolean; edited?: boolean };
   merchant: { name: string; rating: { can_rate: boolean; score: number | null; review: string | null } } | null;
@@ -77,8 +81,11 @@ async function loadBranding(): Promise<void> {
     branding = (await get<Branding>('public/branding', { anonymous: true })).data;
     const head = document.querySelector<HTMLElement>('.ce-portal-head');
     if (head && branding) {
-      const mark = branding.logo_url ? h('img', { class: 'ce-brand-logo', src: branding.logo_url, alt: '' }) : h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }, 'ce');
-      mount(head, h('span', { class: 'ce-brand', 'aria-label': branding.business_name }, mark, h('span', { class: 'ce-brand-name' }, branding.business_name, branding.tagline ? h('small', null, branding.tagline) : null)));
+      // The Cak Ed logo already carries the name; a logo the Owner uploaded stands beside the business name.
+      const tagline = branding.tagline ? h('small', null, branding.tagline) : null;
+      mount(head, branding.logo_url
+        ? h('span', { class: 'ce-brand', 'aria-label': branding.business_name }, h('img', { class: 'ce-brand-logo', src: branding.logo_url, alt: '' }), h('span', { class: 'ce-brand-name' }, branding.business_name, tagline))
+        : h('span', { class: 'ce-brand' }, brandLogo('ce-portal-logo', branding.business_name), tagline ? h('span', { class: 'ce-brand-name' }, tagline) : null));
     }
   } catch { branding = null; }
 }
@@ -88,7 +95,7 @@ let timer = 0;
 function downloadInvoice(view: View): void {
   if (!view.invoice) return;
   void downloadInvoiceImage({
-    invoice_number: view.invoice.number, order_code: view.order_code, status_label: STATUS_LABEL[view.status] ?? view.status, customer_name: view.customer_name,
+    invoice_number: view.invoice.number, order_code: view.order_code, status_label: statusText(view, view.status), customer_name: view.customer_name,
     issued_at: view.invoice.issued_at, lines: view.invoice.lines, total_amount: view.invoice.total_amount,
     payment_label: PAYMENT_LABEL[view.payment.method] ?? view.payment.method, payment_status_label: PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status,
     delivery_fee_payer: view.delivery_fee_payer, payment_verified: view.payment.status === 'VERIFIED',
@@ -140,24 +147,17 @@ function chatHeader(view: View, onBack: () => void): HTMLElement {
  * soft box. A discount row is tinted with the orange accent; nothing else on the page uses it except free shipping. */
 function invoiceTable(lines: Line[], total: number): HTMLElement {
   return h('div', { class: 'ce-invoice-table' },
-    h('div', { class: 'ce-invoice-rows' }, lines.map((line) => h('div', { class: 'ce-invoice-row' + (line.kind === 'DISCOUNT' ? ' is-discount' : '') }, h('span', null, lineLabel(line)), h('span', null, (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount))))),
+    h('div', { class: 'ce-invoice-rows' }, lines.map((line) => h('div', { class: 'ce-invoice-row' + (line.kind === 'DISCOUNT' ? ' is-discount' : '') }, h('span', null, lineLabel(line)), h('span', null, lineMoney(line))))),
     h('div', { class: 'ce-invoice-total-box' }, h('span', null, 'Total Tagihan'), h('strong', null, rupiah(total))));
 }
 
-/** Four coarse phases for the at-a-glance bar; the full step-by-step timeline stays one tap away below it. */
-const PHASES = ['Diterima', 'Dijemput', 'Diantar', 'Selesai'] as const;
-/** Ed-Random has its own four phases: no pickup or delivery, the driver goes there and does the work. */
-const RANDOM_PHASES = ['Diterima', 'Menuju', 'Mengerjakan', 'Selesai'] as const;
-const isRandom = (view: { service_code?: string | null }): boolean => view.service_code === 'ED_RANDOM';
+const isRandom = (view: { service_code?: string | null | undefined }): boolean => view.service_code === 'ED_RANDOM';
 /** The label of a status as the customer reads it; Ed-Random uses its own words. */
-const statusText = (view: { service_code?: string | null }, status: string): string => (isRandom(view) ? RANDOM_CUSTOMER_LABEL[status] : undefined) ?? STATUS_LABEL[status] ?? status;
-function phaseIndex(status: string, random = false): number {
-  if (random) return status === 'COMPLETED' ? 3 : status === 'PICKED_UP' ? 2 : status === 'GOING_TO_PICKUP' || status === 'ARRIVED_PICKUP' ? 1 : 0;
-  if (status === 'COMPLETED') return 3;
-  if (status === 'GOING_TO_CUSTOMER' || status === 'ARRIVED_CUSTOMER') return 2;
-  if (status === 'GOING_TO_PICKUP' || status === 'ARRIVED_PICKUP' || status === 'PICKED_UP') return 1;
-  return 0;
-}
+const statusText = (view: { service_code?: string | null | undefined }, status: string): string =>
+  (isRandom(view) ? RANDOM_CUSTOMER_LABEL[status] : undefined) ?? (status === 'WAITING_ADMIN' ? 'Mencari Driver' : statusLabel(status, familyOf(view.service_code), view.service_code));
+const stepsOf = (view: { status: string; progress: Progress }): ProgressStep[] =>
+  progressSteps({ ...view.progress, status: view.status, ...(isRandom(view.progress) ? { words: RANDOM_CUSTOMER_LABEL } : {}) });
+
 /** While no driver holds the order yet: the Cak Ed mascot rides along a moving road (Cak Ed, 12 Nov 2026). Decorative; the text carries the meaning. */
 function searchingDriver(): HTMLElement {
   return h('div', { class: 'ce-searching', role: 'status' },
@@ -172,12 +172,6 @@ function searchingDriver(): HTMLElement {
     h('small', { class: 'ce-muted' }, 'Skor Tertinggi Bulan Ini Menang Voucher Ongkir Dari Cak Ed.'));
 }
 
-function phaseBar(status: string, random = false): HTMLElement {
-  const current = phaseIndex(status, random);
-  return h('ol', { class: 'ce-phases', 'aria-label': 'Tahap Pesanan' }, (random ? RANDOM_PHASES : PHASES).map((name, index) =>
-    h('li', { class: 'ce-phase ' + (index < current ? 'is-done' : index === current ? 'is-current' : ''), 'aria-current': index === current ? 'step' : undefined }, h('span', { class: 'ce-phase-dot', 'aria-hidden': 'true' }), h('small', null, name))));
-}
-
 /** Place and goods rows of the invoice; Ed-Random names them for what they are: one Lokasi Bantuan and the Bantuan asked for. */
 function placeRows(view: View): (readonly [string, string])[] {
   const where = view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '');
@@ -188,28 +182,15 @@ function placeRows(view: View): (readonly [string, string])[] {
 /** Lihat Nota and bukti transfer open in the shared preview popup, so the customer never leaves the invoice. */
 const openPhoto = (title: string, url: string, alt: string): void => openFilePreview(title, url, alt);
 
-function timeline(view: View): HTMLElement {
-  // Several outlets: every pickup step is listed with the outlet it is for, so the customer sees each stop (Owner, 6 Okt 2026).
-  if (view.events.some((event) => event.stop)) {
-    const steps = view.events.filter((event) => event.status).map((event) => ({ status: event.status!, stop: event.stop ?? null, at: event.occurred_at }));
-    return h('ol', { class: 'ce-steps' },
-      ...steps.map((step, index) => h('li', { class: 'ce-step is-done', 'aria-current': index === steps.length - 1 && view.status !== 'COMPLETED' ? 'step' : undefined },
-        h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, icon('check', { size: 12 })),
-        h('div', null, h('strong', null, (STATUS_LABEL[step.status] ?? step.status) + (step.stop ? ' · ' + step.stop : '')), h('small', null, dateTime(step.at))))),
-      view.status === 'COMPLETED' ? null : h('li', { class: 'ce-step is-idle' }, h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }), h('div', null, h('strong', null, STATUS_LABEL[view.status] ?? view.status))));
+/** Progress with the pickup photo at its own step: Lihat Nota at Pesanan Diambil, Foto Bukti at the end of an Ed-Random order. */
+function progressOf(view: View): HTMLElement {
+  const steps = stepsOf(view);
+  const photoStep = steps.filter((step) => step.status === (isRandom(view) ? 'COMPLETED' : 'PICKED_UP') && step.at).at(-1);
+  if (photoStep && view.nota_url) {
+    const [label, title, alt] = isRandom(view) ? ['Lihat Foto Bukti', 'Foto Bukti Hasil', 'Foto Bukti Hasil Bantuan'] : ['Lihat Nota', 'Nota', 'Foto Nota Pengambilan'];
+    photoStep.extra = button(label!, { variant: 'ghost', size: 'sm', icon: 'camera', onClick: () => openPhoto(title!, view.nota_url!, alt!) });
   }
-  const reached = new Map(view.events.filter((event) => event.status).map((event) => [event.status!, event]));
-  const steps: readonly string[] = isRandom(view) ? TASK_STEPS : STEPS;
-  const current = steps.indexOf(view.status);
-  return h('ol', { class: 'ce-steps' }, steps.map((step, index) => {
-    const event = reached.get(step);
-    const state = view.status === 'CANCELLED' ? (event ? 'done' : 'idle') : index < current || view.status === 'COMPLETED' ? 'done' : index === current ? 'current' : 'idle';
-    return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
-      h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
-      h('div', null, h('strong', null, statusText(view, step)), event ? h('small', null, dateTime(event.occurred_at)) : null,
-        isRandom(view) && step === 'COMPLETED' && view.nota_url ? button('Lihat Foto Bukti', { variant: 'ghost', size: 'sm', icon: 'camera', onClick: () => openPhoto('Foto Bukti Hasil', view.nota_url!, 'Foto Bukti Hasil Bantuan') }) : null,
-        step === 'PICKED_UP' && !isRandom(view) && view.nota_url ? button('Lihat Nota', { variant: 'ghost', size: 'sm', icon: 'camera', onClick: () => openPhoto('Nota', view.nota_url!, 'Foto Nota Pengambilan') }) : null));
-  }));
+  return orderProgress(steps, { key: 'order:' + view.order_code });
 }
 
 /** Cak Ed, 1 Des 2026: rating, Bantuan and the reward claim only work for the customer signed in with the WhatsApp number of this invoice,
@@ -438,7 +419,7 @@ function shareLocation(target: HTMLButtonElement, onDone: () => void): void {
 type HistoryRow = { id: string; order_code: string; status: string; created_at: string; payment_method: string; payment_status: string; total_amount: number; region_name: string | null };
 type HistoryDetail = {
   order_code: string; status: string; created_at: string; completed_at: string | null; region_name: string | null; item_description: string | null; driver_name: string | null; merchant_name: string | null;
-  payment: { method: string; status: string }; invoice: { number: string; status: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null; events: { status: string | null; occurred_at: string }[];
+  payment: { method: string; status: string }; invoice: { number: string; status: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null; progress: Progress;
 };
 let historyCurrentId = '';
 let historyCursor: string | null = null;
@@ -453,14 +434,14 @@ function openHistoryOrder(row: HistoryRow): void {
   openDialog({ title: 'Pesanan ' + row.order_code, body, variant: 'drawer' });
   void get<HistoryDetail>(api('/history/' + encodeURIComponent(row.id)), { anonymous: true }).then(({ data }) => {
     mount(body,
-      h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[data.status] ?? data.status, statusTone(data.status), STATUS_ICON[data.status] ?? 'package')),
+      h('div', { class: 'ce-badges' }, badge(statusText(data.progress, data.status), statusTone(data.status), STATUS_ICON[data.status] ?? 'package')),
       keyValues([
         ['Tanggal', dateTime(data.created_at)], ['Wilayah', data.region_name ?? '—'], ['Barang', data.item_description ?? '—'], ['Merchant', data.merchant_name ?? '—'], ['Driver', data.driver_name ?? '—'],
         ['Pembayaran', (PAYMENT_LABEL[data.payment.method] ?? data.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[data.payment.status] ?? data.payment.status)],
       ]),
       data.cancellation ? h('div', { class: 'ce-inline-notice' }, 'Pesanan Dibatalkan.' + (data.cancellation.fee > 0 ? ' Biaya Pembatalan ' + rupiah(data.cancellation.fee) + '.' : '')) : null,
       data.invoice ? invoiceTable(data.invoice.lines, data.invoice.total_amount) : null,
-      data.events.length ? h('ol', { class: 'ce-list' }, data.events.map((event) => h('li', { class: 'ce-list-item' }, h('span', null, STATUS_LABEL[event.status ?? ''] ?? event.status ?? '—'), h('small', null, dateTime(event.occurred_at))))) : null);
+      orderProgressCard(stepsOf(data), { key: 'order:' + data.order_code }));
   }, (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Pesanan Tidak Dapat Dimuat.')));
 }
 
@@ -605,16 +586,13 @@ function render(view: View): void {
     notificationCard(view),
     h('section', { class: 'ce-card ce-status-card' }, h('div', { class: 'ce-card-body' },
       h('small', { class: 'ce-hint' }, 'Invoice ' + (invoice?.number ?? view.order_code) + ' · Atas Nama ' + view.customer_name),
-      h('h1', { class: 'ce-status-title' }, view.status === 'WAITING_ADMIN' ? 'Mencari Driver' : statusText(view, view.status)),
+      h('h1', { class: 'ce-status-title' }, statusText(view, view.status)),
+      cancelled ? h('div', { class: 'ce-inline-notice' }, 'Pesanan Dibatalkan.' + (view.cancellation && view.cancellation.fee > 0 ? ' Biaya Pembatalan ' + rupiah(view.cancellation.fee) + '.' : '')) : null,
       view.status === 'WAITING_ADMIN' ? searchingDriver() : null,
-      cancelled ? null : phaseBar(view.status, isRandom(view)),
+      progressOf(view),
       invoice ? h('div', { class: 'ce-badges' }, badge(invoice.status === 'FINAL' ? 'Invoice Final' : invoice.status === 'VOID' ? 'Invoice Dibatalkan' : 'Invoice Sementara', 'brand', 'file')) : null,
       h('details', { class: 'ce-fold ce-fold-hint' }, h('summary', null, 'Rincian Pengiriman'),
         keyValues([...(view.service_name ? [['Layanan', view.service_name] as const] : []), ...placeRows(view), ...(view.scheduled_pickup_at ? [[isRandom(view) ? 'Jadwal Bantuan' : 'Jadwal Jemput', dateTime(view.scheduled_pickup_at)] as const] : [])])))),
-    card('Status Pengiriman', [
-      cancelled ? h('div', { class: 'ce-inline-notice' }, 'Pesanan Dibatalkan.' + (view.cancellation && view.cancellation.fee > 0 ? ' Biaya Pembatalan ' + rupiah(view.cancellation.fee) + '.' : '')) : null,
-      timeline(view),
-    ], { collapsible: true, open: false, className: 'ce-fold-hint' }),
     driverProfileCard(view, () => { renderChatPage(view); }),
     invoice ? card('Rincian Tagihan', [
       invoiceTable(invoice.lines, invoice.total_amount),

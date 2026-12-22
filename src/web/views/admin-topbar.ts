@@ -1,6 +1,6 @@
 import { get, post } from '../ui/api.js';
 import { liveRefresh } from '../ui/realtime.js';
-import { setSoundsMuted, soundsMuted } from '../ui/sounds.js';
+import { setSoundsMuted, SOUND_EVENT, soundsMuted } from '../ui/sounds.js';
 import { toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
@@ -151,7 +151,9 @@ export function createAdminTools(options: { can: (permission: string) => boolean
     muteButton.replaceChildren(icon(muted ? 'volume-off' : 'volume', { size: 20 }));
   };
   paintMute();
-  muteButton.addEventListener('click', () => { setSoundsMuted(!soundsMuted()); paintMute(); });
+  muteButton.addEventListener('click', () => setSoundsMuted(!soundsMuted()));
+  window.addEventListener(SOUND_EVENT, paintMute);
+  cleanups.push(() => window.removeEventListener(SOUND_EVENT, paintMute));
   root.append(muteButton, wrap);
 
   // New activity (a top-up request, an order, a driver joining the queue) refreshes the bell at once; POLL_MS is the fallback while the stream is down.

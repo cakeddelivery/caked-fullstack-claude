@@ -28,7 +28,9 @@ import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { attachSearchSelect } from '../ui/search-select.js';
 import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, nextActionLabel, stepsOfFamily, statusLabel, statusTone, stopWord } from './order-meta.js';
+import { orderProgressCard, progressSteps } from './order-progress.js';
 import { copyLink, whatsappUrl } from './order-share.js';
+import { isProgressEvent } from '../../shared/order-progress.js';
 
 type Detail = {
   correction?: { at: string; reason?: string; total_difference?: number; commission_difference?: number; before?: { total_amount: number }; after?: { total_amount: number }; confirmed_at: string | null } | null;
@@ -38,7 +40,7 @@ type Detail = {
   pickup: { outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null; goods?: { count: number; unit: string }; goods_total?: { weight_kg: number; volumetric_kg: number; longest_side_cm: number; incomplete: boolean }; goods_size?: { name: string; quantity: number; length_cm: number | null; width_cm: number | null; height_cm: number | null; weight_gram: number | null }[]; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
   region_check_exempt?: boolean;
   region_checks?: Partial<Record<'ASAL' | 'TUJUAN', { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; found: string[]; at: string }>>;
-  service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
+  service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; promo_discount?: number; store_payable?: number | null; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; from_status?: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
@@ -109,7 +111,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       if (!chatDeepLinkDone && routeQuery('chat') === '1') { chatDeepLinkDone = true; renderChatPage(data); return; }
       if (!chatDeepLinkDone && routeQuery('chat') === 'merchant' && data.has_merchant) { chatDeepLinkDone = true; renderChatPage(data, 'MERCHANT'); return; }
       draw(data);
-    } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => renderDriverOrderDetail(host, app, orderId, navigate)), button('Kembali', { onClick: () => navigate('/riwayat') })); }
+    } catch (error) { mount(host, h('div', { class: 'ce-stack' }, backHead('Detail Order', () => navigate('/riwayat')), errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => renderDriverOrderDetail(host, app, orderId, navigate)))); }
   }
 
   /** Progress path for this order, used both to submit and to look this order up in the offline queue. */
@@ -301,6 +303,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         keyValues(order.pickup.goods_size.map((item) => [item.name + ' × ' + item.quantity, [item.length_cm && item.width_cm && item.height_cm ? item.length_cm + '×' + item.width_cm + '×' + item.height_cm + ' cm' : null, item.weight_gram ? (item.weight_gram >= 1000 ? String(item.weight_gram / 1000).replace('.', ',') + ' kg' : item.weight_gram + ' g') : null].filter(Boolean).join(' · ') || '—'] as const))) : null,
       order.pickup.goods ? keyValues([['Jumlah Barang', order.pickup.goods.count + ' ' + order.pickup.goods.unit] as const]) : null,
       otherProducts.length ? keyValues(otherProducts.map((line) => [line.label, rupiah(line.amount)] as const)) : null,
+      // A promo made by the Merchant is paid by the Merchant: the driver hands over the shopping minus the promo (Cak Ed, 22 Des 2026).
+      typeof order.store_payable === 'number' ? keyValues([
+        ...((order.promo_discount ?? 0) > 0 ? [['Promo Ditanggung Toko', '- ' + rupiah(order.promo_discount!)] as const] : []),
+        [order.status === 'COMPLETED' ? 'Dibayar Ke Toko' : 'Bayar Ke Toko', h('strong', { class: 'ce-money' }, rupiah(order.store_payable))] as const,
+      ]) : null,
       showPlaces && chargesEditable(order) ? h('div', { class: 'ce-actions-row' }, button('Ubah Pembelian', { variant: 'secondary', icon: 'sliders', onClick: () => void openPickupFlow(order, 'edit') })) : null,
     ]);
   }
@@ -417,7 +424,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
     const rainTools = editable && !flags.rain ? rainBlock(order) : null;
     return card('Rincian Charge Dan Biaya Tambahan', [
-      keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const, ...(order.boncengan_driver ? [] : [['Diganti Ke Saldo Anda', '+ ' + rupiah(order.reward_discount)] as const])] : [])]),
+      // The discounts have their own rows: a reward below, a Merchant's promo with the shopping it lowers.
+      keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT' && line.kind !== 'DISCOUNT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const, ...(order.boncengan_driver ? [] : [['Diganti Ke Saldo Anda', '+ ' + rupiah(order.reward_discount)] as const])] : [])]),
       h('div', { class: 'ce-two' }, rain.root, roundTrip.root),
       identifiedHint,
       rainTools,
@@ -862,82 +870,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
   }
 
-  /** Only events that moved the order to a new step count as progress. Rain, route, charge and correction events carry the current
-   * status as to_status and would otherwise be read as an extra step (e.g. a 2nd "Pesanan Diambil" before the 2nd outlet was reached). */
-  function progressEvents(order: Detail): Detail['events'] {
-    return order.events.filter((event) => event.event_type === 'order.progress' || (event.from_status !== event.to_status && event.event_type !== 'order.pickup_added'));
-  }
-
-  /** Progress steps. An order with several pickup places repeats the pickup steps for each outlet, so every stop is recorded
-   * (Owner, 6 Okt 2026). An order with one place keeps the plain list. */
-  function stepper(order: Detail): HTMLElement {
-    const total = order.pickup_stops?.total ?? 1;
-    if (total <= 1) return plainStepper(order);
-    const picked = order.pickup_stops?.picked ?? 0;
-    const items: { status: string; outlet?: number }[] = [{ status: 'ASSIGNED' }];
-    for (let outlet = 1; outlet <= total; outlet += 1) {
-      items.push({ status: 'GOING_TO_PICKUP', outlet }, { status: 'ARRIVED_PICKUP', outlet }, { status: 'PICKED_UP', outlet });
-    }
-    items.push({ status: 'GOING_TO_CUSTOMER' }, { status: 'ARRIVED_CUSTOMER' }, { status: 'COMPLETED' });
-    // Current position: the step the order is on now; picked outlets are done before it.
-    const customerStart = 1 + total * 3;
-    const current = (() => {
-      switch (order.status) {
-        case 'ASSIGNED': case 'ACCEPTED': return 0;
-        case 'GOING_TO_PICKUP': return 1 + picked * 3;
-        case 'ARRIVED_PICKUP': return 2 + picked * 3;
-        case 'PICKED_UP': return picked * 3;
-        case 'GOING_TO_CUSTOMER': return customerStart;
-        case 'ARRIVED_CUSTOMER': return customerStart + 1;
-        case 'COMPLETED': return customerStart + 3;
-        default: return 0;
-      }
-    })();
-    // Each status in the events list is matched by its occurrence: the 2nd GOING_TO_PICKUP is the 2nd outlet's step.
-    const seen = new Map<string, number>();
-    const eventsByStatus = new Map<string, Detail['events']>();
-    for (const event of progressEvents(order)) {
-      if (!event.to_status) continue;
-      const list = eventsByStatus.get(event.to_status) ?? [];
-      list.push(event);
-      eventsByStatus.set(event.to_status, list);
-    }
-    return h('ol', { class: 'ce-steps' }, items.map((item, index) => {
-      const occurrence = seen.get(item.status) ?? 0;
-      seen.set(item.status, occurrence + 1);
-      const event = eventsByStatus.get(item.status)?.[occurrence];
-      const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : order.status === 'COMPLETED' || index < current ? 'done' : index === current ? 'current' : 'idle';
-      // Progress names the step only: "Menuju Alamat Outlet", "Pesanan diambil", no outlet number (Owner, 6 Okt 2026).
-      // The outlet is named by its own name (KFC, Geprek Sai); "Outlet 1" only when it has none (Owner, 6 Okt 2026).
-      const outletName = item.outlet ? outletNameAt(order, item.outlet) : null;
-      const title = item.outlet && outletName
-        ? (item.status === 'GOING_TO_PICKUP' ? 'Menuju Alamat ' : item.status === 'ARRIVED_PICKUP' ? 'Tiba Di Alamat ' : item.status === 'PICKED_UP' ? 'Pesanan Diambil · ' : '') + outletName
-        : statusLabel(item.status, order.service_family, order.service_code);
-      return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
-        h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
-        h('div', null, h('strong', null, title), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
-    }));
-  }
-
-  function plainStepper(order: Detail): HTMLElement {
-    const reached = new Map(progressEvents(order).filter((event) => event.to_status).map((event) => [event.to_status!, event]));
-    const steps: readonly string[] = stepsOfFamily(order.service_family);
-    const currentIndex = steps.indexOf(order.status);
-    return h('ol', { class: 'ce-steps' }, steps.map((step, index) => {
-      const event = reached.get(step);
-      const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : index < currentIndex || order.status === 'COMPLETED' ? 'done' : index === currentIndex ? 'current' : 'idle';
-      return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
-        h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
-        h('div', null, h('strong', null, statusLabel(step, order.service_family, order.service_code)), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
-    }));
-  }
-
   /** Name of the outlet at this position (1-based): its own name, else "Outlet/Toko/Tempat n". */
   function outletNameAt(order: Detail, position: number): string {
     return order.pickup_stops?.names?.[position - 1] ?? stopWord(order.service_code) + ' ' + position;
   }
 
-  /** Progress can be folded away to save room (Owner, 6 Okt 2026). Open by default. */
   /** Outlet Menyusul (Cak Ed, 29 Nov 2026): the search window, or why the order waits for Admin OPS. */
   function outletSearchCard(order: Detail): HTMLElement | null {
     const approval = order.pickup.outlet_approval;
@@ -963,11 +900,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     ]);
   }
 
+  /** Progress: a short row by default, the full list behind the arrow (Cak Ed, 22 Des 2026). */
   function progressCard(order: Detail): HTMLElement {
-    const count = order.pickup_stops && order.pickup_stops.total > 1 ? h('small', { class: 'ce-hint' }, stopWord(order.service_code) + ' diambil: ' + order.pickup_stops.picked + ' dari ' + order.pickup_stops.total + '.') : null;
-    return h('details', { class: 'ce-card ce-fold', open: true },
-      h('summary', { class: 'ce-fold-summary' }, h('strong', null, 'Progress'), count),
-      stepper(order));
+    const stops = order.pickup_stops;
+    return orderProgressCard(progressSteps({
+      status: order.status, service_code: order.service_code, service_family: order.service_family, stops,
+      events: order.events.filter(isProgressEvent).map((event) => ({ status: event.to_status, at: event.occurred_at, note: event.metadata.note })),
+    }), { key: 'order:' + order.id, hint: stops && stops.total > 1 ? stopWord(order.service_code) + ' Diambil ' + stops.picked + ' Dari ' + stops.total : null });
   }
 
   /** The goods row is named after the service (Cak Ed, 22 Nov 2026): Pesanan for Food/Shop, Barang for Send, Penumpang for Bike/Car. */
@@ -1085,7 +1024,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       progressCard(order),
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], [order.service_code === 'ED_RANDOM' ? 'Lokasi Bantuan' : 'Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),
-        h('div', { class: 'ce-actions ce-actions-row' },
+        h('div', { class: 'ce-actions ce-actions-row' + (order.has_merchant ? ' is-pairs' : '') },
           chatButton(order),
           order.has_merchant ? merchantChatButton(order) : null,
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
@@ -1128,7 +1067,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       card('Link Invoice Pelanggan', [h('p', { class: 'ce-muted ce-desc-hide' }, 'Pelanggan Membuka Invoice Dan Progress Lewat Link Ini Tanpa Login.'),
         h('div', { class: 'ce-two' }, copyBtn, waBtn),
         order.status === 'COMPLETED' && order.invoice ? button('Unduh Invoice', { icon: 'download', full: true, onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null]),
-      order.status === 'COMPLETED' ? button('Kembali Ke Beranda', { variant: 'primary', full: true, onClick: () => navigate('/beranda') }) : null,
+      order.status === 'COMPLETED' ? button('Ke Beranda', { variant: 'primary', full: true, onClick: () => navigate('/beranda') }) : null,
       actionBar));
   }
 }

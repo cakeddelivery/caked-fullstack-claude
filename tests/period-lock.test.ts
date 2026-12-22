@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { appSettings } from '../src/db/schema.js';
+import { appSettings, companyAccounts } from '../src/db/schema.js';
 import { BOOKS_LOCK_KEY } from '../src/modules/reports/period-lock.js';
 import { businessDate } from '../src/shared/time.js';
 import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
@@ -63,5 +63,30 @@ describe.skipIf(!databaseUrl)('Tutup Buku: closed periods cannot change (audit B
     // Closing without a Crosscheck is only a warning: the Owner can confirm and go on, then reopen.
     expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: '2026-01-30', confirm_without_crosscheck: true })).statusCode).toBe(200);
     expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: null })).statusCode).toBe(200);
+  });
+
+  it('saldo awal rekening terkunci setelah Tutup Buku, sampai Owner membukanya (Cak Ed, 22 Des 2026)', async () => {
+    const saldo = ((await call('GET', '/admin/accounts', finance.token)).json().data as { id: string; type: string; name: string }[]).find((row) => row.type === 'SALDO')!;
+    const listed = async () => ((await call('GET', '/admin/accounts', finance.token)).json().data as { id: string; opening_balance: number; opening_locked: boolean }[]).find((row) => row.id === saldo.id)!;
+    await resources.db.update(companyAccounts).set({ openingDate: '2026-01-01', openingBalance: 4_000_000 }).where(eq(companyAccounts.id, saldo.id));
+    const edit = (token: string, body: object) => call('PUT', '/admin/accounts/' + saldo.id, token, body);
+
+    expect(await listed()).toMatchObject({ opening_locked: false });
+    expect((await edit(finance.token, { opening_balance: 4_100_000 })).statusCode).toBe(200);
+
+    expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: '2026-01-31', confirm_without_crosscheck: true })).statusCode).toBe(200);
+    expect(await listed()).toMatchObject({ opening_locked: true, opening_balance: 4_100_000 });
+    for (const token of [finance.token, owner.token]) expect((await edit(token, { opening_balance: 9_000_000 })).json().error.code).toBe('PERIOD_LOCKED');
+    expect((await listed()).opening_balance).toBe(4_100_000);
+    // The rest of the rekening can still be edited, also by a form that sends the unchanged saldo awal along.
+    expect((await edit(finance.token, { name: saldo.name, bank_name: 'BRI', opening_balance: 4_100_000 })).statusCode).toBe(200);
+
+    // An account whose saldo awal is dated after the closed period is still open.
+    await resources.db.update(companyAccounts).set({ openingDate: '2026-02-01' }).where(eq(companyAccounts.id, saldo.id));
+    expect(await listed()).toMatchObject({ opening_locked: false });
+    await resources.db.update(companyAccounts).set({ openingDate: '2026-01-01' }).where(eq(companyAccounts.id, saldo.id));
+
+    expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: null })).statusCode).toBe(200);
+    expect((await edit(finance.token, { opening_balance: 0 })).statusCode).toBe(200);
   });
 });

@@ -176,10 +176,10 @@ function renewalCard(data: Snapshot, reload: () => void): HTMLElement {
     } })));
 }
 
-function renderSystemMonitoring(host: HTMLElement, _app: AppContext): void {
+function renderSystemMonitoring(host: HTMLElement, _app: AppContext, tabs: HTMLElement): void {
   const body = h('div', { class: 'ce-stack ce-monitoring' }, skeleton(6));
   const stamp = h('small', { class: 'ce-muted' }, 'Memuat...');
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Monitoring Sistem', 'Kondisi Server, Cadangan, Cloudflare, Layanan, Dan Masa Aktif Langganan. Diperbarui Otomatis Tiap 15 Detik.', stamp), body));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Monitoring Sistem', 'Kondisi Server, Cadangan, Cloudflare, Layanan, Dan Masa Aktif Langganan. Diperbarui Otomatis Tiap 15 Detik.', stamp), tabs, body));
   let loading = false;
   let timer = 0;
   const load = async (): Promise<void> => {
@@ -201,16 +201,10 @@ function renderSystemMonitoring(host: HTMLElement, _app: AppContext): void {
 }
 
 /** Two tabs on one page: the server health view and the release monitor (Pantau Rilis). Each tab gets its own host so the other tab's timers stop by themselves. */
-export function renderAdminMonitoring(host: HTMLElement, app: AppContext, initial: 'system' | 'release' | 'staging' = 'system'): void {
-  const panel = h('div');
-  const tabs = h('div', { class: 'ce-tabs ce-rel-tabs', role: 'group', 'aria-label': 'Bagian monitoring' });
-  const show = (which: 'system' | 'release' | 'staging'): void => {
-    for (const node of Array.from(tabs.children)) node.setAttribute('aria-pressed', String((node as HTMLElement).dataset.tab === which));
-    const inner = h('div');
-    mount(panel, inner);
-    if (which === 'release') renderAdminRelease(inner, app); else if (which === 'staging') renderAdminStaging(inner, app); else renderSystemMonitoring(inner, app);
-  };
-  for (const [key, label] of [['system', 'Sistem'], ['release', 'Pantau Rilis'], ['staging', 'Uji Staging']] as const) tabs.append(h('button', { type: 'button', class: 'ce-tab', 'data-tab': key, 'aria-pressed': 'false', onClick: () => show(key) }, label));
-  mount(host, h('div', { class: 'ce-stack' }, tabs, panel));
-  show(initial);
+export function renderAdminMonitoring(host: HTMLElement, app: AppContext, which: 'system' | 'release' | 'staging' = 'system'): void {
+  // Each tab is also a menu of its own, so it opens that menu: the title, the active menu, and the address always agree.
+  const tabs = h('div', { class: 'ce-tabs ce-rel-tabs', role: 'group', 'aria-label': 'Bagian Monitoring' },
+    ([['system', 'Sistem', '/monitoring'], ['release', 'Pantau Rilis', '/pantau-rilis'], ['staging', 'Uji Staging', '/uji-staging']] as const).map(([key, label, path]) =>
+      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(key === which), onClick: () => { if (key !== which) window.location.hash = '#' + path; } }, label)));
+  if (which === 'release') renderAdminRelease(host, app, tabs); else if (which === 'staging') renderAdminStaging(host, app, tabs); else renderSystemMonitoring(host, app, tabs);
 }

@@ -243,12 +243,15 @@ function claimsTab(host: HTMLElement, canVerify: boolean): void {
 
 // ---- Refund resign driver (Owner, 12 Okt 2026) -------------------------------------------------
 
-type RefundRow = { id: string; request_number: string; status: 'SUBMITTED' | 'CANCELLED' | 'APPROVED' | 'REJECTED'; amount: number; reason: string | null; submitted_at: string; reviewed_at: string | null; review_note: string | null; pay_proof_file_id: string | null; paid_amount: number | null; driver_id: string; driver_code: string; full_name: string; bank_name: string | null; bank_account_number: string | null };
+type RefundOutstanding = Record<'unclaimed' | 'claims' | 'deposits', { count: number; amount: number }>;
+type RefundRow = { id: string; request_number: string; status: 'SUBMITTED' | 'CANCELLED' | 'APPROVED' | 'REJECTED'; amount: number; reason: string | null; submitted_at: string; reviewed_at: string | null; review_note: string | null; pay_proof_file_id: string | null; paid_amount: number | null; driver_id: string; driver_code: string; full_name: string; bank_name: string | null; bank_account_number: string | null; outstanding: RefundOutstanding | null };
+const OUTSTANDING_LABEL: Record<keyof RefundOutstanding, string> = { unclaimed: 'Transfer Belum Diklaim', claims: 'Klaim TF Menunggu', deposits: 'Top-up Menunggu' };
 const REFUND_STATUS: Record<RefundRow['status'], { label: string; tone: Tone }> = { SUBMITTED: { label: 'Menunggu Diproses', tone: 'warning' }, CANCELLED: { label: 'Dibatalkan Driver', tone: 'neutral' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
 /** Driver resigning asks for their saldo back; approving pays it out AND deactivates the account (Owner, 12 Okt 2026). */
 function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): void {
   const status = REFUND_STATUS[row.status];
+  const outstanding = row.outstanding ? (Object.keys(OUTSTANDING_LABEL) as (keyof RefundOutstanding)[]).filter((key) => row.outstanding![key].count > 0).map((key) => [OUTSTANDING_LABEL[key], row.outstanding![key]] as const) : [];
   const proof = photoField('proof', 'Bukti Transfer Ke Rekening Driver', { required: true, hint: 'Foto Atau Tangkapan Layar Bukti Transfer Saldo Ke Rekening Driver.' });
   const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib Diisi Saat Menolak.', capitalize: true });
   const decide = (decision: 'APPROVE' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
@@ -257,15 +260,20 @@ function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): 
     if (decision === 'REJECT' && note.value().length < 3) { note.setError('Tulis Alasan Penolakan (Minimal 3 Karakter).'); note.input.focus(); return; }
     void (async () => {
       const ok = await confirmDialog(decision === 'APPROVE' ? 'Setujui Refund Dan Nonaktifkan Akun' : 'Tolak Pengajuan',
-        decision === 'APPROVE' ? 'Saldo ' + row.full_name + ' Dicairkan Dan Akunnya Langsung Nonaktif. Pastikan Transfer Sudah Dilakukan.' : 'Driver Tetap Aktif Dan Bisa ON BID Lagi Seperti Biasa.',
-        decision === 'APPROVE' ? 'Setujui' : 'Tolak', decision === 'REJECT');
+        decision === 'APPROVE' ? (outstanding.length ? 'Masih Ada ' + outstanding.map(([label, item]) => label + ' ' + rupiah(item.amount)).join(', ') + '. Uang Ini Tidak Bisa Diklaim Lagi Setelah Akun Nonaktif. ' : '') + 'Saldo ' + row.full_name + ' Dicairkan Dan Akunnya Langsung Nonaktif. Pastikan Transfer Sudah Dilakukan.' : 'Driver Tetap Aktif Dan Bisa ON BID Lagi Seperti Biasa.',
+        decision === 'APPROVE' ? (outstanding.length ? 'Tetap Setujui' : 'Setujui') : 'Tolak', decision === 'REJECT' || outstanding.length > 0);
       if (!ok) return;
       await withBusy(target, async () => {
-        await post('admin/finance/refund-requests/' + row.id + '/review', { decision, ...(decision === 'APPROVE' ? { proof: proof.value() } : {}), ...(note.value() ? { note: note.value() } : {}) }, { timeoutMs: 45_000 });
+        await post('admin/finance/refund-requests/' + row.id + '/review', { decision, ...(decision === 'APPROVE' ? { proof: proof.value(), ...(outstanding.length ? { confirm_outstanding: true } : {}) } : {}), ...(note.value() ? { note: note.value() } : {}) }, { timeoutMs: 45_000 });
         toast(decision === 'APPROVE' ? 'Refund Disetujui, Akun Driver Dinonaktifkan.' : 'Pengajuan Ditolak.', 'success');
         dialog.close();
         onDecided();
-      }, reviewFailed(() => openRefund(row, canVerify, onDecided)));
+      }, (error) => {
+        // Something came in after this drawer was opened: show it, and let Finance decide again with it in view.
+        const found = (error.details as { outstanding?: RefundOutstanding } | undefined)?.outstanding;
+        if (error.code === 'REFUND_OUTSTANDING' && found) { toast(error.message, 'error'); dialog.close(); openRefund({ ...row, outstanding: found }, canVerify, onDecided); return; }
+        reviewFailed(() => openRefund(row, canVerify, onDecided))(error);
+      });
     })();
   };
   const dialog = openDialog({
@@ -273,6 +281,7 @@ function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): 
     body: h('div', { class: 'ce-stack' },
       h('div', null, badge(status.label, status.tone)),
       row.bank_account_number ? null : h('div', { class: 'ce-inline-notice', role: 'status' }, 'Rekening Driver Belum Diisi. Minta Driver Melengkapinya Lewat Ajukan Perubahan Data Di Profil.'),
+      outstanding.length ? h('div', { class: 'ce-inline-notice ce-inline-notice-warning ce-notice-list', role: 'alert' }, h('strong', null, 'Selesaikan Dulu Sebelum Akun Dinonaktifkan'), keyValues(outstanding.map(([label, item]) => [label + ' (' + item.count + ')', rupiah(item.amount)]))) : null,
       card('Driver', keyValues([['Nama', row.driver_code + ' · ' + row.full_name], ['Bank', row.bank_name ?? '—'], ['Nomor Rekening', row.bank_account_number ?? '—'], ['Saldo Saat Diajukan', rupiah(row.amount)], ['Alasan', row.reason ?? '—'], ['Diajukan', dateTime(row.submitted_at)]])),
       row.pay_proof_file_id ? card('Bukti Transfer Ke Driver', [authImage(row.pay_proof_file_id, 'Bukti Transfer ' + row.request_number), row.paid_amount !== null ? h('p', null, 'Dibayarkan: ', h('strong', null, rupiah(row.paid_amount))) : null]) : null,
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
@@ -697,7 +706,7 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
 export function financeSectionLinks(app: AppContext): { id: string; label: string; icon: IconName; permission: string }[] {
   const adjust = app.identity.permissions.includes('settlements.adjust');
   return [
-    { id: 'summary', label: 'Ringkasan', icon: 'gauge', permission: 'settlements.read.all' },
+    { id: 'summary', label: 'Ringkasan Keuangan', icon: 'gauge', permission: 'settlements.read.all' },
     { id: 'deposits', label: 'Top-up Saldo', icon: 'upload', permission: 'settlements.read.all' }, { id: 'claims', label: 'Klaim Transfer', icon: 'file', permission: 'settlements.read.all' },
     { id: 'refunds', label: 'Refund Resign Driver', icon: 'wallet', permission: 'settlements.read.all' }, { id: 'balances', label: 'Saldo Driver', icon: 'bike', permission: 'settlements.read.all' },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', icon: 'history', permission: 'settlements.read.all' }, { id: 'merchants', label: 'Saldo Merchant', icon: 'shop', permission: 'settlements.read.all' },
@@ -735,7 +744,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
     await draw(body);
   };
   const sections: HubSection[] = [
-    { id: 'summary', label: 'Ringkasan', heading: 'Ringkasan Keuangan', group: 'Ringkasan', icon: 'gauge', render: (panel) => { financeSummary(panel, (id) => { hub?.select(id); }); } },
+    { id: 'summary', label: 'Ringkasan Keuangan', group: 'Ringkasan', icon: 'gauge', render: (panel) => { financeSummary(panel, (id) => { hub?.select(id); }); } },
     { id: 'deposits', label: 'Top-up Saldo', group: 'Verifikasi', icon: 'upload', badge: () => pending.deposits, render: withStats('deposits', (panel) => { depositsTab(panel, can('settlements.verify')); }) },
     { id: 'claims', label: 'Klaim Transfer', group: 'Verifikasi', icon: 'file', badge: () => pending.claims, render: withStats('claims', (panel) => { claimsTab(panel, can('settlements.verify')); }) },
     { id: 'refunds', label: 'Refund Resign Driver', group: 'Verifikasi', icon: 'wallet', badge: () => pending.refunds, render: withStats('refunds', (panel) => { refundsTab(panel, can('settlements.verify')); }) },
@@ -773,6 +782,6 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
         grid)
       : grid;
   };
-  hub = renderHub(host, { title: 'Keuangan', titleFollowsSection: true, subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'rules', 'close'], centered: true, phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Keuangan', titleFollowsSection: true, subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'rules', 'close'], centered: true, phoneMenu: true, inSidebar: true });
   host.querySelector('.ce-hub')?.classList.add('ce-hub-six');
 }

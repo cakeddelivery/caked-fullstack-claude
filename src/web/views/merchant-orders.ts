@@ -8,17 +8,26 @@ import { pageParam, pager, sessionValue } from '../ui/pager.js';
 import { orderFilterBar } from '../ui/order-filter.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { MERCHANT_QUICK_REPLIES } from './chat-rules.js';
-import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+import { STATUS_ICON, STATUS_LABEL, statusLabel, statusTone } from './order-meta.js';
+import { groupOrderItems, requestLine, type OrderItemRow } from '../../shared/order-items.js';
+import { orderProgressCard, progressSteps, type ProgressInput } from './order-progress.js';
 
-type OrderItem = { name: string; quantity: number; unit_price: number; subtotal: number };
-type Order = { id: string; order_code: string; status: string; merchant_prep_status: 'NEW' | 'PREPARING' | 'READY' | null; customer_name: string; notes: string | null; items: OrderItem[]; created_at: string };
+type Order = { id: string; order_code: string; status: string; merchant_prep_status: 'NEW' | 'PREPARING' | 'READY' | null; customer_name: string; notes: string | null; items: OrderItemRow[]; created_at: string; promo_discount?: number; store_payable?: number | null };
 
 const PREP_LABEL = { NEW: 'Baru', PREPARING: 'Diproses', READY: 'Siap Diambil' } as const;
 const PREP_TONE = { NEW: 'info', PREPARING: 'warning', READY: 'success' } as const;
 const NEXT_PREP_ACTION: Partial<Record<'NEW' | 'PREPARING' | 'READY', string>> = { NEW: 'Mulai Diproses', PREPARING: 'Tandai Siap Diambil' };
 
-function itemsSummary(items: OrderItem[]): string {
-  return items.map((item) => item.quantity + '× ' + item.name).join(', ');
+/** What to make (Cak Ed, 22 Des 2026): per product, every request on a row of its own with how many portions of it. */
+function itemList(items: OrderItemRow[]): HTMLElement {
+  return h('div', { class: 'ce-mo-items' }, groupOrderItems(items).map((group) => h('section', { class: 'ce-mo-item' },
+    h('header', null, h('strong', null, group.name), group.rows.length > 1 ? h('span', { class: 'ce-mo-total' }, group.quantity + ' Total') : null),
+    group.rows.map((row) => h('div', { class: 'ce-mo-row' },
+      h('span', { class: 'ce-mo-qty' }, row.quantity + '×'),
+      h('div', null,
+        row.request ? h('strong', null, row.request) : h('span', { class: 'ce-muted' }, 'Tanpa Request'),
+        row.note ? h('span', { class: 'ce-mo-note' }, 'Catatan: ' + row.note) : null),
+      h('span', { class: 'ce-money' }, rupiah(row.subtotal)))))));
 }
 
 /** Owner decision, 27 Sep 2026: rejecting an incoming order cancels it outright (never sent back to Admin), with
@@ -70,16 +79,30 @@ function openOrder(order: Order, onChanged: () => void): void {
     void withBusy(advanceBtn, async () => { await post('merchant/orders/' + order.id + '/advance', {}); dialog.close(); onChanged(); });
   });
   const rejectBtn = !terminal ? button('Tolak Order', { variant: 'danger', icon: 'cross', full: true, onClick: () => { openReject(order, () => { dialog.close(); onChanged(); }); } }) : null;
+  // The list row has no steps: they are read when the order is opened, so the hours are always the latest.
+  const progress = h('div', { class: 'ce-stack' }, skeleton(1));
+  const status = h('span', null, badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package'));
+  void get<Order & { progress: Omit<ProgressInput, 'status'> }>('merchant/orders/' + order.id)
+    .then(({ data }) => {
+      mount(progress, orderProgressCard(progressSteps({ ...data.progress, status: data.status }), { key: 'order:' + data.id }));
+      mount(status, badge(statusLabel(data.status, data.progress.service_family, data.progress.service_code), statusTone(data.status), STATUS_ICON[data.status] ?? 'package'));
+    }, () => { progress.remove(); });
   mount(body,
     h('div', { class: 'ce-badges' },
-      badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package'),
+      status,
       order.merchant_prep_status ? badge(PREP_LABEL[order.merchant_prep_status], PREP_TONE[order.merchant_prep_status], 'package') : null),
+    progress,
     card('Pesanan', keyValues([
       ['Pelanggan', order.customer_name], ['Waktu Masuk', dateTime(order.created_at)], ['Catatan', order.notes ?? '—'],
     ])),
-    card('Item', h('div', { class: 'ce-list' }, order.items.map((item) => h('article', { class: 'ce-list-item' },
-      h('div', null, h('strong', null, item.name), h('small', null, item.quantity + ' × ' + rupiah(item.unit_price))),
-      h('strong', { class: 'ce-money' }, rupiah(item.subtotal)))))),
+    card('Item', [
+      itemList(order.items),
+      // What the driver pays here: the store's own promo is already taken off the customer's bill (Cak Ed, 22 Des 2026).
+      typeof order.store_payable === 'number' ? keyValues([
+        ...((order.promo_discount ?? 0) > 0 ? [['Promo Toko', '- ' + rupiah(order.promo_discount!)] as const] : []),
+        ['Dibayar Driver', h('strong', { class: 'ce-money' }, rupiah(order.store_payable))] as const,
+      ]) : null,
+    ]),
     terminal ? null : button('Chat Driver', { variant: 'secondary', icon: 'chat', full: true, onClick: () => openDriverChat(order) }),
     advanceBtn, rejectBtn);
 }
@@ -104,11 +127,12 @@ export function renderMerchantOrders(host: HTMLElement, _app: AppContext): void 
       mount(list);
       if (!data.length) list.append(emptyState('package', scope === 'active' ? 'Belum Ada Order Masuk' : 'Belum Ada Riwayat', 'Order Dari Marketplace Akan Muncul Di Sini.'));
       for (const order of data) {
-        list.append(h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => openOrder(order, () => { void load(); }) },
-          h('div', null,
-            h('div', { class: 'ce-row-between' }, h('strong', null, order.order_code), order.merchant_prep_status ? badge(PREP_LABEL[order.merchant_prep_status], PREP_TONE[order.merchant_prep_status], 'package') : null),
-            h('span', null, order.customer_name), h('small', null, itemsSummary(order.items) + ' · ' + dateTime(order.created_at))),
-          badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package')));
+        list.append(h('article', { class: 'ce-mo-card ce-tappable-row', role: 'button', tabindex: '0', onClick: () => openOrder(order, () => { void load(); }) },
+          h('div', { class: 'ce-row-between' }, h('strong', null, order.order_code), h('div', { class: 'ce-badges' },
+            order.merchant_prep_status ? badge(PREP_LABEL[order.merchant_prep_status], PREP_TONE[order.merchant_prep_status], 'package') : null,
+            badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package'))),
+          h('ul', null, groupOrderItems(order.items).map((group) => h('li', null, h('strong', null, group.quantity + '× ' + group.name), requestLine(group) ? h('span', null, requestLine(group)) : null))),
+          h('small', null, order.customer_name + ' · ' + dateTime(order.created_at))));
       }
       const info: PageInfo | null = page;
       pages.set({ has_more: Boolean(info?.has_more), total: counts[scope], limit });

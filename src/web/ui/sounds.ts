@@ -1,6 +1,7 @@
 import { DEFAULT_SOUND_SETTINGS, SOUND_IDS, type SoundCue, type SoundId, type SoundSettings } from '../../shared/sound-catalog.js';
 import { get } from './api.js';
 import { onCue } from './realtime.js';
+import { switchRow } from './switch-row.js';
 
 /**
  * Sound cues (Cak Ed, 12 Nov 2026): a short sound when an order is completed (staff and the driver) and when a driver reward
@@ -78,11 +79,19 @@ export function playShutter(): void {
 let settings: SoundSettings = DEFAULT_SOUND_SETTINGS;
 let lastPlayed = 0;
 const MUTE_KEY = 'ce-sound-muted';
+/** Raised after the mute choice changes, so every control that shows it stays in step. */
+export const SOUND_EVENT = 'ce-sound';
 export const soundsMuted = (): boolean => { try { return localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; } };
 /** Per-device switch (the Admin Ops laptop can go quiet without touching what the Owner set for everyone). */
 export function setSoundsMuted(muted: boolean): void {
   try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch { /* private mode: the choice lasts until reload */ }
   if (muted) window.speechSynthesis?.cancel();
+  window.dispatchEvent(new Event(SOUND_EVENT));
+}
+
+/** "Suara Notifikasi" line of the Admin account menu; on a phone it takes the place of the speaker icon in the top bar (Cak Ed, 22 Des 2026). */
+export function soundSwitch(options: { class?: string } = {}): HTMLElement {
+  return switchRow({ label: 'Suara Notifikasi', class: options.class, event: SOUND_EVENT, icon: (on) => (on ? 'volume' : 'volume-off'), read: () => !soundsMuted(), write: (on) => setSoundsMuted(!on) });
 }
 
 let waiting = 0;

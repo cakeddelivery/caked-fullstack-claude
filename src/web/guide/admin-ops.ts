@@ -88,14 +88,14 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'list', title: 'Daftar order', items: [
         'Saring dengan Aktif, Selesai, Dibatalkan, atau Semua. Cari dengan kode order atau nama pelanggan. Ketuk nomor halaman di bawah daftar untuk pindah halaman. Buka Filter untuk menyaring menurut tanggal, layanan, atau driver.',
         'Kartu order memuat kode, status, pelanggan, tujuan, dan nama driver. Tanda "Tanpa Driver" berarti order belum punya driver.',
-        'Ketuk Detail untuk melihat ringkasan, tagihan, pembayaran, bukti transfer, dan riwayat order.',
+        'Ketuk Detail untuk melihat progress, ringkasan, tagihan, pembayaran, bukti transfer, dan riwayat order. Progress menampilkan paling banyak lima langkah dengan jamnya; ketuk panahnya untuk semua langkah lengkap dengan nama outlet.',
       ] },
       { kind: 'demo', id: 'order-manual' },
       { kind: 'steps', title: 'Membuat order manual', items: [
         'Ketuk + Order Manual (di halaman Order, atau di bilah atas layar lebar).',
         'Pilih layanan: Ed Food, Ed Bike, Ed Send, Ed Shop, atau Ed Car. Kolom di bawahnya menyesuaikan layanan.',
         'Isi Nomor WhatsApp Pelanggan, Nama Pelanggan, Alamat Tujuan, dan Region Tujuan. Ongkir dihitung dari region tujuan. Isian lain (Alamat Jemput atau Pembelian, Total Pembelian, Nama Penerima, Detail Barang, Jumlah Penumpang, Jadwal Jemput, Metode Pembayaran Tunai (COD) atau Transfer, Catatan) muncul sesuai layanan.',
-        'Lihat kartu estimasi tagihan: Ongkos Kirim, Biaya Tambahan, Pembelian, dan Total Tagihan. Kolom yang ditandai merah harus diperbaiki dulu.',
+        'Lihat kartu estimasi tagihan: Ongkos Kirim, Biaya Tambahan, Pembelian, Voucher Pelanggan, dan Total Tagihan. Voucher atau Gratis Ongkir yang tersimpan di nomor WhatsApp itu dipakai otomatis. Kolom yang ditandai merah harus diperbaiki dulu.',
         'Ketuk Buat Order. Muncul Order Dibuat dengan status Menunggu Admin, dan link invoice yang berlaku sampai waktu tertentu untuk dikirim ke pelanggan.',
       ] },
       { kind: 'note', tone: 'info', title: 'Isi Form Otomatis', text: 'Tempel chat WhatsApp pelanggan (minimal 10 karakter) di kotak Chat WhatsApp Pelanggan lalu ketuk Isi Form Otomatis. Formulir terisi sebagai draf; periksa isian yang bertanda Perlu Dicek, lalu ketuk Buat Order. Chat tidak disimpan.' },

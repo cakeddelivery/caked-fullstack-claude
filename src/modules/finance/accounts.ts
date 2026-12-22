@@ -11,6 +11,7 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { recordIncome } from '../reports/incomes.js';
 import { recordExpense } from '../reports/expenses.js';
+import { assertPeriodOpen, booksLockedThrough } from '../reports/period-lock.js';
 
 export type AccountSource = 'OPENING_BALANCE' | 'DRIVER_DEPOSIT' | 'OPERATING_EXPENSE' | 'OPERATING_EXPENSE_REVERSAL' | 'CLAIM_RECEIVED' | 'CLAIM_PAYOUT' | 'DRIVER_REFUND' | 'MANUAL' | 'OTHER_INCOME' | 'OTHER_INCOME_REVERSAL';
 
@@ -43,6 +44,9 @@ export async function accountBalance(tx: Transaction | Database, accountId: stri
     .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(eq(companyAccounts.id, accountId)).groupBy(companyAccounts.id);
   return row ? row.opening + row.movement : 0;
 }
+
+/** The day a rekening's saldo awal is booked on, the same as in the journal. */
+export const openingDateOf = (account: { openingDate: string | null; createdAt: Date }): string => account.openingDate ?? businessDate(account.createdAt);
 
 const createSchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -78,10 +82,11 @@ export function createAccountService(db: Database) {
   return {
     async list(principal: Principal) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
-      const rows = await db.select({ id: companyAccounts.id, name: companyAccounts.name, type: companyAccounts.type, bank_name: companyAccounts.bankName, account_number: companyAccounts.accountNumber, account_holder: companyAccounts.accountHolder, opening_balance: companyAccounts.openingBalance, status: companyAccounts.status, movement: movementExpr })
+      const rows = await db.select({ id: companyAccounts.id, name: companyAccounts.name, type: companyAccounts.type, bank_name: companyAccounts.bankName, account_number: companyAccounts.accountNumber, account_holder: companyAccounts.accountHolder, opening_balance: companyAccounts.openingBalance, opening_date: companyAccounts.openingDate, created_at: companyAccounts.createdAt, status: companyAccounts.status, movement: movementExpr })
         .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(isNull(companyAccounts.deletedAt))
         .groupBy(companyAccounts.id).orderBy(companyAccounts.type, companyAccounts.name);
-      return rows.map((row) => ({ id: row.id, name: row.name, type: row.type, bank_name: row.bank_name, account_number: row.account_number, account_holder: row.account_holder, opening_balance: row.opening_balance, status: row.status, balance: row.opening_balance + row.movement }));
+      const lockedThrough = await booksLockedThrough(db);
+      return rows.map((row) => ({ id: row.id, name: row.name, type: row.type, bank_name: row.bank_name, account_number: row.account_number, account_holder: row.account_holder, opening_balance: row.opening_balance, opening_locked: Boolean(lockedThrough && openingDateOf({ openingDate: row.opening_date, createdAt: row.created_at }) <= lockedThrough), status: row.status, balance: row.opening_balance + row.movement }));
     },
 
     async create(principal: Principal, input: z.infer<typeof createSchema>, requestId: string) {
@@ -106,6 +111,8 @@ export function createAccountService(db: Database) {
         if (input.status === 'ACTIVE' && row.status !== 'ACTIVE' && row.type === 'SALDO' && await findActiveSaldoAccount(tx)) {
           throw new AppError(422, 'SALDO_ACCOUNT_EXISTS', 'Sudah ada rekening Saldo aktif. Nonaktifkan yang aktif dulu sebelum memakai yang ini.');
         }
+        // The saldo awal is part of the closed books (Cak Ed, 22 Des 2026): it only changes again after the Owner reopens them.
+        if (input.opening_balance !== undefined && input.opening_balance !== row.openingBalance) await assertPeriodOpen(tx, openingDateOf(row));
         await tx.update(companyAccounts).set({
           name: input.name ?? row.name, bankName: input.bank_name === undefined ? row.bankName : input.bank_name, accountNumber: input.account_number === undefined ? row.accountNumber : input.account_number,
           accountHolder: input.account_holder === undefined ? row.accountHolder : input.account_holder || null,

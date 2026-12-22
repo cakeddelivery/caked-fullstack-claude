@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
-import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, type Tone } from '../ui/components.js';
+import { backHead, badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { klasemenTable, openKlasemenPreview, type Klasemen } from './klasemen.js';
@@ -26,7 +26,7 @@ function recentMonths(): { value: string; label: string }[] {
 }
 
 /** Driver portal: the monthly standings (with a PDF preview) and the driver's own monthly prizes, where a winner claims as Saldo or bank transfer. */
-export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initial: Tab = 'klasemen'): void {
+export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initial: Tab, navigate: (path: string) => void): void {
   let tab: Tab = initial;
   let month = recentMonths()[0]!.value;
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Klasemen' });
@@ -83,6 +83,6 @@ export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initia
     try { await (tab === 'klasemen' ? drawKlasemen() : drawHadiah()); } catch (error) { mount(content, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void draw(); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Klasemen Dan Hadiah'), tabs, content));
+  mount(host, h('div', { class: 'ce-stack' }, backHead('Klasemen Dan Hadiah', () => navigate('/saldo')), tabs, content));
   void draw();
 }

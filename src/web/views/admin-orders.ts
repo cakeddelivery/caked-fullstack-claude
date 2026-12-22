@@ -5,8 +5,10 @@ import { badge, button, card, countLabel, dataTable, emptyState, errorState, fie
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { cameraField } from '../ui/camera-field.js';
-import { dateTime, lineLabel, rupiah } from '../ui/format.js';
-import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+import { dateTime, lineLabel, lineMoney, rupiah } from '../ui/format.js';
+import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusLabel, statusTone } from './order-meta.js';
+import { orderProgressCard, progressSteps } from './order-progress.js';
+import { isProgressEvent } from '../../shared/order-progress.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
@@ -21,10 +23,11 @@ export type Row = {
 };
 type RegionCheckView = { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL'; chosen?: string; distance_m?: number; repriced?: { from: string | null; to: string; delivery_fee_before: number; delivery_fee_after: number } };
 type Detail = Row & {
+  service_code?: string | null; service_family?: Family | null; pickup_stops?: { total: number; picked: number; names?: (string | null)[] };
   region_checks?: Partial<Record<'ASAL' | 'TUJUAN', RegionCheckView>>;
   customer_whatsapp: string; pickup: { goods?: { count: number; unit: string }; address: string; region_name: string | null; additional?: ExtraPlace[]; outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
   commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
-  lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
+  lines: { kind: string; label: string; amount: number }[]; events: { id: string; from_status?: string | null; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
   route_plan?: RoutePlanView | null;
   progress_locations?: { id: string; progress_type: string; recorded_at: string; latitude: number | null; longitude: number | null; accuracy_m: number | null; source: string; reference: { label: string; latitude: number; longitude: number } | null; distance_m: number | null }[];
@@ -257,7 +260,11 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
       const { data } = await get<Detail>('admin/orders/' + row.id);
       const isRandom = (data.service_name ?? row.service_name) === 'Ed-Random';
       mount(body,
-        h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[data.status] ?? data.status, statusTone(data.status), STATUS_ICON[data.status] ?? 'package'), data.auto_completed ? badge('Selesai Otomatis', 'warning') : null, data.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, data.invoice ? badge(data.invoice.number + ' · ' + data.invoice.status, 'brand', 'file') : null),
+        h('div', { class: 'ce-badges' }, badge(statusLabel(data.status, data.service_family, data.service_code), statusTone(data.status), STATUS_ICON[data.status] ?? 'package'), data.auto_completed ? badge('Selesai Otomatis', 'warning') : null, data.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, data.invoice ? badge(data.invoice.number + ' · ' + data.invoice.status, 'brand', 'file') : null),
+        orderProgressCard(progressSteps({
+          status: data.status, service_code: data.service_code, service_family: data.service_family, stops: data.pickup_stops,
+          events: data.events.filter(isProgressEvent).map((event) => ({ status: event.to_status, at: event.occurred_at, note: event.metadata.note })),
+        }), { key: 'order:' + data.id }),
         card('Ringkasan', keyValues([
           ['Driver', (data.driver_name ?? '—') + (data.driver_code ? ' (' + data.driver_code + ')' : '')], ['Pelanggan', data.customer_name + ' · ' + data.customer_whatsapp],
           ...(isRandom ? [] : [['Jemput', data.pickup.address] as const, ...extraPlaceRows(data.pickup)]), [isRandom ? 'Lokasi Bantuan' : 'Tujuan', data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')], ...extraDestinationRows(data.destination),
@@ -275,7 +282,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
             hint: data.status === 'COMPLETED' ? 'Order Sudah Selesai: Selisih Komisi Dari Perubahan Rute Dicatat Di Saldo Driver.' : 'Cek Urutan Tempat Dan Rute Yang Ditetapkan Driver.' })
           : null,
         card('Tagihan', keyValues([
-          ...data.lines.map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(data.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(data.reward_discount)] as const] : []), ['Total Tagihan', rupiah(data.total_amount)],
+          ...data.lines.map((line) => [lineLabel(line), lineMoney(line)] as const), ['Total Tagihan', rupiah(data.total_amount)],
           ...(data.commission_amount === undefined ? [] : [['Komisi Driver (' + data.commission_percent + '%)', rupiah(data.commission_amount)] as const]),
           ...(data.reward_discount > 0 && data.commission_amount !== undefined ? [['Ganti Potongan Ke Saldo Driver', rupiah(data.reward_discount)] as const] : []),
         ])),

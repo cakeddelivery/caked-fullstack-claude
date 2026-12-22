@@ -4,13 +4,13 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
-import { customers, orders, rewardRules, rewards, voucherBatches, vouchers } from '../../db/schema.js';
+import { customers, orders, permissions, rewardRules, rewards, rolePermissions, userRoles, voucherBatches, vouchers } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { normalizeWhatsapp } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { FINANCE_BATCH_LIMIT, VOUCHER_RULE_CODE, VOUCHER_SERVICES, expiryOf, generateCode, normalizeCode, publicCodeSchema } from './codes.js';
+import { FINANCE_DAILY_LIMIT, VOUCHER_RULE_CODE, VOUCHER_SERVICES, expiryOf, generateCode, normalizeCode, publicCodeSchema } from './codes.js';
 
 type Store = Database | Transaction;
 const idr = (value: number): string => 'Rp' + value.toLocaleString('id-ID');
@@ -68,13 +68,26 @@ export function createVoucherService(db: Database) {
     decision_note: batch.decisionNote, decided_at: batch.decidedAt, created_at: batch.createdAt,
   });
 
+  /**
+   * What Finance activated by itself today (WIB), over every Finance account together, so splitting a batch does not get past the limit (Cak Ed, 22 Des 2026).
+   * Batches of an Owner, or approved by one, are not Finance's own; a batch that was switched off still counts, because its saved vouchers keep working.
+   */
+  async function financeUsedToday(store: Database | Transaction): Promise<number> {
+    const [row] = await store.select({ total: sql<number>`coalesce(sum(${voucherBatches.totalCapAmount}), 0)::int` }).from(voucherBatches).where(and(
+      sql`(${voucherBatches.createdAt} at time zone 'Asia/Jakarta')::date = (now() at time zone 'Asia/Jakarta')::date`, inArray(voucherBatches.status, ['ACTIVE', 'DISABLED']), isNull(voucherBatches.decidedBy),
+      sql`not exists (select 1 from ${userRoles} join ${rolePermissions} on ${rolePermissions.roleId} = ${userRoles.roleId} join ${permissions} on ${permissions.id} = ${rolePermissions.permissionId}
+        where ${userRoles.userId} = ${voucherBatches.createdBy} and ${userRoles.status} = 'ACTIVE' and ${userRoles.deletedAt} is null and ${permissions.code} = 'vouchers.approve')`));
+    return row?.total ?? 0;
+  }
+
   async function createBatch(principal: Principal, input: CreateBatchInput, requestId: string) {
     return db.transaction(async (tx) => {
       const actor = await authorize(tx, principal.userId, principal.sessionId, 'vouchers.manage');
       const count = input.kind === 'PERSONAL' ? (input.recipients?.length ?? input.quota ?? 0) : input.quota;
       const cap = input.amount * count;
       const isOwner = actor.permissionKeys.includes('vouchers.approve');
-      const status = !isOwner && cap > FINANCE_BATCH_LIMIT ? 'PENDING_APPROVAL' : 'ACTIVE';
+      if (!isOwner) await tx.execute(sql`select pg_advisory_xact_lock(hashtext('voucher:finance-daily-limit'))`);
+      const status = !isOwner && await financeUsedToday(tx) + cap > FINANCE_DAILY_LIMIT ? 'PENDING_APPROVAL' : 'ACTIVE';
       const publicCode = input.kind === 'PUBLIC' ? input.public_code : null;
       if (publicCode) {
         const [clash] = await tx.select({ id: vouchers.id }).from(vouchers).where(eq(vouchers.code, publicCode)).limit(1);
@@ -152,7 +165,7 @@ export function createVoucherService(db: Database) {
       from ${vouchers} v left join ${rewards} r on r.id = v.reward_id group by v.batch_id`);
     const byBatch = new Map(stats.map((row) => [row.batch_id, row]));
     return {
-      can_approve: actor.permissionKeys.includes('vouchers.approve'), finance_limit: FINANCE_BATCH_LIMIT,
+      can_approve: actor.permissionKeys.includes('vouchers.approve'), finance_limit: FINANCE_DAILY_LIMIT, finance_used_today: await financeUsedToday(db),
       items: batches.map((batch) => {
         const row = byBatch.get(batch.id);
         const saved = Number(row?.saved ?? 0); const used = Number(row?.used ?? 0);

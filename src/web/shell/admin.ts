@@ -2,10 +2,12 @@ import { watchDispatchForAdmin } from '../ui/dispatch-admin.js';
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
 import { credentials, get } from '../ui/api.js';
-import { confirmDialog, emptyState, pageHead } from '../ui/components.js';
+import { backHead, confirmDialog, emptyState, pageHead } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { brandLogo } from '../ui/brand-logo.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { watchListChrome } from '../ui/list-chrome.js';
+import { soundSwitch } from '../ui/sounds.js';
 import { themeSwitch } from '../ui/theme.js';
 import { createRouter, routeQuery } from '../ui/router.js';
 import { openStepUpPopup, renderAccount } from '../views/account.js';
@@ -169,6 +171,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     accountItem('user', 'Profil Saya', () => router.navigate('/profil')),
     accountItem('file', 'Panduan Dan FAQ', () => router.navigate('/panduan')),
     themeSwitch({ class: 'ce-account-item' }),
+    soundSwitch({ class: 'ce-account-item ce-sound-row' }),
     accountItem('logout', 'Keluar', () => { void confirmDialog('Keluar', 'Anda Akan Keluar Dari Akun Ini Di Perangkat Ini.', 'Keluar', true).then((ok) => { if (ok) void app.logout(); }); }, true),
   );
   userButton.addEventListener('click', () => setAccountMenu(accountMenu.hidden));
@@ -205,7 +208,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
 
   const sidebar = h('aside', { class: 'ce-sidebar' },
     h('div', { class: 'ce-sidebar-head' },
-      h('span', { class: 'ce-brand', 'aria-label': 'Cak Ed Indonesia' }, h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }, 'ce'), h('span', { class: 'ce-brand-name' }, 'CAK ED')),
+      h('span', { class: 'ce-brand' }, h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }, 'ce'), brandLogo('ce-sidebar-logo')),
       toggle,
     ),
     panelTitle,
@@ -324,7 +327,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     for (const [key, node] of railButtons) node.classList.toggle('is-open', key === label);
   }
   const closeFly = (): void => { shell.classList.remove('is-nav-fly'); };
-  const rail = h('nav', { class: 'ce-rail', 'aria-label': 'Grup Menu Admin' }, h('span', { class: 'ce-brand-mark ce-rail-brand', role: 'img', 'aria-label': 'Cak Ed Indonesia' }, 'ce'));
+  const rail = h('nav', { class: 'ce-rail', 'aria-label': 'Grup Menu Admin' }, brandLogo('ce-rail-brand'));
   for (const group of groups) {
     const visible = group.items.filter((item) => can(item.permission));
     if (!visible.length) continue;
@@ -412,8 +415,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       const rows = open.items.filter((item) => can(item.permission)).flatMap((item) => [...(item.heading ? [h('p', { class: 'ce-adm-menu-subhead' }, item.heading)] : []), menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path))]);
       mount(list, rows);
       mount(host, h('div', { class: 'ce-stack ce-adm-menu' },
-        h('a', { class: 'ce-hub-back ce-adm-menu-back', href: '#/menu' }, icon('chevron', { size: 16 }), 'Menu'),
-        h('div', { class: 'ce-adm-menu-head' }, h('span', null, 'Admin'), h('h1', { class: 'ce-page-title' }, open.label)), list));
+        backHead(open.label, () => router.navigate('/menu')), list));
       window.scrollTo(0, 0);
       return;
     }
@@ -432,7 +434,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     };
     const search = h('input', { type: 'search', class: 'ce-sidebar-search ce-adm-menu-search', placeholder: 'Cari Menu…', 'aria-label': 'Cari Menu' }) as HTMLInputElement;
     search.addEventListener('input', () => { query = search.value; paint(); });
-    mount(host, h('div', { class: 'ce-stack ce-adm-menu' }, h('div', { class: 'ce-adm-menu-head' }, h('span', null, 'Admin'), h('h1', { class: 'ce-page-title' }, 'Menu')), search, list));
+    mount(host, h('div', { class: 'ce-stack ce-adm-menu' }, h('h1', { class: 'ce-page-title' }, 'Menu'), search, list));
     paint();
     window.scrollTo(0, 0);
   };
@@ -454,7 +456,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const drawerSearch = h('input', { type: 'search', class: 'ce-sidebar-search ce-pdrawer-search', placeholder: 'Cari Menu…', 'aria-label': 'Cari Menu' }) as HTMLInputElement;
   const drawerList = h('div', { class: 'ce-pdrawer-list' });
   const drawerPanel = h('aside', { class: 'ce-pdrawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Menu', hidden: true },
-    h('div', { class: 'ce-pdrawer-head' }, h('strong', null, 'Menu'), drawerClose), drawerSearch, drawerList);
+    h('div', { class: 'ce-pdrawer-head' }, brandLogo('ce-pdrawer-logo'), drawerClose), drawerSearch, drawerList);
   const drawerScrim = h('div', { class: 'ce-pdrawer-scrim', hidden: true });
   let drawerOpen = false;
   let drawerGroup: string | null = null;
@@ -542,7 +544,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     const tabPrefix = path + '?tab=';
     const tabItems = groups.flatMap((entry) => entry.items).filter((item) => item.path.startsWith(tabPrefix));
     const tab = tabItems.length ? routeQuery('tab') : null;
-    const activeTab = tabItems.find((item) => item.path === tabPrefix + encodeURIComponent(tab ?? '')) ?? tabItems.find((item) => item.tabDefault) ?? tabItems[0];
+    const activeTab = tabItems.find((item) => item.path === tabPrefix + encodeURIComponent(tab ?? '')) ?? (tab ? undefined : tabItems.find((item) => item.tabDefault) ?? tabItems[0]);
     const activePath = activeTab?.path ?? path;
     for (const { item, node, size } of navNodes) {
       const active = item.path === activePath || (tabItems.length > 0 && item.path === path);
@@ -604,7 +606,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),
       '/pendaftaran-staf': guarded('/pendaftaran-staf', 'staff.applications.review', (host) => { const inner = h('section', { class: 'ce-stack' }); mount(host, h('div', { class: 'ce-stack' }, pageHead('Pendaftaran Staf', 'Satu Link Untuk Calon Staf, Lalu Verifikasi Datanya Di Sini.'), inner)); renderOwnerStaffInvites(inner, app); }),
-      '/interview': guarded('/interview', 'drivers.applications.review', (host) => renderDriverApplications(host, app, { initial: 'INTERVIEW', title: 'Jadwal Interview Pelamar Driver' })),
+      '/interview': guarded('/interview', 'drivers.applications.review', (host) => renderDriverApplications(host, app, { initial: 'INTERVIEW', title: 'Jadwal Interview' })),
       '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', (host) => renderDriverChanges(host, app)),
       '/driver/anomali': guarded('/driver/anomali', 'drivers.read.all', (host) => renderAdminAnomalies(host, app, (path) => router.navigate(path))),
       '/driver/risiko': guarded('/driver/risiko', 'drivers.read.all', (host) => renderAdminDriverRisk(host, app, (path) => router.navigate(path))),
@@ -616,7 +618,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/driver/klasemen/:month': (route, host) => guarded('/driver/klasemen', 'drivers.read.all', (target) => renderAdminKlasemenDetail(target, app, (route as { params: Record<string, string> }).params.month ?? '', (path) => router.navigate(path)))(route, host),
       '/driver/gacor': guarded('/driver/gacor', 'drivers.read.all', (host) => renderAdminGacor(host, app)),
       '/mitra-master': guarded('/mitra-master', 'orders.read.all', (host) => renderAdminPartnerMaster(host, app)),
-      '/mitra/:id': (route, host) => guarded('/mitra', 'orders.read.all', (target) => renderAdminPartnerOrders(target, app, (route as { params: Record<string, string> }).params.id ?? ''))(route, host),
+      '/mitra/:id': (route, host) => { const id = (route as { params: Record<string, string> }).params.id ?? ''; guarded('/mitra', 'orders.read.all', (target) => renderAdminPartnerOrders(target, app, id, partnerMenu.find((partner) => partner.id === id)?.name))(route, host); },
       '/driver/rating': guarded('/driver/rating', 'drivers.read.all', (host) => renderDriverRatings(host, app)),
       '/pelanggan': guarded('/pelanggan', 'orders.read.all', (host) => renderAdminCustomers(host, app)),
       '/pelanggan/loyalty': guarded('/pelanggan/loyalty', 'masterdata.read', (host) => renderLoyaltyPage(host, app)),
@@ -640,9 +642,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/keuangan/biaya': guarded('/keuangan', 'settlements.adjust', (host) => renderAdminFinance(host, app, 'transactions')),
       '/keuangan/rekening': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app, 'accounts')),
       '/profil': guarded('/profil', undefined, (host) => {
-        const accountHost = h('div', { class: 'ce-stack' });
-        mount(host, h('div', { class: 'ce-stack' }, pageHead('Profil Saya', 'Akun Dan Verifikasi Tambahan.'), accountHost));
-        renderAccount(accountHost, app);
+        renderAccount(host, app, { heading: pageHead('Profil Saya', 'Akun Dan Verifikasi Tambahan.') });
       }),
       // Panduan Dan FAQ (Cak Ed, 16 Nov 2026): loaded on demand; the chapters shown follow the account's permissions.
       '/panduan': (route, host) => { setActive('/panduan'); void import('../guide/admin-view.js').then((module) => { module.renderAdminGuideList(host, app, (path) => router.navigate(path), route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
@@ -676,18 +676,10 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   // A section picked inside the page (a Laporan card) changes ?tab= without a navigation; keep the sidebar in step.
   const onHubTab = (): void => setActive(router.path);
   window.addEventListener('ce-hub-tab', onHubTab);
-  // Phone: the back link of a hub page returns to the Menu list of the group the open section belongs to.
-  const onBackLink = (event: Event): void => {
-    const link = event.target instanceof Element ? event.target.closest('.ce-hub-back') : null;
-    if (!link || link.classList.contains('ce-adm-menu-back')) return;
-    event.preventDefault();
-    openDrawer();
-  };
-  body.addEventListener('click', onBackLink);
   const onElevation = (): void => { openStepUpPopup(app); };
   window.addEventListener('ce-elevation-required', onElevation);
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
   const stopChrome = watchListChrome(body);
-  return () => { stopChrome(); document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); document.removeEventListener('keydown', onDrawerKey); window.removeEventListener('hashchange', onDrawerRoute); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { stopChrome(); document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); document.removeEventListener('keydown', onDrawerKey); window.removeEventListener('hashchange', onDrawerRoute); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }

@@ -16,7 +16,7 @@ type Parsed = {
   service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; pickup: { address: string | null }; destination: { address: string | null; region_name: string | null };
   item_description: string | null; payment_method: 'CASH_COD' | 'BANK_TRANSFER' | null; notes: string | null; confidence: number | null; warnings: string[]; missing_fields: string[]; assumptions: string[];
 };
-type Quote = { delivery_fee: number; additional_charge: number; product_subtotal: number; total_amount: number };
+type Quote = { delivery_fee: number; additional_charge: number; product_subtotal: number; reward_discount: number; total_amount: number };
 
 const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_CAR', label: 'Ed Car' }, { value: 'ED_RANDOM', label: 'Ed-Random' }];
 const PICKUP_LABEL: Record<string, string> = { ED_FOOD: 'Alamat Pembelian (Toko/Resto)', ED_SHOP: 'Alamat Pembelian (Toko)', ED_BIKE: 'Alamat Jemput', ED_CAR: 'Alamat Jemput', ED_SEND: 'Alamat Pengambilan Barang', ED_RANDOM: 'Lokasi Bantuan' };
@@ -100,9 +100,9 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     if (region.value().length < 2) return;
     const token = ++quoteToken;
     try {
-      const { data } = await post<Quote>('admin/orders/quote', { service_code: service.value(), destination_region: region.value(), ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}), ...(rain.on() ? { rain: true } : {}) });
+      const { data } = await post<Quote>('admin/orders/quote', { service_code: service.value(), destination_region: region.value(), ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}), ...(rain.on() ? { rain: true } : {}), ...(whatsapp.value() ? { customer_whatsapp: whatsapp.value() } : {}) });
       if (token !== quoteToken) return;
-      mount(quoteBox, keyValues([['Ongkos Kirim', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [['Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ...(data.product_subtotal > 0 ? [['Pembelian', rupiah(data.product_subtotal)] as const] : []), ['Total Tagihan', rupiah(data.total_amount)]]));
+      mount(quoteBox, keyValues([['Ongkos Kirim', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [['Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ...(data.product_subtotal > 0 ? [['Pembelian', rupiah(data.product_subtotal)] as const] : []), ...(data.reward_discount > 0 ? [['Voucher Pelanggan', '- ' + rupiah(data.reward_discount)] as const] : []), ['Total Tagihan', rupiah(data.total_amount)]]));
     } catch (error) { if (token === quoteToken) mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Tidak Dapat Dimuat.'); }
   }
 
@@ -129,6 +129,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   service.input.addEventListener('change', syncService);
   region.input.addEventListener('change', () => { void refreshQuote(); });
   purchase.input.addEventListener('change', () => { void refreshQuote(); });
+  // The voucher a customer saved belongs to their number.
+  whatsapp.input.addEventListener('change', () => { void refreshQuote(); });
   for (const part of [region, pickupRegion]) { part.input.addEventListener('input', () => rain.refresh()); part.input.addEventListener('change', () => rain.refresh()); }
   rain.root.addEventListener('change', () => { void refreshQuote(); });
   payment.input.addEventListener('change', () => undefined);

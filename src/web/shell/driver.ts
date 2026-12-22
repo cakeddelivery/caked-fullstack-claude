@@ -64,8 +64,8 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
       '/collect': (_route, host) => { setActive('/beranda'); renderDriverCollect(host, app, router.navigate); },
       '/mitra': (_route, host) => { setActive('/beranda'); renderDriverPartner(host, app, router.navigate); },
       '/saldo': (_route, host) => { setActive('/saldo'); renderDriverWallet(host, app); },
-      '/klasemen': (_route, host) => { setActive('/saldo'); renderDriverKlasemen(host, app, 'klasemen'); },
-      '/hadiah': (_route, host) => { setActive('/saldo'); renderDriverKlasemen(host, app, 'hadiah'); },
+      '/klasemen': (_route, host) => { setActive('/saldo'); renderDriverKlasemen(host, app, 'klasemen', router.navigate); },
+      '/hadiah': (_route, host) => { setActive('/saldo'); renderDriverKlasemen(host, app, 'hadiah', router.navigate); },
       '/profil': (_route, host) => { setActive('/profil'); renderDriverProfile(host, app); },
       '/izin': (_route, host) => { setActive('/profil'); renderDriverLeaves(host, () => router.navigate('/profil')); },
       // Panduan dan FAQ (Cak Ed, 15 Nov 2026): loaded on first use so the text and mockups do not weigh on the first screen.

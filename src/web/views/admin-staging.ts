@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, card, errorState, friendlyError, skeleton, toast } from '../ui/components.js';
+import { badge, button, card, errorState, friendlyError, pageHead, skeleton, toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { decisions, type View } from './admin-release.js';
@@ -83,12 +83,12 @@ function checklistPanel(data: Checklist, reload: () => void): HTMLElement {
   { action: data.total ? badge(data.done + ' dari ' + data.total, data.failed ? 'danger' : data.done === data.total ? 'success' : 'brand') : null, className: 'ce-stg-checks' });
 }
 
-export function renderAdminStaging(host: HTMLElement, _app: AppContext): void {
+export function renderAdminStaging(host: HTMLElement, _app: AppContext, tabs?: HTMLElement): void {
   const framesHost = h('div');
   const side = h('div', { class: 'ce-stack' }, skeleton(3));
   const bar = h('div');
   mount(host, h('div', { class: 'ce-stack' },
-    h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, 'Uji Staging'), h('p', { class: 'ce-muted ce-desc-hide' }, 'Coba aplikasi, centang hasilnya di daftar cek, lalu putuskan. Semua aplikasi memakai data staging yang sama dan berubah langsung.'))),
+    pageHead('Uji Staging', 'Coba aplikasi, centang hasilnya di daftar cek, lalu putuskan. Semua aplikasi memakai data staging yang sama dan berubah langsung.'), tabs ?? null,
     h('div', { class: 'ce-stg-split' }, framesHost, side), bar));
   frames(framesHost);
   const load = async (): Promise<void> => {

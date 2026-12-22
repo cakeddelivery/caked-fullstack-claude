@@ -2,6 +2,7 @@ import { and, eq, gte, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { accountTransactions, companyAccounts, driverBalanceEntries, operatingExpenses, orders, otherIncomes } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
+import { openingDateOf } from '../finance/accounts.js';
 import { unpaidSalaryOf } from '../reports/salary-accrual.js';
 import { taxAccrualOf, TAX_ACCRUAL_FROM } from '../reports/accounting.js';
 import { COA, expenseAccountFor, type AccountCode, type AccountType } from './coa.js';
@@ -51,7 +52,7 @@ export async function journalEntries(db: Database, since: string | null, until: 
   // Saldo awal tiap rekening = modal disetor (Cak Ed, 11 Nov 2026: Rp4.011.060 adalah saldo awal rekening CV).
   const accounts = await db.select({ id: companyAccounts.id, name: companyAccounts.name, type: companyAccounts.type, opening: companyAccounts.openingBalance, openingDate: companyAccounts.openingDate, createdAt: companyAccounts.createdAt }).from(companyAccounts).where(isNull(companyAccounts.deletedAt));
   for (const account of accounts) {
-    if (account.opening) push(account.openingDate ?? businessDate(account.createdAt), 'SALDO_AWAL', 'Saldo awal rekening ' + account.name, pair(cashOf(account.type), '3-1000', account.opening));
+    if (account.opening) push(openingDateOf(account), 'SALDO_AWAL', 'Saldo awal rekening ' + account.name, pair(cashOf(account.type), '3-1000', account.opening));
   }
 
   // Driver ledger, grouped per day and type. ADJUSTMENT is split by its tag: correction, write-off, or untyped.

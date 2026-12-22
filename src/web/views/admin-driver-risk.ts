@@ -65,7 +65,7 @@ export function renderAdminDriverRisk(host: HTMLElement, _app: AppContext, navig
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(draw, 200); });
   mount(host, h('div', { class: 'ce-stack' },
-    pageHead('Papan Risiko Driver', 'Driver Yang Perlu Perhatian, Dari Saldo, Denda, Pembatalan, Ulasan, Absen, Dan Keluhan.', button('Muat Ulang', { icon: 'refresh', onClick: () => { void load(); } })),
+    pageHead('Papan Risiko', 'Driver Yang Perlu Perhatian, Dari Saldo, Denda, Pembatalan, Ulasan, Absen, Dan Keluhan.', button('Muat Ulang', { icon: 'refresh', onClick: () => { void load(); } })),
     kpis, h('div', { class: 'ce-toolbar' }, pills, h('div', { class: 'ce-toolbar-search' }, search.root)), list, stamp));
   void load();
 }

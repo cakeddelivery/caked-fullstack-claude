@@ -532,7 +532,7 @@ export function portalSwitchTile(app: AppContext): HTMLElement | null {
     icon('chevron', { size: 18 }));
 }
 
-export function renderAccount(host: HTMLElement, app: AppContext, options: { profile?: boolean; settingsTile?: boolean; logout?: boolean } = {}): void {
+export function renderAccount(host: HTMLElement, app: AppContext, options: { profile?: boolean; settingsTile?: boolean; logout?: boolean; heading?: HTMLElement } = {}): void {
   const { identity } = app;
   const showProfile = options.profile !== false;
   const showSettings = options.settingsTile !== false;
@@ -542,6 +542,7 @@ export function renderAccount(host: HTMLElement, app: AppContext, options: { pro
     mount(
       host,
       h('div', { class: 'ce-stack' },
+        options.heading ?? null,
         showProfile ? card('Profil', keyValues([
           ['Nama', identity.display_name ?? '—'],
           ['Jenis Akses', identity.user_type ? badge(identity.user_type, 'brand') : '—'],

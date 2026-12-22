@@ -223,8 +223,9 @@ export const rainSetSchema = z.object({ rain: z.boolean(), reason: text(300).min
 export const rainReviewSchema = z.object({ approve: z.boolean(), note: text(300).optional() }).strict();
 export const assignDriverSchema = z.object({ driver_id: z.string().uuid() }).strict();
 
-/** sku_key: the variant combination picked (option names in group order, e.g. "Goreng|Pedas"). Required for a product that has variants. */
-const marketplaceItemsField = z.array(z.object({ product_id: z.string().uuid(), quantity: z.number().int().min(1).max(999), option_choice_ids: z.array(z.string().uuid()).max(50).optional(), sku_key: z.string().min(1).max(400).optional() }).strict()).min(1).max(50);
+/** sku_key: the variant combination picked (option names in group order, e.g. "Goreng|Pedas"). Required for a product that has variants.
+ * One product may be sent more than once, each line with its own choices and note (Cak Ed, 22 Des 2026). */
+const marketplaceItemsField = z.array(z.object({ product_id: z.string().uuid(), quantity: z.number().int().min(1).max(999), option_choice_ids: z.array(z.string().uuid()).max(50).optional(), sku_key: z.string().min(1).max(400).optional(), note: text(120).optional() }).strict()).min(1).max(50);
 export const marketplaceQuoteSchema = z.object({ merchant_branch_id: z.string().uuid(), items: marketplaceItemsField, destination_region: text(120, 2) }).strict();
 export type MarketplaceQuoteRequest = z.infer<typeof marketplaceQuoteSchema>;
 /** Drivers the customer can pick for a Marketplace order (Cak Ed, 13 Nov 2026): who is ON BID, who is free, how long the busy ones take. */
@@ -316,7 +317,9 @@ export type ServiceOrderRequest = z.infer<typeof serviceOrderSchema>;
 // "Order manual" from the Admin (Owner request, 28 Sep 2026): a Customer/WhatsApp order typed in by an admin. It is
 // priced from the destination region like every Customer-facing order and starts at WAITING_ADMIN (AGENTS.md 5.2).
 export const ADMIN_SERVICE_CODES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR', 'ED_RANDOM'] as const;
-export const adminQuoteSchema = z.object({ service_code: z.enum(ADMIN_SERVICE_CODES), destination_region: text(120, 2), purchase_amount: purchaseAmount.optional(), rain: z.boolean().optional() }).strict();
+export const adminQuoteSchema = z.object({ service_code: z.enum(ADMIN_SERVICE_CODES), destination_region: text(120, 2), purchase_amount: purchaseAmount.optional(), rain: z.boolean().optional(),
+  // Only finds the customer's voucher: a number still being typed gives the price without one.
+  customer_whatsapp: phone.optional().catch(undefined) }).strict();
 /** Charge hujan for Admin and Owner (Cak Ed, 29 Nov 2026): weather is read at the pickup point, else the pickup region, else the destination point or region. */
 export const adminRainLookupSchema = z.object({
   pickup_region: text(120, 2).optional(), destination_region: text(120, 2).optional(),

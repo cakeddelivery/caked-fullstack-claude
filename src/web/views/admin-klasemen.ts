@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, pageHead, skeleton, toast, withBusy } from '../ui/components.js';
+import { backHead, badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, pageHead, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { REWARD_STATUS, rewardValue, type RewardItem } from './driver-klasemen.js';
@@ -101,17 +101,22 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
     mount(pills, visibleTabs.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.key), onClick: () => { tab = item.key; void draw(); } }, item.key === 'klaim' ? countLabel(item.label, pending) : item.label)));
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Klasemen Dan Hadiah Bulanan', 'Juara Order Terbanyak Dan Ongkir Terbanyak Tiap Bulan.'), h('div', { class: 'ce-toolbar' }, pills), content));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Klasemen Dan Hadiah', 'Juara Order Terbanyak Dan Ongkir Terbanyak Tiap Bulan.'), h('div', { class: 'ce-toolbar' }, pills), content));
   void (canSeeMoney ? get<{ items: RewardItem[] }>('admin/monthly-rewards') : Promise.reject(new Error('skip'))).then(({ data }) => { pending = data.items.filter((item) => item.status === 'CLAIMED').length; }, () => undefined).then(() => draw());
 }
 
 /** Full standings of one month for both categories, with a PDF preview (admin detail page). */
 export function renderAdminKlasemenDetail(host: HTMLElement, _app: AppContext, month: string, navigate: (path: string) => void): void {
   const content = h('div', { class: 'ce-stack' }, skeleton(5));
-  mount(host, h('div', { class: 'ce-stack' }, button('Kembali', { icon: 'back', onClick: () => navigate('/driver/klasemen') }), content));
+  const head = h('div');
+  const paintHead = (label: string): void => mount(head, backHead(label, () => navigate('/driver/klasemen')));
+  paintHead('Klasemen Bulanan');
+  mount(host, h('div', { class: 'ce-stack' }, head, content));
   void get<Klasemen>('admin/klasemen?month=' + month).then(({ data }) => {
     const top = (category: Klasemen['categories'][number]) => category.rows[0] ? h('p', null, 'Juara: ', h('strong', null, rankLabel(1) + ' ' + category.rows[0].name), category.category === 'MITRA' ? ' (' + category.rows[0].mitra + ' order Mitra RS)' : ' (' + category.rows[0].orders + ' order, ' + rupiah(category.rows[0].fee) + ')') : null;
-    mount(content, h('div', { class: 'ce-stack' }, pageHead('Klasemen ' + data.month_label, (data.is_current ? 'Peringkat sementara. ' : 'Hasil akhir. ') + data.driver_count + ' driver aktif.', button('Pratinjau PDF', { icon: 'file', variant: 'primary', onClick: () => openKlasemenPreview(data) })),
+    paintHead('Klasemen ' + data.month_label);
+    mount(content, h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted ce-desc-hide' }, (data.is_current ? 'Peringkat sementara. ' : 'Hasil akhir. ') + data.driver_count + ' driver aktif.'),
+      h('div', { class: 'ce-row' }, button('Pratinjau PDF', { icon: 'file', variant: 'primary', onClick: () => openKlasemenPreview(data) })),
       data.categories.map((category) => card(category.label + (category.prize > 0 ? ' · Hadiah ' + rupiah(category.prize) : ''), h('div', { class: 'ce-stack' }, top(category), klasemenTable(category))))));
   }, (error) => mount(content, errorState(error instanceof Error ? error.message : 'Klasemen Tidak Dapat Dimuat.', () => renderAdminKlasemenDetail(host, _app, month, navigate))));
 }

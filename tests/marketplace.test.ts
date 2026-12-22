@@ -383,7 +383,7 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
 
     const after = (await call('GET', '/merchant/finance-summary', merchant.token)).json().data;
     expect(after.order_count).toBe(before.order_count + 1);
-    expect(after.gross_sales).toBe(before.gross_sales + 20000); // product subtotal only, delivery fee excluded
+    expect(after.gross_sales).toBe(before.gross_sales + 20000 - (data.promo_discount ?? 0)); // what the driver paid the store: subtotal minus its own promo, delivery fee excluded
     expect(after.admin_fee_total).toBe(before.admin_fee_total + 500);
     expect(after.net_amount).toBe(after.gross_sales - after.admin_fee_total);
 

@@ -1,6 +1,5 @@
-import { h } from './dom.js';
-import { icon } from './icons.js';
 import { portalKind } from './portal.js';
+import { switchRow } from './switch-row.js';
 
 /**
  * Mode gelap untuk portal Admin dan Driver (Cak Ed, 22 Des 2026). Pilihan disimpan per perangkat; bawaannya terang.
@@ -43,23 +42,7 @@ export function setTheme(theme: Theme): void {
   window.dispatchEvent(new CustomEvent('ce-theme', { detail: theme }));
 }
 
-/** Baris saklar "Mode Gelap" (role switch) untuk menu akun dan profil. */
-export function themeSwitch(options: { class?: string; onChange?: () => void } = {}): HTMLElement {
-  const track = h('span', { class: 'ce-switch', 'aria-hidden': 'true' }, h('span', { class: 'ce-switch-knob' }));
-  const glyph = h('span', { class: 'ce-theme-icon', 'aria-hidden': 'true' });
-  const label = h('span', { class: 'ce-theme-label' }, 'Mode Gelap');
-  const row = h('button', { type: 'button', role: 'switch', class: ['ce-theme-switch', options.class ?? ''].filter(Boolean).join(' '), 'aria-checked': 'false' }, glyph, label, track);
-  const sync = (): void => {
-    const dark = currentTheme() === 'dark';
-    row.setAttribute('aria-checked', String(dark));
-    glyph.replaceChildren(icon(dark ? 'moon' : 'sun', { size: 18 }));
-  };
-  row.addEventListener('click', (event) => {
-    event.stopPropagation();
-    setTheme(currentTheme() === 'dark' ? 'light' : 'dark');
-    sync();
-    options.onChange?.();
-  });
-  sync();
-  return row;
+/** Baris saklar "Mode Gelap" untuk menu akun dan profil. */
+export function themeSwitch(options: { class?: string } = {}): HTMLElement {
+  return switchRow({ label: 'Mode Gelap', class: options.class, icon: (on) => (on ? 'moon' : 'sun'), read: () => currentTheme() === 'dark', write: (on) => setTheme(on ? 'dark' : 'light') });
 }

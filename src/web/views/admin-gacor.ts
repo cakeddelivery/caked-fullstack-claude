@@ -105,7 +105,7 @@ export function renderAdminGacor(host: HTMLElement, app: AppContext): void {
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    pageHead('Driver Gacor', 'Driver Pilihan Dengan Performa Bagus Dan Konsisten.', canManage ? button('Tambah Driver', { icon: 'plus', variant: 'primary', onClick: openAdd }) : undefined),
+    pageHead('Gacor', 'Driver Pilihan Dengan Performa Bagus Dan Konsisten.', canManage ? button('Tambah Driver', { icon: 'plus', variant: 'primary', onClick: openAdd }) : undefined),
     h('div', { class: 'ce-gacor-intro' }, gacorBadge(64), note), h('div', { class: 'ce-toolbar' }, pills), content));
   void load();
 }

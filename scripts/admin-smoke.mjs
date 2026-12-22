@@ -102,6 +102,55 @@ async function checkPage(page, name, mobile) {
   if (shots) await page.screenshot({ path: join(shots, (mobile ? 'hp-' : 'desktop-') + name.replace(/\W+/g, '_') + '.png'), fullPage: true });
 }
 
+/**
+ * Cak Ed, 22 Des 2026: every page starts the same way. The title is the name of the menu that was opened, at one fixed
+ * position; the back button is an icon beside the title, only on a page opened from another page, never on the first page of a menu.
+ */
+const innerPages = [{ path: '/driver/klasemen/2026-12', title: 'Klasemen Desember 2026', parent: '#/driver/klasemen' }, { path: '/panduan/mulai', title: 'Mengenal Portal Admin', parent: '#/panduan' }];
+/** Omset > one day opens a drawer: a page inside the menu, so it has the back icon beside its title and no X. */
+async function checkDrawerHead(page, name) {
+  await page.goto(base + '/#/laporan?tab=omset');
+  await settle(page);
+  await page.locator('.ce-dayrow:not(.ce-dayrow-head)').first().click().catch(() => fail(name, 'baris Rincian Per Hari tidak bisa dibuka'));
+  await settle(page);
+  const head = await page.evaluate(() => {
+    const dialog = document.querySelector('dialog[open]');
+    const middle = (node) => { const box = node.getBoundingClientRect(); return { y: Math.round(box.top + box.height / 2), left: Math.round(box.left), right: Math.round(box.right) }; };
+    const back = dialog?.querySelector('.ce-dialog-back'); const title = dialog?.querySelector('h2');
+    return dialog && back && title ? { title: title.textContent, text: (back.textContent ?? '').trim(), back: middle(back), heading: middle(title), close: dialog.querySelectorAll('[aria-label="Tutup"]').length } : null;
+  });
+  if (!head) { fail(name, 'rincian harian tanpa tombol kembali'); return; }
+  if (head.title !== 'Omset Harian') fail(name, 'judul rincian "' + head.title + '"');
+  if (head.text || head.close) fail(name, 'tombol kembali harus ikon saja, tanpa tombol X');
+  if (Math.abs(head.back.y - head.heading.y) > 3 || head.heading.left < head.back.right || head.heading.left - head.back.right > 16) fail(name, 'judul tidak berdampingan dengan tombol kembali');
+  await page.locator('dialog[open] .ce-dialog-back').click();
+  if (await page.locator('dialog[open]').count()) await page.waitForTimeout(500);
+  if (await page.locator('dialog[open]').count()) fail(name, 'tombol kembali tidak menutup rincian');
+}
+const headTops = new Map();
+async function checkHead(page, name, mobile, { title = name, inner = false } = {}) {
+  const head = await page.evaluate(() => {
+    const shown = (node) => { const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== 'hidden' && !node.closest('dialog'); };
+    const middle = (box) => Math.round(box.top + window.scrollY + box.height / 2);
+    const titles = Array.from(document.querySelectorAll('h1')).filter(shown).map((node) => { const range = document.createRange(); range.selectNodeContents(node); const box = range.getBoundingClientRect(); return { text: (node.textContent ?? '').trim(), left: Math.round(box.left), middle: middle(node.getBoundingClientRect()) }; });
+    const backs = Array.from(document.querySelectorAll('button, a')).filter((node) => shown(node) && /^kembali/i.test((node.getAttribute('aria-label') ?? node.textContent ?? '').trim())).map((node) => ({ text: (node.textContent ?? '').trim(), right: Math.round(node.getBoundingClientRect().right), middle: middle(node.getBoundingClientRect()) }));
+    return { titles, backs };
+  });
+  if (head.titles.length !== 1) { fail(name, 'judul halaman harus satu, ada ' + head.titles.length + ' (' + head.titles.map((item) => item.text).join(' | ') + ')'); return; }
+  const [heading] = head.titles;
+  if (title !== null && heading.text !== title) fail(name, 'judul halaman "' + heading.text + '" tidak sama dengan "' + title + '"');
+  if (!inner && head.backs.length) fail(name, 'tombol kembali tampil di halaman awal menu');
+  if (inner) {
+    if (head.backs.length !== 1) { fail(name, 'halaman dalam harus punya satu tombol kembali, ada ' + head.backs.length); return; }
+    const [back] = head.backs;
+    if (back.text) fail(name, 'tombol kembali bertulisan "' + back.text + '", seharusnya ikon saja');
+    if (Math.abs(back.middle - heading.middle) > 3 || heading.left < back.right || heading.left - back.right > 16) fail(name, 'judul tidak berdampingan dengan tombol kembali');
+  }
+  const key = mobile ? 'hp' : 'desktop';
+  if (!headTops.has(key)) headTops.set(key, heading.middle);
+  if (Math.abs(headTops.get(key) - heading.middle) > 2) fail(name, 'posisi judul ' + heading.middle + 'px, halaman lain ' + headTops.get(key) + 'px');
+}
+
 try {
   // Desktop: every sidebar entry the Owner can see.
   const desktop = await openPortal({ width: 1280, height: 800 });
@@ -121,12 +170,14 @@ try {
     if (await item.evaluate((node) => node.classList.contains('ce-sidebar-direct'))) {
       await desktop.page.locator('.ce-rail-item[aria-label="' + label + '"]').click({ timeout: 5_000 }).catch((error) => fail(label, 'tombol rel tidak bisa diklik: ' + String(error.message).split('\n')[0]));
       await checkPage(desktop.page, label, false);
+      await checkHead(desktop.page, label, false, { title: null });
       continue;
     }
     await reveal(item);
     if (!(await item.isVisible())) fail(label, 'menu tersembunyi di sidebar');
     await item.click({ timeout: 5_000 }).catch((error) => fail(label, 'menu tidak bisa diklik: ' + String(error.message).split('\n')[0]));
     await checkPage(desktop.page, label, false);
+    await checkHead(desktop.page, label, false);
   }
 
   // Rel + panel (Cak Ed, 15 Des 2026): the rail lists the groups; pressing one shows only its menus in the panel beside it.
@@ -178,7 +229,7 @@ try {
     const shown = ((await desktop.page.locator('.ce-hub-item.is-active .ce-hub-item-label').first().textContent()) ?? '').trim();
     if (shown !== name) fail('Submenu Keuangan', 'submenu "' + name + '" membuka bagian "' + shown + '"');
     const pageTitle = ((await desktop.page.locator('.ce-hub .ce-page-title').first().textContent()) ?? '').trim();
-    if (pageTitle !== (name === 'Ringkasan' ? 'Ringkasan Keuangan' : name)) fail('Submenu Keuangan', 'judul halaman "' + pageTitle + '" tidak mengikuti submenu "' + name + '"');
+    if (pageTitle !== name) fail('Submenu Keuangan', 'judul halaman "' + pageTitle + '" tidak mengikuti submenu "' + name + '"');
     if ((await sub.getAttribute('aria-current')) !== 'page') fail('Submenu Keuangan', 'submenu "' + name + '" tidak ditandai aktif');
   }
   // Transaksi: Pengeluaran and Pemasukan are one menu with a switch between the two.
@@ -221,6 +272,19 @@ try {
     if (await desktop.page.locator('dialog[open] .ce-empty-error').count()) fail('Laba Rugi komponen ' + (index + 1), 'drawer menampilkan error');
     await desktop.page.keyboard.press('Escape');
   }
+  // Pages inside a menu keep the same head: the back icon beside the title.
+  for (const { path, title } of innerPages) {
+    desktop.at(title);
+    await desktop.page.goto(base + '/#' + path);
+    await checkPage(desktop.page, title, false);
+    await checkHead(desktop.page, title, false, { title, inner: true });
+  }
+  desktop.at('Omset Harian');
+  await checkDrawerHead(desktop.page, 'Omset Harian');
+  desktop.at('Suara');
+  if (!(await desktop.page.locator('.ce-sound-btn:visible').count())) fail('Suara', 'ikon suara tidak tampil di bilah atas desktop');
+  await desktop.page.locator('.ce-user-chip').click();
+  if (await desktop.page.locator('.ce-account-menu .ce-sound-row:visible').count()) fail('Suara', 'saklar suara seharusnya hanya di HP');
   await desktop.context.close();
 
   // Phone: the pages an Admin uses most, with no sideways scrolling.
@@ -250,20 +314,22 @@ try {
     await phone.page.locator('.ce-adm-menu-search').fill(label);
     await phone.page.locator('.ce-adm-menu-row').filter({ has: phone.page.locator('strong', { hasText: new RegExp('^' + escape(label) + '$') }) }).first().click({ timeout: 5_000 }).catch((error) => fail('HP ' + label, 'tidak bisa dibuka: ' + String(error.message).split('\n')[0]));
     await checkPage(phone.page, 'HP ' + label, true);
+    await checkHead(phone.page, 'HP ' + label, true, { title: label });
   }
-  // Phone Master Data: the group lists every section, and a section opens as a full page with a way back and no dropdown.
+  // Phone Master Data: the group lists every section, and a section opens as the first page of its menu: no dropdown, no back button.
   phone.at('HP Master Data bagian');
   await phone.page.goto(base + '/#/menu/pengaturan');
   await settle(phone.page);
   const parts = await phone.page.locator('.ce-adm-menu-row').count();
   if (parts < 8) fail('HP Master Data bagian', 'daftar submenu Pengaturan hanya ' + parts + ' baris');
+  await checkHead(phone.page, 'HP Menu Pengaturan', true, { title: 'Pengaturan', inner: true });
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-master-data-bagian.png') });
   await phone.page.locator('.ce-adm-menu-row').nth(1).click();
   await checkPage(phone.page, 'HP Master Data bagian', true);
   if (await phone.page.locator('.ce-hub-nav:visible').count()) fail('HP Master Data bagian', 'dropdown/pil bagian masih tampil di halaman submenu');
-  if (!(await phone.page.locator('.ce-hub-back:visible').count())) fail('HP Master Data bagian', 'tombol kembali ke daftar submenu tidak ada');
+  await checkHead(phone.page, 'HP Master Data bagian', true, { title: null });
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-master-data-halaman.png') });
-  // Phone Laporan: same pattern as Master Data (the group lists the sections, each is a full page with a way back).
+  // Phone Laporan: same pattern as Master Data (the group lists the sections, each is a full page).
   phone.at('HP Laporan bagian');
   await phone.page.goto(base + '/#/menu/laporan');
   await settle(phone.page);
@@ -272,10 +338,30 @@ try {
   await phone.page.locator('.ce-adm-menu-row').nth(1).click();
   await checkPage(phone.page, 'HP Laporan bagian', true);
   if (await phone.page.locator('.ce-hub-nav:visible').count()) fail('HP Laporan bagian', 'dropdown/pil bagian masih tampil di halaman Laporan');
-  if (!(await phone.page.locator('.ce-hub-back:visible').count())) fail('HP Laporan bagian', 'tombol kembali ke daftar bagian tidak ada');
-  await phone.page.locator('.ce-hub-back:visible').first().click();
-  if (!(await phone.page.locator('.ce-pdrawer:not([hidden])').count())) fail('HP Laporan bagian', 'tombol kembali tidak membuka drawer menu');
-  await phone.page.locator('.ce-pdrawer-head .ce-icon-btn').click();
+  await checkHead(phone.page, 'HP Laporan bagian', true, { title: null });
+  // Pages inside a menu: the back icon beside the title, and it returns to the menu's own page.
+  for (const { path, title, parent } of innerPages) {
+    phone.at('HP ' + title);
+    await phone.page.goto(base + '/#' + path);
+    await checkPage(phone.page, 'HP ' + title, true);
+    await checkHead(phone.page, 'HP ' + title, true, { title, inner: true });
+    await phone.page.getByRole('button', { name: 'Kembali', exact: true }).first().click();
+    await phone.page.waitForFunction((hash) => window.location.hash.split('?')[0] === hash, parent, { timeout: 5_000 }).catch(() => fail('HP ' + title, 'tombol kembali tidak kembali ke ' + parent));
+  }
+  // The speaker is in the top bar on a computer and a line under Mode Gelap in the account menu on a phone.
+  phone.at('HP Omset Harian');
+  await checkDrawerHead(phone.page, 'HP Omset Harian');
+  phone.at('HP Suara');
+  if (await phone.page.locator('.ce-sound-btn:visible').count()) fail('HP Suara', 'ikon suara masih tampil di bilah atas HP');
+  await phone.page.locator('.ce-user-chip').click();
+  const accountRows = await phone.page.$$eval('.ce-account-menu > *', (nodes) => nodes.filter((node) => node.getBoundingClientRect().height > 0).map((node) => (node.textContent ?? '').trim()));
+  if (accountRows.indexOf('Suara Notifikasi') !== accountRows.indexOf('Mode Gelap') + 1) fail('HP Suara', 'saklar suara tidak tepat di bawah Mode Gelap (' + accountRows.join(', ') + ')');
+  const soundRow = phone.page.getByRole('switch', { name: 'Suara Notifikasi' });
+  await soundRow.click();
+  if ((await soundRow.getAttribute('aria-checked')) !== 'false' || (await phone.page.evaluate(() => localStorage.getItem('ce-sound-muted'))) !== '1') fail('HP Suara', 'saklar tidak membisukan suara');
+  await soundRow.click();
+  if ((await phone.page.evaluate(() => localStorage.getItem('ce-sound-muted'))) !== '0') fail('HP Suara', 'saklar tidak menyalakan suara lagi');
+  await phone.page.locator('.ce-user-chip').click();
   phone.at('HP Menu');
   await phone.page.goto(base + '/#/dashboard');
   await settle(phone.page);
