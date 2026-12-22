@@ -129,7 +129,10 @@ export function openDialog(options: DialogOptions): DialogHandle {
       window.setTimeout(() => { if (root.open) root.close(); }, 280);
       return;
     }
-    root.close();
+    // Every other dialog fades out (a drawer or sheet slides away) before it closes (Cak Ed, 22 Des 2026).
+    if (root.classList.contains('is-closing')) return;
+    root.classList.add('is-closing');
+    window.setTimeout(() => { if (root.open) root.close(); }, 170);
   }
   let pushed = false;
   function releasePush(): void {
@@ -421,20 +424,70 @@ export function listTotal(noun: string): { root: HTMLElement; set: (total: numbe
   return { root, set: (total) => { root.hidden = total === undefined; if (total !== undefined) root.textContent = 'Total ' + noun + ': ' + total.toLocaleString('id-ID'); } };
 }
 
-export type TableColumn = { label: string; num?: boolean; action?: boolean; title?: boolean };
+/** `phone: 'hide'` keeps a column out of the two-line summary a compact row shows on a phone (the desktop table still shows it). */
+export type TableColumn = { label: string; num?: boolean; action?: boolean; title?: boolean; phone?: 'hide' };
+
+const nodeText = (child: Child): string => {
+  if (child === null || child === undefined || child === false) return '';
+  if (typeof child === 'string' || typeof child === 'number') return String(child);
+  if (child instanceof Node) return child.textContent ?? '';
+  return child.map(nodeText).join(' ');
+};
+const tidy = (text: string): string => text.replace(/\s+/g, ' ').trim();
+const INTERACTIVE = 'button, a[href], input, select, textarea, summary, [role="button"]';
+
+/** The badges of a cell that holds nothing else (a status column); null when the cell also carries text or has no badge. */
+function badgesOf(cell: Child): HTMLElement[] | null {
+  if (!(cell instanceof Element)) return null;
+  const found = cell.matches('.ce-badge') ? [cell as HTMLElement] : Array.from(cell.querySelectorAll<HTMLElement>('.ce-badge'));
+  if (!found.length) return null;
+  return tidy(cell.textContent ?? '') === tidy(found.map((item) => item.textContent ?? '').join(' ')) ? found : null;
+}
 
 /**
  * One record per row, with the Aksi column last. On phones each row becomes a card: the first column (`title`) is the
  * heading and every other cell shows its column label through data-label.
+ *
+ * Cak Ed, 22 Des 2026: a row on a phone may not be taller than two lines. Unless `full` is set, the row is the title
+ * and the action on line one, and on line two the first status badge plus the first three other values (a number is
+ * prefixed with its column name) on one line; the rest stays on the desktop table and in the detail. A table that
+ * has no title column, or holds buttons/links in a non-title cell, keeps the full card.
  */
-export function dataTable(columns: readonly TableColumn[], rows: readonly (readonly Child[])[]): HTMLElement {
+export function dataTable(columns: readonly TableColumn[], rows: readonly (readonly Child[])[], options: { full?: boolean } = {}): HTMLElement {
   const cellClass = (column: TableColumn): string => [column.num ? 'is-num' : '', column.action ? 'is-action' : '', column.title ? 'is-title' : ''].filter(Boolean).join(' ');
-  return h('div', { class: 'ce-data-wrap' }, h('table', { class: 'ce-data' },
+  const titleAt = columns.findIndex((column) => column.title);
+  const safe = (cells: readonly Child[]): boolean => cells.every((cell, index) => {
+    const column = columns[index];
+    return !column || column.title || column.action || !(cell instanceof Element) || (!cell.matches(INTERACTIVE) && !cell.querySelector(INTERACTIVE));
+  });
+  const compact = !options.full && titleAt >= 0 && rows.every(safe);
+  const summary = (cells: readonly Child[]): HTMLTableCellElement => {
+    let badge: HTMLElement | null = null;
+    const parts: string[] = [];
+    const titleCell = cells[titleAt];
+    if (titleCell instanceof Element) { const small = tidy(Array.from(titleCell.querySelectorAll('small')).map((item) => item.textContent ?? '').join(' ')); if (small) parts.push(small); }
+    cells.forEach((cell, index) => {
+      const column = columns[index];
+      if (!column || column.title || column.action || column.phone === 'hide') return;
+      const badges = badgesOf(cell);
+      if (badges) { if (!badge) badge = badges[0]!.cloneNode(true) as HTMLElement; return; }
+      const text = tidy(nodeText(cell));
+      if (!text || text === '—' || text === '-' || parts.length >= 3) return;
+      parts.push(column.num ? column.label + ' ' + text : text);
+    });
+    return h('td', { class: 'ce-data-meta', 'aria-hidden': 'true' }, badge, h('span', { class: 'ce-data-meta-text' }, parts.join(' · ')));
+  };
+  return h('div', { class: 'ce-data-wrap' }, h('table', { class: 'ce-data' + (compact ? ' ce-data-compact' : '') },
     h('thead', null, h('tr', null, columns.map((column) => h('th', { scope: 'col', class: cellClass(column) }, column.label)))),
-    h('tbody', null, rows.map((cells) => h('tr', null, cells.map((cell, index) => {
-      const column = columns[index]!;
-      return h('td', { class: cellClass(column), 'data-label': column.label }, cell);
-    })))),
+    h('tbody', null, rows.map((cells) => {
+      const tds: HTMLTableCellElement[] = cells.map((cell, index) => {
+        const column = columns[index]!;
+        return h('td', { class: cellClass(column), 'data-label': column.label }, cell);
+      });
+      // Last in the row (the grid CSS places it) so a text search finds the real cell before this duplicate.
+      if (compact) tds.push(summary(cells));
+      return h('tr', null, tds);
+    })),
   ));
 }
 

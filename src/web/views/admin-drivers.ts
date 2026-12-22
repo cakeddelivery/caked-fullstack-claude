@@ -374,6 +374,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
   const showStatus = (): void => {
     const applicants = status === 'APPLICANT';
     for (const part of directoryParts) part.hidden = applicants;
+    toolbar.classList.toggle('is-nosearch', applicants);
     applicantsHost.hidden = !applicants;
     if (applicants) renderDriverApplications(applicantsHost, app, { embedded: true }); else applicantsHost.replaceChildren();
   };
@@ -415,10 +416,10 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
-  const toolbar = h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root));
+  const toolbar = h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root));
   const stats = driverStats();
-  directoryParts.push(stats, toolbar, total.root, list, more.root);
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), stats, toolbar, tabs, total.root, list, more.root, applicantsHost));
+  directoryParts.push(stats, total.root, list, more.root);
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), stats, toolbar, total.root, list, more.root, applicantsHost));
   showStatus();
   if (status !== 'APPLICANT') void load(false);
   // The applicant count shows on its tab before the tab is opened.

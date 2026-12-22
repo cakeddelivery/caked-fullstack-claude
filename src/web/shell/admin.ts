@@ -5,6 +5,8 @@ import { credentials, get } from '../ui/api.js';
 import { confirmDialog, emptyState } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
+import { watchListChrome } from '../ui/list-chrome.js';
+import { themeSwitch } from '../ui/theme.js';
 import { createRouter, routeQuery } from '../ui/router.js';
 import { openStepUpPopup, renderAccount } from '../views/account.js';
 import { renderAdminCollector } from '../views/admin-collector.js';
@@ -166,6 +168,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   accountMenu.append(
     accountItem('user', 'Profil Saya', () => router.navigate('/profil')),
     accountItem('file', 'Panduan Dan FAQ', () => router.navigate('/panduan')),
+    themeSwitch({ class: 'ce-account-item' }),
     accountItem('logout', 'Keluar', () => { void confirmDialog('Keluar', 'Anda Akan Keluar Dari Akun Ini Di Perangkat Ini.', 'Keluar', true).then((ok) => { if (ok) void app.logout(); }); }, true),
   );
   userButton.addEventListener('click', () => setAccountMenu(accountMenu.hidden));
@@ -388,7 +391,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     .map((candidate) => allItems.find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
   // Owner, 22 Okt 2026 (desain Admin HP): the bottom bar carries short labels so none is cut off, and "Menu" is a full page
   // listing EVERY menu of every group (nothing is left out on a phone): one chip per group, one row per menu with a hint.
-  const SHORT_LABELS: Record<string, string> = { '/dashboard': 'Dashboard', '/order': 'Order', '/driver': 'Driver', '/laporan': 'Laporan', '/keuangan': 'Keuangan', '/live': 'Live', '/absensi': 'Absensi', '/interview': 'Interview' };
+  const SHORT_LABELS: Record<string, string> = { '/dashboard': 'Dashboard', '/order': 'Order', '/driver': 'Driver', '/laporan': 'Laporan', '/keuangan': 'Verifikasi', '/live': 'Live', '/absensi': 'Absensi', '/interview': 'Interview' };
   // Only Dashboard has its own bottom-bar tab; every other group (a single-item one such as Merchant included) is a chip here.
   const menuGroups = groups.filter((group) => !group.items.every((item) => item.path === '/dashboard'));
   // Phone "Menu" (Owner, 27 Okt 2026): first the group names; a group opens its list of menus. Master Data lists its
@@ -436,8 +439,10 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const barNodes = new Map<string, HTMLButtonElement>();
   const mobileBar = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-admin', 'aria-label': 'Navigasi Utama' },
     ...primaryItems.map((item) => {
-      const node = h('button', { type: 'button', class: 'ce-nav-item' + (item.path === '/absensi' ? ' ce-nav-item-hot' : ''), onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 20 }), h('span', null, SHORT_LABELS[item.path] ?? item.short ?? item.label));
-      navNodes.push({ item, node, size: 20 });
+      // The Keuangan tab opens the verification queues, so on the bar it is "Verifikasi" with a shield, not the group's wallet (Cak Ed, 22 Des 2026).
+      const barItem: NavItem = item.path === '/keuangan' ? { ...item, icon: 'shield' } : item;
+      const node = h('button', { type: 'button', class: 'ce-nav-item' + (item.path === '/absensi' ? ' ce-nav-item-hot' : ''), onClick: () => router.navigate(item.path) }, icon(barItem.icon, { size: 20 }), h('span', null, SHORT_LABELS[item.path] ?? item.short ?? item.label));
+      navNodes.push({ item: barItem, node, size: 20 });
       barNodes.set(item.path, node);
       return node;
     }));
@@ -455,8 +460,15 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   let drawerGroup: string | null = null;
   const closeDrawer = (): void => {
     if (!drawerOpen) return;
-    drawerOpen = false; drawerPanel.hidden = true; drawerScrim.hidden = true;
+    drawerOpen = false;
     drawerBtn.setAttribute('aria-expanded', 'false'); drawerBtn.focus();
+    // The drawer slides back and the scrim fades before both are hidden (Cak Ed, 22 Des 2026).
+    drawerPanel.classList.add('is-leaving'); drawerScrim.classList.add('is-leaving');
+    window.setTimeout(() => {
+      if (drawerOpen) return;
+      drawerPanel.hidden = true; drawerScrim.hidden = true;
+      drawerPanel.classList.remove('is-leaving'); drawerScrim.classList.remove('is-leaving');
+    }, 200);
   };
   const drawerRow = (item: NavItem): HTMLElement => h('button', { type: 'button', class: 'ce-pdrawer-row' + (item.path === router.path ? ' is-active' : ''), onClick: () => { closeDrawer(); router.navigate(item.path); } }, icon(item.icon, { size: 18 }), h('span', null, item.label));
   const paintDrawer = (): void => {
@@ -471,7 +483,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       const key = slug(entry.group.label);
       const open = drawerGroup === key;
       return h('section', { class: 'ce-pdrawer-group' + (open ? ' is-open' : '') },
-        h('button', { type: 'button', class: 'ce-pdrawer-gh', 'aria-expanded': String(open), onClick: () => { drawerGroup = open ? null : key; paintDrawer(); } }, icon(GROUP_ICON[entry.group.label] ?? 'grid', { size: 18 }), h('span', null, entry.group.label), icon('chevron', { size: 16 })),
+        h('button', { type: 'button', class: 'ce-pdrawer-gh', 'aria-expanded': String(open), onClick: (event: MouseEvent) => { if (!open) { drawerGroup = key; paintDrawer(); return; } const items = (event.currentTarget as HTMLElement).parentElement?.querySelector('.ce-pdrawer-items'); items?.classList.add('is-collapsing'); window.setTimeout(() => { drawerGroup = null; paintDrawer(); }, items ? 150 : 0); } }, icon(GROUP_ICON[entry.group.label] ?? 'grid', { size: 18 }), h('span', null, entry.group.label), icon('chevron', { size: 16 })),
         open ? h('div', { class: 'ce-pdrawer-items' }, entry.items.flatMap((item) => [...(item.heading ? [h('p', { class: 'ce-pdrawer-sub' }, item.heading)] : []), drawerRow(item)])) : null);
     }));
   };
@@ -479,6 +491,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     drawerGroup = slug(groupLabel ?? activeGroup ?? '') || null;
     drawerSearch.value = '';
     drawerOpen = true; drawerPanel.hidden = false; drawerScrim.hidden = false;
+    drawerPanel.classList.remove('is-leaving'); drawerScrim.classList.remove('is-leaving');
     drawerBtn.setAttribute('aria-expanded', 'true');
     paintDrawer();
     drawerClose.focus();
@@ -675,5 +688,6 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   window.addEventListener('ce-elevation-required', onElevation);
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
-  return () => { document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); document.removeEventListener('keydown', onDrawerKey); window.removeEventListener('hashchange', onDrawerRoute); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  const stopChrome = watchListChrome(body);
+  return () => { stopChrome(); document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); document.removeEventListener('keydown', onDrawerKey); window.removeEventListener('hashchange', onDrawerRoute); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }

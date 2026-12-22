@@ -76,3 +76,52 @@
   --motion-page: 220ms;
   --layer-sticky: 10;
 }
+
+/* Mode gelap (Cak Ed, 22 Des 2026): hanya portal Admin dan Driver; dipasang lewat ui/theme.ts. */
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --brand-primary: #a073ec;
+  --brand-primary-hover: #b48df2;
+  --brand-hero: #7a3fd6;
+  --surface-lavender: #2d2545;
+  --surface-lavender-soft: #1b1727;
+  --tint-purple: #2b2142;
+  --tint-orange: #3a2a1a;
+  --tint-mint: #1b3328;
+  --tint-skin: #3a3418;
+  --tint-red: #3d2226;
+  --ink-orange: #ffc18a;
+  --ink-mint: #86dcae;
+  --ink-skin: #ead77c;
+  --ink-red: #ff9c95;
+  --brand-accent: #f5a65a;
+  --brand-primary-soft: #2b2142;
+  --brand-accent-soft: #3a2a1a;
+  --brand-on-primary: #ffffff;
+  --brand-on-accent: #2b1604;
+  --surface-page: #13111b;
+  --surface-section: #1c1927;
+  --surface-card: #1f1b2b;
+  --surface-overlay: #262133;
+  --surface-inverse: #3a2b52;
+  --surface-disabled: #2a2536;
+  --text-primary: #ece9f5;
+  --text-secondary: #bab4ca;
+  --text-tertiary: #a59eb8;
+  --text-inverse: #ffffff;
+  --text-disabled: #7f7892;
+  --border-default: #37314b;
+  --border-strong: #a073ec;
+  --status-success: #78d9a8;
+  --status-success-soft: #17291f;
+  --status-warning: #f0bb6c;
+  --status-warning-soft: #33260f;
+  --status-danger: #ff8c9a;
+  --status-danger-soft: #3a1a20;
+  --status-info: #94b3ff;
+  --status-info-soft: #1a2440;
+  --status-neutral: #bab4ca;
+  --backdrop: rgb(0 0 0 / 62%);
+  --shadow-subtle: 0 3px 14px rgb(0 0 0 / 28%);
+  --shadow-overlay: 0 16px 48px rgb(0 0 0 / 50%);
+}

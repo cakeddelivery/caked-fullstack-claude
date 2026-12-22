@@ -58,6 +58,7 @@ const browser = await chromium.launch();
 async function openPortal(viewport, actor = owner) {
   const context = await browser.newContext({ viewport });
   await context.addCookies([{ name: 'ce_s', value: '1', url: base }]);
+  if (process.env.SMOKE_THEME === 'dark') await context.addInitScript(() => { localStorage.setItem('ce:theme', 'dark'); });
   const page = await context.newPage();
   // The access token lives only in page memory and is renewed from an httpOnly cookie, so the harness answers that
   // renewal with a session it issued directly; every other request reaches the real server.
@@ -176,6 +177,8 @@ try {
     await settle(desktop.page);
     const shown = ((await desktop.page.locator('.ce-hub-item.is-active .ce-hub-item-label').first().textContent()) ?? '').trim();
     if (shown !== name) fail('Submenu Keuangan', 'submenu "' + name + '" membuka bagian "' + shown + '"');
+    const pageTitle = ((await desktop.page.locator('.ce-hub .ce-page-title').first().textContent()) ?? '').trim();
+    if (pageTitle !== (name === 'Ringkasan' ? 'Ringkasan Keuangan' : name)) fail('Submenu Keuangan', 'judul halaman "' + pageTitle + '" tidak mengikuti submenu "' + name + '"');
     if ((await sub.getAttribute('aria-current')) !== 'page') fail('Submenu Keuangan', 'submenu "' + name + '" tidak ditandai aktif');
   }
   // Transaksi: Pengeluaran and Pemasukan are one menu with a switch between the two.
@@ -290,7 +293,8 @@ try {
   const orderRows = await phone.page.$$eval('.ce-pdrawer-row span', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
   for (const label of barLabels) if (orderRows.includes(label)) fail('HP Menu', 'menu "' + label + '" sudah ada di bilah bawah tetapi diulang di drawer');
   await phone.page.locator('.ce-pdrawer-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di grup Order'));
-  if (await phone.page.locator('.ce-pdrawer:not([hidden])').count()) fail('HP Menu', 'drawer tidak menutup setelah memilih menu');
+  // The drawer slides away for 200 ms before it is hidden.
+  await phone.page.waitForSelector('.ce-pdrawer:not([hidden])', { state: 'detached', timeout: 1500 }).catch(() => fail('HP Menu', 'drawer tidak menutup setelah memilih menu'));
   phone.at('HP Live Tracking');
   await checkPage(phone.page, 'HP Live Tracking', true);
   if (!(await phone.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('HP Live Tracking', 'peta tidak tampil');
@@ -301,7 +305,7 @@ try {
   const expectedBars = {
     ops: ['Dashboard', 'Order', 'Absensi', 'Live'],
     hrd: ['Dashboard', 'Driver', 'Order', 'Interview'],
-    finance: ['Dashboard', 'Keuangan', 'Laporan', 'Order'],
+    finance: ['Dashboard', 'Verifikasi', 'Laporan', 'Order'],
   };
   for (const [role, expected] of Object.entries(expectedBars)) {
     const view = await openPortal({ width: 390, height: 844 }, roleActors[role]);

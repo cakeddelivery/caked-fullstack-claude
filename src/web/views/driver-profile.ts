@@ -8,6 +8,7 @@ import { icon } from '../ui/icons.js';
 import { devicePermissionCard } from '../ui/device-permissions.js';
 import { installTile } from '../ui/install-app.js';
 import { logoutButton, portalSwitchTile, renderAccountSettings } from './account.js';
+import { themeSwitch } from '../ui/theme.js';
 import { resignPanel } from './driver-refund.js';
 import { openProfileChange, type ProfileForChange } from './driver-profile-change.js';
 import { renderProfilePhoto } from './driver-profile-photo.js';
@@ -57,7 +58,7 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
   const leaveTile = h('div', { class: 'ce-stack' });
   // Keluar sits at the very bottom of the profile (Owner, 5 Okt 2026). Data Driver and Pengaturan sit right under Rating saya (Owner, 27 Okt 2026);
   // "Verifikasi tambahan" is an admin-portal feature and no longer shows here, only the link to the admin portal does.
-  const layout = (): HTMLElement => h('div', { class: 'ce-stack' }, details, dataTile, photoTile, leaveTile, guideTile, settingsTile, installTile(), portalSwitchTile(app), logoutButton(app));
+  const layout = (): HTMLElement => h('div', { class: 'ce-stack' }, details, dataTile, photoTile, leaveTile, guideTile, settingsTile, installTile(), themeSwitch({ class: 'ce-list-item ce-theme-row' }), portalSwitchTile(app), logoutButton(app));
   mount(host, layout());
 
   /** Data Driver + Kendaraan + Dokumen used to be three separate cards; now one summary tile opens all of it as

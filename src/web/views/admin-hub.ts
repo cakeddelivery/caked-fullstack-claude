@@ -5,6 +5,8 @@ import { routeQuery } from '../ui/router.js';
 
 export type HubSection = {
   id: string; label: string; group: string; icon: IconName;
+  /** Page title while this section is open (only with `titleFollowsSection`); defaults to the label. */
+  heading?: string;
   /** Older ids of this section (bookmarks, links in messages); a URL that names one opens this section under its current id. */
   aliases?: readonly string[];
   /** A count shown next to the label (e.g. pending verifications); null hides it. */
@@ -25,6 +27,8 @@ type HubOptions = {
   inSidebar?: boolean;
   /** Cards of the summary strip are centred, without icons (Cak Ed, 21 Des 2026). */
   centered?: boolean;
+  /** The page title is the open section's name, not the hub's, so a submenu never carries another menu's title (Cak Ed, 22 Des 2026). */
+  titleFollowsSection?: boolean;
 };
 
 /**
@@ -40,6 +44,14 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   if (matched && requested !== matched.id && routeQuery('tab') !== null) window.history.replaceState(null, '', (window.location.hash.split('?')[0] || '#/') + '?tab=' + encodeURIComponent(matched.id));
   const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') + (options.inSidebar ? ' ce-hub-in-sidebar' : '') + (options.centered ? ' ce-ctr' : '') });
   const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
+  const titleNode = h('h1', { class: 'ce-page-title' }, options.title);
+  const subtitleNode = h('p', { class: 'ce-muted' }, options.subtitle);
+  const paintTitle = (): void => {
+    if (!options.titleFollowsSection) return;
+    const current = sections.find((item) => item.id === active);
+    titleNode.textContent = current?.heading ?? current?.label ?? options.title;
+    subtitleNode.hidden = true;
+  };
   const panel = h('section', { class: 'ce-hub-panel' });
   const kpiHost = h('div', null);
   const toolbarHost = h('div', { class: 'ce-hub-toolbar' }, options.toolbar ?? null);
@@ -82,6 +94,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     // replaceState raises no hashchange, so the sidebar is told which section is now open.
     window.dispatchEvent(new Event('ce-hub-tab'));
     paintNav();
+    paintTitle();
     paintToolbar();
     showKpis();
     void paintPanel();
@@ -101,9 +114,10 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   mount(host, root);
   mount(root,
     options.phoneMenu ? h('a', { class: 'ce-hub-back', href: '#' + options.phoneMenu.path }, icon('chevron', { size: 16 }), options.phoneMenu.label) : null,
-    h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, options.title), h('p', { class: 'ce-muted' }, options.subtitle)), options.toolbar ? toolbarHost : null),
+    h('div', { class: 'ce-page-head' }, h('div', null, titleNode, subtitleNode), options.toolbar ? toolbarHost : null),
     kpiHost, h('div', { class: 'ce-hub-body' }, nav, panel));
   paintNav();
+  paintTitle();
   paintToolbar();
   void paintKpis();
   void paintPanel();
