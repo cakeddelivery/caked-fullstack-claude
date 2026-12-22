@@ -77,7 +77,7 @@ function buildStepUpService(db: Database, config: Config, _live: LiveOtpConfig |
         const [recent] = await tx.select({ id: stepUpChallenges.id }).from(stepUpChallenges).where(and(or(eq(stepUpChallenges.userId, context.user.id), eq(stepUpChallenges.whatsappNumber, phone)), gt(stepUpChallenges.issuedAt, new Date(now.getTime() - COOLDOWN_MS)))).limit(1);
         if (recent) throw new AppError(429, 'RATE_LIMITED', 'Tunggu sebelum meminta kode baru.');
         const id = randomUUID(); const code = otpCode();
-        const expiresAt = new Date(Math.min(now.getTime() + TTL_MS, context.session.expiresAt.getTime()));
+        const expiresAt = new Date(now.getTime() + TTL_MS);
         const codeHash = await hashSecret(`STEP_UP:${id}:${code}:${config.tokenSecret}`);
         await tx.update(stepUpChallenges).set({ consumedAt: now }).where(and(or(eq(stepUpChallenges.userId, context.user.id), eq(stepUpChallenges.whatsappNumber, phone)), isNull(stepUpChallenges.consumedAt)));
         await tx.insert(stepUpChallenges).values({ id, userId: context.user.id, sessionId: p.sessionId, deviceId: p.deviceId, whatsappNumber: phone, codeHash, issuedAt: now, expiresAt });

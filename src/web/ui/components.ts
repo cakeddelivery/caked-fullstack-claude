@@ -590,9 +590,9 @@ export function progressBar(percent: number, label: string): HTMLElement {
   return h('div', { class: 'ce-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': value, 'aria-label': label }, bar);
 }
 
-/** The verification popup opens by itself (see api.ts); the message only tells what to do next. */
+/** The PIN is asked, and the action repeated, before an error ever reaches a view (see api.ts), so this refusal only shows when the PIN did not help. */
 export function friendlyError(error: ApiError): string {
-  return error.code === 'ELEVATION_REQUIRED' ? 'Verifikasi Tambahan Diperlukan. Selesaikan Verifikasi Di Popup, Lalu Ulangi Aksi Ini.' : error.message;
+  return error.code === 'ELEVATION_REQUIRED' ? 'PIN Verifikasi Belum Diterima. Aksi Ini Belum Dijalankan, Coba Lagi.' : error.message;
 }
 
 /** A modal form: server validation lands under the right field, success closes and reports. */

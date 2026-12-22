@@ -1,7 +1,7 @@
 import { watchDispatchForAdmin } from '../ui/dispatch-admin.js';
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
-import { credentials, get } from '../ui/api.js';
+import { get } from '../ui/api.js';
 import { backHead, confirmDialog, emptyState, pageHead } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { brandLogo } from '../ui/brand-logo.js';
@@ -10,7 +10,7 @@ import { watchListChrome } from '../ui/list-chrome.js';
 import { soundSwitch } from '../ui/sounds.js';
 import { themeSwitch } from '../ui/theme.js';
 import { createRouter, routeQuery } from '../ui/router.js';
-import { openStepUpPopup, renderAccount } from '../views/account.js';
+import { renderAccount } from '../views/account.js';
 import { renderAdminCollector } from '../views/admin-collector.js';
 import { renderAdminAttendance } from '../views/admin-attendance.js';
 import { DATA_HUB_PERMISSIONS, dataHubSections, renderAdminDataHub } from '../views/admin-data-hub.js';
@@ -578,8 +578,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
 
   const ownerAccessHost = h('section', { class: 'ce-stack', id: 'owner-access' });
   const ownerPeopleHost = h('section', { class: 'ce-stack', id: 'owner-people' });
-  const ownerAccess = createOwnerAccess(ownerAccessHost, () => credentials.token, () => { void app.logout(); });
-  const setOwnerAccessIdentity = () => ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions, ...(app.identity.verification_level ? { verification_level: app.identity.verification_level } : {}), elevated_until: app.identity.elevated_until ?? null });
+  const ownerAccess = createOwnerAccess(ownerAccessHost);
+  const setOwnerAccessIdentity = () => ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions });
 
   const openDashboardSection = (host: HTMLElement, tab: string, active = '/dashboard'): void => {
     window.history.replaceState(null, '', '#/dashboard?tab=' + tab);
@@ -676,10 +676,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   // A section picked inside the page (a Laporan card) changes ?tab= without a navigation; keep the sidebar in step.
   const onHubTab = (): void => setActive(router.path);
   window.addEventListener('ce-hub-tab', onHubTab);
-  const onElevation = (): void => { openStepUpPopup(app); };
-  window.addEventListener('ce-elevation-required', onElevation);
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
   const stopChrome = watchListChrome(body);
-  return () => { stopChrome(); document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); document.removeEventListener('keydown', onDrawerKey); window.removeEventListener('hashchange', onDrawerRoute); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { stopChrome(); document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); document.removeEventListener('keydown', onDrawerKey); window.removeEventListener('hashchange', onDrawerRoute); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); window.removeEventListener('ce-hub-tab', onHubTab); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }

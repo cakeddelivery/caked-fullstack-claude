@@ -38,10 +38,11 @@ export function requireRecentVerification(context: { verificationLevel: string; 
 /** The one place a session becomes ELEVATED, whichever way the person proved themselves. */
 export async function markElevated(tx: Transaction, session: SessionRow, requestId: string, method: 'GOOGLE' | 'PIN' | 'PASSWORD' | 'EMAIL_CODE') {
   const elevatedUntil = new Date(Date.now() + STEP_UP_WINDOW_MS);
-  await tx.update(sessions).set({ verificationLevel: 'ELEVATED', elevatedUntil }).where(eq(sessions.id, session.id));
+  const elevated = { verificationLevel: 'ELEVATED' as const, elevatedUntil };
+  await tx.update(sessions).set(elevated).where(eq(sessions.id, session.id));
   await writeAudit(tx, {
     correlationId: requestId, actorId: session.userId, action: 'auth.step_up.verified', entityType: 'session', entityId: session.id,
     before: { verification_level: session.verificationLevel, elevated_until: session.elevatedUntil }, after: { verification_level: 'ELEVATED', elevated_until: elevatedUntil, method },
   });
-  return { verification_level: 'ELEVATED' as const, elevated_until: elevatedUntil };
+  return { verification_level: elevated.verificationLevel, elevated_until: elevatedUntil, account_change_until: accountChangeUntil(elevated) };
 }

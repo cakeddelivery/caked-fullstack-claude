@@ -30,7 +30,7 @@ type StatePayload =
   | { purpose: 'link'; userId: string; nonce: string; iat: number }
   | { purpose: 'login'; nonce: string; iat: number }
   | { purpose: 'customer-login'; nonce: string; iat: number }
-  | { purpose: 'stepup'; userId: string; sessionId: string; returnTo: string; nonce: string; iat: number };
+  | { purpose: 'stepup'; userId: string; sessionId: string; returnTo: string; forgotPin: boolean; nonce: string; iat: number };
 
 function signState(config: Config, payload: StatePayload): string {
   return sealValue(JSON.stringify(payload), config.tokenSecret, STATE_PURPOSE);
@@ -82,18 +82,18 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
     enabled: Boolean(config.google),
     staffOtpAllowed: staffOtpAllowed(config),
 
-    /** Which flow a callback's state belongs to, or null when unreadable, so the route can pick where a failure goes without throwing. */
-    peekPurpose(rawState: string): StatePayload['purpose'] | null {
-      try { return readState(config, rawState).purpose; } catch { return null; }
+    /** The page a step-up came from, or null when the state is unreadable or belongs to another flow, so the route can send a failure back there without throwing. */
+    stepUpPage(rawState: string): string | null {
+      try { const state = readState(config, rawState); return state.purpose === 'stepup' ? state.returnTo : null; } catch { return null; }
     },
 
-    /** Authenticated: starts a forced Google re-login that elevates the caller's own session when it succeeds. */
-    async stepUpStart(p: Principal, returnTo: string | undefined, origin?: string) {
+    /** Authenticated: starts a forced Google re-login that elevates the caller's own session when it succeeds. `forgotPin` travels along so the page can offer a new PIN on return. */
+    async stepUpStart(p: Principal, input: { returnTo?: string | undefined; forgotPin: boolean }, origin?: string) {
       const cfg = requireEnabled(origin);
       if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
       await accessContext(db, p.userId, p.sessionId);
-      const target = returnTo && RETURN_TO.test(returnTo) ? returnTo : '';
-      return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'stepup', userId: p.userId, sessionId: p.sessionId, returnTo: target, nonce: randomUUID(), iat: Date.now() }), { reauth: true }) };
+      const returnTo = input.returnTo && RETURN_TO.test(input.returnTo) ? input.returnTo : '';
+      return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'stepup', userId: p.userId, sessionId: p.sessionId, returnTo, forgotPin: input.forgotPin, nonce: randomUUID(), iat: Date.now() }), { reauth: true }) };
     },
 
     async status(p: Principal) {
@@ -164,7 +164,7 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
           await linkByEmail(state.userId, identity, requestId);
         }
         await authService.elevateSession(state.userId, state.sessionId, requestId, 'GOOGLE');
-        return { outcome: 'stepup' as const, returnTo: state.returnTo };
+        return { outcome: 'stepup' as const, returnTo: state.returnTo, forgotPin: state.forgotPin };
       }
 
       if (state.purpose === 'link') {
@@ -277,18 +277,18 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   app.get('/api/v1/auth/google/link/start', limit, async (request) => envelope(request, await service.linkStart(await authenticate(request), originOf(request))));
 
   app.get('/api/v1/auth/google/step-up/start', limit, async (request) => {
-    const q = z.object({ return_to: z.string().max(220).optional() }).parse(request.query);
-    return envelope(request, await service.stepUpStart(await authenticate(request), q.return_to, originOf(request)));
+    const q = z.object({ return_to: z.string().max(220).optional(), forgot_pin: z.literal('1').optional() }).parse(request.query);
+    return envelope(request, await service.stepUpStart(await authenticate(request), { returnTo: q.return_to, forgotPin: q.forgot_pin === '1' }, originOf(request)));
   });
 
   app.get('/api/v1/auth/google/callback', limit, async (request, reply) => {
     const q = callbackQuery.parse(request.query);
-    // A failed step-up must not sign the person out: they are still logged in, so the page just reports it.
-    const isStepUp = service.peekPurpose(q.state) === 'stepup';
-    if (q.error || !q.code) return reply.redirect(isStepUp ? '/?stepup_error=google_denied' : '/?error=google_denied');
+    // A failed step-up must not sign the person out: they are still logged in, so the page they came from just reports it.
+    const stepUpPage = service.stepUpPage(q.state);
+    if (q.error || !q.code) return reply.redirect(stepUpPage === null ? '/?error=google_denied' : '/?stepup_error=google_denied' + stepUpPage);
     try {
       const outcome = await service.callback(q.code, q.state, request.id, originOf(request), signInRoles(config, portalKindOf(config, request.headers.host)));
-      if (outcome.outcome === 'stepup') return reply.redirect('/' + outcome.returnTo);
+      if (outcome.outcome === 'stepup') return reply.redirect('/?stepup=ok' + (outcome.forgotPin ? '&forgot_pin=1' : '') + outcome.returnTo);
       if (outcome.outcome === 'linked') return reply.redirect('/');
       if (outcome.outcome === 'customer-needs-phone') return reply.redirect('/?customer_signup=' + encodeURIComponent(outcome.ticket));
       const { refresh } = outcome.result;
@@ -298,7 +298,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
       return reply.redirect('/');
     } catch (error) {
       const code = error instanceof AppError ? error.code : 'GOOGLE_ERROR';
-      if (isStepUp) return reply.redirect('/?stepup_error=' + encodeURIComponent(code));
+      if (stepUpPage !== null) return reply.redirect('/?stepup_error=' + encodeURIComponent(code) + stepUpPage);
       reply.header('set-cookie', [clearRefreshCookie(secureCookie), clearHintCookie(secureCookie)]);
       return reply.redirect('/?error=' + encodeURIComponent(code));
     }

@@ -15,7 +15,11 @@ export type Identity = {
   permissions: string[];
   permissions_version?: string | number | null;
   verification_level?: string;
+  /** Until when the PIN entered on this device counts for sensitive actions (12 hours). */
   elevated_until?: string | null;
+  /** Until when it also counts for changing the login email, password, Google link and the PIN itself (10 minutes). */
+  account_change_until?: string | null;
+  has_pin?: boolean;
 };
 
 export const ADMIN_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'] as const;
@@ -28,6 +32,11 @@ export async function loadIdentity(): Promise<Identity> {
 
 export const hasRole = (identity: Identity, role: string): boolean => identity.roles.some((grant) => grant.role === role);
 export const can = (identity: Identity, permission: string): boolean => identity.permissions.includes(permission);
+
+/** What this device knows about the PIN entered earlier; the server has the last word on every action. */
+const counts = (identity: Identity, until: string | null | undefined): boolean => identity.verification_level === 'ELEVATED' && Date.parse(until ?? '') > Date.now();
+export const isElevated = (identity: Identity): boolean => counts(identity, identity.elevated_until);
+export const mayChangeAccount = (identity: Identity): boolean => counts(identity, identity.account_change_until);
 
 const isAdmin = (identity: Identity): boolean => identity.roles.some((grant) => (ADMIN_ROLES as readonly string[]).includes(grant.role));
 

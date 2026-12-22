@@ -1,6 +1,8 @@
+import { createStepUpGate, type StepUpSource } from './step-up-gate.js';
+
 export type FieldIssue = { field: string; code: string };
 export type PageInfo = { limit: number; next_cursor: string | null; has_more: boolean; total?: number; counts?: Record<string, number> };
-type Envelope<T> = { data: T; meta?: { request_id?: string; page?: PageInfo }; error?: { code?: string; message?: string; details?: unknown } };
+type Envelope<T> = { data: T; meta?: { request_id?: string; page?: PageInfo; /** The name the access pages use for `page`. */ pagination?: PageInfo }; error?: { code?: string; message?: string; details?: unknown } };
 export type ApiResult<T> = { data: T; page: PageInfo | null; requestId: string | null };
 
 export class ApiError extends Error {
@@ -110,7 +112,16 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', wake);
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-type Options = { body?: unknown; /** Berkas biner (mis. video) yang dikirim apa adanya, tanpa JSON. */ raw?: Blob; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean; signal?: AbortSignal; /** Reads only: false when the caller has its own fallback (a stored copy) and should not wait for the silent retries. */ retry?: boolean };
+type Options = { body?: unknown; /** Berkas biner (mis. video) yang dikirim apa adanya, tanpa JSON. */ raw?: Blob; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean; signal?: AbortSignal; /** Reads only: false when the caller has its own fallback (a stored copy) and should not wait for the silent retries. */ retry?: boolean;
+  /** When the PIN is asked. By default at the server's refusal; 'first' asks before sending, for a sensitive action that carries a photo; 'never' is for the PIN form itself. */
+  stepUp?: 'first' | 'never' };
+
+const stepUp = createStepUpGate({
+  refused: (error) => error instanceof ApiError && error.code === 'ELEVATION_REQUIRED',
+  cancelled: () => new ApiError('Verifikasi Dibatalkan. Aksi Ini Belum Dijalankan.', 403, 'ELEVATION_CANCELLED'),
+});
+/** Who shows the PIN question on this page: set at sign-in, null again at sign-out. */
+export const onStepUp = (source: StepUpSource | null): void => stepUp.use(source);
 
 function issuesOf(details: unknown): FieldIssue[] {
   if (!Array.isArray(details)) return [];
@@ -124,8 +135,14 @@ function issuesOf(details: unknown): FieldIssue[] {
   return issues;
 }
 
-export async function request<T>(method: Method, path: string, options: Options = {}): Promise<ApiResult<T>> {
+/** One call to the API. A sensitive action the server refuses for lack of a PIN asks for it and then carries on, with the same idempotency key. */
+export function request<T>(method: Method, path: string, options: Options = {}): Promise<ApiResult<T>> {
   const idempotencyKey = options.idempotencyKey ?? (options.idempotent ? crypto.randomUUID() : undefined);
+  const attempt = () => attemptRequest<T>(method, path, options, idempotencyKey);
+  return options.stepUp === 'never' ? attempt() : stepUp.run(attempt, path.startsWith('auth/') ? 'account' : 'action', options.stepUp === 'first');
+}
+
+async function attemptRequest<T>(method: Method, path: string, options: Options, idempotencyKey: string | undefined): Promise<ApiResult<T>> {
   const send = async (): Promise<Response> => {
     const controller = new AbortController();
     const abort = () => controller.abort();
@@ -165,11 +182,9 @@ export async function request<T>(method: Method, path: string, options: Options 
     }
     if (!response.ok || envelope.error) {
       if (response.status === 401 && hadSession) { token = ''; onExpired?.(); }
-      // Any refused sensitive action asks the shell to open the verification popup; the views only report the error.
-      if (envelope.error?.code === 'ELEVATION_REQUIRED') window.dispatchEvent(new Event('ce-elevation-required'));
       throw new ApiError(envelope.error?.message ?? 'Permintaan gagal. Coba lagi nanti.', response.status, envelope.error?.code ?? 'ERROR', issuesOf(envelope.error?.details), envelope.error?.details);
     }
-    return { data: envelope.data, page: envelope.meta?.page ?? null, requestId: envelope.meta?.request_id ?? null };
+    return { data: envelope.data, page: envelope.meta?.page ?? envelope.meta?.pagination ?? null, requestId: envelope.meta?.request_id ?? null };
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (error instanceof DOMException && error.name === 'AbortError') throw new ApiError('Waktu tunggu habis. Periksa koneksi Anda lalu coba lagi.', 0, 'TIMEOUT');

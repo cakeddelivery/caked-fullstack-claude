@@ -49,6 +49,25 @@ describe.skipIf(!databaseUrl)('Verifikasi tambahan dengan PIN 6 digit (PostgreSQ
     expect(me.json().data.verification_level).toBe('ELEVATED');
   });
 
+  // 22 Des 2026: the PIN box opens at once instead of after another request.
+  it('tells the portal with the profile whether a PIN exists', async () => {
+    const actor = await createActor(resources.db, 'HRD', 'HRD PIN', { type: 'GLOBAL' }, { elevated: true });
+    const hasPin = async () => (await inject({ url: '/api/v1/auth/me', headers: authHeader(actor.token) })).json().data.has_pin;
+    expect(await hasPin()).toBe(false);
+    expect((await setPin(actor.token, '482913')).statusCode).toBe(200);
+    expect(await hasPin()).toBe(true);
+  });
+
+  it('answers a right PIN with how long it counts, so the portal needs no second request to know', async () => {
+    const actor = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance PIN', { type: 'GLOBAL' }, { elevated: true });
+    expect((await setPin(actor.token, '482913')).statusCode).toBe(200);
+    const plain = await issueSession(resources.db, actor.userId);
+    const { data } = (await verify(plain, '482913')).json();
+    const me = (await inject({ url: '/api/v1/auth/me', headers: authHeader(plain) })).json().data;
+    expect(data).toEqual({ verification_level: 'ELEVATED', elevated_until: me.elevated_until, account_change_until: me.account_change_until });
+    expect((Date.parse(data.account_change_until) - Date.now()) / 60_000).toBeCloseTo(10, 0);
+  });
+
   it('needs the current PIN to change it and locks after five wrong tries', async () => {
     const actor = await createActor(resources.db, 'OPS_ADMIN', 'Admin PIN', { type: 'GLOBAL' }, { elevated: true });
     expect((await setPin(actor.token, '482913')).statusCode).toBe(200);

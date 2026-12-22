@@ -78,6 +78,11 @@ describe.skipIf(!databaseUrl)('Owner step-up PostgreSQL integration', () => {
     await store.db.update(sessions).set({ expiresAt: new Date(Date.now() + 30_000) }).where(eq(sessions.id, c.p.sessionId));
     expect(hoursLeft((await service.verify(c.p, c.id, c.code, randomUUID())).elevated_until)).toBeCloseTo(12, 1);
   });
+  it('sends a code that works for its full 5 minutes, also when the access token is about to end', async () => {
+    const c = await identity();
+    await store.db.update(sessions).set({ expiresAt: new Date(Date.now() + 30_000) }).where(eq(sessions.id, c.p.sessionId));
+    expect((await service.request(c.p, randomUUID())).expires_in).toBeGreaterThan(290);
+  });
   it('rejects non-Owner, guest, BASIC, and stale principal access', async () => {
     const c = await identity(false); await expect(service.request(c.p, randomUUID())).rejects.toMatchObject({ code: 'FORBIDDEN' });
     const owner = await identity(); await expect(service.request({ ...owner.p, guest: true }, randomUUID())).rejects.toMatchObject({ code: 'FORBIDDEN' });

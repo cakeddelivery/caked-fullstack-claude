@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { staffOtpAllowed, type Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { accountGoogleIdentities, auditLogs, customers, devices, drivers, emailOtpChallenges, otpChallenges, roles, sessions, userPasswords, userRoles, users } from '../../db/schema.js';
+import { accountGoogleIdentities, auditLogs, customers, devices, drivers, emailOtpChallenges, otpChallenges, roles, sessions, userPasswords, userRoles, userStepUpPins, users } from '../../db/schema.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { PERMISSION_KEYS, type PermissionKey } from '../rbac/registry.js';
 import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
@@ -482,8 +482,11 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     async me(p: Principal) {
       if (p.guest) return { customer_id: p.customerId, guest: true, roles: [], permissions: [], permissions_version: null, verification_level: 'BASIC', capabilities: ['auth.me', 'auth.logout'] };
       const context = await accessContext(db, p.userId!, p.sessionId);
-      const [pw] = await db.select({ mustChange: userPasswords.mustChange }).from(userPasswords).where(eq(userPasswords.userId, p.userId!));
-      return { must_change_password: Boolean(pw?.mustChange), id: context.user.id, display_name: context.user.displayName, user_type: context.user.userType, status: context.user.status, email: context.user.email, whatsapp_number: context.user.whatsappNumber, customer_id: p.customerId, guest: false, roles: context.assignments.map(({ role, assignment }) => ({ role: role.code, scope: assignment.scopeType, scope_id: assignment.scopeId })), permissions: context.permissionKeys, permissions_version: context.user.permissionsVersion, verification_level: context.verificationLevel, elevated_until: context.verificationLevel === 'ELEVATED' ? context.session.elevatedUntil : null, account_change_until: context.verificationLevel === 'ELEVATED' ? accountChangeUntil(context.session) : null };
+      const [[pw], [pin]] = await Promise.all([
+        db.select({ mustChange: userPasswords.mustChange }).from(userPasswords).where(eq(userPasswords.userId, p.userId!)),
+        db.select({ userId: userStepUpPins.userId }).from(userStepUpPins).where(eq(userStepUpPins.userId, p.userId!)),
+      ]);
+      return { must_change_password: Boolean(pw?.mustChange), has_pin: Boolean(pin), id: context.user.id, display_name: context.user.displayName, user_type: context.user.userType, status: context.user.status, email: context.user.email, whatsapp_number: context.user.whatsappNumber, customer_id: p.customerId, guest: false, roles: context.assignments.map(({ role, assignment }) => ({ role: role.code, scope: assignment.scopeType, scope_id: assignment.scopeId })), permissions: context.permissionKeys, permissions_version: context.user.permissionsVersion, verification_level: context.verificationLevel, elevated_until: context.verificationLevel === 'ELEVATED' ? context.session.elevatedUntil : null, account_change_until: context.verificationLevel === 'ELEVATED' ? accountChangeUntil(context.session) : null };
     },
     /** Sets the account's login email (Admin/Driver mandatory channel). Requires a verification from the last minutes — same gate as linking Google. */
     async updateEmail(p: Principal, email: string, requestId: string) {
