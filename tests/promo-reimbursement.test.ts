@@ -27,7 +27,7 @@ describe.skipIf(!databaseUrl)('Potongan ongkir diganti ke saldo driver', () => {
   const orderRow = async (id: string) => (await db.select().from(orders).where(eq(orders.id, id)))[0]!;
 
   /** A customer with a saved voucher, and a driver who takes their Ed Send order to the far region. */
-  async function voucherOrder(amount: number) {
+  async function voucherOrder(amount: number, payment: 'CASH_COD' | 'BANK_TRANSFER' = 'CASH_COD') {
     const batchId = (await call('POST', '/admin/vouchers/batches', owner.token, { kind: 'PERSONAL', name: 'Kartu Uji Order', amount, validity_days: 30, quota: 1 })).json().data.id as string;
     const [voucher] = await db.select().from(vouchers).where(eq(vouchers.batchId, batchId));
     const customer = await createCustomer(db);
@@ -35,7 +35,7 @@ describe.skipIf(!databaseUrl)('Potongan ongkir diganti ke saldo driver', () => {
     const driver = await createDriver(db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 200_000 });
     const created = await call('POST', '/driver/orders', driver.token, withDriverParties({
       service_code: 'ED_SEND', customer_name: 'Bu Vocer', customer_whatsapp: customer.whatsappNumber, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
-      destination: { address: 'Perumahan Vocer Blok A1', region_name: far }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
+      destination: { address: 'Perumahan Vocer Blok A1', region_name: far }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: payment, ...(payment === 'BANK_TRANSFER' ? { payment_proof: tinyJpeg(4) } : {}),
     }));
     expect(created.statusCode, created.body).toBe(201);
     return { driver, id: created.json().data.id as string };
@@ -74,6 +74,36 @@ describe.skipIf(!databaseUrl)('Potongan ongkir diganti ke saldo driver', () => {
     expect((await entriesOf(id)).map((row) => [row.type, row.amount])).toEqual([['PROMO_REIMBURSEMENT', 10_000], ['ORDER_COMMISSION', -order.commissionAmount]]);
     const [saldo] = await db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driver.driverId));
     expect(saldo!.balance).toBe(200_000 - order.commissionAmount + 10_000);
+  });
+
+  it('tidak diganti dua kali pada order transfer: Klaim Transfer hanya membayar uang yang benar ditransfer pelanggan', async () => {
+    const { driver, id } = await voucherOrder(10_000, 'BANK_TRANSFER');
+    await complete(driver.token, id);
+    const order = await orderRow(id);
+    expect((await entriesOf(id)).filter((row) => row.type === 'PROMO_REIMBURSEMENT').map((row) => row.amount)).toEqual([10_000]);
+    const eligible = (await call('GET', '/driver/claims/eligible', driver.token)).json().data as { items: { amount: number }[]; total_amount: number };
+    expect(eligible).toMatchObject({ items: [{ amount: order.totalAmount }], total_amount: order.totalAmount });
+    const claim = await call('POST', '/driver/claims', driver.token, { order_ids: [id] });
+    expect(claim.statusCode, claim.body).toBe(201);
+    // Transfer from the customer plus the discount on the saldo is the whole ongkir and charge.
+    expect(claim.json().data.total_amount + 10_000).toBe(order.deliveryFeeAmount + order.additionalChargeAmount);
+  });
+
+  it('order transfer yang selesai sebelum aturan ini, tanpa ganti potongan di saldo, tetap diklaim penuh', async () => {
+    const { driver, id } = await voucherOrder(10_000, 'BANK_TRANSFER');
+    await complete(driver.token, id);
+    await db.delete(driverBalanceEntries).where(and(eq(driverBalanceEntries.orderId, id), eq(driverBalanceEntries.entryType, 'PROMO_REIMBURSEMENT')));
+    const order = await orderRow(id);
+    const claim = await call('POST', '/driver/claims', driver.token, { order_ids: [id] });
+    expect(claim.json().data.total_amount).toBe(order.totalAmount + 10_000);
+  });
+
+  it('order transfer yang seluruh ongkirnya dipotong tidak punya apa-apa untuk diklaim', async () => {
+    const { driver, id } = await voucherOrder(50_000, 'BANK_TRANSFER');
+    await complete(driver.token, id);
+    expect((await orderRow(id)).totalAmount).toBe(0);
+    expect((await call('GET', '/driver/claims/eligible', driver.token)).json().data.items).toEqual([]);
+    expect((await call('POST', '/driver/claims', driver.token, { order_ids: [id] })).json().error.code).toBe('CLAIM_ORDER_INVALID');
   });
 
   it('tidak menambah apa pun untuk order tanpa potongan', async () => {
