@@ -145,8 +145,8 @@ describe.skipIf(!databaseUrl)('Tutorial video API', () => {
     expect((await upload(owner.token, 'admin-dashboard', 'desktop', mp4())).statusCode).toBe(200);
   });
 
-  it('does not accept an upload for a held video', async () => {
-    expect((await upload(owner.token, 'merchant-promo', 'hp', mp4())).statusCode).toBe(404);
+  it('releases the Promo Merchant video now that the promo form fix is live', async () => {
+    expect((await upload(owner.token, 'merchant-promo', 'hp', mp4())).statusCode).toBe(200);
   });
 
   it('shows each role only its own videos, and staff all of them', async () => {
@@ -157,7 +157,7 @@ describe.skipIf(!databaseUrl)('Tutorial video API', () => {
 
     const forMerchant = await list(merchant.token);
     expect(forMerchant.videos.map((video) => video.id)).toContain('merchant-daftar');
-    expect(forMerchant.videos.map((video) => video.id)).not.toContain('merchant-promo');
+    expect(forMerchant.videos.map((video) => video.id)).toContain('merchant-promo');
     expect(forMerchant.videos.map((video) => video.id)).not.toContain('on-bid');
     expect(forMerchant.videos.map((video) => video.id)).not.toContain('admin-dashboard');
 
