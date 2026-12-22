@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { accountTransactions, driverAttendance, driverBalanceEntries, drivers, setupCharges } from '../src/db/schema.js';
+import { accountTransactions, driverAttendance, driverBalanceEntries, driverDeposits, drivers, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { findActiveSaldoAccount } from '../src/modules/finance/accounts.js';
 import { businessDate } from '../src/shared/time.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -175,6 +175,40 @@ describe.skipIf(!databaseUrl)('Driver refund requests (resign)', () => {
     const blocked = await call('POST', '/admin/finance/refund-requests/' + request.id + '/review', finance.token, { decision: 'APPROVE', proof: tinyJpeg(3) });
     expect(blocked.statusCode).toBe(422);
     expect(blocked.json().error.code).toBe('DRIVER_HAS_ACTIVE_ORDERS');
+  });
+
+  it('memperingatkan Finance bila masih ada Klaim Transfer atau top-up driver yang belum beres, dan menunggu konfirmasi (Cak Ed, 22 Des 2026)', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 200_000 });
+    const transferOrder = async (n: number) => {
+      const created = await call('POST', '/driver/orders', driver.token, withDriverParties({
+        service_code: 'ED_SEND', customer_name: 'Bu Transfer', customer_whatsapp: '+62813555500' + n, pickup: { address: 'Jl. Lamongrejo 12' }, destination: { address: 'Jl. Veteran 8', region_name: 'Lamongan Kota' },
+        tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'BANK_TRANSFER', payment_proof: tinyJpeg(10 + n),
+      }), idem());
+      expect(created.statusCode, created.body).toBe(201);
+      const id = created.json().data.id as string;
+      for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await call('POST', '/driver/orders/' + id + '/progress', driver.token, { progress_type: step }, idem())).statusCode).toBe(200);
+      return id;
+    };
+    const claimedOrder = await transferOrder(1);
+    await transferOrder(2);
+    const claim = await call('POST', '/driver/claims', driver.token, { order_ids: [claimedOrder] }, idem());
+    expect(claim.statusCode, claim.body).toBe(201);
+    await resources.db.insert(driverDeposits).values({ depositNumber: 'DEP-UJI-RESIGN', driverId: driver.driverId, amount: 50_000, depositDate: businessDate() });
+
+    const request = (await call('POST', '/driver/refund-requests', driver.token, {}, idem())).json().data;
+    const expected = { unclaimed: { count: 1, amount: 10_000 }, claims: { count: 1, amount: 10_000 }, deposits: { count: 1, amount: 50_000 } };
+    const row = ((await call('GET', '/admin/finance/refund-requests?status=SUBMITTED', finance.token)).json().data as { id: string; outstanding: unknown }[]).find((item) => item.id === request.id)!;
+    expect(row.outstanding).toEqual(expected);
+
+    const review = (body: object) => call('POST', '/admin/finance/refund-requests/' + request.id + '/review', finance.token, body);
+    const warned = await review({ decision: 'APPROVE', proof: tinyJpeg(5) });
+    expect(warned.statusCode).toBe(409);
+    expect(warned.json().error).toMatchObject({ code: 'REFUND_OUTSTANDING', details: { outstanding: expected } });
+    expect(await driverRow(driver.driverId)).toMatchObject({ status: 'ACTIVE' });
+
+    const confirmed = await review({ decision: 'APPROVE', proof: tinyJpeg(5), confirm_outstanding: true });
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect((await driverRow(driver.driverId)).status).toBe('INACTIVE');
   });
 
   it('lists pending requests to Finance with driver bank details; Ops lacks settlements.read.all', async () => {

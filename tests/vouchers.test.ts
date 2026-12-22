@@ -178,4 +178,32 @@ describe.skipIf(!databaseUrl)('Voucher Potongan Ongkir: API', () => {
     const [batch] = await db.select().from(voucherBatches).where(eq(voucherBatches.id, batchId));
     expect(batch!.status).toBe('DISABLED');
   });
+
+  it('batas Rp500.000 Finance dihitung per hari, jadi tidak bisa dilewati dengan memecah batch (Cak Ed, 22 Des 2026)', async () => {
+    await db.update(voucherBatches).set({ createdAt: new Date(Date.now() - 3 * 86_400_000) });
+    const other = await createActor(db, 'FINANCE_ADMIN', 'Finance Voucher Dua');
+    const make = async (token: string, quota: number) => { const res = await call('POST', '/admin/vouchers/batches', token, personal({ quota })); expect(res.statusCode, res.body).toBe(200); return res.json().data as { id: string; status: string }; };
+    const usedToday = async () => (await call('GET', '/admin/vouchers/batches', finance.token)).json().data.finance_used_today as number;
+
+    expect(await usedToday()).toBe(0);
+    expect((await make(owner.token, 60)).status).toBe('ACTIVE');
+    expect(await usedToday()).toBe(0);
+    const first = await make(finance.token, 30);
+    expect(first.status).toBe('ACTIVE');
+    // The rest of the day's limit is Rp200.000, shared by every Finance account.
+    const over = await make(other.token, 21);
+    expect(over.status).toBe('PENDING_APPROVAL');
+    expect(await usedToday()).toBe(300_000);
+    expect((await make(other.token, 20)).status).toBe('ACTIVE');
+    expect(await usedToday()).toBe(500_000);
+    expect((await make(finance.token, 1)).status).toBe('PENDING_APPROVAL');
+    // Switching a batch off does not give the limit back: its saved vouchers still work.
+    expect((await call('POST', '/admin/vouchers/batches/' + first.id + '/enabled', finance.token, { enabled: false })).statusCode).toBe(200);
+    expect(await usedToday()).toBe(500_000);
+    // A batch the Owner approved is the Owner's decision, not part of Finance's own limit.
+    expect((await call('POST', '/admin/vouchers/batches/' + over.id + '/decision', owner.token, { decision: 'APPROVE' })).statusCode).toBe(200);
+    expect(await usedToday()).toBe(500_000);
+    await db.update(voucherBatches).set({ createdAt: new Date(Date.now() - 2 * 86_400_000) });
+    expect((await make(finance.token, 50)).status).toBe('ACTIVE');
+  });
 });

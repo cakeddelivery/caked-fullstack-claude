@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { invoiceItems, invoices, orders, payments, rewardRedemptions, setupCharges, vouchers } from '../src/db/schema.js';
+import { areas, invoiceItems, invoices, orders, payments, rewardRedemptions, setupCharges, vouchers } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, withDriverParties } from './helpers.js';
 
@@ -17,6 +17,7 @@ describe.skipIf(!databaseUrl)('Voucher Potongan Ongkir pada order yang ongkirnya
   const resources = createDatabase(databaseUrl!);
   const db = resources.db;
   const far = 'Vocer Jauh ' + Date.now(); const near = 'Vocer Dekat ' + Date.now();
+  const manualRegion = 'Vocer Manual ' + Date.now();
   let app: Awaited<ReturnType<typeof buildApp>>;
   let areaId = '';
   let owner: { token: string }; let ops: { token: string };
@@ -44,6 +45,9 @@ describe.skipIf(!databaseUrl)('Voucher Potongan Ongkir pada order yang ongkirnya
     await prepareDatabase(db);
     areaId = await createArea(db, 'VOR');
     await db.insert(setupCharges).values([[far, 30_000], [near, 8_000]].map(([regionName, amount]) => ({ areaId, regionName: String(regionName), regionKey: regionKey(String(regionName)), tariffType: 'LAMKOT', amount: Number(amount) })));
+    // Order Manual prices on the first active area by code.
+    const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(asc(areas.code)).limit(1);
+    await db.insert(setupCharges).values({ areaId: area!.id, regionName: manualRegion, regionKey: regionKey(manualRegion), tariffType: 'LAMKOT', amount: 12_000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3129));
     owner = await createActor(db, 'OWNER', 'Owner Vocer Order');
     ops = await createActor(db, 'OPS_ADMIN', 'Ops Vocer Order');
@@ -83,5 +87,34 @@ describe.skipIf(!databaseUrl)('Voucher Potongan Ongkir pada order yang ongkirnya
     const after = await orderRow(id);
     expect(after.deliveryFeeAmount).toBe(8_000);
     expect(after.totalAmount).toBe(after.subtotalAmount);
+  });
+
+  it('Order Manual dari Admin memakai voucher tersimpan pelanggan secara otomatis (Cak Ed, 22 Des 2026)', async () => {
+    const batchId = (await call('POST', '/admin/vouchers/batches', owner.token, { kind: 'PERSONAL', name: 'Kartu Uji Order Manual', amount: 5_000, validity_days: 30, quota: 1 })).json().data.id as string;
+    const [voucher] = await db.select().from(vouchers).where(eq(vouchers.batchId, batchId));
+    const customer = await createCustomer(db);
+    expect((await call('POST', '/customer/vouchers/claim', customer.token, { code: voucher!.code })).statusCode).toBe(200);
+    const quoteOf = (whatsapp?: string) => call('POST', '/admin/orders/quote', ops.token, { service_code: 'ED_FOOD', destination_region: manualRegion, purchase_amount: 35_000, ...(whatsapp ? { customer_whatsapp: whatsapp } : {}) });
+    const manual = () => call('POST', '/admin/orders', ops.token, { service_code: 'ED_FOOD', customer_name: 'Bu Manual', customer_whatsapp: customer.whatsappNumber, pickup: { address: 'Warung Manual' }, destination: { address: 'Jl. Manual No. 2', region_name: manualRegion }, purchase_amount: 35_000, payment_method: 'CASH_COD' });
+
+    const plain = (await quoteOf()).json().data;
+    expect(plain.reward_discount).toBe(0);
+    const priced = (await quoteOf(customer.whatsappNumber)).json().data;
+    expect(priced).toMatchObject({ reward_discount: 5_000, total_amount: plain.total_amount - 5_000 });
+    expect(priced.lines.at(-1)).toMatchObject({ kind: 'DISCOUNT', amount: 5_000 });
+
+    const created = await manual();
+    expect(created.statusCode, created.body).toBe(201);
+    const order = await orderRow(created.json().data.id as string);
+    expect(order).toMatchObject({ rewardDiscountAmount: 5_000, totalAmount: priced.total_amount });
+    expect((await db.select().from(payments).where(eq(payments.orderId, order.id)))[0]!.amount).toBe(order.totalAmount);
+    expect((await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.orderId, order.id)))[0]!.discountAmount).toBe(5_000);
+    const [invoice] = await db.select().from(invoices).where(eq(invoices.orderId, order.id));
+    expect((await db.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice!.id))).filter((line) => line.kind === 'DISCOUNT').map((line) => line.amount)).toEqual([5_000]);
+
+    // One voucher, one order; a cancelled order gives it back.
+    expect((await orderRow((await manual()).json().data.id as string)).rewardDiscountAmount).toBe(0);
+    expect((await call('POST', '/admin/orders/' + order.id + '/cancel', ops.token, { reason_code: 'LOCATION_NOT_FOUND', note: 'Uji batal' })).statusCode).toBe(200);
+    expect((await orderRow((await manual()).json().data.id as string)).rewardDiscountAmount).toBe(5_000);
   });
 });
