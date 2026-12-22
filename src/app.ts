@@ -24,6 +24,7 @@ import { assetVersion } from './shared/asset-version.js';
 import { renderHtml } from './shared/share-meta.js';
 import { renderLanding } from './shared/landing.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
+import { createLocalVideoStorage, createObjectVideoStorage } from './adapters/video-storage.js';
 import { registerCollectorRoutes } from './modules/catalog/collector.js';
 import { registerMerchantOutletRoutes } from './modules/catalog/merchant-outlets.js';
 import { registerOutletTidyRoutes } from './modules/catalog/outlet-tidy.js';
@@ -58,6 +59,7 @@ import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerTemplateRoutes } from './modules/notifications/templates.js';
 import { registerApiKeyRoutes } from './modules/reports/api-keys.js';
 import { registerAnnouncementRoutes } from './modules/announcements/routes.js';
+import { registerTutorialVideoRoutes } from './modules/tutorial/routes.js';
 import { registerMerchantRoutes } from './modules/merchant/routes.js';
 import { registerMerchantApplicationRoutes } from './modules/merchant/applications.js';
 import { registerMarketplaceRoutes } from './modules/marketplace/routes.js';
@@ -368,6 +370,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const storage = config.objectStorage
     ? createObjectStorage({ bucket: config.objectStorage.bucket, client: createR2Client(config.objectStorage) })
     : createLocalStorage(config.storageDir ?? join(process.cwd(), 'storage'));
+  // Video tutorial: berkas besar disimpan di bucket media yang sama (R2) agar tidak memenuhi disk server.
+  const videoStorage = config.objectStorage
+    ? createObjectVideoStorage({ bucket: config.objectStorage.bucket, client: createR2Client(config.objectStorage) })
+    : createLocalVideoStorage(config.storageDir ?? join(process.cwd(), 'storage'));
+  registerTutorialVideoRoutes(app, resources.db, videoStorage, config, authenticate);
   registerDriverRoutes(app, resources.db, storage, authenticate);
   registerDriverChangeRoutes(app, resources.db, storage, authenticate);
   registerMasterRoutes(app, resources.db, authenticate);
