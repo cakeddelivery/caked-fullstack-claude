@@ -44,6 +44,7 @@ import { registerProgressGapSettings } from './modules/settings/progress-gaps.js
 import { registerMinBalanceSettings } from './modules/finance/min-balance.js';
 import { registerCustomerNotificationSwitch } from './modules/notifications/customer-switch.js';
 import { registerWhatsappSwitches } from './modules/notifications/whatsapp-switches.js';
+import { registerExtraRecipients } from './modules/notifications/extra-recipients.js';
 import { createOrderParserSettings, registerOrderParserSettings } from './modules/settings/order-parser.js';
 import { createGeminiItemAssessor, disabledItemAssessor } from './adapters/item-photo-assessor.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
@@ -443,6 +444,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerProgressGapSettings(app, resources.db, config.progressGapSeconds ?? 0, authenticate);
   registerCustomerNotificationSwitch(app, resources.db, authenticate);
   registerWhatsappSwitches(app, resources.db, authenticate);
+  registerExtraRecipients(app, resources.db, authenticate);
   registerParserRoutes(app, resources.db, orderParser, authenticate, orderParserSettings);
   // Ed Send photo check: advice from Gemini only (Owner, 5 Okt 2026); the driver's own measurement stays the record.
   const itemAssessor = config.geminiApiKey ? createGeminiItemAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }) : disabledItemAssessor;

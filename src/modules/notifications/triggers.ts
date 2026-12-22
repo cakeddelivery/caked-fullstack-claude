@@ -6,6 +6,7 @@ import { hasActivePush } from '../push/service.js';
 import { openValue, hashToken, sealValue } from '../../shared/security.js';
 import { randomBytes } from 'node:crypto';
 import { enqueueMessage } from './outbox.js';
+import { extraRecipientsFor } from './extra-recipients.js';
 import { customerNotificationsOn } from './customer-switch.js';
 
 type Store = Database | Transaction;
@@ -146,7 +147,10 @@ export async function staffWith(store: Store, permission: string): Promise<{ id:
 export async function queueAdminNotice(store: Store, input: { permission: string; template: TemplateCode; path: string; pushTitle: string; pushBody: string; values: Record<string, string>; dedupeKey: string; entityType: string; entityId: string; link?: string }): Promise<void> {
   const recipients = await staffWith(store, input.permission);
   const link = input.link ?? adminBase() + '/#' + input.path;
-  if (!recipients.length) return;
+  // Extra numbers the Owner added (e.g. Cak Ed's own) for this kind of notice; a number that already belongs to a staff account is not messaged twice. WhatsApp only.
+  const staffPhones = new Set(recipients.map((person) => person.phone));
+  const extras = (await extraRecipientsFor(store, input.template)).filter((extra) => !staffPhones.has(extra.phone));
+  if (!recipients.length && !extras.length) return;
   const body = await renderMessage(store, input.template, { usaha: await businessName(store), link, ...input.values });
   const base = { kind: input.template, entityType: input.entityType, entityId: input.entityId, ttlHours: 24 };
   for (const person of recipients) {
@@ -155,6 +159,7 @@ export async function queueAdminNotice(store: Store, input: { permission: string
       await enqueueMessage(store, { ...base, channel: 'PUSH', recipient: 'user:' + person.id, body: JSON.stringify({ title: input.pushTitle, body: input.pushBody, url: link }), dedupeKey: input.dedupeKey + ':push:' + person.id });
     }
   }
+  for (const extra of extras) await enqueueMessage(store, { ...base, recipient: extra.phone, body, dedupeKey: input.dedupeKey + ':extra:' + extra.id });
 }
 
 /** The push title and a short, fixed push body for each driver-notice template; the WhatsApp text is the editable template itself. */

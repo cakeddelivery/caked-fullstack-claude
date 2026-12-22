@@ -361,6 +361,7 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 .ce-money { font-size: var(--heading-card); letter-spacing: -.02em; }
 .ce-order-card .ce-row-between { align-items: flex-start; }
 .ce-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.ce-recipient { padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); }
 .ce-checks { display: grid; gap: var(--space-2); }
 .ce-check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-height); padding: 0 var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-weight: 600; }
 .ce-check input { width: 20px; min-height: 20px; margin: 0; accent-color: var(--brand-primary); }
