@@ -45,8 +45,7 @@ export const TUTORIAL_VIDEOS: readonly TutorialVideo[] = [
   video('merchant', 'merchant-produk', 'Tambah Produk dan Variasi', 'Foto, harga, ukuran, sampai pilihan tambahan.', phone),
   video('merchant', 'merchant-order', 'Terima dan Siapkan Order', 'Dari order masuk sampai siap diambil driver.', phone),
   video('merchant', 'merchant-chat', 'Chat dengan Driver', 'Kabari driver tanpa bertukar nomor.', phone),
-  // Ditahan sampai perbaikan formulir promo (PR #423) tayang di production (Cak Ed, 22 Des 2026).
-  video('merchant', 'merchant-promo', 'Buat Promo dan Gratis Ongkir', 'Berlaku otomatis, tanpa kode.', phone, true),
+  video('merchant', 'merchant-promo', 'Buat Promo dan Gratis Ongkir', 'Berlaku otomatis, tanpa kode.', phone),
   video('merchant', 'merchant-laporan', 'Banner Iklan dan Tagihan', 'Pasang iklan, lalu cek hasil penjualan.', phone),
 
   video('admin', 'admin-dashboard', 'Mengenal Dashboard dan Live Tracking', 'Pantau order dan driver dari satu halaman.', both),
