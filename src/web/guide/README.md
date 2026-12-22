@@ -7,3 +7,6 @@ Satu berkas isi per role (`driver.ts`, `merchant.ts`, dan `admin.ts` untuk porta
 - `tests/guide-coverage.test.ts` gagal bila ada rute portal yang belum punya bab, bila bab merujuk rute yang sudah tidak ada, atau bila bab tanpa fitur, isi, atau FAQ.
 - Teks tombol dan pesan ditulis persis seperti di layar. Gunakan "Gender" (bukan "Jenis Kelamin"). Panggil pembaca langsung tanpa "Bapak/Ibu".
 - Contoh bergambar (`mockup.ts`) digambar dari potongan DOM kecil, bukan gambar. Data pada layar contoh hanya contoh.
+
+## Tab Video
+Tab "Video" di Panduan Dan FAQ tiap portal (`video-view.ts`) memutar video tutorial. Daftar video ada di `src/shared/tutorial-videos.ts`; berkas MP4 tidak ada di kode melainkan di bucket media (`tutorial-video/<id>-<hp|desktop>.mp4`, `src/adapters/video-storage.ts`), diunggah Owner lewat tombol Unggah Video di portal Admin. Server (`src/modules/tutorial/routes.ts`) menentukan video yang boleh dilihat: Driver hanya video Driver, Merchant hanya video Merchant, staf Admin semuanya. Video yang sedang ditahan diberi `hold: true`.

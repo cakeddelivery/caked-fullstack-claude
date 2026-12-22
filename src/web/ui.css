@@ -2309,6 +2309,14 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-guide-chapter { align-items: center; flex-wrap: nowrap; }
 .ce-guide-chapter > div { flex: 1 1 auto; }
 .ce-guide-num { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--brand-primary-soft); color: var(--brand-primary); font-weight: 800; font-size: var(--text-small); }
+/* Tab Video di Panduan Dan FAQ (Cak Ed, 22 Des 2026). */
+.ce-video-playmark::before { content: ''; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent currentColor; margin-left: 2px; }
+.ce-guide-chapter.is-pending { opacity: 0.6; }
+.ce-video-stage { min-height: 120px; }
+.ce-video { display: block; width: 100%; max-height: 70vh; border-radius: var(--radius-control); background: #000; }
+.ce-video.is-hp { width: auto; max-width: 100%; max-height: 62vh; margin-inline: auto; }
+.ce-video-upload { display: grid; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-control); background: var(--surface-section); margin-bottom: var(--space-3); }
+.ce-video-upload > .ce-btn { justify-self: start; }
 .ce-guide-p { line-height: 1.6; }
 .ce-guide-block h3, .ce-guide-faqgroup h2, .ce-guide-faqgroup h3 { font-size: var(--text-large); margin: 0 0 var(--space-2); }
 .ce-guide-block { display: grid; gap: var(--space-2); }

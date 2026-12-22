@@ -110,7 +110,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', wake);
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-type Options = { body?: unknown; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean; signal?: AbortSignal };
+type Options = { body?: unknown; /** Berkas biner (mis. video) yang dikirim apa adanya, tanpa JSON. */ raw?: Blob; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean; signal?: AbortSignal };
 
 function issuesOf(details: unknown): FieldIssue[] {
   if (!Array.isArray(details)) return [];
@@ -134,11 +134,12 @@ export async function request<T>(method: Method, path: string, options: Options 
     const timer = window.setTimeout(abort, options.timeoutMs ?? 20000);
     const headers: Record<string, string> = { Accept: 'application/json', 'X-Request-Id': crypto.randomUUID() };
     if (token && !options.anonymous) headers.Authorization = 'Bearer ' + token;
-    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (options.raw) headers['Content-Type'] = options.raw.type || 'application/octet-stream';
+    else if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     try {
       return await fetch('/api/v1/' + path, {
-        method, headers, ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+        method, headers, ...(options.raw ? { body: options.raw } : options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
         signal: controller.signal, cache: 'no-store',
         // Same-origin only: the refresh cookie is scoped to /api/v1/auth, so ordinary API calls never carry it.
         credentials: 'same-origin', redirect: 'error',

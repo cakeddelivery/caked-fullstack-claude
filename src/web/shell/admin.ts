@@ -44,6 +44,7 @@ import { renderAdminAnomalies } from '../views/admin-anomalies.js';
 import { renderAdminSupport } from '../views/admin-support.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
 import { createAdminTools } from '../views/admin-topbar.js';
+import { guideTab } from '../guide/tab.js';
 
 /** `tabDefault` marks the first section of a hub page: the one it opens when the URL names no `?tab=`. */
 type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[]; hint?: string; short?: string; tabDefault?: boolean; heading?: string };
@@ -645,7 +646,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
         renderAccount(accountHost, app);
       }),
       // Panduan Dan FAQ (Cak Ed, 16 Nov 2026): loaded on demand; the chapters shown follow the account's permissions.
-      '/panduan': (route, host) => { setActive('/panduan'); void import('../guide/admin-view.js').then((module) => { module.renderAdminGuideList(host, app, (path) => router.navigate(path), route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
+      '/panduan': (route, host) => { setActive('/panduan'); void import('../guide/admin-view.js').then((module) => { module.renderAdminGuideList(host, app, (path) => router.navigate(path), guideTab(route.query.get('tab'))); }); },
       '/panduan/:bab': (route, host) => { setActive('/panduan'); void import('../guide/admin-view.js').then((module) => { module.renderAdminGuideChapter(host, app, route.params.bab ?? '', (path) => router.navigate(path)); }); },
       // Owner, 12 Okt 2026: was one long page (person list immediately followed by the whole Akses Owner panel) —
       // now the same one-row-per-section, tap-to-expand pattern as Keuangan/Laporan/Absensi & Gaji.
