@@ -276,6 +276,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
         card('Tagihan', keyValues([
           ...data.lines.map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(data.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(data.reward_discount)] as const] : []), ['Total Tagihan', rupiah(data.total_amount)],
           ...(data.commission_amount === undefined ? [] : [['Komisi Driver (' + data.commission_percent + '%)', rupiah(data.commission_amount)] as const]),
+          ...(data.reward_discount > 0 && data.commission_amount !== undefined ? [['Ganti Potongan Ke Saldo Driver', rupiah(data.reward_discount)] as const] : []),
         ])),
         card('Pembayaran', [keyValues([['Metode', PAYMENT_LABEL[data.payment_method] ?? data.payment_method], ['Status', PAYMENT_STATUS_LABEL[data.payment_status] ?? data.payment_status]]), data.payment?.proof_file_id ? authImage(data.payment.proof_file_id, 'Bukti Transfer') : null]),
         !['COMPLETED', 'CANCELLED', 'FAILED'].includes(data.status) && (app.identity.permissions.includes('orders.cancel.all') || app.identity.permissions.includes('orders.correct'))

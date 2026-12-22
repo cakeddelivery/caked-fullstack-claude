@@ -44,7 +44,7 @@ type Detail = {
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; from_status?: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number; has_merchant?: boolean; unread_merchant_messages?: number;
   boncengan?: { driver_id: string; main_percent: number } | null; boncengan_driver?: { name: string; code: string } | null;
-  boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } | null;
+  boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number; promo?: number }; partner: { gross: number; commission: number; net: number; promo?: number } } | null;
   route_plan?: RoutePlanView | null;
   my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
   purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
@@ -417,7 +417,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
     const rainTools = editable && !flags.rain ? rainBlock(order) : null;
     return card('Rincian Charge Dan Biaya Tambahan', [
-      keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const] : [])]),
+      keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const, ...(order.boncengan_driver ? [] : [['Diganti Ke Saldo Anda', '+ ' + rupiah(order.reward_discount)] as const])] : [])]),
       h('div', { class: 'ce-two' }, rain.root, roundTrip.root),
       identifiedHint,
       rainTools,
@@ -997,10 +997,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     if (!split || order.status !== 'COMPLETED') return null;
     const mine = order.my_role === 'BONCENGAN' ? 'partner' : 'main';
     const otherName = order.boncengan_driver ? order.boncengan_driver.name : 'Driver Lain';
-    const line = (title: string, part: { gross: number; commission: number; net: number }, percent: number) => [
+    const line = (title: string, part: { gross: number; commission: number; net: number; promo?: number }, percent: number) => [
       [title + ' (' + percent + '%)', rupiah(part.gross)] as const,
       ['Setoran ' + title.toLowerCase(), '− ' + rupiah(part.commission)] as const,
       ['Bersih ' + title.toLowerCase(), rupiah(part.net)] as const,
+      // A discounted order brings less cash: this part of the share is already in the saldo, so it is not split again between the drivers.
+      ...(part.promo ? [['Lewat Saldo ' + title.toLowerCase(), rupiah(part.promo)] as const] : []),
     ];
     const mainTitle = mine === 'main' ? 'Anda' : otherName;
     const partnerTitle = mine === 'partner' ? 'Anda' : otherName;

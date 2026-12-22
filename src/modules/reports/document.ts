@@ -18,7 +18,7 @@ export type ReportDocument = {
 };
 
 export type LabaRugiData = { period?: { from: string; to: string }; revenue: number; merchant_revenue?: number; other_revenue?: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components?: { key: string; label: string; kind: 'income' | 'expense'; amount: number }[] };
-export type ArusKasData = { period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number; driver_refund?: number } }; financing?: { capital: number }; reallocation?: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
+export type ArusKasData = { period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number; driver_refund?: number } }; financing?: { capital: number }; reallocation?: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number; promo_to_driver_balance?: number }; net_cash_flow: number };
 export type NeracaData = {
   as_of: string; assets: { cash: number; pass_through_cash?: number; claim_money_pending?: number; receivable_from_drivers: number; receivable_from_merchants?: number; total: number };
   liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_bpjs_drivers?: number; payable_salary?: number; payable_tax?: number; total: number };
@@ -83,6 +83,7 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
         ...(d.reallocation ? [
           { cells: ['Pindah ke saldo driver (uang tetap di rekening): reward harian dan bulanan', d.reallocation.reward_to_driver_balance] },
           { cells: ['Pindah ke saldo driver (uang tetap di rekening): biaya collector', d.reallocation.collector_fee_to_driver_balance] },
+          ...(d.reallocation.promo_to_driver_balance ? [{ cells: ['Pindah ke saldo driver (uang tetap di rekening): ganti potongan ongkir', d.reallocation.promo_to_driver_balance] }] : []),
         ] : []),
       ],
     }] };

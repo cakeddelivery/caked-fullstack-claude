@@ -14,7 +14,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
-  areas, cancelReasons, customers, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
+  areas, cancelReasons, customers, driverBalanceEntries, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
   orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, users, rewardRedemptions,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -33,7 +33,7 @@ import { serviceWindow } from '../pricing/window.js';
 import { routeFareBasis, tripRouteLine, type RouteBasis } from '../pricing/route-quote.js';
 import { loadRouteFareConfig } from '../pricing/route-fare.js';
 import { loadActiveMerchantFee } from '../master/service.js';
-import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
+import { boncenganSplit, commissionShares, postEntry, postOrderSettlement, promoShares } from '../finance/ledger.js';
 import { pushOrderProgress } from '../notifications/customer-push.js';
 import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned, queueOutletPriceRise, queueOutletSecondChange } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
@@ -731,17 +731,25 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (now.getTime() - done > CORRECTION_WINDOW_DAYS * 86_400_000) throw new AppError(422, 'CORRECTION_WINDOW_CLOSED', 'Order selesai hanya dapat dikoreksi sampai ' + CORRECTION_WINDOW_DAYS + ' hari setelah selesai.');
   }
 
-  /** A completed order already paid its commission: what changed is debited or credited on each driver's saldo. */
-  async function postCommissionDifference(tx: Transaction, before: typeof orders.$inferSelect, after: typeof orders.$inferSelect, by: { userId: string }, now: Date, reason: string, label: string): Promise<number> {
-    let moved = 0;
-    const old = new Map(commissionShares(before).map((share) => [share.driverId, share.amount]));
-    for (const share of commissionShares(after)) {
-      const difference = share.amount - (old.get(share.driverId) ?? 0);
-      if (difference === 0) continue;
-      moved += difference;
-      await postEntry(tx, { driverId: share.driverId, type: 'ADJUSTMENT', amount: -difference, businessDate: businessDate(now), orderId: before.id, description: 'Koreksi komisi order ' + before.orderCode + ' (' + label + ')', createdBy: by.userId, metadata: { reason, commission_before: old.get(share.driverId) ?? 0, commission_after: share.amount } });
-    }
-    return moved;
+  /**
+   * A completed order already settled its commission and its ongkir discount: what changed is debited or credited on each driver's saldo.
+   * Returns the commission difference. An order finished before the discount was given back (22 Des 2026) has nothing to correct there.
+   */
+  async function postSettlementDifference(tx: Transaction, before: typeof orders.$inferSelect, after: typeof orders.$inferSelect, by: { userId: string }, now: Date, reason: string, label: string): Promise<number> {
+    const post = async (kind: 'commission' | 'promo', sign: 1 | -1, title: string, old: ReturnType<typeof commissionShares>, next: ReturnType<typeof commissionShares>) => {
+      let moved = 0;
+      const paid = new Map(old.map((share) => [share.driverId, share.amount]));
+      for (const share of next) {
+        const previous = paid.get(share.driverId) ?? 0;
+        if (share.amount === previous) continue;
+        moved += share.amount - previous;
+        await postEntry(tx, { driverId: share.driverId, type: 'ADJUSTMENT', amount: sign * (share.amount - previous), businessDate: businessDate(now), orderId: before.id, description: title + ' order ' + before.orderCode + ' (' + label + ')', createdBy: by.userId, metadata: { reason, [kind + '_before']: previous, [kind + '_after']: share.amount } });
+      }
+      return moved;
+    };
+    const [reimbursed] = before.rewardDiscountAmount > 0 ? await tx.select({ id: driverBalanceEntries.id }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.orderId, before.id), eq(driverBalanceEntries.entryType, 'PROMO_REIMBURSEMENT'))).limit(1) : [true];
+    if (reimbursed) await post('promo', 1, 'Koreksi ganti potongan ongkir', promoShares(before), promoShares(after));
+    return post('commission', -1, 'Koreksi komisi', commissionShares(before), commissionShares(after));
   }
 
   /**
@@ -803,8 +811,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const completed = order.status === 'COMPLETED';
     await settleOrderCharges(tx, { ...order, pickupSnapshot: pickup, destinationSnapshot: destination, pricingSnapshot }, requestId, now, { actorId: by.userId, keep_window: by.type === 'ADMIN' || completed }, null);
     const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
-    // A completed order already paid its commission: the difference is debited or credited on each driver's saldo.
-    if (completed && after && after.commissionAmount !== order.commissionAmount) await postCommissionDifference(tx, order, after, { userId: by.userId }, now, 'ROUTE_PLAN', 'rute diubah admin');
+    // A completed order was already settled: the difference is debited or credited on each driver's saldo.
+    if (completed && after) await postSettlementDifference(tx, order, after, { userId: by.userId }, now, 'ROUTE_PLAN', 'rute diubah admin');
     await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.route_plan', fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { order: next.plan.order, links: next.view.links.map((link) => link.from + '>' + link.to + ':' + link.route), regions, ...(Object.keys(charges).length ? { charges } : {}), total_before: before.view.total, total_after: next.view.total } });
     await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: 'order.route_plan_saved', entityType: 'order', entityId: order.id, before: { plan: before.plan, total: before.view.total, total_amount: order.totalAmount }, after: { plan: next.plan, total: next.view.total, total_amount: after?.totalAmount ?? null } });
     return { view: next.view, saved: true };
@@ -963,7 +971,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           await tx.update(payments).set({ amount: total, updatedAt: now }).where(and(eq(payments.orderId, order.id), sql`${payments.status} <> 'VERIFIED'`));
         }
         if (!after) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
-        const commissionDifference = await postCommissionDifference(tx, order, after, { userId: actor.user.id }, now, 'COMPLETED_CORRECTION', 'koreksi order selesai');
+        const commissionDifference = await postSettlementDifference(tx, order, after, { userId: actor.user.id }, now, 'COMPLETED_CORRECTION', 'koreksi order selesai');
         const totalDifference = after.totalAmount - order.totalAmount;
         const figures = (row: typeof order) => ({ delivery_fee: row.deliveryFeeAmount, additional_charge: row.additionalChargeAmount, total_amount: row.totalAmount, commission_amount: row.commissionAmount });
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.corrected_completed', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { reason: input.reason, before: figures(order), after: figures(after), total_difference: totalDifference, commission_difference: commissionDifference } });
@@ -2270,9 +2278,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.progressed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: input.progress_type } });
         if (completed) {
           await syncDriverState(tx, driver.id);
-          for (const share of commissionShares(order)) {
-            await postEntry(tx, { driverId: share.driverId, type: 'ORDER_COMMISSION', amount: -share.amount, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode + (share.role === 'BONCENGAN' ? ' (boncengan)' : ''), createdBy: actor.user.id, metadata: { commission_percent: Number(order.commissionPercent), role: share.role } });
-          }
+          // Ed-Random is priced for the last time just above, so its commission and discount are read again.
+          const [settled] = isRandomOrder ? await tx.select().from(orders).where(eq(orders.id, order.id)) : [order];
+          await postOrderSettlement(tx, settled ?? order, { userId: actor.user.id }, now);
           if (order.boncenganDriverId) {
             await syncDriverState(tx, order.boncenganDriverId);
             // The second driver's saldo is only checked when tagged; by completion it may have dropped. The order must still finish

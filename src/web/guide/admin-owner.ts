@@ -40,7 +40,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Pilih masa berlaku dan layanan, lalu ketuk Buat Batch.',
         'Ketuk Lihat Kode untuk mengunduh JPG tiap kode atau semua sekaligus (ZIP), lalu kirim ke penerima. QR dan link membuka app.caked.id/v/kode.',
       ] },
-      { kind: 'note', tone: 'info', title: 'Cara kerja di sisi pelanggan', text: 'Pelanggan membuka link atau memindai QR, masuk atau daftar dengan WhatsApp, lalu menyimpan voucher. Potongan dipakai otomatis pada pesanan berikutnya sesuai layanan, sekali pakai, dan sisa nilai hangus. Pesanan ber-voucher tetap dihitung untuk progres Gratis Ongkir.' },
+      { kind: 'note', tone: 'info', title: 'Cara kerja di sisi pelanggan', text: 'Pelanggan membuka link atau memindai QR, masuk atau daftar dengan WhatsApp, lalu menyimpan voucher. Potongan dipakai otomatis pada pesanan berikutnya sesuai layanan, sekali pakai, dan sisa nilai hangus. Pesanan ber-voucher tetap dihitung untuk progres Gratis Ongkir. Driver tidak dirugikan: potongannya masuk ke saldo driver saat order selesai dan tercatat sebagai beban promosi perusahaan.' },
     ],
     faq: [
       { q: 'Siapa yang bisa membuat voucher?', a: 'Owner dan Admin Keuangan. Batch Admin Keuangan dengan total lebih dari Rp500.000 menunggu persetujuan Owner sebelum aktif.' },

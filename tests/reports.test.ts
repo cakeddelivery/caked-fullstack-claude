@@ -210,7 +210,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     const amountOf = (key: string) => data.components.find((row: { key: string }) => row.key === key).amount;
     expect(amountOf('KOMISI') + amountOf('IURAN') + amountOf('DENDA') + amountOf('DENDA_BOLOS') + amountOf('KOREKSI_POTONGAN')).toBe(data.revenue);
     expect(amountOf('BIAYA_ADMIN_MERCHANT')).toBe(data.merchant_revenue);
-    expect(amountOf('REWARD') + amountOf('BIAYA_COLLECTOR')).toBe(data.reward_expense);
+    expect(amountOf('REWARD') + amountOf('BIAYA_COLLECTOR') + amountOf('BONUS_DRIVER') + amountOf('PROMO_ONGKIR')).toBe(data.reward_expense);
     expect(amountOf('BIAYA_OPERASIONAL')).toBe(data.operating_expense);
 
     const detailOf = (component: string, token = owner.token) => call('GET', '/admin/reports/laba-rugi/detail?component=' + component + '&days=7', token);

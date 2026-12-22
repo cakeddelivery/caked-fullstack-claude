@@ -29,7 +29,7 @@ type Performa = { days: number; drivers: PerformaDriver[] };
 type LabaRugiComponent = { key: string; label: string; kind: 'income' | 'expense'; amount: number };
 type LabaRugiDetail = { label: string; kind: 'income' | 'expense'; rows: { date: string; reference: string; party: string; description: string; amount: number }[]; total_rows: number; total_amount: number };
 type LabaRugi = { days: number; period?: { from: string; to: string }; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components: LabaRugiComponent[] };
-type ArusKas = { days: number; period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
+type ArusKas = { days: number; period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number; promo_to_driver_balance: number }; net_cash_flow: number };
 type Neraca = {
   as_of: string; assets: { cash: number; pass_through_cash: number; claim_money_pending: number; receivable_from_drivers: number; receivable_from_merchants: number; total: number };
   liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_bpjs_drivers: number; payable_salary: number; payable_tax: number; total: number };
@@ -229,7 +229,7 @@ async function tahunanTab(host: HTMLElement, year = new Date(Date.now() + 7 * 3_
           kpiCard('purple', 'gauge', 'Laba Bersih ' + year, rupiah(data.total.net), data.status === 'LABA' ? 'Laba' : data.status === 'RUGI' ? 'Rugi' : 'Impas'),
           kpiCard('mint', 'chart', 'Pendapatan ' + year, rupiah(data.total.revenue + data.total.merchant_revenue + data.total.other_revenue)),
           kpiCard('orange', 'wallet', 'Biaya Operasional', rupiah(data.total.operating_expense)),
-          kpiCard('skin', 'star', 'Reward Ke Driver', rupiah(data.total.reward_expense))]),
+          kpiCard('skin', 'star', 'Reward Dan Promo', rupiah(data.total.reward_expense))]),
         data.previous && data.delta !== null
           ? h('p', { class: 'ce-muted ce-keep' }, (data.delta >= 0 ? 'Naik ' : 'Turun ') + rupiah(Math.abs(data.delta)) + (data.delta_percent !== null ? ' (' + Math.abs(data.delta_percent) + '%)' : '') + ' Dari Tahun ' + data.previous.year + ' (' + rupiah(data.previous.net) + ').')
           : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Data Tahun ' + (year - 1) + ' Untuk Dibandingkan.'))),
@@ -241,7 +241,7 @@ async function tahunanTab(host: HTMLElement, year = new Date(Date.now() + 7 * 3_
         const income = data.total.revenue + data.total.merchant_revenue + data.total.other_revenue;
         const cost = data.total.reward_expense + data.total.operating_expense;
         const top = Math.max(1, income, cost);
-        return [{ label: 'Pendapatan', value: rupiah(income), percent: (income / top) * 100 }, { label: 'Reward Ke Driver', value: rupiah(data.total.reward_expense), percent: (data.total.reward_expense / top) * 100 }, { label: 'Biaya Operasional', value: rupiah(data.total.operating_expense), percent: (data.total.operating_expense / top) * 100 }];
+        return [{ label: 'Pendapatan', value: rupiah(income), percent: (income / top) * 100 }, { label: 'Reward Dan Promo', value: rupiah(data.total.reward_expense), percent: (data.total.reward_expense / top) * 100 }, { label: 'Biaya Operasional', value: rupiah(data.total.operating_expense), percent: (data.total.operating_expense / top) * 100 }];
       })()))], true),
       card('Rincian Per Bulan', h('div', { class: 'ce-list' }, reached.map((point) => h('button', { type: 'button', class: 'ce-row-between ce-link-row', onClick: () => openMonth(point.month) },
         h('span', null, MONTH_NAMES[point.month - 1]),
@@ -345,7 +345,7 @@ async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
       card('Laba Rugi · ' + periodLabel(data), kpiGrid([
         kpiCard('purple', 'chart', 'Pendapatan Driver', rupiah(data.revenue), 'Komisi + Iuran + Denda'),
         kpiCard('purple', 'shop', 'Pendapatan Marketplace', rupiah(data.merchant_revenue), 'Biaya Admin Merchant'),
-        kpiCard('orange', 'wallet', 'Biaya Reward', rupiah(data.reward_expense)),
+        kpiCard('orange', 'wallet', 'Reward Dan Promo', rupiah(data.reward_expense)),
         kpiCard('orange', 'file', 'Biaya Operasional', rupiah(data.operating_expense)),
         kpiCard('mint', 'gauge', 'Laba Bersih', rupiah(data.net))])),
       cols([
@@ -377,10 +377,11 @@ async function arusKasTab(host: HTMLElement, days: number): Promise<void> {
           kpiCard('mint', 'wallet', 'Kas Akhir Periode', rupiah(data.closing_cash))]),
         h('p', { class: 'ce-muted ce-desc-hide' }, 'Kas Akhir = Kas Awal + Arus Kas Bersih + Koreksi Manual Dan Lainnya. Cocokkan Dengan Mutasi Bank Pada Tanggal Yang Sama.')]) : null,
       card('Pindah Ke Saldo Driver · Uang Tetap Di Rekening', [
-        h('p', { class: 'ce-muted ce-desc-hide' }, 'Reward Dan Biaya Collector Menambah Saldo Driver. Uangnya Belum Keluar Dari Rekening, Tetapi Sudah Menjadi Hak Driver Dan Berkurang Dari Uang Bebas Perusahaan. Keduanya Sudah Dihitung Sebagai Pengeluaran Di Laba Rugi.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Reward, Biaya Collector, Dan Ganti Potongan Ongkir Menambah Saldo Driver. Uangnya Belum Keluar Dari Rekening, Tetapi Sudah Menjadi Hak Driver Dan Berkurang Dari Uang Bebas Perusahaan. Semuanya Sudah Dihitung Sebagai Pengeluaran Di Laba Rugi.'),
         kpiGrid([
           kpiCard('orange', 'wallet', 'Reward Driver', rupiah(data.reallocation.reward_to_driver_balance), 'Masuk Saldo Driver'),
-          kpiCard('skin', 'wallet', 'Biaya Collector', rupiah(data.reallocation.collector_fee_to_driver_balance), 'Masuk Saldo Driver')])])]),
+          kpiCard('skin', 'wallet', 'Biaya Collector', rupiah(data.reallocation.collector_fee_to_driver_balance), 'Masuk Saldo Driver'),
+          kpiCard('mint', 'wallet', 'Promosi Ongkir', rupiah(data.reallocation.promo_to_driver_balance), 'Masuk Saldo Driver')])])]),
       h('p', { class: 'ce-muted ce-desc-hide' }, 'Klaim TF Tidak Masuk Di Sini Karena Uangnya Lewat Rekening Klaim TF Terpisah, Bukan Rekening Kas Perusahaan. Tidak Ada Data Aktivitas Investasi Atau Pendanaan Di Sistem Ini.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Arus Kas Tidak Dapat Dimuat.', () => { void arusKasTab(host, days); })); }
 }

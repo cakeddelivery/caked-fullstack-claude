@@ -3,9 +3,8 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { invoices, orderEvents, orders, payments } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
-import { businessDate } from '../../shared/time.js';
 import { syncDriverState } from '../drivers/operations.js';
-import { commissionShares, postEntry } from '../finance/ledger.js';
+import { postOrderSettlement } from '../finance/ledger.js';
 import { evaluateAfterCompletion } from '../rewards/service.js';
 
 /** Orders a driver has taken on and can still move forward; WAITING_ADMIN and unassigned orders have no driver to settle with. */
@@ -33,9 +32,7 @@ export async function autoCompleteOpenOrders(db: Database, driverIds: string[], 
       await writeAudit(tx, { correlationId: requestId, actorId: null, source: 'system', action: 'order.auto_completed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'COMPLETED', payment_status: 'VERIFIED' } });
       emit('orders', [keys.order(order.id), keys.staff]);
       await syncDriverState(tx, order.assignedDriverId);
-      for (const share of commissionShares(order)) {
-        await postEntry(tx, { driverId: share.driverId, type: 'ORDER_COMMISSION', amount: -share.amount, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode + (share.role === 'BONCENGAN' ? ' (boncengan, selesai otomatis)' : ' (selesai otomatis)'), createdBy: null, metadata: { commission_percent: Number(order.commissionPercent), auto_completed: true, role: share.role } });
-      }
+      await postOrderSettlement(tx, order, { userId: null, autoCompleted: true }, now);
       if (order.boncenganDriverId) await syncDriverState(tx, order.boncenganDriverId);
       await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
       completedCount += 1;

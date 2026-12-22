@@ -29,6 +29,7 @@ export const COA = [
   { code: '6-1600', name: 'Kerugian Driver Tidak Ada Kabar', type: 'EXPENSE' },
   { code: '6-1700', name: 'Beban Bonus / Kompensasi Driver', type: 'EXPENSE' },
   { code: '6-1800', name: 'Beban Santunan Driver', type: 'EXPENSE' },
+  { code: '6-1900', name: 'Beban Promosi Ongkir', type: 'EXPENSE' },
   { code: '6-2100', name: 'Beban Sewa', type: 'EXPENSE' },
   { code: '6-2200', name: 'Beban Listrik & Air', type: 'EXPENSE' },
   { code: '6-2300', name: 'Beban Internet', type: 'EXPENSE' },

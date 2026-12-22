@@ -25,7 +25,7 @@ type Entry = { id: string; type: string; amount: number; balance_after: number; 
 type Deposit = { id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; submitted_at: string; reviewed_at: string | null };
 
 export const ENTRY_LABEL: Record<string, string> = {
-  ORDER_COMMISSION: 'Komisi Order', DAILY_DUES: 'Iuran Operasional', DAILY_PENALTY: 'Denda Target', DAILY_BPJSTK: 'BPJS Ketenagakerjaan', DAILY_REWARD: 'Reward Harian', MONTHLY_REWARD: 'Hadiah Bulanan', WEEKLY_ABSENCE_PENALTY: 'Denda Bolos', DEPOSIT: 'Top-up Saldo', ADJUSTMENT: 'Penyesuaian', BALANCE_REFUND: 'Refund Saldo (Resign)', COLLECTOR_FEE: 'Fee Collector Data Outlet',
+  ORDER_COMMISSION: 'Komisi Order', DAILY_DUES: 'Iuran Operasional', DAILY_PENALTY: 'Denda Target', DAILY_BPJSTK: 'BPJS Ketenagakerjaan', DAILY_REWARD: 'Reward Harian', MONTHLY_REWARD: 'Hadiah Bulanan', WEEKLY_ABSENCE_PENALTY: 'Denda Bolos', DEPOSIT: 'Top-up Saldo', ADJUSTMENT: 'Penyesuaian', BALANCE_REFUND: 'Refund Saldo (Resign)', COLLECTOR_FEE: 'Fee Collector Data Outlet', PROMO_REIMBURSEMENT: 'Ganti Potongan Ongkir',
 };
 export const DEPOSIT_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu Verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
