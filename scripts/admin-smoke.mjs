@@ -177,6 +177,8 @@ try {
     await settle(desktop.page);
     const shown = ((await desktop.page.locator('.ce-hub-item.is-active .ce-hub-item-label').first().textContent()) ?? '').trim();
     if (shown !== name) fail('Submenu Keuangan', 'submenu "' + name + '" membuka bagian "' + shown + '"');
+    const pageTitle = ((await desktop.page.locator('.ce-hub .ce-page-title').first().textContent()) ?? '').trim();
+    if (pageTitle !== (name === 'Ringkasan' ? 'Ringkasan Keuangan' : name)) fail('Submenu Keuangan', 'judul halaman "' + pageTitle + '" tidak mengikuti submenu "' + name + '"');
     if ((await sub.getAttribute('aria-current')) !== 'page') fail('Submenu Keuangan', 'submenu "' + name + '" tidak ditandai aktif');
   }
   // Transaksi: Pengeluaran and Pemasukan are one menu with a switch between the two.
@@ -303,7 +305,7 @@ try {
   const expectedBars = {
     ops: ['Dashboard', 'Order', 'Absensi', 'Live'],
     hrd: ['Dashboard', 'Driver', 'Order', 'Interview'],
-    finance: ['Dashboard', 'Keuangan', 'Laporan', 'Order'],
+    finance: ['Dashboard', 'Verifikasi', 'Laporan', 'Order'],
   };
   for (const [role, expected] of Object.entries(expectedBars)) {
     const view = await openPortal({ width: 390, height: 844 }, roleActors[role]);
