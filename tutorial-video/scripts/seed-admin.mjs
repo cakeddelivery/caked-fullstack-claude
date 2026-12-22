@@ -36,6 +36,8 @@ const slip = (amount, to) => draw('720x900', 'xc:#ffffff', [['#1B7A4C', 'circle 
 
 const { db, client } = createDatabase(url);
 const { areaId } = await prepareDatabase(db);
+/** Iuran harian yang berlaku di Cak Ed (Owner, 22 Des 2026): Rp4.000, bukan bawaan Rp5.000. */
+await db.insert(t.driverFeeRules).values({ code: 'DAILY_DUES', name: 'Iuran operasional harian', amount: 4000 }).onConflictDoUpdate({ target: t.driverFeeRules.code, set: { amount: 4000 } });
 const app = await buildApp(testConfig(url, storage, 3095));
 let ip = 0;
 const call = async (method, path, token, payload) => {

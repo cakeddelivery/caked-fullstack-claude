@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { eq, like } from 'drizzle-orm';
 import { buildApp } from '../../src/app.js';
 import { createDatabase } from '../../src/db/client.js';
-import { appSettings, areas, companyAccounts, driverAnnouncements, driverLocations, driverMonthlyRewards, drivers, driverVehicles, geofenceConfigs, orderAssignments, orders, payments, setupCharges, userPasswords, users } from '../../src/db/schema.js';
+import { appSettings, areas, companyAccounts, driverAnnouncements, driverFeeRules, driverLocations, driverMonthlyRewards, drivers, driverVehicles, geofenceConfigs, orderAssignments, orders, payments, setupCharges, userPasswords, users } from '../../src/db/schema.js';
 import { hashSecret } from '../../src/shared/security.js';
 import { regionKey } from '../../src/modules/master/region.js';
 import { DISPATCH_SETTINGS_KEY, startDispatch } from '../../src/modules/orders/dispatch.js';
@@ -49,6 +49,8 @@ const payout = slip('bukti-klaim', 'Rp 26.000', 'ANDI WIJAYA');
 
 const { db, client } = createDatabase(url);
 const { areaId: mainArea } = await prepareDatabase(db);
+/** Iuran harian yang berlaku di Cak Ed (Owner, 22 Des 2026): Rp4.000, bukan bawaan Rp5.000. */
+await db.insert(driverFeeRules).values({ code: 'DAILY_DUES', name: 'Iuran operasional harian', amount: 4000 }).onConflictDoUpdate({ target: driverFeeRules.code, set: { amount: 4000 } });
 await db.delete(driverAnnouncements).catch(() => undefined);
 const app = await buildApp(testConfig(url, tmp, port));
 await app.listen({ host: '127.0.0.1', port });

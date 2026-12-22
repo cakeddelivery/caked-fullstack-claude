@@ -265,7 +265,7 @@ export const flows = {
     await m.menu('menu', 'Keuangan', 'Saldo Driver');
     const open = async (name) => { await m.row(name).getByRole('button', { name: 'Mutasi' }).click(); await m.dialog.waitFor(); await m.calm(900); };
     await open('Budi Santoso'); const fix = m.inDialog('Penyesuaian Saldo'); await m.shot('tombol', fix); await fix.click(); await m.calm(600);
-    await m.field('kind').selectOption('KOREKSI_POTONGAN').catch(() => undefined); await m.field('amount').fill('5000'); await m.field('reason').fill('Iuran terpotong dua kali');
+    await m.field('kind').selectOption('KOREKSI_POTONGAN').catch(() => undefined); await m.field('amount').fill('4000'); await m.field('reason').fill('Iuran terpotong dua kali');
     await m.shot('jenis', m.field('kind').locator('xpath=ancestor::*[contains(@class,"ce-field")][1]'));
     await m.shot('nominal', m.field('amount').locator('xpath=ancestor::*[contains(@class,"ce-field")][1]'));
     const save = m.dialog.locator('button[type=submit]').last(); await m.shot('simpan', save); await save.click(); await m.page.waitForTimeout(1300); await m.shot('tercatat'); await m.noToast();
