@@ -49,6 +49,7 @@ import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
 import { autoRoute, regionPoint } from './auto-route.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
+import { storePayable } from './store-payable.js';
 import { OUTLET_CHANGE_REASONS, type OutletSetInput, type PlaceChangeInput, type RoutePlanInput } from './contracts.js';
 import { orderFilterSql, type OrderFilter } from './list-filter.js';
 import type { AdminOrderRequest, AdminQuoteRequest, AdminRainLookupRequest, ShippingCheckRequest, MarketplaceCartOrderRequest, MarketplaceCartQuoteRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
@@ -233,10 +234,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const qualifyingSubtotal = qualifyingLines.reduce((sum, line) => sum + line.amount, 0);
       if (qualifyingSubtotal <= 0 || qualifyingSubtotal < promo.minSubtotalAmount) continue;
       // FREE_ONGKIR (Owner decision, 27 Sep 2026) waives the delivery fee, never the product subtotal — capped at
-      // whatever the delivery fee actually is, so a Rp20.000 free-ongkir promo never discounts more than that.
+      // whatever the delivery fee actually is, so a Rp20.000 free-ongkir promo never discounts more than that. The Merchant pays it by
+      // receiving that much less from the driver (Cak Ed, 22 Des 2026), so it cannot be more than what they sold either.
       const discount = promo.discountType === 'PERCENT'
         ? Math.min(promo.maxDiscountAmount ?? Infinity, Math.round(qualifyingSubtotal * (promo.discountPercent! / 100)))
-        : promo.discountType === 'FREE_ONGKIR' ? Math.min(promo.discountAmount!, deliveryFee)
+        : promo.discountType === 'FREE_ONGKIR' ? Math.min(promo.discountAmount!, deliveryFee, qualifyingSubtotal)
         : Math.min(promo.discountAmount!, qualifyingSubtotal);
       if (discount > 0 && (!best || discount > best.discount)) best = { promo, discount };
     }
@@ -486,14 +488,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   }
   /**
    * What the discounts granted at checkout may still cut when the ongkir changes on the road (audit 22 Des 2026). The reward never goes beyond ongkir
-   * plus charges (without parkir) and the promo never beyond the bill, as at checkout; before this a voucher order could not move to a cheaper region.
+   * plus charges (without parkir) and the promo never beyond the shopping, as at checkout; before this a voucher order could not move to a cheaper region.
    * The granted amounts are kept in the pricing snapshot, so a later change back to a dearer region gives the customer their full discount again.
    */
   function discountsWithin(order: typeof orders.$inferSelect, now: { deliveryFee: number; additionalCharge: number; parking: number; products: number; promoOngkirOnly: boolean }) {
     const stored = order.pricingSnapshot as { promo_granted?: number; reward_granted?: number } | null;
     const promoGranted = Math.max(stored?.promo_granted ?? 0, order.promoDiscountAmount);
     const rewardGranted = Math.max(stored?.reward_granted ?? 0, order.rewardDiscountAmount);
-    const promo = Math.min(promoGranted, now.promoOngkirOnly ? now.deliveryFee : now.products + now.deliveryFee);
+    const promo = Math.min(promoGranted, now.products, now.promoOngkirOnly ? now.deliveryFee : Infinity);
     const reward = Math.min(rewardGranted, Math.max(0, now.deliveryFee + now.additionalCharge - now.parking - promo));
     return { promo, reward, granted: { ...(promoGranted > 0 ? { promo_granted: promoGranted } : {}), ...(rewardGranted > 0 ? { reward_granted: rewardGranted } : {}) } };
   }
@@ -1109,7 +1111,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
     pickup: row.pickupSnapshot, destination: row.destinationSnapshot, item_description: row.itemDescription, notes: row.notes,
     payment_method: row.paymentMethod, payment_status: row.paymentStatus,
-    delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, product_subtotal: row.subtotalAmount, total_amount: row.totalAmount,
+    delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, product_subtotal: row.subtotalAmount, total_amount: row.totalAmount, store_payable: storePayable(row),
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
     requested: row.requestedDriverId || row.requestedGender ? { driver_id: row.requestedDriverId, gender: row.requestedGender } : null,
     boncengan: row.boncenganDriverId ? { driver_id: row.boncenganDriverId, main_percent: row.boncenganMainPercent } : null,

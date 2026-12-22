@@ -38,7 +38,7 @@ type Detail = {
   pickup: { outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null; goods?: { count: number; unit: string }; goods_total?: { weight_kg: number; volumetric_kg: number; longest_side_cm: number; incomplete: boolean }; goods_size?: { name: string; quantity: number; length_cm: number | null; width_cm: number | null; height_cm: number | null; weight_gram: number | null }[]; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
   region_check_exempt?: boolean;
   region_checks?: Partial<Record<'ASAL' | 'TUJUAN', { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; found: string[]; at: string }>>;
-  service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
+  service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; promo_discount?: number; store_payable?: number | null; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; from_status?: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
@@ -301,6 +301,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         keyValues(order.pickup.goods_size.map((item) => [item.name + ' × ' + item.quantity, [item.length_cm && item.width_cm && item.height_cm ? item.length_cm + '×' + item.width_cm + '×' + item.height_cm + ' cm' : null, item.weight_gram ? (item.weight_gram >= 1000 ? String(item.weight_gram / 1000).replace('.', ',') + ' kg' : item.weight_gram + ' g') : null].filter(Boolean).join(' · ') || '—'] as const))) : null,
       order.pickup.goods ? keyValues([['Jumlah Barang', order.pickup.goods.count + ' ' + order.pickup.goods.unit] as const]) : null,
       otherProducts.length ? keyValues(otherProducts.map((line) => [line.label, rupiah(line.amount)] as const)) : null,
+      // A promo made by the Merchant is paid by the Merchant: the driver hands over the shopping minus the promo (Cak Ed, 22 Des 2026).
+      typeof order.store_payable === 'number' ? keyValues([
+        ...((order.promo_discount ?? 0) > 0 ? [['Promo Ditanggung Toko', '- ' + rupiah(order.promo_discount!)] as const] : []),
+        [order.status === 'COMPLETED' ? 'Dibayar Ke Toko' : 'Bayar Ke Toko', h('strong', { class: 'ce-money' }, rupiah(order.store_payable))] as const,
+      ]) : null,
       showPlaces && chargesEditable(order) ? h('div', { class: 'ce-actions-row' }, button('Ubah Pembelian', { variant: 'secondary', icon: 'sliders', onClick: () => void openPickupFlow(order, 'edit') })) : null,
     ]);
   }

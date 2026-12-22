@@ -57,6 +57,7 @@ function openPromo(branches: Branch[], products: Product[], promo: Promo | null,
   const fields = [branch, name, discountType, discountPercent, discountAmount, freeOngkirAmount, maxDiscount, minSubtotal, startsAt, endsAt, status].filter((item): item is Field => item !== null);
   const dialog = formDialog({
     title: promo ? 'Ubah Promo' : 'Tambah Promo', fields, submitLabel: 'Simpan', successMessage: 'Promo Disimpan.',
+    intro: 'Promo Ditanggung Toko: Driver Membayar Harga Belanja Dikurangi Promo.',
     about: 'Promo Berlaku Otomatis Saat Checkout Memenuhi Syarat — Customer Tidak Perlu Memasukkan Kode Apa Pun.',
     onSubmit: async () => {
       const selectedProducts = [...productChecks.entries()].filter(([, box]) => box.checked).map(([id]) => id);

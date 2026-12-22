@@ -4,6 +4,7 @@ import { merchantBranches, merchants, merchantSettlements, orders } from '../../
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute } from '../../shared/time.js';
+import { storeSalesSum } from '../orders/store-payable.js';
 
 /** ISO week (Monday-Sunday), Asia/Jakarta — Merchant is billed weekly, not daily like Driver (Owner decision, 27
  * Sep 2026). Reuses the same fixed-offset-day math as daily-close.ts's dayRange, just walked back to Monday. */
@@ -21,7 +22,7 @@ const weekRange = (weekStartDate: string) => ({ start: new Date(weekStartDate + 
 export type SettlementSummary = { week_start: string; merchants_processed: number; total_net_amount: number };
 
 /** Posts one AUTO settlement row per Merchant with at least one COMPLETED order in the given week, adding that
- * week's net amount (gross sales minus admin fee) onto merchants.balanceAmount. Idempotent per (merchant, week) via
+ * week's net amount (gross sales after the store's own promo, minus admin fee) onto merchants.balanceAmount. Idempotent per (merchant, week) via
  * the unique index — a repeated or caught-up run for the same week is a no-op for merchants already posted. */
 export async function runWeeklyMerchantSettlement(db: Database, input: { weekStartDate?: string | undefined; trigger: 'SCHEDULE' | 'MANUAL'; runBy: string | null; requestId: string }): Promise<SettlementSummary> {
   const start = input.weekStartDate ?? weekStart(businessDate());
@@ -41,7 +42,7 @@ export async function runWeeklyMerchantSettlement(db: Database, input: { weekSta
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'merchant-settlement:' + start}))`);
     return tx.select({
       merchantId: merchantBranches.merchantId, orderCount: sql<number>`count(*)::int`,
-      grossSales: sql<number>`coalesce(sum(${orders.subtotalAmount}), 0)::int`, adminFeeTotal: sql<number>`coalesce(sum(coalesce(${orders.merchantFeeAmount}, 0)), 0)::int`,
+      grossSales: storeSalesSum, adminFeeTotal: sql<number>`coalesce(sum(coalesce(${orders.merchantFeeAmount}, 0)), 0)::int`,
     }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
       .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, periodStart), lt(orders.completedAt, periodEnd)))
       .groupBy(merchantBranches.merchantId);

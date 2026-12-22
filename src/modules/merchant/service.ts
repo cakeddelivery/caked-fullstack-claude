@@ -18,6 +18,7 @@ import { emit, keys } from '../realtime/hub.js';
 import { requireOwnMerchant } from './access.js';
 import { insertMerchantProfile } from './profile.js';
 import { orderFilterSql, type OrderFilter } from '../orders/list-filter.js';
+import { storePayable } from '../orders/store-payable.js';
 
 const CATALOG_PERMISSION = 'catalog.manage' as const;
 
@@ -40,6 +41,7 @@ const shapeOrderItem = (row: typeof orderItems.$inferSelect) => ({ name: row.nam
 const shapeMerchantOrder = (row: typeof orders.$inferSelect, items: (typeof orderItems.$inferSelect)[]) => ({
   id: row.id, order_code: row.orderCode, status: row.status, merchant_prep_status: row.merchantPrepStatus,
   customer_name: row.customerNameSnapshot, notes: row.notes, items: items.map(shapeOrderItem), created_at: row.createdAt,
+  product_subtotal: row.subtotalAmount, promo_discount: row.promoDiscountAmount, store_payable: storePayable(row),
 });
 const NEXT_PREP_STATUS: Record<string, string | undefined> = { NEW: 'PREPARING', PREPARING: 'READY' };
 const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({
@@ -475,14 +477,14 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     },
 
     // ---- Finance summary (AC-MER-007): sales report only — no payout/settlement engine yet -----------
-    // Gross sales counts product subtotal only (deliveryFeeAmount belongs to the Driver/ongkir side, never the
-    // Merchant's own take), and only from COMPLETED orders — a cancelled order never sold anything.
+    // Gross sales counts what the driver paid the store: product subtotal minus the store's own promo (deliveryFeeAmount
+    // belongs to the Driver/ongkir side, never the Merchant's own take), and only from COMPLETED orders — a cancelled order never sold anything.
     async getFinanceSummary(principal: Principal, query: { branch_id?: string | undefined; days: number }) {
       const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const since = dayRange(businessDate(new Date(Date.now() - (query.days - 1) * 24 * 60 * 60 * 1000))).start;
       const rows = await db.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
         .where(and(eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), eq(orders.status, 'COMPLETED'), gte(orders.createdAt, since), query.branch_id ? eq(orders.merchantBranchId, query.branch_id) : undefined));
-      const grossSales = rows.reduce((sum, row) => sum + row.order.subtotalAmount, 0);
+      const grossSales = rows.reduce((sum, row) => sum + (storePayable(row.order) ?? 0), 0);
       const adminFeeTotal = rows.reduce((sum, row) => sum + (row.order.merchantFeeAmount ?? 0), 0);
       return { days: query.days, order_count: rows.length, gross_sales: grossSales, admin_fee_total: adminFeeTotal, net_amount: grossSales - adminFeeTotal };
     },
