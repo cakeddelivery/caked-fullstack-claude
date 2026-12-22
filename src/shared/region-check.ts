@@ -5,6 +5,8 @@
 
 /** A position this close to the order's region still counts as inside it: village borders in town are a few hundred metres apart. */
 export const REGION_TOLERANCE_M = 500;
+/** Pilih Di Peta: the pin may be at most this far from the driver's own position, so it cannot be dropped in a cheaper or dearer region far away (audit N24, 5 Des 2026). */
+export const REGION_PIN_MAX_M = 1_500;
 
 export type RegionTarget = 'ASAL' | 'TUJUAN';
 export type RegionCheckResult = 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM';
@@ -56,6 +58,15 @@ export type RegionCheckView = { label: string; tone: 'success' | 'warning' | 'da
 
 export const distanceText = (meters: number): string => (meters < 1000 ? Math.round(meters) + ' m' : (meters / 1000).toFixed(1).replace('.', ',') + ' km');
 
+type PlaceRef = { target: RegionTarget; place_index?: number | undefined };
+/** What a place is called next to the word Region. Several outlets are numbered; Ed-Random has one place, without a Tujuan. */
+export function regionPlaceWord(place: PlaceRef, places: readonly PlaceRef[]): string {
+  if (place.target === 'TUJUAN') return 'Tujuan';
+  if (places.length && !places.some((item) => item.target === 'TUJUAN')) return 'Lokasi Bantuan';
+  const index = place.place_index ?? 0;
+  return index || places.filter((item) => item.target === 'ASAL').length > 1 ? 'Asal ' + (index + 1) : 'Asal';
+}
+
 const NOT_MOVED: Record<RegionNotMoved, string> = { BELUM_ADA_TARIF: 'Belum Ada Di Master Ongkir', BANYAK_PENERIMA: 'Penerima Lebih Dari Satu' };
 
 /** The words of one check. A driver reads a region they replaced as Sesuai; the office reads it as Diganti Driver, because the ongkir followed. */
@@ -87,10 +98,31 @@ export function regionCheckView(check: RegionCheck | null | undefined, phase: Re
   return { label: 'Belum Divalidasi', tone: 'neutral', detail };
 }
 
+/** The question to the driver whose position lies in another region. It never blocks: any answer carries the step on. */
+export const regionQuestionText = (check: Pick<RegionCheck, 'found' | 'order_regions' | 'distance_m'>): string =>
+  'Posisi Anda Terbaca Di ' + check.found.join(' / ') + ', ' + (check.distance_m ? distanceText(check.distance_m) + ' Dari' : 'Bukan Di') + ' Region Order (' + check.order_regions.join(' / ') + ').';
+
+/** What came of a check or of the driver's answer, told right after it. `money` writes an amount in rupiah. */
+export function regionResultText(check: RegionCheck, word: string, money: (amount: number) => string): string {
+  const place = 'Region ' + word;
+  const own = check.order_regions.join(' / ');
+  if (check.repriced) {
+    const { to, delivery_fee_before: before, delivery_fee_after: after } = check.repriced;
+    return place + ' Diganti Ke ' + to + '. Ongkir ' + (before === after ? 'Tetap ' + money(after) : money(before) + ' Menjadi ' + money(after)) + '.';
+  }
+  if (check.not_moved) return place + ' Tetap ' + own + ' Karena ' + (check.not_moved === 'BELUM_ADA_TARIF' ? check.chosen + ' ' : '') + NOT_MOVED[check.not_moved] + '. Pilihan Anda Dicatat Untuk Admin.';
+  const { detail } = regionCheckView(check, 'SEKARANG', 'DRIVER');
+  if (check.result === 'SESUAI') return place + ' Sesuai: ' + (check.other_region ?? check.chosen ?? check.found.find((name) => check.order_regions.includes(name)) ?? own) + '.' + (detail ? ' ' + detail + '.' : '');
+  if (check.result === 'BERBEDA') return check.chosen ? place + ' Tetap ' + check.chosen + '. Jawaban Anda Dicatat Untuk Admin.' : place + ' Berbeda: ' + detail + '.';
+  const why = detail ? ': ' + detail : '';
+  if (check.result === 'TIDAK_DI_PETA') return place + ' Belum Bisa Divalidasi' + why + '. Posisi Anda Tetap Dicatat.';
+  return place + ' Belum Divalidasi' + why + '.' + (check.reason === 'TANPA_REGION' ? '' : ' Coba Lagi Di Tempat Terbuka.');
+}
+
 /** Metadata of an `order.region_chosen` event: every answer the driver gave to "region berbeda" stays in the order history. */
 export type RegionChosenEvent = { target: RegionTarget; place_index?: number | undefined; from: string | null; to: string; kept?: boolean | undefined; not_moved?: RegionNotMoved | undefined; found?: string[] | undefined };
-export function regionEventText(event: RegionChosenEvent): string {
-  const place = event.target === 'ASAL' ? 'Asal' + (event.place_index ? ' ' + (event.place_index + 1) : '') : 'Tujuan';
+export function regionEventText(event: RegionChosenEvent, places: readonly PlaceRef[] = []): string {
+  const place = regionPlaceWord(event, places);
   const from = event.from ?? 'Tanpa Region';
   if (event.kept) return 'Region ' + place + ' Dipastikan Driver: ' + event.to + (event.found?.length ? ' (Posisi Terbaca Di ' + event.found.join(' / ') + ')' : '');
   if (event.not_moved) return 'Driver Memilih Region ' + place + ' ' + event.to + ', Region Order Tetap ' + from;

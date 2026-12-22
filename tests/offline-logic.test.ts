@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { effectiveNext, groupKey, isTransientStatus, refToken, resolvePath } from '../src/web/ui/offline-logic.js';
+import { effectiveNext, groupKey, isTransientStatus, lateBody, refToken, resolvePath } from '../src/web/ui/offline-logic.js';
 import { RIDE_STEPS, STEPS } from '../src/web/views/order-meta.js';
 
 describe('Driver offline queue rules', () => {
@@ -16,6 +16,12 @@ describe('Driver offline queue rules', () => {
     expect(resolvePath('driver/orders/{ref:r1}/progress', refs)).toBe('driver/orders/order-9/progress');
     expect(resolvePath('driver/orders/{ref:r2}/progress', refs)).toBeNull();
     expect(resolvePath('driver/orders/x/progress', refs)).toBe('driver/orders/x/progress');
+  });
+
+  it('marks a progress step as sent late, so the server neither calls it too soon nor asks about the region', () => {
+    const step = { progress_type: 'ARRIVED_PICKUP', expected_version: 0 };
+    expect(lateBody('driver-progress', step)).toEqual({ ...step, queued: true });
+    expect(lateBody('driver-payment', { payment_method: 'CASH_COD' })).toEqual({ payment_method: 'CASH_COD' });
   });
 
   it('treats busy or failing servers as "try again later", and validation errors as a conflict to review', () => {

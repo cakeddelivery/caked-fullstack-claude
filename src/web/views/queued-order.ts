@@ -5,7 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { effectiveNext, refToken } from '../ui/offline-logic.js';
 import { discard, enqueue, forOrder, list, orderIdForRef, StorageUnavailableError, subscribe } from '../ui/offline-queue.js';
-import { readPosition } from './attendance-dialog.js';
+import { stepPosition } from '../ui/best-position.js';
 import { type Family, PAYMENT_LABEL, nextActionLabel, stepsOfFamily } from './order-meta.js';
 
 /** Path id of an order that exists only on this phone so far (created offline, not yet sent). */
@@ -77,12 +77,8 @@ export function renderQueuedOrder(host: HTMLElement, ref: string, navigate: (pat
       } })));
   }
 
-  async function position(): Promise<{ latitude: number; longitude: number; accuracy_m: number } | null> {
-    return Promise.race([readPosition().catch(() => null), new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2500))]);
-  }
-
   async function queueStep(step: string, photo = ''): Promise<void> {
-    const where = await position();
+    const where = await stepPosition(step);
     const body = { progress_type: step, expected_version: 0, ...(where ? { latitude: where.latitude, longitude: where.longitude, accuracy_m: where.accuracy_m } : {}), ...(photo ? { evidence_photo: photo } : {}) };
     try {
       await enqueue('driver-progress', 'POST', 'driver/orders/' + refToken(ref) + '/progress', body, (createItem()?.label ?? 'Order') + ' — ' + nextActionLabel(step, family, serviceCode()), { refreshVersion: true });

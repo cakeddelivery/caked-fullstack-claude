@@ -9,6 +9,7 @@ import { dateTime, lineLabel, lineMoney, rupiah } from '../ui/format.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusLabel, statusTone } from './order-meta.js';
 import { orderProgressCard, progressSteps } from './order-progress.js';
 import { isProgressEvent } from '../../shared/order-progress.js';
+import { distanceText, regionCheckView, regionEventText, regionPlaceWord, type RegionChosenEvent, type RegionFlag, type RegionPlaceView } from '../../shared/region-check.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
@@ -20,14 +21,14 @@ import { routeQuery } from '../ui/router.js';
 export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
   created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
+  region_flag?: RegionFlag | null;
 };
-type RegionCheckView = { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL'; chosen?: string; distance_m?: number; repriced?: { from: string | null; to: string; delivery_fee_before: number; delivery_fee_after: number } };
 type Detail = Row & {
   service_code?: string | null; service_family?: Family | null; pickup_stops?: { total: number; picked: number; names?: (string | null)[] };
-  region_checks?: Partial<Record<'ASAL' | 'TUJUAN', RegionCheckView>>;
+  region_places?: RegionPlaceView[]; region_check_exempt?: boolean;
   customer_whatsapp: string; pickup: { goods?: { count: number; unit: string }; address: string; region_name: string | null; additional?: ExtraPlace[]; outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
   commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
-  lines: { kind: string; label: string; amount: number }[]; events: { id: string; from_status?: string | null; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
+  lines: { kind: string; label: string; amount: number }[]; events: { id: string; from_status?: string | null; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null; region_distance_m?: number; delivery_fee_before?: number | null; delivery_fee_after?: number | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
   route_plan?: RoutePlanView | null;
   progress_locations?: { id: string; progress_type: string; recorded_at: string; latitude: number | null; longitude: number | null; accuracy_m: number | null; source: string; reference: { label: string; latitude: number; longitude: number } | null; distance_m: number | null }[];
@@ -304,10 +305,10 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
             h('small', null, dateTime(row.recorded_at) + (row.source === 'LAST_PING' ? ' · Dari Ping Terakhir' : '')),
             row.latitude === null || row.longitude === null
               ? h('small', { class: 'ce-muted' }, 'Lokasi Tidak Tersedia')
-              : h('small', null, h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + row.latitude + ',' + row.longitude, target: '_blank', rel: 'noopener noreferrer' }, row.latitude.toFixed(5) + ', ' + row.longitude.toFixed(5)), row.accuracy_m !== null ? ' · ±' + row.accuracy_m + ' m' : ''),
+              : h('small', null, mapLink(row.latitude, row.longitude), row.accuracy_m !== null ? ' · ±' + row.accuracy_m + ' m' : ''),
             row.distance_m !== null && row.reference ? h('div', { class: 'ce-badges' }, badge(row.distance_m + ' m Dari ' + row.reference.label, near ?? 'info')) : null));
         }))) : null,
-        card('Riwayat', h('div', { class: 'ce-list' }, data.events.map((event) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, event.to_status ? (STATUS_LABEL[event.to_status] ?? event.to_status) : event.event_type), h('small', null, dateTime(event.occurred_at) + ' · ' + event.actor_type), event.metadata.note ? h('small', null, event.metadata.note) : null))))));
+        card('Riwayat', h('div', { class: 'ce-list' }, data.events.map((event) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, eventTitle(event, data.region_places)), h('small', null, dateTime(event.occurred_at) + ' · ' + event.actor_type), ...eventNotes(event).map((note) => h('small', null, note))))))));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.')); }
   })();
 }
@@ -319,7 +320,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   const search = field({ name: 'q', label: 'Cari Kode Order Atau Pelanggan', type: 'search', placeholder: 'Ketik Kata Kunci…', value: initialQuery });
   const list = h('div', { class: 'ce-stack' });
   // Halaman bernomor dan filter tanggal/layanan/driver (Cak Ed, 22 Nov 2026, poin 11).
-  const filter = orderFilterBar({ name: 'admin-orders', driver: true, onChange: () => { pages.reset(); void load(); } });
+  const filter = orderFilterBar({ name: 'admin-orders', driver: true, region: true, onChange: () => { pages.reset(); void load(); } });
   const pages = pager(() => 'admin-orders:' + status + ':' + search.value() + filter.query(), () => { void load(); });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Order' });
   const options = [['ACTIVE', 'Aktif'], ['COMPLETED', 'Selesai'], ['CANCELLED', 'Dibatalkan'], ['', 'Semua']] as const;
@@ -351,7 +352,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
             h('span', { class: 'ce-cell-clip' }, row.destination.address),
             // Nama Stay (the driver's login username) in the table, the full name stays in the order detail (Cak Ed, 23 Nov 2026).
             row.driver_username ?? row.driver_name ?? h('span', { class: 'ce-muted' }, 'Tanpa Driver'),
-            h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet')),
+            h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet'), row.region_flag ? badge(row.region_flag === 'BERBEDA' ? 'Region Berbeda' : 'Region Diganti', row.region_flag === 'BERBEDA' ? 'danger' : 'warning', 'pin') : null),
             rupiah((row.delivery_fee ?? 0) + (row.additional_charge ?? 0)),
             rupiah(row.product_subtotal ?? 0),
             totalCell(row),
@@ -373,14 +374,46 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   liveRefresh(host, ['orders'], () => load(true), 20_000);
 }
 
-/** Validasi Region (Cak Ed, 30 Nov 2026): where the driver's GPS stood when the region of Asal/Tujuan was checked. */
+/**
+ * Validasi Region (Cak Ed, 30 Nov 2026; audit 22 Des 2026): what was found at every place, with the position it rests on, so Admin can judge it without
+ * asking the driver.
+ */
 function regionCheckCard(data: Detail): HTMLElement | null {
-  const saved = data.region_checks ?? {};
-  const rows = (['ASAL', 'TUJUAN'] as const).flatMap((target) => {
-    const check = saved[target];
-    if (!check) return [];
-    const label = check.result === 'SESUAI' ? 'Sesuai' : check.result === 'BERBEDA' ? 'Berbeda' : check.result === 'TIDAK_DI_PETA' ? 'Tidak Di Peta' : 'Belum Divalidasi';
-    return [[target === 'ASAL' ? 'Region Asal' : 'Region Tujuan', label + (check.found.length ? ' · Posisi ' + check.found.join(' / ') : '') + (check.chosen ? ' · Dipilih Driver: ' + check.chosen : '') + (check.repriced ? ' · Ongkir ' + rupiah(check.repriced.delivery_fee_before) + ' → ' + rupiah(check.repriced.delivery_fee_after) : '') + ' · ' + dateTime(check.at) + (check.via === 'TOMBOL' ? ' (Tombol)' : ' (Progress)')] as const];
-  });
-  return rows.length ? card('Validasi Region', keyValues(rows)) : null;
+  const places = data.region_places ?? [];
+  if (data.region_check_exempt) return card('Validasi Region', h('small', { class: 'ce-hint' }, 'Dikerjakan Akun Uji Coba, Region Tidak Divalidasi.'));
+  // Nothing to say before the driver sets off, nor on an order from before the validation existed.
+  if (!places.some((place) => place.check || place.phase === 'SEKARANG')) return null;
+  const severalOutlets = places.filter((place) => place.target === 'ASAL').length > 1;
+  return card('Validasi Region', h('div', { class: 'ce-list' }, places.map((place) => {
+    const { check } = place;
+    const { label, tone, detail } = regionCheckView(check, place.phase, 'STAFF');
+    const name = regionPlaceWord(place, places) + (severalOutlets && place.name ? ' — ' + place.name : '');
+    return h('article', { class: 'ce-list-item' },
+      h('div', null,
+        h('strong', null, name + ': ' + (place.regions.join(' / ') || 'Region Belum Diisi')),
+        detail ? h('small', null, detail) : null,
+        check?.repriced ? h('small', null, 'Ongkir ' + rupiah(check.repriced.delivery_fee_before) + ' → ' + rupiah(check.repriced.delivery_fee_after)) : null,
+        check?.latitude !== undefined && check.longitude !== undefined
+          ? h('small', null, mapLink(check.latitude, check.longitude), (check.accuracy_m === undefined ? '' : ' · ±' + distanceText(check.accuracy_m)) + (check.found.length ? ' · ' + check.found.join(' / ') : '')) : null,
+        check ? h('small', { class: 'ce-muted' }, dateTime(check.at) + ' · ' + (check.via === 'TOMBOL' ? 'Tombol Validasi Region' : STATUS_LABEL[check.progress ?? ''] ?? 'Progress') + (check.source === 'LAST_PING' ? ' · Dari Ping Terakhir' : '')) : null),
+      badge(label, tone));
+  })));
+}
+
+const mapLink = (latitude: number, longitude: number): HTMLElement =>
+  h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + latitude + ',' + longitude, target: '_blank', rel: 'noopener noreferrer' }, latitude.toFixed(5) + ', ' + longitude.toFixed(5));
+
+/** A region or Rute change carries the status of that moment: its own words say what happened, instead of repeating the step. */
+function eventTitle(event: Detail['events'][number], places: RegionPlaceView[] = []): string {
+  if (event.event_type === 'order.region_chosen') return regionEventText(event.metadata as unknown as RegionChosenEvent, places);
+  if (event.event_type === 'order.route_plan') return 'Rute Dan Ongkir Tempat Diperbarui';
+  return event.to_status ? (STATUS_LABEL[event.to_status] ?? event.to_status) : event.event_type;
+}
+function eventNotes(event: Detail['events'][number]): string[] {
+  const { note, region_distance_m: away, delivery_fee_before: before, delivery_fee_after: after } = event.metadata;
+  return [
+    ...(note ? [note] : []),
+    ...(typeof before === 'number' && typeof after === 'number' ? ['Ongkir ' + rupiah(before) + ' → ' + rupiah(after)] : []),
+    ...(away ? ['Ditekan ' + distanceText(away) + ' Dari Region Order'] : []),
+  ];
 }

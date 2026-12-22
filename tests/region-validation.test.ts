@@ -447,6 +447,22 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     expect(await point(office.id)).toBeNull();
   });
 
+  it('has no pickup region to validate or replace until the outlet is set and approved (Outlet Menyusul)', async () => {
+    const order = await newOrder();
+    const pickup = async (over: Record<string, unknown>) => {
+      const [row] = await resources.db.select({ snapshot: orders.pickupSnapshot }).from(orders).where(eq(orders.id, order.id));
+      await resources.db.update(orders).set({ pickupSnapshot: { ...(row!.snapshot as Record<string, unknown>), ...over } }).where(eq(orders.id, order.id));
+    };
+    await pickup({ outlet_pending: true });
+    expect((await press(order, { ...inOther, region_choice: other })).json().error).toMatchObject({ code: 'OUTLET_PENDING' });
+    // Admin OPS is weighing the ongkir of this very region: it does not change underneath them.
+    await pickup({ outlet_pending: false, outlet_approval: { status: 'PENDING', delta: 30_000, at: new Date().toISOString() } });
+    expect((await press(order, { ...inOther, region_choice: other })).json().error).toMatchObject({ code: 'OUTLET_APPROVAL_PENDING' });
+    expect((await detailOf(order)).pickup.region_name).toBe(home);
+    await pickup({ outlet_approval: { status: 'APPROVED', delta: 30_000, at: new Date().toISOString() } });
+    expect((await press(order, inHome)).json().data.result).toBe('SESUAI');
+  });
+
   it('starts over at a place the driver replaced (Ganti Alamat)', async () => {
     const order = await newOrder();
     await step(order, 'ARRIVED_PICKUP', inHome);

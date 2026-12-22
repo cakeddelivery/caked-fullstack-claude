@@ -7,7 +7,7 @@ import { regionKey } from '../master/region.js';
 import { locate } from '../regionmap/service.js';
 import { learnOutletPosition } from '../catalog/outlet-tidy.js';
 import { afterAnswer, arrivedAtPlace, checkRegion, regionCheckExempt, regionFlag, regionPlaceFor, regionPlacesView, settledHere, storedCheck, withCurrentChecks, withPlaceChanged, withRegionCheck, type RegionCheck, type RegionPlace } from './region-check.js';
-import { distanceText, type RegionNotMoved, type RegionRepriced } from '../../shared/region-check.js';
+import { distanceText, REGION_PIN_MAX_M, type RegionNotMoved, type RegionRepriced } from '../../shared/region-check.js';
 import { pointInside } from '../regionmap/geo.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
@@ -39,8 +39,6 @@ import { pushOrderProgress } from '../notifications/customer-push.js';
 import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned, queueOutletPriceRise, queueOutletSecondChange } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { distanceMeters } from '../../shared/geo.js';
-/** Pilih Di Peta: the pin may be at most this far from the driver's reported position (audit N24, 5 Des 2026). */
-const REGION_PIN_MAX_METERS = 1500;
 import { isSelfOrder } from '../rewards/service.js';
 import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAIR_THRESHOLD } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
@@ -801,9 +799,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const pick = (list: readonly string[]) => list.find((name) => regionKey(name) === regionKey(input.region_choice!));
     const read = pick([...place.regions, ...check.found]);
     if (read) return { region: read };
-    // Audit N24: the pin must lie near the driver's own reported position, so a pin cannot be dropped in a dearer region far away.
     const pin = input.region_point;
-    if (!pin || distanceMeters({ lat: pin.latitude, lng: pin.longitude }, { lat: check.latitude!, lng: check.longitude! }) > REGION_PIN_MAX_METERS) return null;
+    if (!pin || distanceMeters({ lat: pin.latitude, lng: pin.longitude }, { lat: check.latitude!, lng: check.longitude! }) > REGION_PIN_MAX_M) return null;
     const atPin = pick((await locate(tx, pin.latitude, pin.longitude)).regions.map((item) => item.region_name));
     return atPin ? { region: atPin, point: pin } : null;
   }
@@ -2372,6 +2369,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const order = await ownOrder(tx, orderId, driver.id, true);
         const place = TERMINAL.includes(order.status as never) ? null : regionPlaceFor(order, null);
         if (!place) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai.', { current_status: order.status });
+        // Outlet Menyusul: no outlet yet, or Admin OPS is still weighing the ongkir of its region.
+        if (outletPending(order.pickupSnapshot)) throw new AppError(422, 'OUTLET_PENDING', 'Tetapkan outlet dulu sebelum validasi region.', { current_status: order.status });
+        if (outletAwaitingApproval(order.pickupSnapshot)) throw new AppError(422, 'OUTLET_APPROVAL_PENDING', 'Outlet menunggu persetujuan Admin OPS karena ongkir naik. Tunggu atau hubungi Admin.', { current_status: order.status });
         const { check, known, ask } = await validateRegion(tx, order, place, input, null, { id: driver.id, userId: actor.user.id }, requestId);
         if (!(ask && check.early)) {
           await keepRegionCheck(tx, order.id, check, known);
