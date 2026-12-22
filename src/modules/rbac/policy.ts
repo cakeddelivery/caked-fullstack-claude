@@ -2,6 +2,7 @@ import { and, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { devices, permissions, rolePermissions, roles, sessions, userRoles, users } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
+import { elevationRequired } from '../auth/elevation.js';
 import { PERMISSION_KEYS, ROLE_CODES, scopeMatches, type PermissionKey } from './registry.js';
 
 type Store = Database | Transaction;
@@ -30,6 +31,6 @@ export async function authorize(db: Store, userId: string | null, sessionId: str
   if (!userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan izin yang sesuai diperlukan.');
   const context = await accessContext(db, userId, sessionId);
   if (!context.permissionKeys.includes(permission)) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
-  if (elevated && context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+  if (elevated && context.verificationLevel !== 'ELEVATED') throw elevationRequired();
   return context;
 }

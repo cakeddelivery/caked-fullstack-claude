@@ -203,7 +203,9 @@ export function createRbacService(db: Database) {
         if (row.actionKey !== permissionFor(command) || row.targetType !== targetType(command)) fail('INVALID_STATE', 'Kontrak request tidak cocok.');
         if (row.requesterId === approver.user.id || (isAccessChange(command) && row.targetId === approver.user.id)) fail('SEGREGATION_OF_DUTIES', 'Owner approver harus independen dari requester dan akses target.', 403);
         if (row.status !== 'PENDING_APPROVAL' || row.expiresAt <= new Date()) fail('STALE_REQUEST', 'Request sudah diproses atau kedaluwarsa.');
-        const requester = await authorize(tx, row.requesterId, row.requesterSessionId, permissionFor(command), true);
+        // A refusal here is about the requester (signed out, permission gone, verification lapsed). Passed on as is, the approver's portal would sign the approver out or ask for a PIN that cannot help.
+        const requester = await authorize(tx, row.requesterId, row.requesterSessionId, permissionFor(command), true)
+          .catch((error: unknown) => (error instanceof AppError ? fail('STALE_REQUEST', 'Pengaju sudah keluar, izinnya berubah, atau verifikasinya berakhir. Minta pengaju mengirim ulang permintaan ini.') : Promise.reject(error)));
         if (requester.user.permissionsVersion !== row.requesterVersion) fail('STALE_REQUEST', 'Permission requester berubah.');
         if (isAccessChange(command) && row.targetId === row.requesterId) fail('SEGREGATION_OF_DUTIES', 'Requester tidak boleh mengubah akses sendiri.', 403);
         const current = json(await snapshot(tx, command, row.targetId));

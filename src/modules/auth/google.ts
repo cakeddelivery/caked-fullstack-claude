@@ -13,6 +13,7 @@ import { accessContext } from '../rbac/policy.js';
 import { originForPortal, PORTAL_ROLE_CODES, portalKindOf, signInRoles } from '../../shared/portal-host.js';
 import { passwordEnabled } from './password.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, refreshCookie } from './cookies.js';
+import { requireRecentVerification } from './elevation.js';
 import type { createAuthService, Principal } from './service.js';
 
 const STATE_PURPOSE = 'google-oauth-state';
@@ -43,11 +44,11 @@ function readState(config: Config, raw: string): StatePayload {
   return parsed;
 }
 
-/** Any authenticated non-guest account, with a currently-elevated session (self step-up). No RBAC permission is checked — linking a Google identity is a capability of owning the account, not a resource permission. */
-async function requireElevatedSelf(db: Database, p: Principal): Promise<string> {
+/** Any authenticated non-guest account that verified itself in the last minutes (self step-up). No RBAC permission is checked — linking a Google identity is a capability of owning the account, not a resource permission. */
+async function requireVerifiedSelf(db: Database, p: Principal): Promise<string> {
   if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
   const context = await accessContext(db, p.userId, p.sessionId);
-  if (context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+  requireRecentVerification(context);
   return p.userId;
 }
 
@@ -137,10 +138,10 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
       return authService.completeCustomerSignup(identity, phone, name, otp, { name: 'Google sign-in', platform: 'web' }, requestId);
     },
 
-    /** Requires an elevated session (self step-up): starts the "link my Google account" flow from Profil. */
+    /** Requires a verification from the last minutes (self step-up): starts the "link my Google account" flow from Profil. */
     async linkStart(p: Principal, origin?: string) {
       const cfg = requireEnabled(origin);
-      const userId = await requireElevatedSelf(db, p);
+      const userId = await requireVerifiedSelf(db, p);
       return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'link', userId, nonce: randomUUID(), iat: Date.now() })) };
     },
 
@@ -162,7 +163,7 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
           if (!owner?.email || owner.email.toLowerCase() !== identity.email.toLowerCase()) throw new AppError(403, 'GOOGLE_MISMATCH', 'Akun Google ini berbeda dari email terdaftar akun Cak Ed Anda.');
           await linkByEmail(state.userId, identity, requestId);
         }
-        await authService.elevateSession(state.userId, state.sessionId, requestId);
+        await authService.elevateSession(state.userId, state.sessionId, requestId, 'GOOGLE');
         return { outcome: 'stepup' as const, returnTo: state.returnTo };
       }
 
@@ -214,9 +215,9 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
       return { outcome: 'login' as const, result };
     },
 
-    /** Requires an elevated session. Soft-revokes the link so a login attempt with the same Google account is rejected again afterwards. */
+    /** Requires a verification from the last minutes. Soft-revokes the link so a login attempt with the same Google account is rejected again afterwards. */
     async unlink(p: Principal, requestId: string) {
-      const userId = await requireElevatedSelf(db, p);
+      const userId = await requireVerifiedSelf(db, p);
       const [row] = await db.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.userId, userId), isNull(accountGoogleIdentities.revokedAt)));
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Akun Google belum tertaut.');
       await db.update(accountGoogleIdentities).set({ revokedAt: new Date() }).where(eq(accountGoogleIdentities.id, row.id));

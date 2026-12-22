@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { staffOtpAllowed, type Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { devices, sessions, stepUpChallenges } from '../../db/schema.js';
+import { devices, stepUpChallenges } from '../../db/schema.js';
 import { ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
 import { createResendSender, disabledEmailSender, otpEmailText } from '../../adapters/email.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, otpCode, verifySecret } from '../../shared/security.js';
 import { accessContext, authorize } from '../rbac/policy.js';
+import { markElevated } from './elevation.js';
 import { audit, type Principal } from './service.js';
 
 const TTL_MS = 300_000;
@@ -118,11 +119,7 @@ function buildStepUpService(db: Database, config: Config, _live: LiveOtpConfig |
         if (!valid || challenge.expiresAt <= now || context.session.expiresAt <= now) throw invalidOtp();
         // Validity windows may elapse during the deliberately expensive hash check.
         await currentIdentity(tx, p);
-        // Per Owner decision: verification tambahan berlaku untuk sisa sesi, bukan diminta ulang setiap beberapa menit.
-        const elevatedUntil = context.session.expiresAt;
-        await tx.update(sessions).set({ verificationLevel: 'ELEVATED', elevatedUntil }).where(eq(sessions.id, p.sessionId));
-        await audit(tx, requestId, 'auth.step_up.verified', 'session', p.sessionId, p.userId, { verification_level: 'ELEVATED', elevated_until: elevatedUntil }, { verification_level: context.verificationLevel, elevated_until: context.session.elevatedUntil });
-        return { verification_level: 'ELEVATED' as const, elevated_until: elevatedUntil };
+        return markElevated(tx, context.session, requestId, 'EMAIL_CODE');
       });
     },
   };

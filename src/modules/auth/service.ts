@@ -9,6 +9,7 @@ import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig 
 import { createResendSender, disabledEmailSender, otpEmailText } from '../../adapters/email.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, hashToken, normalizeWhatsapp, otpCode, verifySecret } from '../../shared/security.js';
+import { accountChangeUntil, markElevated, requireRecentVerification } from './elevation.js';
 import { pageOffset } from '../../shared/pagination.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -408,14 +409,12 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (result.error) throw result.error;
       return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
     },
-    /** Marks the caller's own live session ELEVATED after a fresh Google re-login (replaces the emailed step-up code). Lasts for the rest of the access window, like the code flow. */
-    async elevateSession(userId: string, sessionId: string, requestId: string, method: 'GOOGLE' | 'PIN' = 'GOOGLE') {
+    /** Marks the caller's own live session ELEVATED after a PIN, a password or a fresh Google re-login. How long it counts is decided in elevation.ts. */
+    async elevateSession(userId: string, sessionId: string, requestId: string, method: 'GOOGLE' | 'PIN' | 'PASSWORD') {
       return db.transaction(async (tx) => {
         const [session] = await tx.select().from(sessions).where(eq(sessions.id, sessionId)).for('update');
         if (!session || session.userId !== userId || session.kind !== 'ACCOUNT' || session.revokedAt || session.expiresAt <= new Date()) throw unauthorized();
-        await tx.update(sessions).set({ verificationLevel: 'ELEVATED', elevatedUntil: session.expiresAt }).where(eq(sessions.id, sessionId));
-        await audit(tx, requestId, 'auth.step_up.verified', 'session', sessionId, userId, { verification_level: 'ELEVATED', elevated_until: session.expiresAt, method }, { verification_level: session.verificationLevel, elevated_until: session.elevatedUntil });
-        return { verification_level: 'ELEVATED' as const, elevated_until: session.expiresAt };
+        return markElevated(tx, session, requestId, method);
       });
     },
     async guest(phone: string, name: string, requestId: string) {
@@ -484,13 +483,13 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (p.guest) return { customer_id: p.customerId, guest: true, roles: [], permissions: [], permissions_version: null, verification_level: 'BASIC', capabilities: ['auth.me', 'auth.logout'] };
       const context = await accessContext(db, p.userId!, p.sessionId);
       const [pw] = await db.select({ mustChange: userPasswords.mustChange }).from(userPasswords).where(eq(userPasswords.userId, p.userId!));
-      return { must_change_password: Boolean(pw?.mustChange), id: context.user.id, display_name: context.user.displayName, user_type: context.user.userType, status: context.user.status, email: context.user.email, whatsapp_number: context.user.whatsappNumber, customer_id: p.customerId, guest: false, roles: context.assignments.map(({ role, assignment }) => ({ role: role.code, scope: assignment.scopeType, scope_id: assignment.scopeId })), permissions: context.permissionKeys, permissions_version: context.user.permissionsVersion, verification_level: context.verificationLevel, elevated_until: context.verificationLevel === 'ELEVATED' ? context.session.elevatedUntil : null };
+      return { must_change_password: Boolean(pw?.mustChange), id: context.user.id, display_name: context.user.displayName, user_type: context.user.userType, status: context.user.status, email: context.user.email, whatsapp_number: context.user.whatsappNumber, customer_id: p.customerId, guest: false, roles: context.assignments.map(({ role, assignment }) => ({ role: role.code, scope: assignment.scopeType, scope_id: assignment.scopeId })), permissions: context.permissionKeys, permissions_version: context.user.permissionsVersion, verification_level: context.verificationLevel, elevated_until: context.verificationLevel === 'ELEVATED' ? context.session.elevatedUntil : null, account_change_until: context.verificationLevel === 'ELEVATED' ? accountChangeUntil(context.session) : null };
     },
-    /** Sets the account's login email (Admin/Driver mandatory channel). Requires an elevated session — same gate as linking Google. */
+    /** Sets the account's login email (Admin/Driver mandatory channel). Requires a verification from the last minutes — same gate as linking Google. */
     async updateEmail(p: Principal, email: string, requestId: string) {
       if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
       const context = await accessContext(db, p.userId, p.sessionId);
-      if (context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+      requireRecentVerification(context);
       const normalized = email.trim().toLowerCase();
       const [existing] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, normalized), isNull(users.deletedAt)));
       if (existing && existing.id !== p.userId) throw new AppError(409, 'EMAIL_TAKEN', 'Email ini sudah dipakai akun lain.');
