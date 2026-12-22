@@ -21,8 +21,8 @@ type HubOptions = {
   kpiHiddenOn?: readonly string[];
   /** Sections with their own period control: the hub's toolbar (period pills) is hidden there so the page never shows two time filters. */
   toolbarHiddenOn?: readonly string[];
-  /** Phone only: the section list lives in the Menu page, so no dropdown here; show a way back to it instead. */
-  phoneMenu?: { path: string; label: string };
+  /** Phone only: the section list lives in the menu drawer, so no dropdown here. A section is the first page of its submenu, so it has no back button either (Cak Ed, 22 Des 2026). */
+  phoneMenu?: boolean;
   /** Desktop and tablet: the sections are submenus of the sidebar group, so the pills are not drawn on the page. */
   inSidebar?: boolean;
   /** Cards of the summary strip are centred, without icons (Cak Ed, 21 Des 2026). */
@@ -41,7 +41,10 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   const requested = routeQuery('tab') ?? options.initial;
   const matched = sections.find((item) => item.id === requested) ?? sections.find((item) => requested !== undefined && item.aliases?.includes(requested));
   let active = matched?.id ?? sections[0]?.id ?? '';
-  if (matched && requested !== matched.id && routeQuery('tab') !== null) window.history.replaceState(null, '', (window.location.hash.split('?')[0] || '#/') + '?tab=' + encodeURIComponent(matched.id));
+  if (matched && requested !== matched.id && routeQuery('tab') !== null) {
+    window.history.replaceState(null, '', (window.location.hash.split('?')[0] || '#/') + '?tab=' + encodeURIComponent(matched.id));
+    window.dispatchEvent(new Event('ce-hub-tab'));
+  }
   const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') + (options.inSidebar ? ' ce-hub-in-sidebar' : '') + (options.centered ? ' ce-ctr' : '') });
   const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
   const titleNode = h('h1', { class: 'ce-page-title' }, options.title);
@@ -113,8 +116,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
 
   mount(host, root);
   mount(root,
-    options.phoneMenu ? h('a', { class: 'ce-hub-back', href: '#' + options.phoneMenu.path }, icon('chevron', { size: 16 }), options.phoneMenu.label) : null,
-    h('div', { class: 'ce-page-head' }, h('div', null, titleNode, subtitleNode), options.toolbar ? toolbarHost : null),
+    h('div', { class: 'ce-page-head ce-page-top' }, h('div', null, titleNode, subtitleNode), options.toolbar ? toolbarHost : null),
     kpiHost, h('div', { class: 'ce-hub-body' }, nav, panel));
   paintNav();
   paintTitle();

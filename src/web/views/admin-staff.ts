@@ -294,5 +294,5 @@ export function renderAdminStaff(host: HTMLElement, app: AppContext, initial?: s
     const openComplaints = data.reduce((sum, report) => sum + report.complaints.filter((c) => c.status === 'PROSES').length, 0);
     return kpiGrid([kpiCard('orange', 'alert', 'Komplain Diproses', String(openComplaints), openComplaints > 0 ? 'Perlu Ditindaklanjuti' : 'Tidak Ada Komplain Terbuka', () => hub?.select('shift-reports'))]);
   };
-  hub = renderHub(host, { title: 'Absensi & Gaji', titleFollowsSection: true, subtitle: 'Absensi Admin Ops, Laporan Akhir Shift, Dan Slip Gaji Bulanan.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['recap', 'payroll'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Absensi & Gaji', titleFollowsSection: true, subtitle: 'Absensi Admin Ops, Laporan Akhir Shift, Dan Slip Gaji Bulanan.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['recap', 'payroll'], phoneMenu: true, inSidebar: true });
 }

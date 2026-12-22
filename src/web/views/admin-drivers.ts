@@ -196,7 +196,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext, op
   // The WhatsApp notice links to one applicant (/#/driver/verifikasi?buka=<id>): open that applicant's popup straight away.
   const direct = routeQuery('buka');
   if (direct) openApplication({ id: direct } as ApplicationRow, () => { void load(false); });
-  mount(host, options.embedded ? null : pageHead(options.title ?? 'Verifikasi Pendaftaran Driver', 'Pendaftar Baru Menunggu Verifikasi Dan Persetujuan Sebelum Akun Driver Dibuat.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
+  mount(host, options.embedded ? null : pageHead(options.title ?? 'Verifikasi Pendaftaran', 'Pendaftar Baru Menunggu Verifikasi Dan Persetujuan Sebelum Akun Driver Dibuat.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
 }

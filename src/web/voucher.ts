@@ -1,6 +1,6 @@
 import './ui/no-zoom.js';
 import { ApiError, credentials, get, post, restoreSession } from './ui/api.js';
-import { badge, button, emptyState, errorState, field, skeleton, toast, withBusy } from './ui/components.js';
+import { backHead, badge, button, emptyState, errorState, field, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { dateTime } from './ui/format.js';
 import { openCustomerLogin } from './ui/customer-login.js';
@@ -65,20 +65,22 @@ async function claim(code: string): Promise<void> {
   }
 }
 
+/** Voucher Saya is opened from the app, so it looks like the other pages there: the back icon beside the title. A single card (/v/<kode>) comes from a QR and keeps the logo. */
+const listPage = (...children: (Node | null)[]): void => mount(root!, h('div', { class: 'ce-portal' }, backHead('Voucher Saya', () => { window.location.href = '/'; }), h('div', { class: 'ce-stack' }, ...children)));
+
 async function showMine(): Promise<void> {
-  shell(skeleton(4));
+  listPage(skeleton(4));
   if (!(await signedIn())) {
-    shell(h('p', { class: 'ce-muted ce-keep' }, 'Masuk atau daftar dengan WhatsApp untuk melihat dan menyimpan voucher.'), button('Masuk Dengan WhatsApp', { variant: 'primary', full: true, onClick: () => { openCustomerLogin({ title: 'Masuk Atau Daftar', onSignedIn: () => { void showMine(); } }); } }), h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/' }, 'Kembali Ke Beranda'));
+    listPage(h('p', { class: 'ce-muted ce-keep' }, 'Masuk atau daftar dengan WhatsApp untuk melihat dan menyimpan voucher.'), button('Masuk Dengan WhatsApp', { variant: 'primary', full: true, onClick: () => { openCustomerLogin({ title: 'Masuk Atau Daftar', onSignedIn: () => { void showMine(); } }); } }));
     return;
   }
   let items: Mine[];
-  try { items = (await get<Mine[]>('customer/vouchers')).data; } catch (error) { shell(errorState(messageOf(error), () => { void showMine(); })); return; }
+  try { items = (await get<Mine[]>('customer/vouchers')).data; } catch (error) { listPage(errorState(messageOf(error), () => { void showMine(); })); return; }
   const input = field({ name: 'code', label: 'Punya Kode Voucher?', placeholder: 'Contoh: 7K4M9Q', maxlength: 20, autocomplete: 'off' });
   const submit = (): void => { const value = input.input.value.trim(); if (value) window.location.assign('/v/' + encodeURIComponent(value)); };
   input.input.addEventListener('keydown', (event) => { if ((event as KeyboardEvent).key === 'Enter') { event.preventDefault(); submit(); } });
-  shell(input.root, button('Lihat Voucher', { variant: 'primary', full: true, onClick: submit }),
-    items.length === 0 ? emptyState('l-ticket-percent', 'Belum Ada Voucher', 'Voucher yang kamu simpan muncul di sini dan dipakai otomatis saat memesan.') : h('div', { class: 'ce-stack' }, ...items.map((item) => voucherCard(item.name, item.amount, ['Layanan: ' + servicesText(item.service_codes), item.state === 'USED' ? 'Sudah terpakai.' : 'Berlaku sampai ' + dateTime(item.expires_at) + '.'], badge(STATE[item.state].label, STATE[item.state].tone)))),
-    h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/marketplace' }, 'Ke Marketplace'));
+  listPage(input.root, button('Lihat Voucher', { variant: 'primary', full: true, onClick: submit }),
+    items.length === 0 ? emptyState('l-ticket-percent', 'Belum Ada Voucher', 'Voucher yang kamu simpan muncul di sini dan dipakai otomatis saat memesan.') : h('div', { class: 'ce-stack' }, ...items.map((item) => voucherCard(item.name, item.amount, ['Layanan: ' + servicesText(item.service_codes), item.state === 'USED' ? 'Sudah terpakai.' : 'Berlaku sampai ' + dateTime(item.expires_at) + '.'], badge(STATE[item.state].label, STATE[item.state].tone)))));
 }
 
 if (pathCode) void showCode(pathCode); else void showMine();

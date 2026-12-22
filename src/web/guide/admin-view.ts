@@ -12,7 +12,7 @@ function visibleGuide(app: AppContext): Guide {
 
 /** Entry points the admin shell loads on demand (one chunk for the admin guide text and its mockups). */
 export function renderAdminGuideList(host: HTMLElement, app: AppContext, navigate: (path: string) => void, tab: 'panduan' | 'faq'): void {
-  renderGuideList(host, visibleGuide(app), navigate, '/dashboard', tab);
+  renderGuideList(host, visibleGuide(app), navigate, null, tab);
 }
 export function renderAdminGuideChapter(host: HTMLElement, app: AppContext, chapterId: string, navigate: (path: string) => void): void {
   renderGuideChapter(host, visibleGuide(app), chapterId, adminDemos, navigate);

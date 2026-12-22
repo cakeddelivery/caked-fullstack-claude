@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { del, get, patch, post, put } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, stat, toast, withBusy } from '../ui/components.js';
+import { backHead, badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, stat, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -124,8 +124,8 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
       })(); } }))] : []),
     ]);
     return h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row ce-row-between' }, button('Kembali', { icon: 'back', size: 'sm', onClick: () => { openId = null; draw(); } }), canManage ? button('Tambah Tujuan', { icon: 'plus', size: 'sm', variant: 'primary', onClick: () => serviceDialog(partner, null) }) : null),
-      card(h('span', null, partner.name + ' ', badge(KIND[partner.kind] ?? partner.kind, 'info'), ' ', statusBadge(partner)),
+      canManage ? h('div', { class: 'ce-row' }, button('Tambah Tujuan', { icon: 'plus', variant: 'primary', onClick: () => serviceDialog(partner, null) })) : null,
+      card(h('span', null, badge(KIND[partner.kind] ?? partner.kind, 'info'), ' ', statusBadge(partner)),
         h('div', { class: 'ce-stack' },
           h('p', { class: 'ce-hint ce-keep' }, 'Kode ' + partner.code + ' · Invoice ' + partner.invoice_prefix + ' · ' + (partner.allow_parking ? 'Parkir' : 'Tanpa Parkir') + ' · ' + (partner.allow_waiting ? 'Charge Tunggu' : 'Tanpa Charge Tunggu')),
           partner.services.length ? dataTable([{ label: 'Tujuan', title: true }, { label: 'Ongkir Pasien', num: true }, { label: 'Ongkir Driver', num: true }, { label: 'Margin', num: true }, { label: 'Luar Operasional', num: true }, { label: 'Tipe' }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])], rows) : emptyState('package', 'Belum Ada Tujuan', canManage ? 'Tambahkan Tujuan Dan Ongkirnya.' : 'Admin Dapat Menambahkan Tujuan.'))));
@@ -154,7 +154,14 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
       })(); } })) : null));
   }
 
+  const mainHead = pageHead('Master Mitra', 'Tujuan Dan Ongkir, Driver Terpilih, Dan Pengaturan Tiap Mitra.', canManage ? button('Tambah Mitra', { icon: 'plus', variant: 'primary', onClick: () => partnerDialog(null) }) : undefined);
+  const head = h('div');
+
   function draw(): void {
+    // One mitra is a page inside this menu: its own title with the back arrow, without the tabs of the list.
+    const open = tab === 'list' && openId ? data?.partners.find((partner) => partner.id === openId) : undefined;
+    mount(head, open ? backHead(open.name, () => { openId = null; draw(); }) : mainHead);
+    tabs.hidden = Boolean(open);
     mount(tabs, TABS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.value), onClick: () => { tab = item.value; openId = null; draw(); } }, item.label)));
     if (!data) return;
     if (!data.partners.length) { mount(body, emptyState('shop', 'Belum Ada Mitra', 'Tambahkan Mitra Rumah Sakit Atau Laboratorium.')); return; }
@@ -167,13 +174,13 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
     catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Master Mitra Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Master Mitra Rumah Sakit', 'Tujuan Dan Ongkir, Driver Terpilih, Dan Pengaturan Tiap Mitra.', canManage ? button('Tambah Mitra', { icon: 'plus', variant: 'primary', onClick: () => partnerDialog(null) }) : undefined), tabs, body));
+  mount(host, h('div', { class: 'ce-stack' }, head, tabs, body));
   draw();
   void load();
 }
 
 /** Mitra > Rumah Sakit > one mitra: its transactions in a date range, with ongkir pasien (claim) beside ongkir driver (pay) and the commission. */
-export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, partnerId: string): void {
+export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, partnerId: string, name = 'Transaksi Mitra'): void {
   const canCorrect = app.identity.permissions.includes('orders.correct');
   const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
   const monthStart = today.slice(0, 8) + '01';
@@ -238,7 +245,7 @@ export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, par
   }
 
   const apply = button('Tampilkan', { variant: 'primary', onClick: () => { void load(); } });
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Transaksi Mitra', 'Daftar Order Mitra Beserta Ongkir Pasien, Uang Driver, Dan Komisi.'), h('div', { class: 'ce-row' }, from.root, to.root, apply), content));
-  void get<Orders>('admin/partners/' + partnerId + '/orders?from=' + today + '&to=' + today).then(({ data }) => { title = data.partner.name; const head = host.querySelector('h1'); if (head) head.textContent = 'Transaksi ' + title; }, () => undefined);
+  mount(host, h('div', { class: 'ce-stack' }, pageHead(name, 'Daftar Order Mitra Beserta Ongkir Pasien, Uang Driver, Dan Komisi.'), h('div', { class: 'ce-row' }, from.root, to.root, apply), content));
+  void get<Orders>('admin/partners/' + partnerId + '/orders?from=' + today + '&to=' + today).then(({ data }) => { title = data.partner.name; const head = host.querySelector('h1'); if (head) head.textContent = title; }, () => undefined);
   void load();
 }

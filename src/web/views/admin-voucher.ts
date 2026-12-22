@@ -221,6 +221,6 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
     });
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Voucher Potongan Ongkir', 'Kartu voucher ber-QR dan kode promo: buat batch, unduh JPG, pantau pemakaian.', button('Buat Batch', { variant: 'primary', icon: 'plus', onClick: () => createDialog() })), content));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Voucher Ongkir', 'Kartu voucher ber-QR dan kode promo: buat batch, unduh JPG, pantau pemakaian.', button('Buat Batch', { variant: 'primary', icon: 'plus', onClick: () => createDialog() })), content));
   void draw();
 }

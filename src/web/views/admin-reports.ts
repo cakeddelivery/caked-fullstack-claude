@@ -61,8 +61,8 @@ const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu
 const dayTitle = (date: string): string => DAY_NAMES[new Date(date + 'T12:00:00+07:00').getDay()] + ', ' + dateOnly(date);
 const wibToday = (): string => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 
-/** Drawer berisi order di balik satu angka atau titik grafik; `query` memakai filter yang sama dengan angka yang diklik. */
-function openOrderList(title: string, query: string): void {
+/** Drawer berisi order di balik satu angka atau titik grafik; `query` memakai filter yang sama dengan angka yang diklik, `about` mengawali baris ringkasannya. */
+function openOrderList(title: string, query: string, about = ''): void {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
   openDialog({ title, variant: 'drawer', guard: false, body });
   void (async () => {
@@ -70,7 +70,7 @@ function openOrderList(title: string, query: string): void {
       const { data } = await get<OrderList>('admin/reports/orders?' + query);
       const created = data.basis === 'created';
       mount(body, h('div', { class: 'ce-stack' },
-        h('p', { class: 'ce-muted ce-keep' }, data.total_rows + (created ? ' Order Masuk' : ' Order Selesai') + (created ? '' : ' · Omset ' + rupiah(data.total_omset) + ' · Komisi ' + rupiah(data.total_commission))),
+        h('p', { class: 'ce-muted ce-keep' }, (about ? about + ' · ' : '') + data.total_rows + (created ? ' Order Masuk' : ' Order Selesai') + (created ? '' : ' · Omset ' + rupiah(data.total_omset) + ' · Komisi ' + rupiah(data.total_commission))),
         data.rows.length
           ? h('div', { class: 'ce-list' }, data.rows.map((row) => h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', 'aria-label': 'Buka Order ' + row.order_code, onClick: () => { if (appContext) openOrder({ id: row.id, order_code: row.order_code } as Row, appContext, () => undefined); } },
             h('div', null, h('strong', null, row.order_code), h('small', { class: 'ce-muted' }, dateTime(row.at) + ' · ' + row.region), h('small', null, row.driver_name ? row.driver_name + ' (' + (row.driver_code ?? '-') + ')' : 'Belum Ada Driver')),
@@ -136,7 +136,7 @@ async function omsetTab(host: HTMLElement, days: number): Promise<void> {
           h('p', { class: 'ce-muted ce-desc-hide' }, 'Ketuk Titik Atau Hari Untuk Melihat Order Hari Itu. Titik Putus-Putus Adalah Hari Berjalan.'))
           : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Data.'));
       };
-      const openPeriodDay = (date: string): void => openOrderList(dayTitle(date), 'basis=completed&date_from=' + date + '&date_to=' + date);
+      const openPeriodDay = (date: string): void => openOrderList('Omset Harian', 'basis=completed&date_from=' + date + '&date_to=' + date, dayTitle(date));
       draw();
       // Satu tombol rentang di baris periode (di samping pilihan 7/30/90 hari), bukan lipatan filter di bawah halaman (Cak Ed, 21 Des 2026).
       const picker = rangePicker({ label: 'Rentang Tanggal Omset', value: custom ? { ...custom } : null, placeholder: 'Rentang Tanggal', clearable: true, onChange: (range) => { custom = range; void run(); } });
@@ -702,7 +702,7 @@ export function reportSectionLinks(app: AppContext): { id: string; label: string
   const canAdvise = app.identity.roles.some((grant) => grant.role === 'OWNER' || grant.role === 'FINANCE_ADMIN');
   return [
     { id: 'omset', label: 'Omset Dan Pendapatan', icon: 'chart' }, { id: 'performa', label: 'Performa Driver', icon: 'star' },
-    { id: 'ringkasan', label: 'Ringkasan', icon: 'gauge' }, { id: 'reward', label: 'Statistik Reward Gratis Ongkir', icon: 'star' },
+    { id: 'ringkasan', label: 'Ringkasan Bisnis', icon: 'gauge' }, { id: 'reward', label: 'Statistik Reward Gratis Ongkir', icon: 'star' },
     { id: 'kepadatan', label: 'Kepadatan Order', icon: 'pin' }, { id: 'setoran', label: 'Setoran Dan Saldo Driver', icon: 'bike' },
     { id: 'topup-klaim', label: 'Top-up Dan Klaim Transfer', icon: 'upload' }, { id: 'laba-rugi', label: 'Laba Rugi', icon: 'file' },
     { id: 'arus-kas', label: 'Arus Kas', icon: 'wallet' }, { id: 'neraca', label: 'Neraca', icon: 'shield' }, { id: 'jurnal', label: 'Jurnal Dan Buku Besar', icon: 'file' }, { id: 'pajak', label: 'Pajak', icon: 'key' },
@@ -726,7 +726,7 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
     // laporan akuntansi formal, sisanya (ringkasan operasional) gabung ke Bisnis bersama Omset/Performa/Bulanan.
     { id: 'omset', label: 'Omset Dan Pendapatan', group: 'Bisnis', icon: 'chart', render: period(omsetTab) },
     { id: 'performa', label: 'Performa Driver', group: 'Bisnis', icon: 'star', render: period(performaTab) },
-    { id: 'ringkasan', label: 'Ringkasan', heading: 'Ringkasan Bisnis', group: 'Bisnis', icon: 'gauge', aliases: ['bulanan', 'tahunan'], render: (panel) => ringkasanTab(panel) },
+    { id: 'ringkasan', label: 'Ringkasan Bisnis', group: 'Bisnis', icon: 'gauge', aliases: ['bulanan', 'tahunan'], render: (panel) => ringkasanTab(panel) },
     { id: 'reward', label: 'Statistik Reward Gratis Ongkir', group: 'Bisnis', icon: 'star', render: period(rewardTab) },
     { id: 'kepadatan', label: 'Kepadatan Order', group: 'Bisnis', icon: 'pin', render: period(kepadatanTab) },
     { id: 'setoran', label: 'Setoran Dan Saldo Driver', group: 'Bisnis', icon: 'bike', render: period(setoranTab) },
@@ -760,7 +760,7 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   };
   // Tombol rentang tanggal hanya ada di tab yang mendukungnya; tab lain mengosongkannya.
   const sectionsWithSlot: HubSection[] = sections.map((section) => ({ ...section, render: (panel, refresh) => { rangeSlot.replaceChildren(); return section.render(panel, refresh); } }));
-  hub = renderHub(host, { title: 'Laporan', titleFollowsSection: true, subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections: sectionsWithSlot, toolbar: pills, kpis, toolbarHiddenOn: ['ringkasan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor'], kpiHiddenOn: ['omset', 'ringkasan', 'reward', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Laporan', titleFollowsSection: true, subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections: sectionsWithSlot, toolbar: pills, kpis, toolbarHiddenOn: ['ringkasan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor'], kpiHiddenOn: ['omset', 'ringkasan', 'reward', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak'], phoneMenu: true, inSidebar: true });
   // Kartu angka di Laporan rata tengah tanpa ikon (Cak Ed, 21 Des 2026); hanya Beranda yang memakai ikon dan rata kiri.
   host.querySelector('.ce-hub')?.classList.add('ce-ctr');
 }

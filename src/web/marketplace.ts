@@ -96,7 +96,7 @@ type Accent = 'brand' | 'food' | 'bike' | 'send' | 'shop' | 'car';
 const accentOf = (code: string): Accent => (code === 'FOOD' ? 'food' : code === 'BIKE' ? 'bike' : code === 'SEND' ? 'send' : code === 'SHOP' ? 'shop' : code === 'CAR' ? 'car' : 'brand');
 
 function backButton(onBack: () => void): HTMLButtonElement {
-  return button(icon('chevron', { size: 18 }), { variant: 'ghost', label: 'Kembali', onClick: onBack });
+  return button(icon('back', { size: 22 }), { variant: 'ghost', label: 'Kembali', onClick: onBack });
 }
 
 /** White top bar with the back button and the page title (checkout, orders, profile). */
@@ -120,8 +120,8 @@ function refreshCartBadges(): void {
  * Cak Ed purple on the Beranda. `extra` (search field) sits inside the block, below the title. */
 function hero(title: string, options: { accent?: Accent; onBack?: () => void; intro?: string; brand?: boolean; extra?: HTMLElement; noCart?: boolean } = {}): HTMLElement {
   return h('header', { class: 'ce-mp-hero' + (options.brand ? ' is-brand' : ''), 'data-accent': options.accent ?? 'brand' },
-    options.brand ? h('div', { class: 'ce-mp-brand' }, h('img', { class: 'ce-mp-logo', src: '/brand/logo-cak-ed-putih.png', alt: 'Cak Ed Indonesia', width: 112, height: 31 })) : options.onBack ? h('span', { class: 'ce-mp-back' }, backButton(options.onBack)) : null,
-    h('h1', { class: 'ce-mp-hero-title' }, title),
+    options.brand ? h('div', { class: 'ce-mp-brand' }, h('img', { class: 'ce-mp-logo', src: '/brand/logo-cak-ed-putih.png', alt: 'Cak Ed Indonesia', width: 112, height: 31 })) : null,
+    options.onBack ? h('div', { class: 'ce-mp-hero-row' }, h('span', { class: 'ce-mp-back' }, backButton(options.onBack)), h('h1', { class: 'ce-mp-hero-title' }, title)) : h('h1', { class: 'ce-mp-hero-title' }, title),
     options.intro ? h('p', { class: 'ce-mp-hero-intro' }, options.intro) : null,
     options.extra ?? null,
     options.noCart ? null : cartButton());

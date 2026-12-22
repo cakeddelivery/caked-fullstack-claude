@@ -95,9 +95,6 @@ type DialogOptions = {
   dirty?: () => boolean;
   /** Set false for dialogs whose fields are only filters, so closing them never asks for confirmation. */
   guard?: boolean;
-  /** 'left' puts the close (X) before the title instead of after it (Owner, 12 Okt 2026: Data Pelanggan's detail
-   * and order-list panels). Default 'right' — every other dialog in the app keeps its close button unchanged. */
-  closeAlign?: 'left' | 'right';
 };
 export type DialogHandle = { root: HTMLDialogElement; close: () => void };
 
@@ -106,13 +103,13 @@ export function openDialog(options: DialogOptions): DialogHandle {
   const titleId = 'dlg-' + crypto.randomUUID();
   const dismissible = options.dismissible ?? true;
   const root = h('dialog', { class: 'ce-dialog ce-dialog-' + (options.variant ?? 'modal'), 'aria-labelledby': titleId });
-  const closeButton = dismissible ? button(icon('x', { size: 18 }), { variant: 'ghost', label: 'Tutup', onClick: () => requestClose() }) : null;
+  // A drawer is left with the back arrow beside its title, like any inner page; every other dialog has the X at the right.
+  const drawer = options.variant === 'drawer';
+  const closeButton = dismissible && !drawer ? button(icon('x', { size: 18 }), { variant: 'ghost', label: 'Tutup', onClick: () => requestClose() }) : null;
   const titleEl = h('h2', { id: titleId }, options.title);
-  const headerChildren = options.closeAlign === 'left' ? [closeButton, titleEl] : [titleEl, closeButton];
-  // Phones: a drawer becomes a full page with a floating back button at the top left (hidden on desktop by CSS; Owner, 4 Nov 2026).
-  const backButton = dismissible && options.variant === 'drawer' ? button(icon('back', { size: 20 }), { variant: 'ghost', label: 'Kembali', onClick: () => requestClose() }) : null;
+  const backButton = dismissible && drawer ? button(icon('back', { size: 22 }), { variant: 'ghost', label: 'Kembali', onClick: () => requestClose() }) : null;
   backButton?.classList.add('ce-dialog-back');
-  root.append(...(backButton ? [backButton] : []), h('header', { class: 'ce-dialog-head' }, headerChildren), h('div', { class: 'ce-dialog-body' }, options.body));
+  root.append(...(backButton ? [backButton] : []), h('header', { class: 'ce-dialog-head' }, titleEl, closeButton), h('div', { class: 'ce-dialog-body' }, options.body));
   if (options.footer) root.append(h('footer', { class: 'ce-dialog-foot' }, options.footer));
   // close() is the programmatic path (a successful save, a chosen action) and never asks; the X button, a tap on
   // the backdrop and Esc go through requestClose(), which confirms first when the form holds unsaved input.
@@ -423,7 +420,7 @@ export function card(title: Child, body: Child, options: { action?: Child; foote
 
 /** Page heading with its one primary action on the right. Keeps the action at its natural width instead of stretching. */
 export function pageHead(title: string, description: string, action?: Child): HTMLElement {
-  return h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, title), h('p', { class: 'ce-muted ce-desc-hide' }, description)), action ?? null);
+  return h('div', { class: 'ce-page-head ce-page-top' }, h('div', null, h('h1', { class: 'ce-page-title' }, title), h('p', { class: 'ce-muted ce-desc-hide' }, description)), action ?? null);
 }
 
 /**

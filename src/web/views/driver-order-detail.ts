@@ -111,7 +111,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       if (!chatDeepLinkDone && routeQuery('chat') === '1') { chatDeepLinkDone = true; renderChatPage(data); return; }
       if (!chatDeepLinkDone && routeQuery('chat') === 'merchant' && data.has_merchant) { chatDeepLinkDone = true; renderChatPage(data, 'MERCHANT'); return; }
       draw(data);
-    } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => renderDriverOrderDetail(host, app, orderId, navigate)), button('Kembali', { onClick: () => navigate('/riwayat') })); }
+    } catch (error) { mount(host, h('div', { class: 'ce-stack' }, backHead('Detail Order', () => navigate('/riwayat')), errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => renderDriverOrderDetail(host, app, orderId, navigate)))); }
   }
 
   /** Progress path for this order, used both to submit and to look this order up in the offline queue. */
@@ -1067,7 +1067,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       card('Link Invoice Pelanggan', [h('p', { class: 'ce-muted ce-desc-hide' }, 'Pelanggan Membuka Invoice Dan Progress Lewat Link Ini Tanpa Login.'),
         h('div', { class: 'ce-two' }, copyBtn, waBtn),
         order.status === 'COMPLETED' && order.invoice ? button('Unduh Invoice', { icon: 'download', full: true, onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null]),
-      order.status === 'COMPLETED' ? button('Kembali Ke Beranda', { variant: 'primary', full: true, onClick: () => navigate('/beranda') }) : null,
+      order.status === 'COMPLETED' ? button('Ke Beranda', { variant: 'primary', full: true, onClick: () => navigate('/beranda') }) : null,
       actionBar));
   }
 }

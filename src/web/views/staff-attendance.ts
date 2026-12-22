@@ -290,7 +290,7 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    pageHead('Absensi', 'Absen Masuk Dan Pulang, Lengkap Dengan Laporan Akhir Shift Untuk Owner.'),
+    pageHead('Absensi Saya', 'Absen Masuk Dan Pulang, Lengkap Dengan Laporan Akhir Shift Untuk Owner.'),
     h('div', { class: 'ce-absen-grid' }, statusHost, h('div', { class: 'ce-stack' }, h('h2', { class: 'ce-section-title' }, 'Riwayat Absensi'), logHost)),
     h('h2', { class: 'ce-section-title' }, 'Slip Gaji Saya'), slipsHost,
     h('h2', { class: 'ce-section-title' }, 'Riwayat Laporan Shift'), historyHost));

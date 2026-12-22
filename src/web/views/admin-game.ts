@@ -123,6 +123,6 @@ export function renderAdminGame(host: HTMLElement, _app: AppContext): void {
     try { await (tab === 'ringkasan' ? drawRingkasan() : tab === 'skor' ? drawSkor() : tab === 'hadiah' ? drawHadiah() : drawPengaturan()); } catch (error) { mount(content, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void draw(); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Game Balap Motor', 'Game saat pelanggan menunggu driver: ranking, skor, hadiah, dan pengaturan.'), h('div', { class: 'ce-toolbar' }, pills), content));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Game Balap', 'Game saat pelanggan menunggu driver: ranking, skor, hadiah, dan pengaturan.'), h('div', { class: 'ce-toolbar' }, pills), content));
   void draw();
 }

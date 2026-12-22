@@ -224,7 +224,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     if (!form.can_create) {
       // A popup over the page, closable with the X (or Ke Beranda), not a full page that traps the driver.
-      mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Order Baru')));
+      mount(host, h('div', { class: 'ce-stack' }, backHead('Order Baru', () => navigate('/beranda'))));
       // Redesain 30 Nov 2026: penjelasan singkat dan satu tombol tindakan; pemeriksaan saldo minimal dan absen tetap dijalankan switchOnBid.
       let finished = false;
       const turnOn: HTMLButtonElement = button('Aktifkan ON BID', { variant: 'primary', icon: 'power', full: true, onClick: () => {

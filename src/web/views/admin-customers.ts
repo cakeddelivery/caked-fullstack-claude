@@ -21,7 +21,7 @@ function openCustomerOrders(customer: Customer, app: AppContext): void {
   let rows: OrderRow[] = [];
   const list = h('div', { class: 'ce-list' }, skeleton(3));
   const more = pager('admin-customers:1', () => { void load(true); });
-  openDialog({ title: 'Order ' + customer.name, body: h('div', { class: 'ce-stack' }, list, more.root), variant: 'drawer', closeAlign: 'left' });
+  openDialog({ title: 'Order ' + customer.name, body: h('div', { class: 'ce-stack' }, list, more.root), variant: 'drawer' });
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
@@ -65,7 +65,7 @@ function openCustomerDetail(customer: Customer, app: AppContext): void {
       customer.reward.available ? badge('Reward Siap Diklaim ' + rupiah(customer.reward.available.amount), 'success', 'star') : null,
       customer.reward.claimed ? badge('Reward Diklaim ' + rupiah(customer.reward.claimed.amount) + ' · Dipakai Di Order Berikutnya', 'info', 'star') : null)),
     button('Lihat Order', { icon: 'package', onClick: () => openCustomerOrders(customer, app) }));
-  openDialog({ title: customer.name, body, variant: 'drawer', closeAlign: 'left' });
+  openDialog({ title: customer.name, body, variant: 'drawer' });
 }
 
 /** Customers sign up with a WhatsApp code or are created by driver orders; this list shows who they are, their loyalty progress and any reward waiting to be used. */

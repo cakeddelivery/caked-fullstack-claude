@@ -706,7 +706,7 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
 export function financeSectionLinks(app: AppContext): { id: string; label: string; icon: IconName; permission: string }[] {
   const adjust = app.identity.permissions.includes('settlements.adjust');
   return [
-    { id: 'summary', label: 'Ringkasan', icon: 'gauge', permission: 'settlements.read.all' },
+    { id: 'summary', label: 'Ringkasan Keuangan', icon: 'gauge', permission: 'settlements.read.all' },
     { id: 'deposits', label: 'Top-up Saldo', icon: 'upload', permission: 'settlements.read.all' }, { id: 'claims', label: 'Klaim Transfer', icon: 'file', permission: 'settlements.read.all' },
     { id: 'refunds', label: 'Refund Resign Driver', icon: 'wallet', permission: 'settlements.read.all' }, { id: 'balances', label: 'Saldo Driver', icon: 'bike', permission: 'settlements.read.all' },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', icon: 'history', permission: 'settlements.read.all' }, { id: 'merchants', label: 'Saldo Merchant', icon: 'shop', permission: 'settlements.read.all' },
@@ -744,7 +744,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
     await draw(body);
   };
   const sections: HubSection[] = [
-    { id: 'summary', label: 'Ringkasan', heading: 'Ringkasan Keuangan', group: 'Ringkasan', icon: 'gauge', render: (panel) => { financeSummary(panel, (id) => { hub?.select(id); }); } },
+    { id: 'summary', label: 'Ringkasan Keuangan', group: 'Ringkasan', icon: 'gauge', render: (panel) => { financeSummary(panel, (id) => { hub?.select(id); }); } },
     { id: 'deposits', label: 'Top-up Saldo', group: 'Verifikasi', icon: 'upload', badge: () => pending.deposits, render: withStats('deposits', (panel) => { depositsTab(panel, can('settlements.verify')); }) },
     { id: 'claims', label: 'Klaim Transfer', group: 'Verifikasi', icon: 'file', badge: () => pending.claims, render: withStats('claims', (panel) => { claimsTab(panel, can('settlements.verify')); }) },
     { id: 'refunds', label: 'Refund Resign Driver', group: 'Verifikasi', icon: 'wallet', badge: () => pending.refunds, render: withStats('refunds', (panel) => { refundsTab(panel, can('settlements.verify')); }) },
@@ -782,6 +782,6 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
         grid)
       : grid;
   };
-  hub = renderHub(host, { title: 'Keuangan', titleFollowsSection: true, subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'rules', 'close'], centered: true, phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Keuangan', titleFollowsSection: true, subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'rules', 'close'], centered: true, phoneMenu: true, inSidebar: true });
   host.querySelector('.ce-hub')?.classList.add('ce-hub-six');
 }

@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
-import { badge, button, card, confirmDialog, errorState, friendlyError, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, errorState, friendlyError, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { liveRefresh } from '../ui/realtime.js';
 
@@ -118,11 +118,11 @@ function notReady(message: string): HTMLElement {
   return card('Pantau Rilis Belum Aktif', h('div', { class: 'ce-stack' }, h('p', null, message), h('p', { class: 'ce-muted ce-desc-hide' }, 'Setelah token dipasang dan aplikasi dijalankan ulang, halaman ini terisi otomatis.')));
 }
 
-export function renderAdminRelease(host: HTMLElement, _app: AppContext): void {
+export function renderAdminRelease(host: HTMLElement, _app: AppContext, tabs?: HTMLElement): void {
   const body = h('div', { class: 'ce-stack ce-release' }, skeleton(4));
   const stamp = h('small', { class: 'ce-muted' }, 'Memuat...');
   const tickers: (() => void)[] = [];
-  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, 'Pantau Rilis'), h('p', { class: 'ce-muted ce-desc-hide' }, 'Kondisi perubahan aplikasi, dan keputusan yang menunggu Cak Ed. Terbarui otomatis.')), stamp), body));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Pantau Rilis', 'Kondisi perubahan aplikasi, dan keputusan yang menunggu Cak Ed. Terbarui otomatis.', stamp), tabs ?? null, body));
   let loadedAt = 0;
   const load = async (): Promise<void> => {
     try {

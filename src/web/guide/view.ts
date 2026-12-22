@@ -1,5 +1,5 @@
 import { h, mount } from '../ui/dom.js';
-import { backHead } from '../ui/components.js';
+import { backHead, pageHead } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { dateOnly } from '../ui/format.js';
 import { renderDemo, type DemoSpec } from './mockup.js';
@@ -22,8 +22,9 @@ const faqItem = (question: string, answer: string, open = false): HTMLElement =>
 
 const norm = (text: string): string => text.toLowerCase();
 
-/** Guide list: Panduan (chapters) and FAQ (every question of every chapter) with one search box. Tutorial videos sit inside the chapters they explain; the Owner also gets the bulk uploader under the chapter list. */
-export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navigate, back: string, tab: 'panduan' | 'faq' = 'panduan'): void {
+/** `back` is the page that opened the guide; null where the guide is a menu of its own (Admin), so it has no back button.
+ * Guide list: Panduan (chapters) and FAQ (every question of every chapter) with one search box. Tutorial videos sit inside the chapters they explain; the Owner also gets the bulk uploader under the chapter list. */
+export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navigate, back: string | null, tab: 'panduan' | 'faq' = 'panduan'): void {
   let current = tab;
   let query = '';
   const results = h('div', { class: 'ce-guide-results' });
@@ -54,8 +55,7 @@ export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navig
   search.addEventListener('input', () => { query = norm(search.value.trim()); paint(); });
 
   mount(host, h('div', { class: 'ce-stack ce-guide' },
-    backHead(guide.title, () => navigate(back)),
-    h('p', { class: 'ce-muted ce-desc-hide' }, guide.intro),
+    back ? [backHead(guide.title, () => navigate(back)), h('p', { class: 'ce-muted ce-desc-hide' }, guide.intro)] : pageHead(guide.title, guide.intro),
     search, tabs, results, extras));
   paint();
 }

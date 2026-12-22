@@ -90,7 +90,7 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Verifikasi Perubahan Data', 'Permintaan Ubah Data Dari Driver Menunggu Persetujuan Sebelum Berlaku.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
+  mount(host, pageHead('Verifikasi Perubahan', 'Permintaan Ubah Data Dari Driver Menunggu Persetujuan Sebelum Berlaku.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
 }
