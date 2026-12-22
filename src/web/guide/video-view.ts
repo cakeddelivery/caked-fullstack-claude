@@ -6,6 +6,9 @@ import { matchUploadName, videosForChapter, TUTORIAL_VIDEOS, type VideoGroup, ty
 type VideoRow = { id: string; group: VideoGroup; title: string; summary: string; modes: VideoMode[]; available: VideoMode[] };
 type VideoList = { videos: VideoRow[]; can_upload: boolean };
 
+/** Hanya satu video yang aktif: membuka video baru menutup dan menjeda video inline sebelumnya (pratinjaunya kembali ke thumbnail). */
+let closeActive: (() => void) | null = null;
+
 const MODE_LABEL: Record<VideoMode, string> = { hp: 'Versi HP', desktop: 'Versi Laptop' };
 
 /** Layar lebar mendapat versi laptop bila ada; selain itu versi HP. */
@@ -23,6 +26,7 @@ function enterFullscreen(video: HTMLVideoElement): void {
 }
 
 async function play(row: VideoRow): Promise<void> {
+  closeActive?.();
   let mode = preferredMode(row);
   const stage = h('div', { class: 'ce-video-stage' });
   const switcher = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Versi Video' });
@@ -101,25 +105,36 @@ function videoCard(row: VideoRow): HTMLElement {
   }).catch(() => undefined);
   const inline = h('div', { class: 'ce-video-inline', hidden: true });
   let opened = false;
+  function close(): void {
+    inline.querySelector('video')?.pause();
+    inline.hidden = true;
+    if (closeActive === close) closeActive = null;
+  }
   async function openInline(): Promise<void> {
     if (opened) {
       const video = inline.querySelector('video');
-      inline.hidden = !inline.hidden;
-      if (inline.hidden) video?.pause(); else void video?.play().catch(() => undefined);
+      if (!inline.hidden) { close(); return; }
+      closeActive?.();
+      inline.hidden = false;
+      closeActive = close;
+      void video?.play().catch(() => undefined);
       return;
     }
+    closeActive?.();
     opened = true;
     inline.hidden = false;
+    closeActive = close;
     mount(inline, skeleton(3));
     try {
       const url = await signedLink(row, mode);
       const video = h('video', { class: 'ce-video is-' + mode, controls: true, autoplay: true, playsinline: true, preload: 'auto', controlslist: 'noremoteplayback', 'aria-label': row.title, src: url });
       mount(inline, video, h('div', { class: 'ce-video-actions' },
         button('Layar Penuh', { icon: 'expand', variant: 'secondary', onClick: () => enterFullscreen(video) }),
-        button('Tutup', { variant: 'ghost', onClick: () => { video.pause(); inline.hidden = true; } })));
+        button('Tutup', { variant: 'ghost', onClick: close })));
       inline.scrollIntoView({ block: 'center', behavior: 'smooth' });
     } catch (error) {
       opened = false;
+      if (closeActive === close) closeActive = null;
       mount(inline, errorState(error instanceof ApiError ? error.message : 'Video belum bisa dibuka.', () => { void openInline(); }));
     }
   }

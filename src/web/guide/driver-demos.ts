@@ -38,7 +38,7 @@ export const onBidDemo: DemoSpec = {
     off: () => home(false),
     absen: () => withLayers(attendance(false)),
     foto: () => withLayers(attendance(true)),
-    on: () => withLayers([home(true), k.toast('Status ON BID Aktif. Semoga … Bismillah!!!')]),
+    on: () => withLayers([home(true), k.toast('Status ON BID Aktif. Semoga Dalam Setiap Sentimeter Bergeraknya Roda, Ada Rezeki Yang Barokah Untuk Kita Semua. Semangat Ya Buat Hari Ini, Bismillah!!!')]),
   },
   steps: [
     { screen: 'off', target: 'sw', title: 'Ketuk saklar ON BID', text: 'Saklar abu-abu di kartu Status berarti OFF BID.' },
