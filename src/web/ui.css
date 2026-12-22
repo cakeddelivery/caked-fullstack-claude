@@ -162,6 +162,8 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-consent-text { font-style: italic; }
 .ce-brand { display: inline-flex; align-items: center; gap: var(--space-2); }
 .ce-brand-mark { display: block; flex: none; width: 44px; height: 44px; color: transparent; font-size: 0; background: var(--brand-fill) url('/brand/logo-mark.png') center / cover no-repeat; border-radius: var(--radius-card); }
+.ce-logo { display: block; flex: none; width: 150px; max-width: 100%; aspect-ratio: 900 / 276; background: url('/brand/logo-cak-ed-ungu.png') left center / contain no-repeat; }
+html[data-theme='dark'] .ce-logo { background-image: url('/brand/logo-cak-ed-putih.png'); }
 .ce-brand-name { display: grid; color: var(--brand-primary); font-size: 1.25rem; font-weight: 800; letter-spacing: -.04em; line-height: 1; }
 .ce-brand-name small { color: var(--text-tertiary); font-size: 10px; font-weight: 600; letter-spacing: .32em; }
 
@@ -185,7 +187,7 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-shell-admin { transition: grid-template-columns var(--motion-page) ease; }
 .ce-shell-admin.is-sidebar-collapsed { grid-template-columns: var(--sidebar-collapsed) minmax(0, 1fr); }
 .ce-sidebar { overflow-x: hidden; }
-.ce-sidebar.is-collapsed .ce-sidebar-label, .ce-sidebar.is-collapsed .ce-brand-name { display: none; }
+.ce-sidebar.is-collapsed .ce-sidebar-label, .ce-sidebar.is-collapsed .ce-sidebar-logo, .ce-sidebar:not(.is-collapsed) .ce-sidebar-head .ce-brand-mark { display: none; }
 .ce-sidebar-collapse { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--motion-page) ease; }
 .ce-sidebar-collapse > div { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility 0s linear var(--motion-page); }
 .ce-sidebar-collapse.is-open { grid-template-rows: 1fr; }
@@ -477,16 +479,6 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-invoice-total-box strong { font-size: var(--heading-section, 1.5rem); letter-spacing: -.02em; color: var(--brand-primary); }
 .ce-status-card .ce-card-body { display: grid; gap: var(--space-3); }
 .ce-status-title { margin: 0; font-size: var(--heading-card); letter-spacing: -.01em; }
-.ce-phases { display: flex; margin: 0; padding: 0; list-style: none; }
-.ce-phase { position: relative; display: grid; flex: 1; justify-items: center; gap: var(--space-1); color: var(--text-secondary); }
-.ce-phase::before { position: absolute; top: 6px; right: 50%; width: 100%; height: 3px; content: ''; background: var(--border-default); }
-.ce-phase:first-child::before { display: none; }
-.ce-phase-dot { position: relative; z-index: 1; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; background: var(--border-default); }
-.ce-phase.is-done::before { background: var(--brand-fill); }
-.ce-phase.is-done .ce-phase-dot { background: var(--brand-fill); }
-.ce-phase.is-current::before { background: var(--brand-fill); }
-.ce-phase.is-current .ce-phase-dot { border: 3px solid var(--brand-primary); background: var(--surface-card); }
-.ce-phase.is-current small { color: var(--brand-primary); font-weight: 800; }
 .ce-boncengan-note { color: var(--brand-primary); font-weight: 700; }
 .ce-reward-promo { overflow: hidden; border-color: transparent; background: var(--tint-orange); color: var(--ink-orange); }
 .ce-reward-promo .ce-card-body, .ce-reward-promo .ce-muted, .ce-reward-promo .ce-hint { color: var(--ink-orange); }
@@ -535,7 +527,6 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 /* Progress card can be folded (Owner, 6 Okt 2026). */
 .ce-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); cursor: pointer; list-style: none; }
 .ce-fold > summary::-webkit-details-marker { display: none; }
-.ce-fold-summary { display: flex; align-items: baseline; gap: var(--space-2); }
 .ce-card.ce-fold { padding: 0 var(--space-4); }
 .ce-card.ce-fold[open] { padding-bottom: var(--space-4); }
 /* Order form: the back row stays at the top while scrolling (Owner, 6 Okt 2026). */
@@ -1488,7 +1479,6 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp-hero.is-brand .ce-mp-hero-title { margin-top: var(--space-5); letter-spacing: -.02em; }
 .ce-mp-hero-intro { margin: 0; font-size: var(--text-body); opacity: .92; }
 .ce-mp-brand { display: flex; align-items: center; gap: var(--space-2); }
-.ce-mp-brand .ce-brand-mark { width: 34px; height: 34px; border-radius: 10px; background-color: #fff; }
 .ce-mp-brand strong { font-size: var(--text-large); }
 .ce-mp-back .ce-btn { width: 44px; padding: 0; color: inherit; border-radius: 12px; }
 .ce-mp-back .ce-icon { transform: rotate(180deg); }
@@ -1875,8 +1865,6 @@ body.is-chat-open .ce-portal-head { display: none; }
    52px primary button. Phones get a flat page; wider screens keep the card. */
 .ce-auth { background: #f7f8fb; }
 .ce-auth-head { justify-items: start; gap: var(--space-3); padding: var(--space-6) var(--space-5) var(--space-4); text-align: left; border-bottom: 0; background: var(--surface-card); }
-.ce-auth-head .ce-brand-mark { width: 56px; height: 56px; border-radius: 16px; }
-.ce-auth-head .ce-brand-name { display: none; }
 .ce-auth-head h1 { margin: var(--space-1) 0 0; color: var(--text-primary); font-size: 1.5rem; line-height: 1.2; letter-spacing: -.02em; }
 .ce-auth-head p { max-width: 38ch; font-size: var(--text-body); }
 .ce-auth-body { padding: var(--space-4) var(--space-5) var(--space-6); background: var(--surface-card); }
@@ -2178,21 +2166,15 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-step.is-done::after { position: absolute; top: 20px; bottom: 0; left: 9px; width: 2px; content: ''; background: var(--status-success); transform-origin: top; animation: ce-line-grow 420ms ease-out both; }
 .ce-step:last-child::after { display: none; }
 .ce-step.is-done .ce-step-dot svg { animation: ce-pop 360ms cubic-bezier(.2, 1.4, .4, 1) both; }
-.ce-step.is-current .ce-step-dot, .ce-phase.is-current .ce-phase-dot { position: relative; }
-.ce-step.is-current .ce-step-dot::after, .ce-phase.is-current .ce-phase-dot::after { position: absolute; inset: -3px; content: ''; border-radius: 50%; background: var(--brand-fill); opacity: 0; pointer-events: none; animation: ce-pulse 1.8s ease-out infinite; }
+.ce-step.is-current .ce-step-dot { position: relative; }
+.ce-step.is-current .ce-step-dot::after { position: absolute; inset: -3px; content: ''; border-radius: 50%; background: var(--brand-fill); opacity: 0; pointer-events: none; animation: ce-pulse 1.8s ease-out infinite; }
 .ce-step.is-current .ce-step-dot { box-shadow: none; border-color: var(--brand-primary); }
-.ce-phase.is-done::before { background: var(--border-default); }
-.ce-phase.is-done::after, .ce-phase.is-current::after { position: absolute; top: 6px; right: 50%; width: 100%; height: 3px; content: ''; background: var(--brand-fill); transform-origin: left; animation: ce-line-grow-x 420ms ease-out both; }
-.ce-phase:first-child::after { display: none; }
-.ce-phase.is-current::before { background: var(--border-default); }
-.ce-phase.is-done .ce-phase-dot { animation: ce-pop 360ms cubic-bezier(.2, 1.4, .4, 1) both; }
 @keyframes ce-line-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-@keyframes ce-line-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes ce-pop { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes ce-pulse { 0% { transform: scale(1); opacity: .45; } 100% { transform: scale(2.1); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .ce-step::after, .ce-phase::after, .ce-step-dot svg, .ce-phase-dot { animation: none !important; }
-  .ce-step.is-current .ce-step-dot::after, .ce-phase.is-current .ce-phase-dot::after { animation: none; opacity: 0; }
+  .ce-step::after, .ce-step-dot svg { animation: none !important; }
+  .ce-step.is-current .ce-step-dot::after { animation: none; opacity: 0; }
 }
 
 /* Owner, 12 Nov 2026: animasi tambahan (tombol, angka, kartu baru, toast, popup, skeleton, badge, marketplace, selebrasi).
@@ -2984,7 +2966,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
    edge on the other. Wide screens: a rounded card, picture shown whole (never cropped) on the left. Phones: picture on top,
    white sheet with the cloud edge below. One brand colour for every portal. */
 .ce-auth-hero { --brand-primary: #51159b; --brand-primary-hover: #430f82; --brand-primary-soft: #f3ecfb; --cloud: var(--surface-card); }
-.ce-auth-logo { display: block; width: 180px; max-width: 60%; height: auto; }
+.ce-auth-logo { width: 180px; max-width: 60%; }
 .ce-auth-art { position: relative; overflow: hidden; background: #6bb7ea; }
 .ce-auth-art picture, .ce-auth-art img { display: block; }
 .ce-auth-pane { position: relative; display: grid; align-content: start; justify-items: center; gap: var(--space-4); background: var(--cloud); }
@@ -3077,7 +3059,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
   .ce-shell-admin.has-rail, .ce-shell-admin.has-rail.is-sidebar-collapsed { grid-template-columns: 84px 260px minmax(0, 1fr); transition: grid-template-columns 300ms cubic-bezier(.2, .8, .2, 1); }
   .ce-shell-admin.has-rail.is-nav-solo { grid-template-columns: 84px 0 minmax(0, 1fr); }
   .ce-rail { position: sticky; top: 0; align-self: start; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100vh; padding: 16px 8px; overflow-y: auto; border-right: 1px solid var(--border-default); background: var(--surface-card); }
-  .ce-rail-brand { width: 44px; height: 44px; margin-bottom: 10px; border-radius: 12px; }
+  .ce-rail-brand { width: 70px; margin-bottom: 12px; background-position: center; }
   .ce-rail-item { position: relative; display: grid; justify-items: center; gap: 3px; width: 68px; padding: 8px 2px; border: 0; border-radius: 12px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 11px; font-weight: 600; line-height: 1.2; cursor: pointer; transition: background var(--motion-fast), color var(--motion-fast); }
   .ce-rail-item span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .ce-rail-item:hover { background: var(--surface-section); color: var(--text-primary); }
@@ -3633,12 +3615,70 @@ html[data-theme='dark'] .ce-oc-main small { color: var(--text-tertiary); }
 html[data-theme='dark'] .ce-order-form > .ce-card:not(.ce-ostep) > .ce-card-head h3 { color: var(--text-secondary); }
 html[data-theme='dark'] :is(.ce-dh-chip.is-low strong, .ce-dh-chip.is-low svg, .ce-dh-saldo strong.is-low) { color: var(--status-danger); }
 html[data-theme='dark'] .ce-dh-chip.is-low { border-color: var(--status-danger); }
-/* Login di mode gelap: tombol dan tautan memakai ungu terang, logo di atas pelat putih supaya tetap terbaca. */
+/* Login di mode gelap: tombol dan tautan memakai ungu terang. */
 html[data-theme='dark'] .ce-auth-hero { --brand-primary: #ab82f0; --brand-primary-hover: #c0a0f6; --brand-primary-soft: #2b2142; }
-html[data-theme='dark'] .ce-auth-logo { box-sizing: border-box; padding: 8px 12px; border-radius: 14px; background: #ffffff; }
 html[data-theme='dark'] .ce-queue-group.is-gacor .ce-queue-group-title { color: var(--status-warning); }
 html[data-theme='dark'] .ce-warnc { border-color: var(--border-default); background: var(--status-warning-soft); }
 html[data-theme='dark'] :is(.ce-bid-icon, .ce-similar-score) { color: var(--brand-primary); background: var(--brand-primary-soft); }
 html[data-theme='dark'] .ce-similar-choice { border-color: var(--border-default); background: var(--surface-card); }
 html[data-theme='dark'] .ce-similar-choice:active { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
 .ce-shell-admin .ce-stat-label { font-size: 11px; letter-spacing: 0; }
+
+/* ---- Progress order (Cak Ed, 22 Des 2026): baris mendatar paling banyak 5 langkah, panah membuka daftar lengkap ke bawah. ---- */
+.ce-op { container-type: inline-size; min-width: 0; }
+.ce-op-card { display: grid; gap: var(--space-3); padding: 0 var(--space-3) var(--space-4); }
+.ce-op-head { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; cursor: pointer; }
+.ce-op-head > strong { flex: 1; min-width: 0; font-size: var(--text-body); }
+.ce-op-head > small { flex: none; color: var(--text-secondary); }
+.ce-op-toggle { display: grid; flex: none; place-items: center; width: 40px; height: 40px; margin-right: -8px; padding: 0; color: var(--brand-primary); border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.ce-op-toggle:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: -3px; }
+.ce-op-toggle svg { transition: transform 200ms ease; }
+.ce-op-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+.ce-op-row, .ce-op-list { margin: 0; padding: 0; list-style: none; }
+.ce-op-row[hidden], .ce-op-list[hidden] { display: none; }
+.ce-op-step { --ce-op-tone: var(--text-tertiary); position: relative; min-width: 0; color: var(--ce-op-tone); }
+.ce-op-step.is-done { --ce-op-tone: var(--status-success); }
+.ce-op-step.is-current { --ce-op-tone: var(--brand-primary); }
+.ce-op-step.is-stopped { --ce-op-tone: var(--status-danger); }
+.ce-op-step strong { font-weight: 700; }
+.ce-op-step.is-idle strong { font-weight: 600; }
+.ce-op-dot { position: relative; z-index: 1; display: grid; flex: none; place-items: center; box-sizing: border-box; width: var(--ce-op-size); height: var(--ce-op-size); color: var(--ce-op-tone); border: 2px solid currentcolor; border-radius: 50%; background: var(--surface-card); }
+.ce-op-step.is-done .ce-op-dot { color: var(--surface-card); border-color: var(--ce-op-tone); background: var(--ce-op-tone); }
+.ce-op-step.is-current .ce-op-dot::after { position: absolute; inset: -2px; content: ''; border-radius: 50%; background: var(--brand-fill); opacity: 0; pointer-events: none; animation: ce-op-pulse 1.8s ease-out infinite; }
+@keyframes ce-op-pulse { 0% { transform: scale(1); opacity: .4; } 100% { transform: scale(1.4); opacity: 0; } }
+
+/* Mendatar: garis hijau sampai langkah aktif, titik-titik abu untuk yang belum. */
+.ce-op-row { --ce-op-size: 38px; display: grid; grid-template-columns: repeat(var(--ce-op-count, 5), minmax(0, 1fr)); padding-top: 4px; }
+.ce-op-row .ce-op-step { display: grid; grid-row: span 3; grid-template-rows: subgrid; justify-items: center; row-gap: 2px; padding: 0 1px; text-align: center; }
+.ce-op-row .ce-op-step::before, .ce-op-row .ce-op-step::after { position: absolute; top: calc(var(--ce-op-size) / 2 - 1px); width: 50%; height: 0; content: ''; border-top: 3px dotted var(--text-tertiary); opacity: .55; }
+.ce-op-row .ce-op-step::before { left: 0; }
+.ce-op-row .ce-op-step::after { right: 0; }
+.ce-op-row .ce-op-step:is(.is-done, .is-current, .is-stopped)::before, .ce-op-row .ce-op-step.is-done::after { border-top: 3px solid var(--status-success); opacity: 1; }
+.ce-op-row:not(.has-before) .ce-op-step:first-child::before, .ce-op-row:not(.has-after) .ce-op-step:last-child::after { display: none; }
+.ce-op-row strong { margin-top: 6px; font-size: 11px; line-height: 1.25; text-wrap: balance; }
+.ce-op-row small { min-height: 1.3em; color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1.3; }
+@container (max-width: 275px) {
+  .ce-op-row { --ce-op-size: 34px; }
+  .ce-op-row strong { font-size: 10px; letter-spacing: -.02em; }
+}
+@container (min-width: 460px) {
+  .ce-op-row { --ce-op-size: 46px; }
+  .ce-op-row strong { font-size: 13px; }
+  .ce-op-row small { font-size: 12px; }
+  .ce-op-row .ce-op-dot svg { width: 22px; height: 22px; }
+}
+
+/* Lengkap: ke bawah, dengan nama penuh, tanggal, dan catatan. */
+.ce-op-list { --ce-op-size: 32px; display: grid; padding-top: 4px; }
+.ce-op-list .ce-op-step { display: flex; gap: var(--space-3); padding-bottom: var(--space-4); }
+.ce-op-list .ce-op-step:last-child { padding-bottom: 0; }
+.ce-op-list .ce-op-step::before { position: absolute; top: var(--ce-op-size); bottom: 0; left: calc(var(--ce-op-size) / 2 - 1px); width: 0; content: ''; border-left: 3px dotted var(--text-tertiary); opacity: .55; }
+.ce-op-list .ce-op-step.is-done::before { border-left: 3px solid var(--status-success); opacity: 1; }
+.ce-op-list .ce-op-step:last-child::before { display: none; }
+.ce-op-list .ce-op-step > div { display: grid; flex: 1; align-content: center; justify-items: start; gap: 2px; min-width: 0; min-height: var(--ce-op-size); }
+.ce-op-list strong { font-size: var(--text-small); overflow-wrap: anywhere; }
+.ce-op-list small { color: var(--text-secondary); }
+@media (prefers-reduced-motion: reduce) {
+  .ce-op-step.is-current .ce-op-dot::after { animation: none; }
+  .ce-op-toggle svg { transition: none; }
+}

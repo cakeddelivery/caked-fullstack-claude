@@ -28,7 +28,9 @@ import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { attachSearchSelect } from '../ui/search-select.js';
 import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, nextActionLabel, stepsOfFamily, statusLabel, statusTone, stopWord } from './order-meta.js';
+import { orderProgressCard, progressSteps } from './order-progress.js';
 import { copyLink, whatsappUrl } from './order-share.js';
+import { isProgressEvent } from '../../shared/order-progress.js';
 
 type Detail = {
   correction?: { at: string; reason?: string; total_difference?: number; commission_difference?: number; before?: { total_amount: number }; after?: { total_amount: number }; confirmed_at: string | null } | null;
@@ -868,82 +870,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
   }
 
-  /** Only events that moved the order to a new step count as progress. Rain, route, charge and correction events carry the current
-   * status as to_status and would otherwise be read as an extra step (e.g. a 2nd "Pesanan Diambil" before the 2nd outlet was reached). */
-  function progressEvents(order: Detail): Detail['events'] {
-    return order.events.filter((event) => event.event_type === 'order.progress' || (event.from_status !== event.to_status && event.event_type !== 'order.pickup_added'));
-  }
-
-  /** Progress steps. An order with several pickup places repeats the pickup steps for each outlet, so every stop is recorded
-   * (Owner, 6 Okt 2026). An order with one place keeps the plain list. */
-  function stepper(order: Detail): HTMLElement {
-    const total = order.pickup_stops?.total ?? 1;
-    if (total <= 1) return plainStepper(order);
-    const picked = order.pickup_stops?.picked ?? 0;
-    const items: { status: string; outlet?: number }[] = [{ status: 'ASSIGNED' }];
-    for (let outlet = 1; outlet <= total; outlet += 1) {
-      items.push({ status: 'GOING_TO_PICKUP', outlet }, { status: 'ARRIVED_PICKUP', outlet }, { status: 'PICKED_UP', outlet });
-    }
-    items.push({ status: 'GOING_TO_CUSTOMER' }, { status: 'ARRIVED_CUSTOMER' }, { status: 'COMPLETED' });
-    // Current position: the step the order is on now; picked outlets are done before it.
-    const customerStart = 1 + total * 3;
-    const current = (() => {
-      switch (order.status) {
-        case 'ASSIGNED': case 'ACCEPTED': return 0;
-        case 'GOING_TO_PICKUP': return 1 + picked * 3;
-        case 'ARRIVED_PICKUP': return 2 + picked * 3;
-        case 'PICKED_UP': return picked * 3;
-        case 'GOING_TO_CUSTOMER': return customerStart;
-        case 'ARRIVED_CUSTOMER': return customerStart + 1;
-        case 'COMPLETED': return customerStart + 3;
-        default: return 0;
-      }
-    })();
-    // Each status in the events list is matched by its occurrence: the 2nd GOING_TO_PICKUP is the 2nd outlet's step.
-    const seen = new Map<string, number>();
-    const eventsByStatus = new Map<string, Detail['events']>();
-    for (const event of progressEvents(order)) {
-      if (!event.to_status) continue;
-      const list = eventsByStatus.get(event.to_status) ?? [];
-      list.push(event);
-      eventsByStatus.set(event.to_status, list);
-    }
-    return h('ol', { class: 'ce-steps' }, items.map((item, index) => {
-      const occurrence = seen.get(item.status) ?? 0;
-      seen.set(item.status, occurrence + 1);
-      const event = eventsByStatus.get(item.status)?.[occurrence];
-      const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : order.status === 'COMPLETED' || index < current ? 'done' : index === current ? 'current' : 'idle';
-      // Progress names the step only: "Menuju Alamat Outlet", "Pesanan diambil", no outlet number (Owner, 6 Okt 2026).
-      // The outlet is named by its own name (KFC, Geprek Sai); "Outlet 1" only when it has none (Owner, 6 Okt 2026).
-      const outletName = item.outlet ? outletNameAt(order, item.outlet) : null;
-      const title = item.outlet && outletName
-        ? (item.status === 'GOING_TO_PICKUP' ? 'Menuju Alamat ' : item.status === 'ARRIVED_PICKUP' ? 'Tiba Di Alamat ' : item.status === 'PICKED_UP' ? 'Pesanan Diambil · ' : '') + outletName
-        : statusLabel(item.status, order.service_family, order.service_code);
-      return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
-        h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
-        h('div', null, h('strong', null, title), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
-    }));
-  }
-
-  function plainStepper(order: Detail): HTMLElement {
-    const reached = new Map(progressEvents(order).filter((event) => event.to_status).map((event) => [event.to_status!, event]));
-    const steps: readonly string[] = stepsOfFamily(order.service_family);
-    const currentIndex = steps.indexOf(order.status);
-    return h('ol', { class: 'ce-steps' }, steps.map((step, index) => {
-      const event = reached.get(step);
-      const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : index < currentIndex || order.status === 'COMPLETED' ? 'done' : index === currentIndex ? 'current' : 'idle';
-      return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
-        h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
-        h('div', null, h('strong', null, statusLabel(step, order.service_family, order.service_code)), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
-    }));
-  }
-
   /** Name of the outlet at this position (1-based): its own name, else "Outlet/Toko/Tempat n". */
   function outletNameAt(order: Detail, position: number): string {
     return order.pickup_stops?.names?.[position - 1] ?? stopWord(order.service_code) + ' ' + position;
   }
 
-  /** Progress can be folded away to save room (Owner, 6 Okt 2026). Open by default. */
   /** Outlet Menyusul (Cak Ed, 29 Nov 2026): the search window, or why the order waits for Admin OPS. */
   function outletSearchCard(order: Detail): HTMLElement | null {
     const approval = order.pickup.outlet_approval;
@@ -969,11 +900,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     ]);
   }
 
+  /** Progress: a short row by default, the full list behind the arrow (Cak Ed, 22 Des 2026). */
   function progressCard(order: Detail): HTMLElement {
-    const count = order.pickup_stops && order.pickup_stops.total > 1 ? h('small', { class: 'ce-hint' }, stopWord(order.service_code) + ' diambil: ' + order.pickup_stops.picked + ' dari ' + order.pickup_stops.total + '.') : null;
-    return h('details', { class: 'ce-card ce-fold', open: true },
-      h('summary', { class: 'ce-fold-summary' }, h('strong', null, 'Progress'), count),
-      stepper(order));
+    const stops = order.pickup_stops;
+    return orderProgressCard(progressSteps({
+      status: order.status, service_code: order.service_code, service_family: order.service_family, stops,
+      events: order.events.filter(isProgressEvent).map((event) => ({ status: event.to_status, at: event.occurred_at, note: event.metadata.note })),
+    }), { key: 'order:' + order.id, hint: stops && stops.total > 1 ? stopWord(order.service_code) + ' Diambil ' + stops.picked + ' Dari ' + stops.total : null });
   }
 
   /** The goods row is named after the service (Cak Ed, 22 Nov 2026): Pesanan for Food/Shop, Barang for Send, Penumpang for Bike/Car. */

@@ -1,4 +1,4 @@
-import { and, avg, count, desc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, avg, count, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
@@ -8,6 +8,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf, pageOffset } from '../../shared/pagination.js';
 import { hashToken } from '../../shared/security.js';
 import { TERMINAL } from '../orders/service.js';
+import { orderProgressView } from '../orders/progress-view.js';
 import type { FastifyRequest } from 'fastify';
 import type { Principal } from '../auth/service.js';
 import { claimReward, customerRewardSummary } from '../rewards/service.js';
@@ -98,7 +99,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       if (!order) throw notFound();
       const [invoice] = await db.select().from(invoices).where(eq(invoices.orderId, order.id));
       const lines = invoice ? await db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
-      const events = await db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt, stop: sql<string | null>`${orderEvents.metadata}->>'stop'` }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), ne(orderEvents.eventType, 'order.rain_identified'))).orderBy(orderEvents.occurredAt);
+      const progress = await orderProgressView(db, order);
       const [payment] = await db.select({ status: payments.status, method: payments.method }).from(payments).where(eq(payments.orderId, order.id));
       const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
       const [merchant] = order.merchantBranchId ? await db.select({ name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId)) : [];
@@ -110,7 +111,8 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null,
         payment: payment ? { method: payment.method, status: payment.status } : { method: order.paymentMethod, status: order.paymentStatus },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
-        cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null, events,
+        cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,
+        progress, events: progress.events.map((event) => ({ status: event.status, occurred_at: event.at })),
       };
     },
 
@@ -119,9 +121,9 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       void recordInvoiceView(db, order.id);
       // Independent reads, run together instead of one after another — this page is on the customer's critical
       // path (opened straight from a WhatsApp link) and had ~10 round trips chained sequentially.
-      const [[invoice], events, [payment], [driver], [vehicle], [rated], [merchant], reward, [unread]] = await Promise.all([
+      const [[invoice], progress, [payment], [driver], [vehicle], [rated], [merchant], reward, [unread]] = await Promise.all([
         db.select().from(invoices).where(eq(invoices.orderId, order.id)),
-        db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), ne(orderEvents.eventType, 'order.rain_identified'))).orderBy(orderEvents.occurredAt),
+        orderProgressView(db, order),
         db.select({ status: payments.status, method: payments.method, proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id)),
         // Owner decision, 25 Sep 2026 (AGENTS.md §6.6/§8.4): the assigned driver's own WhatsApp number is shown on
         // this customer's own order invoice, as the one exception to the usual "never expose Driver phone number"
@@ -166,7 +168,8 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         payment: payment ? { method: payment.method, status: payment.status, has_proof: Boolean(payment.proofAssetId) } : { method: order.paymentMethod, status: order.paymentStatus, has_proof: false },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
         cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,
-        events, reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null, review: rated?.review ?? null, reason: rated?.reason ?? null, can_edit: Boolean(rated && !rated.editedAt && ratingEditOpen(order)), edited: Boolean(rated?.editedAt) },
+        // `events` is what a page opened before this release still reads.
+        progress, events: progress.events.map((event) => ({ status: event.status, occurred_at: event.at })), reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null, review: rated?.review ?? null, reason: rated?.reason ?? null, can_edit: Boolean(rated && !rated.editedAt && ratingEditOpen(order)), edited: Boolean(rated?.editedAt) },
         merchant: merchant ? { name: merchant.name, rating: { can_rate: order.status === 'COMPLETED' && !merchantRated, score: merchantRated?.score ?? null, review: merchantRated?.review ?? null } } : null,
       };
     },

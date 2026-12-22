@@ -4,6 +4,7 @@ import type { AppContext } from '../session.js';
 import { credentials, get } from '../ui/api.js';
 import { confirmDialog, emptyState, pageHead } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { brandLogo } from '../ui/brand-logo.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { watchListChrome } from '../ui/list-chrome.js';
 import { themeSwitch } from '../ui/theme.js';
@@ -205,7 +206,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
 
   const sidebar = h('aside', { class: 'ce-sidebar' },
     h('div', { class: 'ce-sidebar-head' },
-      h('span', { class: 'ce-brand', 'aria-label': 'Cak Ed Indonesia' }, h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }, 'ce'), h('span', { class: 'ce-brand-name' }, 'CAK ED')),
+      h('span', { class: 'ce-brand' }, h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }, 'ce'), brandLogo('ce-sidebar-logo')),
       toggle,
     ),
     panelTitle,
@@ -324,7 +325,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     for (const [key, node] of railButtons) node.classList.toggle('is-open', key === label);
   }
   const closeFly = (): void => { shell.classList.remove('is-nav-fly'); };
-  const rail = h('nav', { class: 'ce-rail', 'aria-label': 'Grup Menu Admin' }, h('span', { class: 'ce-brand-mark ce-rail-brand', role: 'img', 'aria-label': 'Cak Ed Indonesia' }, 'ce'));
+  const rail = h('nav', { class: 'ce-rail', 'aria-label': 'Grup Menu Admin' }, brandLogo('ce-rail-brand'));
   for (const group of groups) {
     const visible = group.items.filter((item) => can(item.permission));
     if (!visible.length) continue;
@@ -454,7 +455,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const drawerSearch = h('input', { type: 'search', class: 'ce-sidebar-search ce-pdrawer-search', placeholder: 'Cari Menu…', 'aria-label': 'Cari Menu' }) as HTMLInputElement;
   const drawerList = h('div', { class: 'ce-pdrawer-list' });
   const drawerPanel = h('aside', { class: 'ce-pdrawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Menu', hidden: true },
-    h('div', { class: 'ce-pdrawer-head' }, h('strong', null, 'Menu'), drawerClose), drawerSearch, drawerList);
+    h('div', { class: 'ce-pdrawer-head' }, brandLogo('ce-pdrawer-logo'), drawerClose), drawerSearch, drawerList);
   const drawerScrim = h('div', { class: 'ce-pdrawer-scrim', hidden: true });
   let drawerOpen = false;
   let drawerGroup: string | null = null;

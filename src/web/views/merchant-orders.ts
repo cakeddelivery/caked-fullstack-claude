@@ -8,7 +8,8 @@ import { pageParam, pager, sessionValue } from '../ui/pager.js';
 import { orderFilterBar } from '../ui/order-filter.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { MERCHANT_QUICK_REPLIES } from './chat-rules.js';
-import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+import { STATUS_ICON, STATUS_LABEL, statusLabel, statusTone } from './order-meta.js';
+import { orderProgressCard, progressSteps, type ProgressInput } from './order-progress.js';
 
 type OrderItem = { name: string; quantity: number; unit_price: number; subtotal: number };
 type Order = { id: string; order_code: string; status: string; merchant_prep_status: 'NEW' | 'PREPARING' | 'READY' | null; customer_name: string; notes: string | null; items: OrderItem[]; created_at: string; promo_discount?: number; store_payable?: number | null };
@@ -70,10 +71,19 @@ function openOrder(order: Order, onChanged: () => void): void {
     void withBusy(advanceBtn, async () => { await post('merchant/orders/' + order.id + '/advance', {}); dialog.close(); onChanged(); });
   });
   const rejectBtn = !terminal ? button('Tolak Order', { variant: 'danger', icon: 'cross', full: true, onClick: () => { openReject(order, () => { dialog.close(); onChanged(); }); } }) : null;
+  // The list row has no steps: they are read when the order is opened, so the hours are always the latest.
+  const progress = h('div', { class: 'ce-stack' }, skeleton(1));
+  const status = h('span', null, badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package'));
+  void get<Order & { progress: Omit<ProgressInput, 'status'> }>('merchant/orders/' + order.id)
+    .then(({ data }) => {
+      mount(progress, orderProgressCard(progressSteps({ ...data.progress, status: data.status }), { key: 'order:' + data.id }));
+      mount(status, badge(statusLabel(data.status, data.progress.service_family, data.progress.service_code), statusTone(data.status), STATUS_ICON[data.status] ?? 'package'));
+    }, () => { progress.remove(); });
   mount(body,
     h('div', { class: 'ce-badges' },
-      badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package'),
+      status,
       order.merchant_prep_status ? badge(PREP_LABEL[order.merchant_prep_status], PREP_TONE[order.merchant_prep_status], 'package') : null),
+    progress,
     card('Pesanan', keyValues([
       ['Pelanggan', order.customer_name], ['Waktu Masuk', dateTime(order.created_at)], ['Catatan', order.notes ?? '—'],
     ])),

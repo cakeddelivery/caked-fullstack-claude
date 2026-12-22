@@ -3,7 +3,8 @@ import { del, get, patch, post, put } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, stat, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
-import { clock, dateTime, rupiah } from '../ui/format.js';
+import { dateTime, rupiah } from '../ui/format.js';
+import { orderProgressCard, partnerSteps } from './order-progress.js';
 
 type Service = { id: string; name: string; patient_fee: number; driver_fee: number; out_of_hours_charge: number; margin: number; stops: string[] | null; stop_labels: string[]; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; tariff_type: 'LAMKOT' | 'NO_LAMKOT' | null; commission_percent: number; commission_free_monthly: number; once_per_day: boolean; status: string };
 type Member = { driver_id: string; name: string; username: string | null; is_coordinator: boolean };
@@ -182,10 +183,10 @@ export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, par
   let title = 'Mitra';
 
   function detail(order: OrderRow, reload: () => void): void {
-    const stops = h('ul', { class: 'ce-stack' }, order.stops.map((stop) => h('li', { class: 'ce-stack' },
-      h('div', { class: 'ce-row ce-row-between' }, h('strong', null, stop.seq + '. ' + stop.label + (stop.result ? ' · ' + (stop.result === 'ADA' ? 'Ada' : 'Kosong') : '')), stop.reported_at ? badge(clock(stop.reported_at), 'success') : badge('Belum Dilaporkan', 'warning')),
+    // Photo and place of every stop sit in the full list behind the arrow (Cak Ed, 22 Des 2026).
+    const stops = orderProgressCard(partnerSteps(order.stops.map((stop) => ({ ...stop, extra: [
       stop.latitude !== null && stop.longitude !== null ? h('a', { class: 'ce-hint', href: 'https://www.google.com/maps?q=' + stop.latitude + ',' + stop.longitude, target: '_blank', rel: 'noopener noreferrer' }, 'Lihat Lokasi ' + stop.latitude.toFixed(5) + ', ' + stop.longitude.toFixed(5)) : null,
-      stop.photo_file_id ? authImage(stop.photo_file_id, 'Foto ' + stop.label) : null)));
+      stop.photo_file_id ? authImage(stop.photo_file_id, 'Foto ' + stop.label) : null] })), order.status === 'CANCELLED'), { key: 'mitra:' + order.id });
     const lines = h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-hint ce-keep' }, order.invoice_code + ' · ' + dateTime(order.started_at)),
       order.review_flags.length ? h('div', { class: 'ce-inline-notice', role: 'status' }, h('strong', null, 'Perlu Dicek Admin'), h('ul', null, order.review_flags.map((flag) => h('li', null, flag.label)))) : null,

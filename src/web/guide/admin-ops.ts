@@ -88,7 +88,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'list', title: 'Daftar order', items: [
         'Saring dengan Aktif, Selesai, Dibatalkan, atau Semua. Cari dengan kode order atau nama pelanggan. Ketuk nomor halaman di bawah daftar untuk pindah halaman. Buka Filter untuk menyaring menurut tanggal, layanan, atau driver.',
         'Kartu order memuat kode, status, pelanggan, tujuan, dan nama driver. Tanda "Tanpa Driver" berarti order belum punya driver.',
-        'Ketuk Detail untuk melihat ringkasan, tagihan, pembayaran, bukti transfer, dan riwayat order.',
+        'Ketuk Detail untuk melihat progress, ringkasan, tagihan, pembayaran, bukti transfer, dan riwayat order. Progress menampilkan paling banyak lima langkah dengan jamnya; ketuk panahnya untuk semua langkah lengkap dengan nama outlet.',
       ] },
       { kind: 'demo', id: 'order-manual' },
       { kind: 'steps', title: 'Membuat order manual', items: [

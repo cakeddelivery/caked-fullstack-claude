@@ -29,9 +29,8 @@ a { color: inherit; }
 /* ---- Header ---- */
 .site-header { position: sticky; top: 0; z-index: 20; background: rgb(255 255 255 / 94%); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border-default); }
 .header-row { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 68px; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.125rem; text-decoration: none; color: var(--text-primary); }
-.brand img { width: 36px; height: 36px; border-radius: 10px; }
-.brand b { color: var(--brand-accent); }
+.logo { display: block; flex: none; }
+.logo img { display: block; width: auto; height: 42px; }
 .nav { display: flex; gap: 28px; }
 .nav a { text-decoration: none; font-weight: 600; font-size: 0.9375rem; color: var(--text-secondary); }
 .nav a:hover { color: var(--brand-primary); }
@@ -89,9 +88,8 @@ a { color: inherit; }
 /* ---- Footer ---- */
 .site-footer { background: var(--brand-primary-dark); color: #fff; padding: 56px 0 24px; }
 .footer-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px; }
-.footer-brand { display: flex; align-items: center; gap: 12px; }
-.footer-brand img { width: 36px; height: 36px; border-radius: 10px; }
-.footer-brand p { margin-top: 2px; font-size: 0.875rem; color: rgb(255 255 255 / 80%); }
+.footer-brand img { display: block; width: auto; height: 42px; }
+.footer-brand p { margin-top: 10px; font-size: 0.875rem; color: rgb(255 255 255 / 80%); }
 .footer-bottom { margin-top: 32px; padding-top: 18px; border-top: 1px solid rgb(255 255 255 / 18%); font-size: 0.8125rem; color: rgb(255 255 255 / 70%); }
 
 /* ---- Tablet ---- */

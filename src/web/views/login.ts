@@ -1,6 +1,7 @@
 import { credentials, get, post, type ApiError } from '../ui/api.js';
 import { button, field, showIssues, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { brandLogo } from '../ui/brand-logo.js';
 import { icon } from '../ui/icons.js';
 import { installLoginButton } from '../ui/install-app.js';
 import { portalKind, portalName, registrationKinds } from '../ui/portal.js';
@@ -18,7 +19,7 @@ function deviceName(): string {
 export function brandHeader(title: string, subtitle: string): HTMLElement {
   return h(
     'header', { class: 'ce-auth-head' },
-    h('img', { class: 'ce-auth-logo', src: '/brand/logo-cak-ed-ungu.png', alt: 'Cak Ed Indonesia', width: '180', height: '55' }),
+    brandLogo('ce-auth-logo'),
     h('h1', null, title),
     h('p', null, subtitle),
   );

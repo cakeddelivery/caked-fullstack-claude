@@ -199,10 +199,13 @@ function attachScrollCue(root: HTMLDialogElement): void {
   // Di luar area yang digeser dan tepat di atas tombol aksi bawah, supaya posisinya tetap walau isi punya ruang kosong di bawah.
   const foot = root.querySelector<HTMLElement>(':scope > .ce-dialog-foot');
   root.append(wrap);
-  const update = (): void => { wrap.style.bottom = (foot ? foot.offsetHeight : 0) + 'px'; const hide = body.scrollHeight - body.scrollTop - body.clientHeight <= 24; if (wrap.hidden !== hide) wrap.hidden = hide; };
+  // Order Manual keeps its total and PROSES ORDER stuck to the bottom of the scrolling part: the cue stays above that too.
+  const stuck = body.querySelector<HTMLElement>('.ce-om-side');
+  const stuckHeight = (): number => (stuck && getComputedStyle(stuck).bottom === '0px' ? stuck.offsetHeight : 0);
+  const update = (): void => { wrap.style.bottom = (foot ? foot.offsetHeight : 0) + stuckHeight() + 'px'; const hide = body.scrollHeight - body.scrollTop - body.clientHeight <= 24; if (wrap.hidden !== hide) wrap.hidden = hide; };
   cue.addEventListener('click', () => body.scrollBy({ top: Math.max(160, body.clientHeight * 0.7), behavior: 'smooth' }));
   body.addEventListener('scroll', update, { passive: true });
-  if (typeof ResizeObserver !== 'undefined') { const watch = new ResizeObserver(update); watch.observe(body); for (const child of Array.from(body.children)) watch.observe(child); if (foot) watch.observe(foot); }
+  if (typeof ResizeObserver !== 'undefined') { const watch = new ResizeObserver(update); watch.observe(body); for (const child of Array.from(body.children)) watch.observe(child); if (foot) watch.observe(foot); if (stuck) watch.observe(stuck); }
   if (typeof MutationObserver !== 'undefined') new MutationObserver(update).observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
   update();
 }

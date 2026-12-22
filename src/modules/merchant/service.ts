@@ -18,6 +18,7 @@ import { emit, keys } from '../realtime/hub.js';
 import { requireOwnMerchant } from './access.js';
 import { insertMerchantProfile } from './profile.js';
 import { orderFilterSql, type OrderFilter } from '../orders/list-filter.js';
+import { orderProgressView } from '../orders/progress-view.js';
 import { storePayable } from '../orders/store-payable.js';
 
 const CATALOG_PERMISSION = 'catalog.manage' as const;
@@ -220,7 +221,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
         .where(and(eq(orders.id, orderId), eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), isNotNull(orders.assignedDriverId)));
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
       const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
-      return shapeMerchantOrder(row.order, items);
+      return { ...shapeMerchantOrder(row.order, items), progress: await orderProgressView(db, row.order, { ownPlaceOnly: true }) };
     },
 
     /** Forward-only, mirroring the Driver progress pattern — this never touches order.status, which stays entirely

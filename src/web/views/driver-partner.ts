@@ -4,8 +4,8 @@ import { cameraField, type CameraField } from '../ui/camera-field.js';
 import { backHead, badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { clock, rupiah } from '../ui/format.js';
-import { icon } from '../ui/icons.js';
 import { readPosition } from './attendance-dialog.js';
+import { orderProgress, partnerSteps } from './order-progress.js';
 
 type Stop = { seq: number; label: string; result: 'ADA' | 'KOSONG' | null; reported_at: string | null };
 type PartnerService = { id: string; name: string; driver_fee: number; stop_labels: string[]; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; once_per_day: boolean; used_today: boolean };
@@ -163,12 +163,6 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     const next = order.stops.find((stop) => stop.reported_at === null);
     const last = next !== undefined && next.seq === order.stops.length;
     const adaKosong = order.stop_mode === 'ADA_KOSONG';
-    const steps = h('ol', { class: 'ce-steps' }, order.stops.map((stop) => {
-      const state = stop.reported_at ? 'done' : stop === next ? 'current' : 'idle';
-      return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
-        h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
-        h('div', null, h('strong', null, stop.label + (stop.result ? ' · ' + (stop.result === 'ADA' ? 'Ada' : 'Kosong') : '')), stop.reported_at ? h('small', null, clock(stop.reported_at)) : null));
-    }));
     const running = order.waiting_started_at !== null && order.waiting_ended_at === null;
     const waitingText = running ? 'Waktu Tunggu Berjalan Sejak ' + clock(order.waiting_started_at!) + '. Berhenti Saat Anda Klik ' + OTW_LABEL + '.'
       : order.waiting_ended_at ? 'Tunggu Selesai · Charge ' + rupiah(order.waiting_charge) + '.'
@@ -183,7 +177,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     } })) : null;
     return h('div', { class: 'ce-stack ce-has-sticky' },
       backHead(order.invoice_code, onBack, { sub: [badge('Berjalan', 'warning', 'progress'), h('span', null, order.partner_name + ' · ' + order.service_name)] }),
-      card('Progress', h('div', { class: 'ce-stack' }, steps, ...blocks)),
+      h('section', { class: 'ce-card ce-op-card' }, orderProgress(partnerSteps(order.stops), { key: 'mitra:' + order.id }), ...blocks),
       parkingCard(order),
       card('Rincian', keyValues([['Ongkir Driver', rupiah(order.driver_fee)], ...(order.out_of_hours_charge > 0 ? [['Charge Luar Operasional', rupiah(order.out_of_hours_charge)] as const] : []), ...(order.allow_waiting ? [['Charge Tunggu', rupiah(order.waiting_charge)] as const] : []), ['Parkir', order.parking_amount > 0 ? rupiah(order.parking_amount) : 'Tidak Ada'] as const])),
       action);

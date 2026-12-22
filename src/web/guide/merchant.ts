@@ -74,6 +74,7 @@ export const merchantGuide: Guide = {
         { kind: 'steps', title: 'Memproses order', items: [
           'Buka menu Order. Tab Masuk berisi order yang masih berjalan, tab Riwayat berisi yang sudah selesai atau batal.',
           'Ketuk order berlencana Baru untuk membuka rinciannya: nama pelanggan, waktu masuk, catatan, dan daftar item dengan harga.',
+          'Kartu Progress menunjukkan sampai mana driver mengerjakan order ini beserta jamnya. Ketuk panahnya untuk melihat semua langkah.',
           'Ketuk Mulai Diproses saat Anda mulai menyiapkan pesanan. Lencana berubah menjadi Diproses.',
           'Setelah pesanan selesai dibungkus, ketuk Tandai Siap Diambil. Lencana menjadi Siap Diambil dan driver mengambil pesanan di toko Anda.',
         ] },
