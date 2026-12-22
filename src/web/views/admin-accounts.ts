@@ -5,7 +5,7 @@ import { h, mount, type Child } from '../ui/dom.js';
 import { dayKey, rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
-type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; account_holder: string | null; opening_balance: number; status: 'ACTIVE' | 'INACTIVE'; balance: number };
+type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; account_holder: string | null; opening_balance: number; opening_locked: boolean; status: 'ACTIVE' | 'INACTIVE'; balance: number };
 type AccountTx = { id: string; direction: 'IN' | 'OUT'; amount: number; source: string; business_date: string; description: string | null; created_by: string | null; created_at: string };
 type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; pending_topup_amount: number; unexplained_difference: number; note: string | null; created_by: string | null; created_at: string };
 
@@ -50,13 +50,14 @@ function openEditDialog(account: Account, onSaved: () => void): void {
   const bankName = field({ name: 'bank_name', label: 'Nama Bank', value: account.bank_name ?? '', capitalize: true });
   const accountNumber = field({ name: 'account_number', label: 'Nomor Rekening', value: account.account_number ?? '' });
   const holder = field({ name: 'account_holder', label: 'Atas Nama', value: account.account_holder ?? '', capitalize: true, hint: 'Untuk Mencocokkan Nama Penerima Di Bukti Transfer Pelanggan.' });
-  const openingBalance = field({ name: 'opening_balance', label: 'Saldo Awal (Rp)', type: 'number', min: 0, value: String(account.opening_balance) });
+  const openingBalance = field({ name: 'opening_balance', label: account.opening_locked ? 'Saldo Awal (Rp), Terkunci Tutup Buku' : 'Saldo Awal (Rp)', type: 'number', min: 0, value: String(account.opening_balance), ...(account.opening_locked ? { hint: 'Owner Bisa Membukanya Lewat Tutup Buku.' } : {}) });
+  openingBalance.input.disabled = account.opening_locked;
   const status = field({ name: 'status', label: 'Status', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] });
   status.input.value = account.status;
   drawerForm({
     title: 'Ubah Rekening', fields: [name, bankName, accountNumber, holder, openingBalance, status], submitLabel: 'Simpan', successMessage: 'Rekening Diperbarui.',
     onSubmit: async () => {
-      await put('admin/accounts/' + account.id, { name: name.value(), bank_name: bankName.value() || null, account_number: accountNumber.value() || null, account_holder: holder.value() || null, opening_balance: Number(openingBalance.value()) || 0, status: status.value() });
+      await put('admin/accounts/' + account.id, { name: name.value(), bank_name: bankName.value() || null, account_number: accountNumber.value() || null, account_holder: holder.value() || null, ...(account.opening_locked ? {} : { opening_balance: Number(openingBalance.value()) || 0 }), status: status.value() });
       onSaved();
     },
   });

@@ -452,6 +452,8 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 .ce-btn-danger-solid:hover { background: var(--status-danger); opacity: .92; }
 .ce-actions-row { flex-wrap: nowrap; }
 .ce-actions-row > .ce-btn { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
+/* A notice that lists amounts: heading on top, label left and number right below it. */
+.ce-notice-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 a.ce-btn { text-decoration: none; }
 
 /* Customer portal (public page, mobile first) */

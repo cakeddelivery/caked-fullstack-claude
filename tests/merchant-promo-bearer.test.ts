@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { merchants, setupCharges } from '../src/db/schema.js';
+import { merchants, orders, setupCharges } from '../src/db/schema.js';
 import { runWeeklyMerchantSettlement } from '../src/modules/finance/merchant-settlement.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
@@ -24,10 +24,10 @@ describe.skipIf(!databaseUrl)('Promo Merchant ditanggung Merchant', () => {
   const call = (method: 'GET' | 'POST' | 'PATCH', url: string, token: string | null, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...idem(), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
 
-  async function assignedOrder(productId: string) {
+  async function assignedOrder(productId: string, payment: 'CASH_COD' | 'BANK_TRANSFER' = 'CASH_COD') {
     const checkout = await call('POST', '/customer/orders', guest, {
       merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
-      destination: { address: 'Jl. Promo Toko No. 2', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+      destination: { address: 'Jl. Promo Toko No. 2', region_name: 'Lamongan Kota' }, payment_method: payment, ...(payment === 'BANK_TRANSFER' ? { payment_proof: tinyJpeg(6) } : {}),
     });
     expect(checkout.statusCode, checkout.body).toBe(201);
     const id = checkout.json().data.id as string;
@@ -90,6 +90,16 @@ describe.skipIf(!databaseUrl)('Promo Merchant ditanggung Merchant', () => {
       await runWeeklyMerchantSettlement(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'promo-bearer' });
       const [row] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId));
       expect(row!.balance).toBe(25_000 - summary.admin_fee_total);
+    });
+  });
+
+  it('Klaim Transfer mengganti belanja yang benar dibayar driver ke toko, tanpa promo', async () => {
+    await withPromo({ name: 'Hemat 5rb', discount_type: 'FIXED', discount_amount: 5_000 }, async () => {
+      const { id, driver, order } = await assignedOrder(meal, 'BANK_TRANSFER');
+      await resources.db.update(orders).set({ status: 'COMPLETED', completedAt: new Date() }).where(eq(orders.id, id));
+      const claim = await call('POST', '/driver/claims', driver.token, { order_ids: [id] });
+      expect(claim.statusCode, claim.body).toBe(201);
+      expect(claim.json().data.total_amount).toBe(order.store_payable + order.delivery_fee);
     });
   });
 });

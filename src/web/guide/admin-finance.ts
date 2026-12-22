@@ -17,6 +17,7 @@ export const adminFinanceChapters: readonly Chapter[] = [
       ] },
       { kind: 'steps', title: 'Membayar klaim transfer ke driver', items: [
         'Klaim Transfer adalah pembayaran pelanggan lewat transfer yang diteruskan ke driver. Buka Klaim Transfer lalu Tinjau klaim berstatus Menunggu Diproses.',
+        'Nominal klaim sama dengan uang yang ditransfer pelanggan. Potongan voucher tidak ikut, karena sudah masuk ke saldo driver saat order selesai.',
         'Periksa daftar order, Bukti Transfer Pelanggan, dan Tujuan Pembayaran (bank dan nomor rekening driver, total dibayar). Bila rekening driver belum diisi, minta driver melengkapinya lewat Ajukan Perubahan Data di Profil.',
         'Pilih Rekening Penerima Transfer Pelanggan sesuai mutasi bank, unggah Bukti Pembayaran Ke Driver, lalu ketuk Tandai Sudah Dibayar.',
         'Untuk menolak, isi alasan lalu ketuk Tolak Klaim: order dikembalikan ke driver dan dapat diklaim ulang.',
@@ -25,6 +26,7 @@ export const adminFinanceChapters: readonly Chapter[] = [
       { kind: 'steps', title: 'Memproses refund resign driver', items: [
         'Driver yang resign mengajukan pencairan saldo. Buka Refund Resign Driver lalu Tinjau pengajuan Menunggu.',
         'Periksa nama, Saldo Saat Diajukan, dan alasan. Transfer saldo ke rekening driver, unggah Bukti Transfer Ke Driver.',
+        'Bila muncul kotak kuning "Selesaikan Dulu Sebelum Akun Dinonaktifkan", driver masih punya transfer yang belum diklaim, Klaim TF, atau top-up yang menunggu. Selesaikan dulu; setelah akun nonaktif uang itu tidak bisa diklaim lagi. Tombol Tetap Setujui melanjutkan tanpa menunggu.',
         'Ketuk Setujui Dan Nonaktifkan Akun: "Refund Disetujui, Akun Driver Dinonaktifkan." Menyetujui langsung menonaktifkan akun driver.',
         'Atau ketuk Tolak Pengajuan: driver tetap aktif dan bisa ON BID lagi seperti biasa.',
       ] },
@@ -127,7 +129,7 @@ export const adminFinanceChapters: readonly Chapter[] = [
       ] },
       { kind: 'list', title: 'Rekening', items: [
         'Tambah Rekening: isi Nama Rekening, Tipe (Saldo atau Klaim TF), Nama Bank, Nomor Rekening, dan Saldo Awal (Rp). Rekening Saldo hanya boleh satu yang aktif; rekening Klaim TF bisa lebih dari satu.',
-        'Ubah mengganti nama, bank, nomor, atau status Aktif dan Nonaktif. Riwayat menampilkan mutasi otomatis (top-up, biaya, klaim TF, pemasukan, koreksi).',
+        'Ubah mengganti nama, bank, nomor, saldo awal, atau status Aktif dan Nonaktif. Saldo Awal terkunci setelah tanggalnya masuk Tutup Buku; Owner bisa membukanya dengan memundurkan atau mengosongkan Tutup Buku. Riwayat menampilkan mutasi otomatis (top-up, biaya, klaim TF, pemasukan, koreksi).',
         'Koreksi Manual: pilih Jenis Koreksi (Pendapatan Lain, Setoran Modal, Biaya Admin Bank, Biaya Lain, Prive / Ambil Pribadi Owner, Selisih / Salah Catat Masuk atau Keluar), isi Nominal dan Alasan. Pendapatan dan biaya otomatis tercatat di Pemasukan/Pengeluaran dan Laba Rugi.',
         'Crosscheck: lihat saldo riil dari aplikasi atau mutasi bank, masukkan di Saldo Riil Di Rekening Bank (Rp), isi Tanggal Potong Saldo Bank (hari ini atau akhir bulan), lalu Simpan Crosscheck. Bila saldo berbeda, Catatan Penjelasan Selisih wajib diisi, kecuali selisih itu sepenuhnya karena top-up driver yang belum diverifikasi. Riwayat menampilkan Ledger, Riil, Selisih, dan bagian yang Belum Dijelaskan.',
         'Peta Uang Di Rekening membagi uang rekening menurut pemiliknya (titipan driver, BPJS, gaji, pajak; penjualan Merchant hanya catatan karena uangnya tidak masuk rekening CV) dan menunjukkan Uang Bebas Milik Perusahaan. Bila tertulis "Uang Rekening KURANG", kewajiban lebih besar dari saldo rekening. Dana Denda (kartu di bawahnya) menghitung semua denda driver sebagai dana santunan: denda tetap pendapatan di Laba Rugi, tetapi uangnya disisihkan dan tidak ikut Uang Bebas. Santunan Driver dicatat lewat Pengeluaran kategori Santunan Driver (Sumber Dana otomatis Dana Denda); bila melebihi saldo Dana Denda aplikasi hanya memperingatkan. Tutup Buku sebaiknya didahului Crosscheck dengan Tanggal Potong yang sama dengan tanggal tutup buku; bila belum ada, Owner diperingatkan dan boleh melanjutkan. Di Saldo Driver ada ringkasan pembuktian: total saldo plus (titipan driver), saldo minus (piutang), dan apakah cocok dengan Utang Saldo Driver di Neraca. Saat mencatat Pengeluaran yang lebih besar dari Uang Bebas, aplikasi memperingatkan lebih dulu; Finance tetap bisa melanjutkan setelah membaca peringatan.',

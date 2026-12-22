@@ -5,7 +5,7 @@ import { badge, button, card, countLabel, dataTable, emptyState, errorState, fie
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { cameraField } from '../ui/camera-field.js';
-import { dateTime, lineLabel, rupiah } from '../ui/format.js';
+import { dateTime, lineLabel, lineMoney, rupiah } from '../ui/format.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
@@ -275,7 +275,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
             hint: data.status === 'COMPLETED' ? 'Order Sudah Selesai: Selisih Komisi Dari Perubahan Rute Dicatat Di Saldo Driver.' : 'Cek Urutan Tempat Dan Rute Yang Ditetapkan Driver.' })
           : null,
         card('Tagihan', keyValues([
-          ...data.lines.map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(data.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(data.reward_discount)] as const] : []), ['Total Tagihan', rupiah(data.total_amount)],
+          ...data.lines.map((line) => [lineLabel(line), lineMoney(line)] as const), ['Total Tagihan', rupiah(data.total_amount)],
           ...(data.commission_amount === undefined ? [] : [['Komisi Driver (' + data.commission_percent + '%)', rupiah(data.commission_amount)] as const]),
           ...(data.reward_discount > 0 && data.commission_amount !== undefined ? [['Ganti Potongan Ke Saldo Driver', rupiah(data.reward_discount)] as const] : []),
         ])),

@@ -187,16 +187,16 @@ describe.skipIf(!databaseUrl)('Driver refund requests (resign)', () => {
       expect(created.statusCode, created.body).toBe(201);
       const id = created.json().data.id as string;
       for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await call('POST', '/driver/orders/' + id + '/progress', driver.token, { progress_type: step }, idem())).statusCode).toBe(200);
-      return id;
+      return { id, amount: created.json().data.total_amount as number };
     };
     const claimedOrder = await transferOrder(1);
-    await transferOrder(2);
-    const claim = await call('POST', '/driver/claims', driver.token, { order_ids: [claimedOrder] }, idem());
+    const unclaimedOrder = await transferOrder(2);
+    const claim = await call('POST', '/driver/claims', driver.token, { order_ids: [claimedOrder.id] }, idem());
     expect(claim.statusCode, claim.body).toBe(201);
-    await resources.db.insert(driverDeposits).values({ depositNumber: 'DEP-UJI-RESIGN', driverId: driver.driverId, amount: 50_000, depositDate: businessDate() });
+    await resources.db.insert(driverDeposits).values({ depositNumber: 'DEP-UJI-' + driver.driverId.slice(0, 8), driverId: driver.driverId, amount: 50_000, depositDate: businessDate() });
 
     const request = (await call('POST', '/driver/refund-requests', driver.token, {}, idem())).json().data;
-    const expected = { unclaimed: { count: 1, amount: 10_000 }, claims: { count: 1, amount: 10_000 }, deposits: { count: 1, amount: 50_000 } };
+    const expected = { unclaimed: { count: 1, amount: unclaimedOrder.amount }, claims: { count: 1, amount: claimedOrder.amount }, deposits: { count: 1, amount: 50_000 } };
     const row = ((await call('GET', '/admin/finance/refund-requests?status=SUBMITTED', finance.token)).json().data as { id: string; outstanding: unknown }[]).find((item) => item.id === request.id)!;
     expect(row.outstanding).toEqual(expected);
 

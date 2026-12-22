@@ -280,7 +280,7 @@ export const driverGuide: Guide = {
         { kind: 'list', title: 'Empat tab riwayat', items: [
           'Mutasi: semua uang masuk dan keluar, satu baris per kejadian, dengan tanda + dan −.',
           'Top-up: riwayat pengajuan top-up beserta nomor dan statusnya.',
-          'Klaim TF: klaim untuk order yang dibayar transfer.',
+          'Klaim TF: klaim untuk order yang dibayar transfer, sebesar uang yang ditransfer pelanggan. Potongan voucher sudah masuk lewat Ganti Potongan Ongkir.',
           'Simulasi: perkiraan reward dan potongan penutupan hari pukul 23:59 WIB, berubah mengikuti order Anda hari ini.',
         ] },
         { kind: 'list', title: 'Jenis mutasi yang bisa muncul', items: ['Setoran Order', 'Iuran Operasional', 'Denda Target', 'BPJS Ketenagakerjaan', 'Reward Harian', 'Hadiah Bulanan', 'Denda Bolos', 'Top-up Saldo', 'Penyesuaian', 'Refund Saldo (Resign)', 'Fee Collector Data Outlet', 'Ganti Potongan Ongkir'] },
@@ -426,6 +426,7 @@ export const driverGuide: Guide = {
         ] },
         { kind: 'steps', title: 'Resign dan refund saldo', items: [
           'Profil, Pengaturan, Resign Dan Refund Saldo.',
+          'Selesaikan dulu Klaim TF dan top-up yang masih menunggu, karena tidak bisa diklaim lagi setelah akun nonaktif.',
           'Ketuk Ajukan Resign Dan Refund Saldo. Alasan bersifat opsional.',
           'Admin Keuangan memverifikasi lalu mentransfer sisa saldo Anda. Saldo minus harus dilunasi lebih dulu.',
           'Pengajuan bisa dibatalkan, lalu Anda bisa ON BID lagi seperti biasa. Status akhir tertulis Disetujui Dan Dibayar.',

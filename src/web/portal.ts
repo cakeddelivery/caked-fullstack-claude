@@ -2,7 +2,7 @@ import './ui/no-zoom.js';
 import { credentials, get, post, restoreSession, type ApiError, type PageInfo } from './ui/api.js';
 import { badge, button, capitalizeWords, card, confirmDialog, emptyState, errorState, keyValues, openDialog, progressBar, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
-import { dateTime, lineLabel, rupiah } from './ui/format.js';
+import { dateTime, lineLabel, lineMoney, rupiah } from './ui/format.js';
 import { openFilePreview } from './ui/files.js';
 import { icon } from './ui/icons.js';
 import { openCustomerLogin } from './ui/customer-login.js';
@@ -140,7 +140,7 @@ function chatHeader(view: View, onBack: () => void): HTMLElement {
  * soft box. A discount row is tinted with the orange accent; nothing else on the page uses it except free shipping. */
 function invoiceTable(lines: Line[], total: number): HTMLElement {
   return h('div', { class: 'ce-invoice-table' },
-    h('div', { class: 'ce-invoice-rows' }, lines.map((line) => h('div', { class: 'ce-invoice-row' + (line.kind === 'DISCOUNT' ? ' is-discount' : '') }, h('span', null, lineLabel(line)), h('span', null, (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount))))),
+    h('div', { class: 'ce-invoice-rows' }, lines.map((line) => h('div', { class: 'ce-invoice-row' + (line.kind === 'DISCOUNT' ? ' is-discount' : '') }, h('span', null, lineLabel(line)), h('span', null, lineMoney(line))))),
     h('div', { class: 'ce-invoice-total-box' }, h('span', null, 'Total Tagihan'), h('strong', null, rupiah(total))));
 }
 

@@ -1,10 +1,11 @@
 import { emit, keys } from '../realtime/hub.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { driverRefundRequests, drivers, fileAssets, users } from '../../db/schema.js';
+import { driverDeposits, driverRefundRequests, drivers, fileAssets, orders, payments, transferClaims, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
@@ -17,10 +18,33 @@ import { requireOwnDriver } from '../drivers/access.js';
 import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
 import { findActiveSaldoAccount, postAccountEntry } from './accounts.js';
+import { claimableAmount } from './claims.js';
 import { postEntry } from './ledger.js';
 
+type Tally = { count: number; amount: number };
+/** Money the driver would lose by leaving now: an inactive driver can no longer submit a Klaim Transfer or see a top-up through. */
+export type RefundOutstanding = { unclaimed: Tally; claims: Tally; deposits: Tally };
+
+async function outstandingOf(store: Database | Transaction, driverIds: string[]): Promise<Map<string, RefundOutstanding>> {
+  const found = new Map<string, RefundOutstanding>();
+  if (!driverIds.length) return found;
+  const tally = (amount: SQL | AnyPgColumn) => ({ count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${amount}), 0)::int` });
+  const [unclaimed, claims, deposits] = [
+    await store.select({ driverId: orders.assignedDriverId, ...tally(claimableAmount) }).from(orders).innerJoin(payments, eq(payments.orderId, orders.id))
+      .where(and(inArray(orders.assignedDriverId, driverIds), eq(orders.status, 'COMPLETED'), eq(payments.method, 'BANK_TRANSFER'), eq(payments.claimStatus, 'NOT_CLAIMED'), sql`${claimableAmount} > 0`)).groupBy(orders.assignedDriverId),
+    await store.select({ driverId: transferClaims.driverId, ...tally(transferClaims.totalAmount) }).from(transferClaims).where(and(inArray(transferClaims.driverId, driverIds), eq(transferClaims.status, 'SUBMITTED'))).groupBy(transferClaims.driverId),
+    await store.select({ driverId: driverDeposits.driverId, ...tally(driverDeposits.amount) }).from(driverDeposits).where(and(inArray(driverDeposits.driverId, driverIds), eq(driverDeposits.status, 'PENDING_REVIEW'))).groupBy(driverDeposits.driverId),
+  ];
+  const pick = (rows: { driverId: string | null; count: number; amount: number }[], id: string): Tally => { const row = rows.find((item) => item.driverId === id); return { count: row?.count ?? 0, amount: row?.amount ?? 0 }; };
+  for (const id of driverIds) {
+    const all = { unclaimed: pick(unclaimed, id), claims: pick(claims, id), deposits: pick(deposits, id) };
+    if (all.unclaimed.count + all.claims.count + all.deposits.count > 0) found.set(id, all);
+  }
+  return found;
+}
+
 const submitSchema = z.object({ reason: z.string().trim().max(300).optional() }).strict();
-const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), proof: z.string().min(64).max(1_400_000).optional(), note: z.string().trim().max(300).optional() }).strict()
+const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), proof: z.string().min(64).max(1_400_000).optional(), note: z.string().trim().max(300).optional(), confirm_outstanding: z.boolean().optional() }).strict()
   .superRefine((value, context) => {
     if (value.decision === 'APPROVE' && !value.proof) context.addIssue({ code: 'custom', path: ['proof'], message: 'Bukti transfer ke rekening driver wajib diunggah.' });
     if (value.decision === 'REJECT' && (value.note?.length ?? 0) < 3) context.addIssue({ code: 'custom', path: ['note'], message: 'Alasan penolakan wajib diisi.' });
@@ -93,13 +117,14 @@ export function createRefundService(db: Database, storage: FileStorage) {
         .innerJoin(drivers, eq(drivers.id, driverRefundRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(query.id ? eq(driverRefundRequests.id, query.id) : undefined, query.status ? eq(driverRefundRequests.status, query.status) : undefined, cursor ? or(lt(driverRefundRequests.submittedAt, new Date(cursor.t)), and(eq(driverRefundRequests.submittedAt, new Date(cursor.t)), lt(driverRefundRequests.id, cursor.id))) : undefined))
         .orderBy(desc(driverRefundRequests.submittedAt), desc(driverRefundRequests.id)).limit(query.limit + 1).offset(pageOffset(query));
-      return withStats(pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverRefundRequests, driverRefundRequests.status) });
+      const open = await outstandingOf(db, rows.filter((item) => item.row.status === 'SUBMITTED').map((item) => item.row.driverId));
+      return withStats(pageOf(rows.map((item) => ({ ...view(item.row), outstanding: item.row.status === 'SUBMITTED' ? open.get(item.row.driverId) ?? null : null, driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverRefundRequests, driverRefundRequests.status) });
     },
 
     /** Approving pays out the driver's LIVE balance (not the snapshot at submission, which may be stale) and
      * deactivates the account in one step (Owner, 12 Okt 2026). Rejecting leaves the driver OFF BID but otherwise
      * untouched — they go ON BID again themselves whenever they like. */
-    async review(principal: Principal, requestIdParam: string, input: { decision: 'APPROVE' | 'REJECT'; proof?: string | undefined; note?: string | undefined }, requestId: string) {
+    async review(principal: Principal, requestIdParam: string, input: { decision: 'APPROVE' | 'REJECT'; proof?: string | undefined; note?: string | undefined; confirm_outstanding?: boolean | undefined }, requestId: string) {
       const image = input.proof ? decodeImageDataUrl(input.proof, 'proof') : null;
       const stored = image ? await storage.put(image.bytes, image.extension, 'refunds') : null; // uploaded before the transaction opens (perf audit, 13 Okt 2026)
       return db.transaction(async (tx) => {
@@ -123,6 +148,9 @@ export function createRefundService(db: Database, storage: FileStorage) {
         }
 
         if (driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Driver punya order aktif baru sejak mengajukan. Selesaikan dulu sebelum menyetujui.', { active_orders: driver.currentActiveOrderCount });
+        // A warning, not a block (Cak Ed, 22 Des 2026): Finance may settle it another way, but never approves without having seen it.
+        const outstanding = (await outstandingOf(tx, [driver.id])).get(driver.id);
+        if (outstanding && !input.confirm_outstanding) throw new AppError(409, 'REFUND_OUTSTANDING', 'Driver ini masih punya Klaim Transfer atau top-up yang belum beres. Selesaikan dulu, atau setujui dengan konfirmasi.', { outstanding });
         const payout = Math.max(0, driver.balanceAmount);
         let proofId: string | null = null;
         if (stored) {
@@ -142,7 +170,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
         emit('finance', [keys.staff, keys.driver(row.driverId)]);
         await queueDriverNotice(tx, { driverId: row.driverId, template: 'REFUND_APPROVED', dedupeKey: 'refund:' + row.id, entityType: 'driver_refund_request', entityId: row.id,
           values: { nomor: row.requestNumber, nominal: idr(payout) } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.approved', entityType: 'driver_refund_request', entityId: row.id, before: { status: 'SUBMITTED' }, after: { status: 'APPROVED', paid_amount: payout, driver_status: driverStatus } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.approved', entityType: 'driver_refund_request', entityId: row.id, before: { status: 'SUBMITTED' }, after: { status: 'APPROVED', paid_amount: payout, driver_status: driverStatus, ...(outstanding ? { outstanding } : {}) } });
         return view(updated!);
       });
     },

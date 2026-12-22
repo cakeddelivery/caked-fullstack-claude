@@ -283,6 +283,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   }
 
   const marketplaceServiceCode = (merchantType: string): 'ED_FOOD' | 'ED_SHOP' => (merchantType === 'FOOD' ? 'ED_FOOD' : 'ED_SHOP');
+  const rewardLine = (amount: number) => ({ kind: 'DISCOUNT' as const, code: 'REWARD', label: REWARD_LINE, amount });
   const promoLineLabel = (promo: typeof merchantPromos.$inferSelect): string => (promo.discountType === 'FREE_ONGKIR' ? 'Gratis ongkir: ' + promo.name : 'Diskon ' + promo.name);
 
   /** Ongkir Marketplace: the destination is the customer's region; the origin is the outlet's own region (Cak Ed, 1 Des 2026). A LAMKOT
@@ -1214,7 +1215,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const productLines = await priceItems(db, input.items);
       const purchase = input.purchase_amount ?? 0;
       const productTotal = productLines.reduce((sum, line) => sum + line.amount, 0) + purchase;
-      const lines = [...quote.lines, ...productLines, ...(purchase > 0 ? [{ kind: 'PRODUCT', code: 'PURCHASE', label: 'Total pembelian', amount: purchase }] : []), ...(discount > 0 ? [{ kind: 'DISCOUNT', code: 'REWARD', label: 'Diskon gratis ongkir', amount: discount }] : [])];
+      const lines = [...quote.lines, ...productLines, ...(purchase > 0 ? [{ kind: 'PRODUCT', code: 'PURCHASE', label: 'Total pembelian', amount: purchase }] : []), ...(discount > 0 ? [rewardLine(discount)] : [])];
       return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productTotal, reward_discount: discount, total_amount: billable + productTotal - discount, lines, commission_percent: quote.commissionPercent, commission_amount: quote.commissionAmount, item_size: size };
     },
 
@@ -1324,7 +1325,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           const photoAssetId = await insertOrderImage(tx, uploadedItemChecks[recipientIndex]!, order!.id, actor.user.id);
           await tx.insert(orderItemChecks).values({ orderId: order!.id, recipientIndex, photoAssetId, sizeClass: check.size_class, lengthCm: String(check.length_cm), widthCm: String(check.width_cm), heightCm: String(check.height_cm), weightKg: String(check.weight_kg), volumetricKg: String(checkSize.volumetric_kg), dimensionCharge: checkSize.dimension_charge, weightCharge: checkSize.weight_charge, chargeAmount: checkSize.charge, ratioPercent: String(checkSize.ratio_percent) });
         }
-        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...purchases.map((row) => ({ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Pembelian: ' + row.name, amount: row.amount })), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
+        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...purchases.map((row) => ({ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Pembelian: ' + row.name, amount: row.amount })), ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
         if (applied && rewardDiscount > 0) await redeemReward(tx, applied.reward, customer!.id, order!.id, rewardDiscount, requestId, actor.user.id);
         // Order campuran (Cak Ed, 22 Nov 2026): a LAMKOT order with an added NO LAMKOT place is priced by the route plan at once, so the
@@ -1447,7 +1448,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           const invoiceNumber = await nextCode(tx, 'INV');
           const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
           await tx.insert(orderItems).values(entry.productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.label.replace(/ × \d+$/, ''), productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.unitPrice, subtotal: line.amount })));
-          const invoiceLines = [...entry.lines, ...entry.productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(entry.promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(entry.best!.promo), amount: entry.promoDiscount }] : []), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
+          const invoiceLines = [...entry.lines, ...entry.productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(entry.promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(entry.best!.promo), amount: entry.promoDiscount }] : []), ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
           await tx.insert(invoiceItems).values(invoiceLines.map((line, lineIndex) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: lineIndex })));
           if (index === 0 && appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer.id, order!.id, rewardDiscount, requestId, null);
           await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, merchant_branch_id: entry.branch.id, ...(groupId ? { checkout_group_id: groupId, checkout_seq: index } : {}) } });
@@ -1520,7 +1521,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
         await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.label.replace(/ × \d+$/, ''), productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.unitPrice, subtotal: line.amount })));
-        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(best!.promo), amount: promoDiscount }] : []), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
+        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(best!.promo), amount: promoDiscount }] : []), ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
         if (appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer.id, order!.id, rewardDiscount, requestId, null);
 
@@ -1611,7 +1612,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
-        const invoiceLines = [...quote.lines, ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
+        const invoiceLines = [...quote.lines, ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
         if (appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer.id, order!.id, rewardDiscount, requestId, null);
 
@@ -1652,7 +1653,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const area = await loadServiceArea(db);
       const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region, input.rain ?? false);
       const purchase = input.purchase_amount ?? 0;
-      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: purchase, total_amount: quote.deliveryFee + quote.additionalCharge + purchase, lines: quote.lines };
+      const billable = quote.deliveryFee + quote.additionalCharge;
+      const [customer] = input.customer_whatsapp ? await db.select({ id: customers.id }).from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt))) : [];
+      const discount = customer ? (await pickClaimedReward(db, customer.id, billable, false, input.service_code))?.discount ?? 0 : 0;
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: purchase, reward_discount: discount, total_amount: billable + purchase - discount, lines: [...quote.lines, ...(discount > 0 ? [rewardLine(discount)] : [])] };
     },
 
     /** Same shape as a Customer-portal order: destination-region fare, WAITING_ADMIN, no driver yet. The admin who typed
@@ -1672,7 +1676,6 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const area = await loadServiceArea(tx);
         const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name, Boolean(input.rain));
         const purchase = input.purchase_amount ?? 0;
-        const totalAmount = quote.deliveryFee + quote.additionalCharge + purchase;
 
         let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt)));
         if (!customer) {
@@ -1684,6 +1687,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           [customer] = await tx.update(customers).set({ name: input.customer_name }).where(eq(customers.id, customer.id)).returning();
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.updated', entityType: 'customer', entityId: customer!.id, before, after: { name: input.customer_name, source: 'ADMIN_INPUT' } });
         }
+        // The voucher or Gratis Ongkir a customer saved is spent here too, as on their own checkout (Cak Ed, 22 Des 2026).
+        await expireDue(tx, customer!.id);
+        const appliedReward = await pickClaimedReward(tx, customer!.id, quote.deliveryFee + quote.additionalCharge, true, input.service_code);
+        const rewardDiscount = appliedReward?.discount ?? 0;
+        const totalAmount = quote.deliveryFee + quote.additionalCharge + purchase - rewardDiscount;
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
         const recipientNote = input.recipient ? 'Penerima: ' + input.recipient.name + ' (' + input.recipient.whatsapp + ')' : null;
         const orderNotes = [recipientNote, input.notes].filter(Boolean).join(' — ') || null;
@@ -1696,7 +1704,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null, },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...point, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
           itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
-          deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: purchase, totalAmount,
+          deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: purchase, rewardDiscountAmount: rewardDiscount, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: quote.snapshot,
         }).returning();
 
@@ -1704,8 +1712,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: proof ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
-        const invoiceLines = [...quote.lines, ...(purchase > 0 ? [{ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Total pembelian', amount: purchase }] : [])];
+        const invoiceLines = [...quote.lines, ...(purchase > 0 ? [{ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Total pembelian', amount: purchase }] : []), ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
+        if (appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer!.id, order!.id, rewardDiscount, requestId, actor.user.id);
         if (purchase > 0) await tx.insert(orderItems).values({ orderId: order!.id, productId: null, nameSnapshot: 'Total pembelian', productType: 'PURCHASE', quantity: 1, unitPrice: purchase, subtotal: purchase });
 
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code } });

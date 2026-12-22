@@ -34,3 +34,5 @@ export const titleCase = (value: string): string =>
   value.replace(/(^|[\s(\/])([a-zà-ÿ])/g, (_match, pre: string, letter: string) => pre + letter.toUpperCase());
 /** Product lines carry the Merchant's own product name, so only the fee, charge and discount lines are title-cased. */
 export const lineLabel = (line: { kind?: string; label: string }): string => (line.kind === 'PRODUCT' ? line.label : titleCase(line.label));
+/** The amount of an invoice line: a discount is stored as a positive number, but it lowers the bill. */
+export const lineMoney = (line: { kind?: string; amount: number }): string => (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount);

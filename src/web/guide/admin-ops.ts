@@ -95,7 +95,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Ketuk + Order Manual (di halaman Order, atau di bilah atas layar lebar).',
         'Pilih layanan: Ed Food, Ed Bike, Ed Send, Ed Shop, atau Ed Car. Kolom di bawahnya menyesuaikan layanan.',
         'Isi Nomor WhatsApp Pelanggan, Nama Pelanggan, Alamat Tujuan, dan Region Tujuan. Ongkir dihitung dari region tujuan. Isian lain (Alamat Jemput atau Pembelian, Total Pembelian, Nama Penerima, Detail Barang, Jumlah Penumpang, Jadwal Jemput, Metode Pembayaran Tunai (COD) atau Transfer, Catatan) muncul sesuai layanan.',
-        'Lihat kartu estimasi tagihan: Ongkos Kirim, Biaya Tambahan, Pembelian, dan Total Tagihan. Kolom yang ditandai merah harus diperbaiki dulu.',
+        'Lihat kartu estimasi tagihan: Ongkos Kirim, Biaya Tambahan, Pembelian, Voucher Pelanggan, dan Total Tagihan. Voucher atau Gratis Ongkir yang tersimpan di nomor WhatsApp itu dipakai otomatis. Kolom yang ditandai merah harus diperbaiki dulu.',
         'Ketuk Buat Order. Muncul Order Dibuat dengan status Menunggu Admin, dan link invoice yang berlaku sampai waktu tertentu untuk dikirim ke pelanggan.',
       ] },
       { kind: 'note', tone: 'info', title: 'Isi Form Otomatis', text: 'Tempel chat WhatsApp pelanggan (minimal 10 karakter) di kotak Chat WhatsApp Pelanggan lalu ketuk Isi Form Otomatis. Formulir terisi sebagai draf; periksa isian yang bertanda Perlu Dicek, lalu ketuk Buat Order. Chat tidak disimpan.' },

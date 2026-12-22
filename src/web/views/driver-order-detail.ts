@@ -422,7 +422,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
     const rainTools = editable && !flags.rain ? rainBlock(order) : null;
     return card('Rincian Charge Dan Biaya Tambahan', [
-      keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const, ...(order.boncengan_driver ? [] : [['Diganti Ke Saldo Anda', '+ ' + rupiah(order.reward_discount)] as const])] : [])]),
+      // The discounts have their own rows: a reward below, a Merchant's promo with the shopping it lowers.
+      keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT' && line.kind !== 'DISCOUNT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const, ...(order.boncengan_driver ? [] : [['Diganti Ke Saldo Anda', '+ ' + rupiah(order.reward_discount)] as const])] : [])]),
       h('div', { class: 'ce-two' }, rain.root, roundTrip.root),
       identifiedHint,
       rainTools,

@@ -6,7 +6,7 @@ import { z } from 'zod';
 export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const CODE_LENGTH = 6;
 /** The Finance Admin may create a batch up to this total (amount x quota); a bigger one waits for the Owner (Cak Ed, 20 Des 2026). */
-export const FINANCE_BATCH_LIMIT = 500_000;
+export const FINANCE_DAILY_LIMIT = 500_000;
 export const VOUCHER_RULE_CODE = 'VOUCHER_ONGKIR';
 export const VOUCHER_SERVICES = ['ED_FOOD', 'ED_SHOP', 'ED_SEND', 'ED_BIKE', 'ED_CAR', 'ED_RANDOM'] as const;
 

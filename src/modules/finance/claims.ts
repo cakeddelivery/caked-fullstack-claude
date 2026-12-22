@@ -32,9 +32,9 @@ const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'PAID_OUT', 'R
 /**
  * What Cak Ed owes the driver for a transfer order: what the customer transferred for the ongkir, charges and goods. A discount on the ongkir already went to
  * the driver's saldo when the order was done (PROMO_REIMBURSEMENT, 22 Des 2026), so it is only added for an order finished before that rule. A Merchant's promo
- * is added, because the driver paid the store in full. The commission was already taken from the saldo as well.
+ * is the Merchant's own: the driver paid the store that much less (storePayable). The commission was already taken from the saldo as well.
  */
-export const claimableAmount = sql<number>`(${orders.totalAmount} + ${orders.promoDiscountAmount} + case when ${orders.rewardDiscountAmount} > 0 and not exists (
+export const claimableAmount = sql<number>`(${orders.totalAmount} + case when ${orders.rewardDiscountAmount} > 0 and not exists (
   select 1 from ${driverBalanceEntries} where ${driverBalanceEntries.driverId} = ${orders.assignedDriverId} and ${driverBalanceEntries.orderId} = ${orders.id} and ${driverBalanceEntries.entryType} = 'PROMO_REIMBURSEMENT') then ${orders.rewardDiscountAmount} else 0 end)::int`;
 
 export function createClaimService(db: Database, storage: FileStorage) {

@@ -12,7 +12,7 @@ import { backHead, badge, button, capitalizeWords, card, errorState, field, type
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
 import { h, mount } from '../ui/dom.js';
 import { cameraField } from '../ui/camera-field.js';
-import { lineLabel, localPhone, rupiah } from '../ui/format.js';
+import { lineLabel, lineMoney, localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { getCached, peekCached } from '../ui/offline-cache.js';
 import { enqueue, StorageUnavailableError, type ResolveOutlet } from '../ui/offline-queue.js';
@@ -593,7 +593,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         statBlock(stats.ongkir, 'Ongkir', rupiah(quote.delivery_fee));
         statBlock(stats.charge, 'Charge', rupiah(quote.additional_charge));
         statBlock(stats.tagihan, 'Tagihan', rupiah(quote.total_amount));
-        mount(box, ...quote.lines.map((line) => h('div', { class: 'ce-quote-line' }, h('span', null, lineLabel(line)), h('strong', null, rupiah(line.amount)))),
+        mount(box, ...quote.lines.map((line) => h('div', { class: 'ce-quote-line' }, h('span', null, lineLabel(line)), h('strong', null, lineMoney(line)))),
           h('div', { class: 'ce-quote-total' }, h('span', null, 'Total Tagihan Pelanggan'), h('strong', null, rupiah(quote.total_amount))),
           h('small', { class: 'ce-hint' }, 'Setoran Anda ' + quote.commission_percent + '% Dari Ongkos Kirim = ' + rupiah(quote.commission_amount) + '. Angka final dihitung ulang server saat order dibuat.'));
         for (const [code, node] of switchAmount) { const line = quote.lines.find((item) => item.code === code); node.textContent = line ? '+' + rupiah(line.amount) : '—'; }

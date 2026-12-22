@@ -7,13 +7,13 @@ import { renderVoucherImage } from '../ui/voucher-image.js';
 import { zipStore } from '../ui/zip-store.js';
 
 // Owner/Finance > Voucher Potongan Ongkir (Cak Ed, 20 Des 2026). A batch is either Kode Pribadi (one 6-character code per card or per recipient)
-// or Kode Promo Umum (one short code, a quota, once per account). Finance may create up to Rp500.000 per batch; above that the Owner approves.
+// or Kode Promo Umum (one short code, a quota, once per account). Finance may create up to Rp500.000 per day; above that, or once the day's total passes it, the Owner approves.
 type Batch = {
   id: string; name: string; kind: 'PERSONAL' | 'PUBLIC'; amount: number; validity_days: number | null; valid_until: string | null; claim_until: string | null;
   service_codes: string[] | null; quota: number; public_code: string | null; audience: 'ALL' | 'NEW_CUSTOMER'; status: string; total_cap_amount: number; decision_note: string | null; created_at: string;
   codes_issued: number | null; saved: number; used: number; expired: number; used_amount: number;
 };
-type Listing = { can_approve: boolean; finance_limit: number; items: Batch[] };
+type Listing = { can_approve: boolean; finance_limit: number; finance_used_today: number; items: Batch[] };
 type Code = { id: string; code: string | null; recipient_name: string | null; recipient_whatsapp: string | null; status: string; claimed_at: string | null; customer_name: string | null; state: 'READY' | 'USED' | 'EXPIRED' | null; expires_at: string | null };
 
 const SERVICES: { code: string; label: string }[] = [{ code: 'ED_FOOD', label: 'Ed Food' }, { code: 'ED_SHOP', label: 'Ed Shop' }, { code: 'ED_SEND', label: 'Ed Send' }, { code: 'ED_BIKE', label: 'Ed Bike' }, { code: 'ED_CAR', label: 'Ed Car' }, { code: 'ED_RANDOM', label: 'Ed Random' }];
@@ -82,7 +82,7 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
               batch.status === 'DISABLED' ? button('Nyalakan', { size: 'sm', onClick: () => { void toggle(batch, true); } }) : null),
           ]), { actionsBelow: true })
         : emptyState('l-ticket-percent', 'Belum Ada Voucher', 'Buat batch pertama: kartu ber-QR untuk dibagikan, atau kode promo untuk banyak orang.', button('Buat Batch Voucher', { variant: 'primary', onClick: () => createDialog() })),
-      h('p', { class: 'ce-hint ce-desc-hide' }, 'Voucher memotong ongkir pesanan berikutnya secara otomatis, sekali pakai. Sisa nilai yang tidak terpakai hangus. Finance bisa membuat batch sampai total ' + rupiah(data.finance_limit) + '; di atasnya diajukan ke Owner.'));
+      h('p', { class: 'ce-hint ce-desc-hide' }, 'Voucher memotong ongkir pesanan berikutnya secara otomatis, sekali pakai. Sisa nilai yang tidak terpakai hangus. Finance bisa membuat voucher sampai total ' + rupiah(data.finance_limit) + ' per hari; selebihnya diajukan ke Owner.'));
   }
 
   function decide(batch: Batch, decision: 'APPROVE' | 'REJECT'): void {
@@ -181,8 +181,9 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
       untilDate.root.hidden = validity.value() !== 'DATE';
       customDays.root.hidden = validity.value() !== 'CUSTOM';
       const { quantity, cap } = total();
-      const needsOwner = Boolean(data && !data.can_approve && cap > data.finance_limit);
-      summary.textContent = num(quantity) + ' voucher × ' + rupiah(Number(amount.value()) || 0) + ' = total paling banyak ' + rupiah(cap) + '.' + (needsOwner ? ' Melebihi ' + rupiah(data!.finance_limit) + ', jadi batch ini diajukan ke Owner dulu sebelum aktif.' : '');
+      const left = data ? Math.max(0, data.finance_limit - data.finance_used_today) : 0;
+      const needsOwner = Boolean(data && !data.can_approve && cap > left);
+      summary.textContent = num(quantity) + ' voucher × ' + rupiah(Number(amount.value()) || 0) + ' = total paling banyak ' + rupiah(cap) + '.' + (needsOwner ? ' Sisa batas Finance hari ini ' + rupiah(left) + ', jadi batch ini diajukan ke Owner dulu sebelum aktif.' : '');
       submit.lastChild!.textContent = needsOwner ? 'Ajukan Ke Owner' : 'Buat Batch';
     }
     for (const item of [kind, shareMode, amount, count, recipients, quota, validity]) { item.input.addEventListener('input', refresh); item.input.addEventListener('change', refresh); }

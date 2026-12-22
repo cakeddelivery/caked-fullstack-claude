@@ -28,7 +28,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
   },
   {
     id: 'voucher-ongkir', title: 'Voucher Potongan Ongkir', summary: 'Kartu voucher ber-QR dan kode promo potongan ongkir untuk pelanggan: buat batch, unduh JPG, pantau pemakaian.', routes: ['/voucher'], checked: '2026-12-20', permission: 'vouchers.manage',
-    features: ['Buat Batch: Kode Pribadi atau Kode Promo Umum', 'Jumlah Kartu atau Daftar Penerima (Nama, WhatsApp)', 'Masa Berlaku 7/14/30/60/90 hari, tanggal tetap, atau isi sendiri', 'Pilih layanan: semua atau sebagian', 'Ajukan Ke Owner untuk batch Finance di atas Rp500.000', 'Lihat Kode, Unduh JPG per kode, Unduh Semua JPG (ZIP), Salin Semua Link', 'Matikan dan Nyalakan batch'],
+    features: ['Buat Batch: Kode Pribadi atau Kode Promo Umum', 'Jumlah Kartu atau Daftar Penerima (Nama, WhatsApp)', 'Masa Berlaku 7/14/30/60/90 hari, tanggal tetap, atau isi sendiri', 'Pilih layanan: semua atau sebagian', 'Ajukan Ke Owner bila voucher Finance hari itu melewati Rp500.000', 'Lihat Kode, Unduh JPG per kode, Unduh Semua JPG (ZIP), Salin Semua Link', 'Matikan dan Nyalakan batch'],
     blocks: [
       { kind: 'list', title: 'Dua jenis kode', items: [
         'Kode Pribadi: tiap kartu punya kode unik 6 karakter (contoh 7K4M9Q) dan hanya bisa dipakai satu orang sekali. Cocok untuk kartu cetak atau JPG yang dikirim ke WhatsApp penerima.',
@@ -43,7 +43,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
       { kind: 'note', tone: 'info', title: 'Cara kerja di sisi pelanggan', text: 'Pelanggan membuka link atau memindai QR, masuk atau daftar dengan WhatsApp, lalu menyimpan voucher. Potongan dipakai otomatis pada pesanan berikutnya sesuai layanan, sekali pakai, dan sisa nilai hangus. Pesanan ber-voucher tetap dihitung untuk progres Gratis Ongkir. Driver tidak dirugikan: potongannya masuk ke saldo driver saat order selesai dan tercatat sebagai beban promosi perusahaan.' },
     ],
     faq: [
-      { q: 'Siapa yang bisa membuat voucher?', a: 'Owner dan Admin Keuangan. Batch Admin Keuangan dengan total lebih dari Rp500.000 menunggu persetujuan Owner sebelum aktif.' },
+      { q: 'Siapa yang bisa membuat voucher?', a: 'Owner dan Admin Keuangan. Admin Keuangan bisa mengaktifkan sendiri sampai total Rp500.000 per hari; selebihnya menunggu persetujuan Owner.' },
       { q: 'Apa yang terjadi bila batch dimatikan?', a: 'Kode yang belum disimpan tidak bisa disimpan lagi. Voucher yang sudah tersimpan di akun pelanggan tetap berlaku sampai masa berlakunya habis.' },
     ],
   },
