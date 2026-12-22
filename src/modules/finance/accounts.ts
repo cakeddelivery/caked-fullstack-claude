@@ -102,6 +102,10 @@ export function createAccountService(db: Database) {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
         const [row] = await tx.select().from(companyAccounts).where(and(eq(companyAccounts.id, id), isNull(companyAccounts.deletedAt)));
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Rekening tidak ditemukan.');
+        // Every top-up, expense and refund posts to THE active Saldo account, so there can only ever be one.
+        if (input.status === 'ACTIVE' && row.status !== 'ACTIVE' && row.type === 'SALDO' && await findActiveSaldoAccount(tx)) {
+          throw new AppError(422, 'SALDO_ACCOUNT_EXISTS', 'Sudah ada rekening Saldo aktif. Nonaktifkan yang aktif dulu sebelum memakai yang ini.');
+        }
         await tx.update(companyAccounts).set({
           name: input.name ?? row.name, bankName: input.bank_name === undefined ? row.bankName : input.bank_name, accountNumber: input.account_number === undefined ? row.accountNumber : input.account_number,
           accountHolder: input.account_holder === undefined ? row.accountHolder : input.account_holder || null,

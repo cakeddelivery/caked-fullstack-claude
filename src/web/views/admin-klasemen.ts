@@ -41,7 +41,7 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
     picker.input.addEventListener('change', () => { month = picker.value(); void draw(); });
     const closeAction = canVerify && data.closed ? button('Tutup Bulan Dan Kirim Pemenang', { icon: 'check', onClick: (_event, target) => { void withBusy(target, async () => { await change(() => post('admin/monthly-rewards/close', { month }), 'Bulan Ditutup. Pemenang Yang Baru Dikabari Lewat WhatsApp.'); }); } }) : null;
     mount(content, h('div', { class: 'ce-stack' }, picker.root,
-      h('p', { class: 'ce-hint' }, (data.is_current ? 'Peringkat sementara. ' : 'Hasil akhir. ') + data.driver_count + ' driver aktif ikut (Training dan Gacor tidak ikut). Bulan ditutup otomatis tiap tanggal 1, pemenang dikabari lewat WhatsApp.'),
+      h('p', { class: 'ce-hint ce-desc-hide' }, (data.is_current ? 'Peringkat sementara. ' : 'Hasil akhir. ') + data.driver_count + ' driver aktif ikut (Training dan Gacor tidak ikut). Bulan ditutup otomatis tiap tanggal 1, pemenang dikabari lewat WhatsApp.'),
       h('div', { class: 'ce-row' }, button('Lihat Detail Klasemen', { variant: 'primary', icon: 'chart', onClick: () => navigate('/driver/klasemen/' + month) }), button('Pratinjau PDF', { icon: 'file', onClick: () => openKlasemenPreview(data) }), closeAction),
       data.categories.map((category) => card(category.label + (category.prize > 0 ? ' · Hadiah ' + rupiah(category.prize) : ' · Hadiah Belum Diatur'), klasemenTable(category, 3),
         { footer: category.rows.length > 3 ? button('Lihat Semua ' + category.rows.length + ' Driver', { size: 'sm', onClick: () => navigate('/driver/klasemen/' + month) }) : undefined }))));
@@ -58,7 +58,7 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
   }
   function sendBackDialog(item: RewardItem): void {
     const reason = field({ name: 'reason', label: 'Alasan (Dikirim Ke Driver)', multiline: true, maxlength: 300, required: true, placeholder: 'Contoh: Nomor Rekening Salah, Mohon Klaim Ulang.' });
-    formDialog({ title: 'Kembalikan Klaim', intro: 'Driver Bisa Klaim Ulang Setelah Memperbaiki Data.', fields: [reason], submitLabel: 'Kembalikan', successMessage: 'Klaim Dikembalikan Ke Driver.', onSubmit: async () => { await post('admin/monthly-rewards/' + item.id + '/send-back', { reason: reason.value().trim() }); await draw(); } });
+    formDialog({ title: 'Kembalikan Klaim', about: 'Driver Bisa Klaim Ulang Setelah Memperbaiki Data.', fields: [reason], submitLabel: 'Kembalikan', successMessage: 'Klaim Dikembalikan Ke Driver.', onSubmit: async () => { await post('admin/monthly-rewards/' + item.id + '/send-back', { reason: reason.value().trim() }); await draw(); } });
   }
 
   function cancelDialog(item: RewardItem): void {
@@ -89,7 +89,7 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
     const days = field({ name: 'claim_days', label: 'Batas Klaim (Hari)', type: 'number', inputmode: 'numeric', min: 1, max: 90, value: String(config.claim_days), hint: 'Lewat Batas Ini Hadiah Hangus.' });
     const save = button('Simpan Pengaturan', { variant: 'primary', icon: 'check', onClick: (_event, target) => { void withBusy(target, async () => { await change(() => put('admin/monthly-reward-config', { orders_prize: Number(orders.value()) || 0, fee_prize: Number(fee.value()) || 0, mitra_prize: Number(mitraPrize.value()) || 0, claim_days: Number(days.value()) || 14 }), 'Pengaturan Hadiah Disimpan.'); }); } });
     mount(content, card('Hadiah Bulanan Driver', h('div', { class: 'ce-form' },
-      h('p', { class: 'ce-hint' }, 'Perubahan berlaku untuk bulan yang ditutup berikutnya. Satu driver maksimal satu hadiah: bila juara dua kategori, hadiah Ongkir Terbanyak untuk peringkat 2 (dari dua kategori) dengan rating tertinggi.'),
+      h('p', { class: 'ce-hint ce-desc-hide' }, 'Perubahan berlaku untuk bulan yang ditutup berikutnya. Satu driver maksimal satu hadiah: bila juara dua kategori, hadiah Ongkir Terbanyak untuk peringkat 2 (dari dua kategori) dengan rating tertinggi.'),
       orders.root, fee.root, mitraPrize.root, days.root, canConfigure ? save : h('p', { class: 'ce-hint' }, 'Hanya Owner Atau Admin Finance Yang Dapat Mengubah.'),
       keyValues([['Hadiah Saldo', 'Masuk saldo driver, tercatat sebagai Reward di Laba Rugi'], ['Hadiah Transfer', 'Tercatat sebagai Biaya Operasional dan mengurangi rekening Saldo']]))));
   }

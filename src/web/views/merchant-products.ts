@@ -48,7 +48,7 @@ function openProduct(branches: Branch[], product: Product | null, onSaved: () =>
     body: [
       card('Foto Produk', photosHost),
       ...fields.map((item) => item.root),
-      ...(sizes ? [card('Ukuran & Berat Barang', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Isi Agar Driver Tidak Perlu Validasi Barang: Tinggal Ambil Dan Antar.'), h('div', { class: 'ce-two' }, sizes.length_cm.root, sizes.width_cm.root), h('div', { class: 'ce-two' }, sizes.height_cm.root, sizes.weight_gram.root)))] : []),
+      ...(sizes ? [card('Ukuran & Berat Barang', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint ce-desc-hide' }, 'Isi Agar Driver Tidak Perlu Validasi Barang: Tinggal Ambil Dan Antar.'), h('div', { class: 'ce-two' }, sizes.length_cm.root, sizes.width_cm.root), h('div', { class: 'ce-two' }, sizes.height_cm.root, sizes.weight_gram.root)))] : []),
       card('Variasi & Harga', variantsHost),
       card('Pilihan Tambahan', optionsHost),
     ],
@@ -97,7 +97,7 @@ function openAddGroup(product: Product, onSaved: () => void): void {
   const required = withValue(field({ name: 'required', label: 'Wajib Dipilih Customer?', buttons: true, options: [{ value: 'true', label: 'Wajib' }, { value: 'false', label: 'Opsional' }] }), 'false');
   formDialog({
     title: 'Tambah Grup Pilihan', fields: [name, selectionType, required], submitLabel: 'Simpan', successMessage: 'Grup Pilihan Ditambahkan.',
-    intro: 'Setelah Tersimpan, Tambahkan Pilihannya Satu Per Satu (Mis. Small/Medium/Large).',
+    about: 'Setelah Tersimpan, Tambahkan Pilihannya Satu Per Satu (Mis. Small/Medium/Large).',
     onSubmit: async () => { await post('merchant/options', { product_id: product.id, name: name.value(), selection_type: selectionType.value(), required: required.value() === 'true', choices: [] }); onSaved(); },
   });
 }

@@ -108,6 +108,13 @@ export function hourlyChart(hourly: NonNullable<Overview['hourly']>): SVGSVGElem
   return chart;
 }
 
+/** The name to greet: the first word, or the first two when it opens with a form of address ("Cak Ed", "Mbak Sari"). */
+export function greetingName(name: string): string {
+  const [first, second] = name.trim().split(/\s+/);
+  if (!first) return 'Admin';
+  return second && /^(cak|ning|mas|mbak|pak|bu|bapak|ibu|abah|gus|haji|hajah)$/i.test(first) ? first + ' ' + second : first;
+}
+
 function donut(rows: { name: string; total: number }[]): { chart: SVGSVGElement; legend: HTMLElement } {
   const total = rows.reduce((sum, row) => sum + row.total, 0);
   const R = 46; const C = 2 * Math.PI * R;
@@ -128,8 +135,8 @@ function donut(rows: { name: string; total: number }[]): { chart: SVGSVGElement;
 
 export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigate: (path: string) => void): void {
   const can = (permission: string) => app.identity.permissions.includes(permission);
-  const firstName = (app.identity.display_name ?? '').trim().split(/\s+/)[0] || 'Admin';
-  const title = h('div', { class: 'ce-dash-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, greeting() + ', ' + firstName), h('p', { class: 'ce-muted' }, 'Ringkasan Operasional Cak Ed Hari Ini.')));
+  const firstName = greetingName(app.identity.display_name ?? '');
+  const title = h('div', { class: 'ce-dash-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, greeting() + ', ' + firstName), h('p', { class: 'ce-muted ce-desc-hide' }, 'Ringkasan Operasional Cak Ed Hari Ini.')));
   mount(host, h('div', { class: 'ce-stack' }, title, skeleton(5)));
 
   void (async () => {
@@ -213,10 +220,11 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         let tab = TABS[0]!.key;
         const tabs = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring Order' });
         const list = h('div', { class: 'ce-dash-orders' });
+        const phone = window.matchMedia('(max-width: 767px)');
         const drawOrders = () => {
           const active = TABS.find((item) => item.key === tab)!;
           mount(tabs, TABS.map((item) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(item.key === tab), onClick: () => { tab = item.key; drawOrders(); } }, item.label)));
-          const rows = orders.filter((row) => active.match(row.status)).slice(0, 6);
+          const rows = orders.filter((row) => active.match(row.status)).slice(0, phone.matches ? 5 : 7);
           mount(list, rows.length
             ? rows.map((row) => h('button', { type: 'button', class: 'ce-dash-order', onClick: () => navigate('/order') },
               h('span', { class: 'ce-dash-order-main' }, h('strong', null, row.order_code), h('small', null, row.customer_name + ' · ' + (row.destination.region_name ?? row.destination.address))),
@@ -311,9 +319,9 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       // 13 stacked cards; grouped into the same hub pattern already used for Keuangan/Laporan/Master Data). ----
       const sections: HubSection[] = [
         // Cak Ed, 29 Nov 2026: Operasional Langsung and Dashboard Operasional were nearly the same; one tab "Ringkasan" holds both (old ?tab=ops links still open it).
-        { id: 'live', label: 'Ringkasan', group: 'Ringkasan', icon: 'radar', aliases: ['ops'], badge: () => alerts.length, render: (panel) => { renderSummarySection(panel); } },
+        { id: 'live', label: 'Ringkasan', heading: greeting() + ', ' + firstName, group: 'Ringkasan', icon: 'radar', aliases: ['ops'], badge: () => alerts.length, render: (panel) => { renderSummarySection(panel); } },
         ...(can('operations.read') ? [
-          { id: 'tracking', label: 'Peta Live', group: 'Ringkasan', icon: 'radar' as const, render: (panel: HTMLElement) => { renderAdminLive(panel, app); } },
+          { id: 'tracking', label: 'Peta Live', heading: 'Live Tracking Driver', group: 'Ringkasan', icon: 'radar' as const, render: (panel: HTMLElement) => { renderAdminLive(panel, app); } },
         ] : []),
         { id: 'orders', label: 'Order & Antrean', group: 'Order', icon: 'package', render: (panel) => {
           renderOrdersSection(panel);
@@ -323,7 +331,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         { id: 'finance', label: 'Keuangan & Lainnya', group: 'Lainnya', icon: 'wallet', render: (panel) => { renderFinanceSection(panel); } },
       ];
 
-      renderHub(host, { title: greeting() + ', ' + firstName, subtitle: 'Ringkasan Operasional Cak Ed Hari Ini.', sections, kpis: async () => (kpis.length ? kpiGrid(kpis) : null) });
+      renderHub(host, { title: greeting() + ', ' + firstName, titleFollowsSection: true, kpiHiddenOn: ['tracking'], subtitle: 'Ringkasan Operasional Cak Ed Hari Ini.', sections, kpis: async () => (kpis.length ? kpiGrid(kpis) : null) });
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Dashboard Tidak Dapat Dimuat.', () => renderAdminDashboard(host, app, navigate))); }
   })();
 }

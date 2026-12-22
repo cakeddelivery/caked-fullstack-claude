@@ -53,13 +53,13 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
 
   const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true, hidden: true });
   const preview = h('img', { class: 'ce-camera', alt: 'Foto Barang Di Atas Motor', hidden: true });
-  const cameraNote = h('small', { class: 'ce-hint' }, 'Letakkan Barang Di Atas Motor Lalu Foto, Supaya Ukurannya Bisa Dibandingkan.');
+  const cameraNote = h('small', { class: 'ce-hint ce-desc-hide' }, 'Letakkan Barang Di Atas Motor Lalu Foto, Supaya Ukurannya Bisa Dibandingkan.');
   const capture = button('Ambil Foto Barang', { icon: 'camera', variant: 'secondary', full: true });
   const retake = button('Foto Ulang', { icon: 'refresh', full: true });
   retake.hidden = true;
 
   const sizeButtons = SIZE_CLASSES.map((item) => h('button', { type: 'button', class: 'ce-tab', 'data-value': item.value, 'aria-pressed': 'false', onClick: () => { sizeClass = item.value; paintSize(); refresh(); } }, item.label));
-  const sizeHint = h('small', { class: 'ce-hint' }, 'Pilih Ukuran Barang Dibanding Motor Anda.');
+  const sizeHint = h('small', { class: 'ce-hint ce-desc-hide' }, 'Pilih Ukuran Barang Dibanding Motor Anda.');
   const length = field({ name: 'length_cm', label: 'Panjang (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.length_cm) } : {}) });
   const width = field({ name: 'width_cm', label: 'Lebar (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.width_cm) } : {}) });
   const height = field({ name: 'height_cm', label: 'Tinggi (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.height_cm) } : {}) });

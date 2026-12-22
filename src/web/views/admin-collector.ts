@@ -55,7 +55,7 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
     const money = attachRupiahInput(fee);
     formDialog({
       title: existing ? 'Ubah Fee Collector' : 'Tambah Collector', fields: [name, fee], submitLabel: 'Simpan', successMessage: 'Collector Tersimpan.',
-      intro: 'Hanya Driver Yang Ditunjuk Yang Melihat Menu Collect Data Outlet. Fee Masuk Ke Saldo Driver Setelah Data Outlet Disetujui.',
+      about: 'Hanya Driver Yang Ditunjuk Yang Melihat Menu Collect Data Outlet. Fee Masuk Ke Saldo Driver Setelah Data Outlet Disetujui.',
       onSubmit: async () => {
         const driverId = existing ? existing.id : picker.selected()?.value;
         if (!driverId) throw new ApiError('Pilih Driver Dari Daftar.', 422, 'NOT_FOUND');
@@ -114,7 +114,7 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
       h('p', null, h('a', { href: 'https://www.google.com/maps?q=' + row.latitude + ',' + row.longitude, target: '_blank', rel: 'noopener noreferrer' }, 'Lihat Titik Lokasi Di Peta'),
         h('small', { class: 'ce-hint ce-block' }, 'Dikirim ' + row.full_name + ' (' + row.driver_code + ') · ' + dateTime(row.submitted_at))),
       h('div', { class: 'ce-doc-grid' }, authImage(row.front_photo_file_id, 'Tampak Depan ' + row.name), row.menu_photo_file_id ? authImage(row.menu_photo_file_id, 'Menu ' + row.name) : null),
-      row.review_note ? h('p', { class: 'ce-muted' }, 'Catatan: ' + row.review_note) : null,
+      row.review_note ? h('p', { class: 'ce-muted ce-keep' }, 'Catatan: ' + row.review_note) : null,
     ], { footer: row.status === 'SUBMITTED' && canReview ? h('div', { class: 'ce-badges' }, button('Setujui', { variant: 'primary', icon: 'check', onClick: () => review(row, 'APPROVE') }), button('Tolak', { variant: 'danger', onClick: () => review(row, 'REJECT') })) : '' });
   }
 

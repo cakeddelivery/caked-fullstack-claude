@@ -60,7 +60,7 @@ export function renderAdminOperations(host: HTMLElement, _app: AppContext, navig
           ? h('div', { class: 'ce-stat-grid' }, [...stageRows.map((stage) => stat(STATUS_LABEL[stage] ?? stage, String(data.orders.active_by_status[stage]))), ...other.map(([status, total]) => stat(STATUS_LABEL[status] ?? status, String(total)))])
           : emptyState('package', 'Tidak Ada Order Berjalan', 'Order Yang Dibuat Driver Akan Muncul Di Sini Lengkap Dengan Tahapnya.')),
         card('Batas Waktu Tiap Tahap', h('div', { class: 'ce-stack' },
-          h('p', { class: 'ce-muted' }, 'Order Aktif Yang Berada Di Satu Tahap Lebih Lama Dari Batasnya Ditandai. Rata-rata Dan 90% Order Dihitung Dari Order Hari Ini Yang Sudah Melewati Tahap Itu.'),
+          h('p', { class: 'ce-muted ce-desc-hide' }, 'Order Aktif Yang Berada Di Satu Tahap Lebih Lama Dari Batasnya Ditandai. Rata-rata Dan 90% Order Dihitung Dari Order Hari Ini Yang Sudah Melewati Tahap Itu.'),
           dataTable([{ label: 'Tahap', title: true }, { label: 'Batas', num: true }, { label: 'Aktif', num: true }, { label: 'Terlambat', num: true }, { label: 'Rata-rata Hari Ini', num: true }, { label: '90% Order Selesai Dalam', num: true }],
             data.sla.stages.map((stage) => [
               h('strong', null, STATUS_LABEL[stage.status] ?? stage.status),
@@ -82,7 +82,7 @@ export function renderAdminOperations(host: HTMLElement, _app: AppContext, navig
                 row.driver_whatsapp ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: waLink(row.driver_whatsapp), target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', { size: 14 }), ' Hubungi Driver') : null),
             ]))
           : emptyState('check', 'Semua Order Berjalan Lancar', 'Order Yang Melewati Batas Waktu Tahapnya Akan Tampil Di Sini.')),
-        h('p', { class: 'ce-muted' }, 'Diperbarui ' + clock(data.generated_at) + '. Angka uang dan saldo driver ada di menu Keuangan.'));
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Diperbarui ' + clock(data.generated_at) + '. Angka uang dan saldo driver ada di menu Keuangan.'));
     } catch (error) { mount(root, errorState(error instanceof Error ? error.message : 'Dashboard Operasional Tidak Dapat Dimuat.', () => { mount(root, skeleton(5)); void load(); })); }
   }
   void load();

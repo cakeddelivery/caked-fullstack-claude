@@ -20,7 +20,7 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
   let tab: Tab = 'PENDING';
   const linkHost = h('div', { class: 'ce-stack' }, skeleton(2));
   const listHost = h('div', { class: 'ce-stack' }, skeleton(2));
-  const tabsHost = h('div', { class: 'ce-row' });
+  const tabsHost = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Pelamar' });
 
   async function loadLink(): Promise<void> {
     try {
@@ -49,7 +49,7 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
     const jabatan = roleField(row.role_code);
     const note = field({ name: 'note', label: row.status === 'PENDING' ? 'Catatan (Wajib Saat Menolak)' : 'Catatan', multiline: true, maxlength: 500 });
     const info = card('Data Pelamar', keyValues([['Nama', row.display_name], ['Nama Panggilan', row.nickname ?? '—'], ['NIK', row.nik ?? '—'], ['Tempat, Tanggal Lahir', (row.birth_place ?? '—') + ', ' + (row.birth_date ? dateOnly(row.birth_date) : '—')], ['Alamat Lengkap', row.address_text ?? '—'], ['WhatsApp', row.whatsapp_number], ['Email', row.email], ['Mendaftar', dateTime(row.submitted_at)]]));
-    const sim = card('SIM', [keyValues([['Masa Berlaku', row.sim_expires_on ? dateOnly(row.sim_expires_on) : '—']]), row.sim_file_id ? authImage(row.sim_file_id, 'Foto SIM ' + row.display_name) : h('p', { class: 'ce-muted' }, 'Foto SIM Tidak Ada.')]);
+    const sim = card('SIM', [keyValues([['Masa Berlaku', row.sim_expires_on ? dateOnly(row.sim_expires_on) : '—']]), row.sim_file_id ? authImage(row.sim_file_id, 'Foto SIM ' + row.display_name) : h('p', { class: 'ce-muted ce-keep' }, 'Foto SIM Tidak Ada.')]);
     const footer = row.status === 'PENDING' ? [
       button('Tolak', { variant: 'danger', onClick: (_event, target) => {
         note.setError(null);
@@ -70,7 +70,7 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
       } }),
     ];
     const dialog = openDialog({ title: (mode === 'review' ? 'Verifikasi ' : 'Detail ') + row.display_name, variant: 'drawer', body: h('div', { class: 'ce-stack' }, info, sim,
-      h('p', { class: 'ce-hint' }, row.status === 'PENDING' ? 'Periksa Data Dan Foto SIM, Sesuaikan Posisi Bila Perlu, Lalu Setujui Atau Tolak.' : 'Mengubah Posisi Mencabut Posisi Lama Dan Memberi Posisi Baru Pada Akun Yang Sama.'),
+      h('p', { class: 'ce-hint ce-desc-hide' }, row.status === 'PENDING' ? 'Periksa Data Dan Foto SIM, Sesuaikan Posisi Bila Perlu, Lalu Setujui Atau Tolak.' : 'Mengubah Posisi Mencabut Posisi Lama Dan Memberi Posisi Baru Pada Akun Yang Sama.'),
       jabatan.root, row.status === 'PENDING' ? note.root : null), footer });
   }
 
@@ -85,7 +85,7 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
   }
 
   function paintTabs(): void {
-    mount(tabsHost, [['PENDING', 'Menunggu Verifikasi'], ['APPROVED', 'Sudah Diterima']].map(([key, label]) => button(label!, { variant: tab === key ? 'primary' : 'ghost', onClick: () => { tab = key as Tab; void loadList(); } })));
+    mount(tabsHost, [['PENDING', 'Menunggu Verifikasi'], ['APPROVED', 'Sudah Diterima']].map(([key, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === key), onClick: () => { tab = key as Tab; void loadList(); } }, label!)));
   }
 
   async function loadList(): Promise<void> {
@@ -101,7 +101,7 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-hint' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Posisi Sendiri Dan Mengisi Data Lengkap; Owner Atau HRD Memverifikasi Lalu Menyetujui; Posisi HRD Dan Admin Keuangan Hanya Owner Yang Menetapkan.'),
+    h('p', { class: 'ce-hint ce-desc-hide' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Posisi Sendiri Dan Mengisi Data Lengkap; Owner Atau HRD Memverifikasi Lalu Menyetujui; Posisi HRD Dan Admin Keuangan Hanya Owner Yang Menetapkan.'),
     linkHost, card('Pelamar Dan Staf', [tabsHost, listHost])));
   void loadLink(); void loadList();
 }

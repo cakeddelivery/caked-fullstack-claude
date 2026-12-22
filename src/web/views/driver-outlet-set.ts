@@ -76,7 +76,7 @@ export async function openSetOutletDialog(order: { id: string; searchRegion: str
     body: [
       keyValues([['Wilayah Pencarian', order.searchRegion ?? '—']]),
       mode.root, listed.root, newBox, regionFor, gps, photo.root,
-      h('small', { class: 'ce-hint' }, 'Outlet Hanya Bisa Ditetapkan Sekali. Bila Salah, Pakai Ganti Outlet Dengan Alasan Dan Foto. Ongkir Naik Lebih Dari Rp20.000 Menunggu Persetujuan Admin OPS.'),
+      h('small', { class: 'ce-hint ce-desc-hide' }, 'Outlet Hanya Bisa Ditetapkan Sekali. Bila Salah, Pakai Ganti Outlet Dengan Alasan Dan Foto. Ongkir Naik Lebih Dari Rp20.000 Menunggu Persetujuan Admin OPS.'),
     ],
     footer: [photo.shutter ?? null, save],
   });

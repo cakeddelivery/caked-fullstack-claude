@@ -46,7 +46,7 @@ export function claimsSection(onChanged: () => void): HTMLElement {
       } });
       const refresh = () => { const amount = data.items.filter((item) => selected.has(item.order_id)).reduce((sum, item) => sum + item.amount, 0); total.textContent = rupiah(amount); submit.disabled = selected.size === 0; };
       mount(host, card('Klaim Order Transfer', [
-        h('p', { class: 'ce-muted' }, 'Pelanggan Membayar Ke Rekening Cak Ed. Ajukan Klaim Agar Ongkir Dan Biaya Yang Anda Kerjakan Dibayarkan Ke Rekening Anda.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Pelanggan Membayar Ke Rekening Cak Ed. Ajukan Klaim Agar Ongkir Dan Biaya Yang Anda Kerjakan Dibayarkan Ke Rekening Anda.'),
         h('div', { class: 'ce-list' }, data.items.map((item) => {
           const box = h('input', { type: 'checkbox', checked: true, id: 'claim-' + item.order_id });
           box.addEventListener('change', () => { if (box.checked) selected.add(item.order_id); else selected.delete(item.order_id); refresh(); });

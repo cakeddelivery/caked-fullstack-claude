@@ -5,7 +5,7 @@ import { wasOpen } from '../ui/drafts.js';
 import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, toast, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { celebrateNewReward, countUp } from '../ui/motion.js';
-import { dateOnly, dateTime, rupiah } from '../ui/format.js';
+import { dateOnly, dateShort, dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { claimRow, claimsSection, type Claim } from './driver-claims.js';
 import { photoField } from './register.js';
@@ -45,7 +45,7 @@ export const signed = (value: number): string => (value > 0 ? '+' : value < 0 ? 
  * that used to show here are still in the API response and in the detail dialog, just not on this summary line. */
 export function entryRow(entry: Entry, driverView = false): HTMLElement {
   return h('div', { class: 'ce-ledger-line', title: entry.description + ' · Saldo ' + rupiah(entry.balance_after) },
-    h('span', null, (driverView && entry.type === 'ORDER_COMMISSION' ? 'Setoran Order' : ENTRY_LABEL[entry.type] ?? entry.type), h('small', { class: 'ce-muted' }, ' · ' + dateOnly(entry.created_at))),
+    h('span', null, (driverView && entry.type === 'ORDER_COMMISSION' ? 'Setoran Order' : ENTRY_LABEL[entry.type] ?? entry.type), h('small', { class: 'ce-muted' }, ' · ' + dateShort(entry.created_at))),
     h('strong', { class: entry.amount >= 0 ? 'ce-money-in' : 'ce-money-out' }, signed(entry.amount)));
 }
 
@@ -67,12 +67,12 @@ function openTopUp(onDone: () => void): void {
     qris.hidden = false;
     mount(qris, h('strong', null, 'QRIS CAK ED DELIVERY'), h('img', { class: 'ce-qris-image', src: data.qris_url, alt: 'QRIS CAK ED DELIVERY' }),
       h('a', { class: 'ce-btn ce-btn-secondary', href: data.qris_url, download: 'QRIS-CAK-ED-DELIVERY.png' }, icon('download', { size: 18 }), 'Unduh QRIS'),
-      h('small', { class: 'ce-hint' }, 'Scan Atau Unduh QRIS Ini, Bayar Sesuai Nominal, Lalu Unggah Bukti Transfer Di Bawah.'));
+      h('small', { class: 'ce-hint ce-desc-hide' }, 'Scan Atau Unduh QRIS Ini, Bayar Sesuai Nominal, Lalu Unggah Bukti Transfer Di Bawah.'));
   }, () => undefined);
   const key = crypto.randomUUID();
   const dialog = formDialog({ draftKey: 'driver-topup',
     title: 'Top-up Saldo', fields: [amount, proof, note], submitLabel: 'Kirim Untuk Diverifikasi', successMessage: 'Top-up Terkirim. Saldo Bertambah Setelah Admin Keuangan Memverifikasi.',
-    intro: 'Saldo Dipakai Untuk Setoran Order Dan Potongan Harian. Top-up Dicatat Setelah Diverifikasi Admin Keuangan.',
+    about: 'Saldo Dipakai Untuk Setoran Order Dan Potongan Harian. Top-up Dicatat Setelah Diverifikasi Admin Keuangan.',
     onSubmit: async () => {
       const value = Number(amount.value());
       if (!Number.isInteger(value) || value < 10000) throw new ApiError('Isi Nominal Minimal Rp 10.000.', 400, 'VALIDATION_ERROR', [{ field: 'amount', code: 'too_small' }]);
@@ -101,13 +101,13 @@ function closeSection(data: Wallet): HTMLElement {
     h('h2', { class: 'ce-dw-close-title' }, 'Reward Dan Penutupan Hari'),
     h('div', { class: 'ce-hero ce-dw-hero' },
       h('div', null, h('small', null, 'Perkiraan Perubahan Saldo Pukul 23:59 WIB'), h('strong', { class: 'ce-balance-value' }, signed(preview.net)))),
-    h('p', { class: 'ce-muted' }, 'Hanya Dipotong Jika Anda ON BID Hari Ini. Angka Ini Berubah Mengikuti Order Anda.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Hanya Dipotong Jika Anda ON BID Hari Ini. Angka Ini Berubah Mengikuti Order Anda.'),
     closeRow('Iuran Operasional', 'Dipotong Pukul 23:59', preview.dues ? '−' + rupiah(preview.dues) : '—', 'Iuran', 'neutral'),
     closeRow('BPJS Ketenagakerjaan', 'Per Hari', preview.bpjstk ? '−' + rupiah(preview.bpjstk) : '—', 'BPJSTK', 'neutral'),
     closeRow('Denda Target', preview.penalty ? 'Target Belum Tercapai' : 'Tidak Ada', preview.penalty ? '−' + rupiah(preview.penalty) : rupiah(0), preview.penalty ? 'Denda' : 'Aman', preview.penalty ? 'danger' : 'success'),
     closeRow('Reward', 'Dari Omset Ongkir Hari Ini', preview.reward ? '+' + rupiah(preview.reward) : '—', 'Reward', 'info'),
     penaltyNote ? h('div', { class: 'ce-inline-notice' }, icon('alert', { size: 18 }), h('span', null, penaltyNote)) : null,
-    data.reward_levels.length ? h('small', { class: 'ce-hint' }, 'Reward: ' + data.reward_levels.map((level) => level.name + ' ' + [level.min_orders ? level.min_orders + ' order' : '', level.min_delivery_total ? rupiah(level.min_delivery_total) : ''].filter(Boolean).join(' atau ') + ' → ' + level.reward_percent + '%').join(' · ')) : null);
+    data.reward_levels.length ? h('small', { class: 'ce-hint ce-keep' }, 'Reward: ' + data.reward_levels.map((level) => level.name + ' ' + [level.min_orders ? level.min_orders + ' order' : '', level.min_delivery_total ? rupiah(level.min_delivery_total) : ''].filter(Boolean).join(' atau ') + ' → ' + level.reward_percent + '%').join(' · ')) : null);
 }
 
 /** Always-available explanation of the deductions (Owner, 12 Nov 2026), so every driver can check the rules and when OFF days start to count. */
@@ -118,7 +118,7 @@ function rulesCard(data: Wallet): HTMLElement {
     ? 'Potongan Hari OFF Penuh Berlaku Untuk Anda Mulai ' + dateOnly(rules.charging_from + 'T00:00:00+07:00') + '.'
     : 'Potongan Hari OFF Penuh Belum Berlaku Untuk Anda. Setelah Top-up Pertama Terverifikasi, Mulai Hari Berikutnya Anda Wajib ON BID.';
   return card('Aturan Potongan Saldo', [
-    h('p', { class: 'ce-hint' }, status),
+    h('p', { class: 'ce-hint ce-keep' }, status),
     h('ul', { class: 'ce-list' },
       h('li', null, h('strong', null, 'Hari ON BID: '), 'Iuran Operasional' + (rules.bpjstk > 0 ? ', BPJS' : '') + ' Dan Denda Target Bila Target Belum Tercapai Sampai 23:59. ' + (data.targets?.rule_text ?? 'Order 6+: Bebas. Order 4-5: Bebas Bila Ongkir+Charge Minimal Rp50.000. Order 1-3: Bebas Bila Ongkir+Charge Minimal Rp150.000.')),
       h('li', null, h('strong', null, 'Hari OFF Penuh (Tidak ON BID Seharian): '), 'OFF Pertama Tiap Minggu (Senin-Minggu) Gratis. OFF Kedua Dan Seterusnya Per Hari: ' + (offFees || 'Tidak Ada Potongan') + '. Tanpa Denda Target.'),
@@ -192,7 +192,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         rulesCard(data),
         data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo Di Bawah ' + rupiah(data.min_on_bid_balance) + '. Anda Tidak Dapat ON BID Sampai Top-up Terverifikasi.')) : null,
         card('Hari Ini', [
-          h('div', { class: 'ce-two' }, h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Order Selesai'), h('strong', { class: 'ce-stat-value' }, String(data.today.completed_orders))), h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Omset (Ongkir + Charge)'), h('strong', { class: 'ce-stat-value' }, rupiah(data.today.omset)))),
+          h('div', { class: 'ce-two' }, h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Order Selesai'), h('strong', { class: 'ce-stat-value' }, String(data.today.completed_orders))), h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Omset'), h('strong', { class: 'ce-stat-value' }, rupiah(data.today.omset)))),
           keyValues([['Setoran Hari Ini', rupiah(data.today.commission)]]),
         ]));
     } catch (error) { mount(summary, errorState(error instanceof Error ? error.message : 'Saldo Tidak Dapat Dimuat.', () => { void loadSummary(); })); }

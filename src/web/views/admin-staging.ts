@@ -76,10 +76,10 @@ function checklistPanel(data: Checklist, reload: () => void): HTMLElement {
       h('span', { class: 'ce-stg-marks' },
         h('button', { type: 'button', class: 'ce-stg-mark ok', 'aria-pressed': String(item.status === 'ok'), 'aria-label': 'Lolos', onClick: () => mark(item, 'ok') }, '✓'),
         h('button', { type: 'button', class: 'ce-stg-mark bad', 'aria-pressed': String(item.status === 'bad'), 'aria-label': 'Gagal', onClick: () => mark(item, 'bad') }, '✗'))))));
-  const empty = data.total === 0 ? h('p', { class: 'ce-muted' }, data.missing.length ? 'Perubahan di Staging belum punya daftar cek.' : 'Tidak ada perubahan yang menunggu dicek.') : null;
+  const empty = data.total === 0 ? h('p', { class: 'ce-muted ce-keep' }, data.missing.length ? 'Perubahan di Staging belum punya daftar cek.' : 'Tidak ada perubahan yang menunggu dicek.') : null;
   return card('Daftar Cek', h('div', { class: 'ce-stack' }, empty, rows,
     data.missing.length ? h('small', { class: 'ce-muted' }, 'Tanpa daftar cek: ' + data.missing.map((pull) => '#' + pull.number).join(', ') + '. Coba manual, atau minta daftar ditambahkan di deskripsi perubahannya.') : null,
-    h('small', { class: 'ce-muted' }, 'Daftar diambil otomatis dari deskripsi tiap perubahan. Tanda ✓ dan ✗ tersimpan.')),
+    h('small', { class: 'ce-muted ce-desc-hide' }, 'Daftar diambil otomatis dari deskripsi tiap perubahan. Tanda ✓ dan ✗ tersimpan.')),
   { action: data.total ? badge(data.done + ' dari ' + data.total, data.failed ? 'danger' : data.done === data.total ? 'success' : 'brand') : null, className: 'ce-stg-checks' });
 }
 
@@ -88,7 +88,7 @@ export function renderAdminStaging(host: HTMLElement, _app: AppContext): void {
   const side = h('div', { class: 'ce-stack' }, skeleton(3));
   const bar = h('div');
   mount(host, h('div', { class: 'ce-stack' },
-    h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, 'Uji Staging'), h('p', { class: 'ce-muted' }, 'Coba aplikasi, centang hasilnya di daftar cek, lalu putuskan. Semua aplikasi memakai data staging yang sama dan berubah langsung.'))),
+    h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, 'Uji Staging'), h('p', { class: 'ce-muted ce-desc-hide' }, 'Coba aplikasi, centang hasilnya di daftar cek, lalu putuskan. Semua aplikasi memakai data staging yang sama dan berubah langsung.'))),
     h('div', { class: 'ce-stg-split' }, framesHost, side), bar));
   frames(framesHost);
   const load = async (): Promise<void> => {

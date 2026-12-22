@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { merchantCategoriesTab } from './admin-merchant-categories.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, countLabel, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, tabCount, type Field } from '../ui/components.js';
+import { badge, button, countLabel, dataTable, emptyState, errorState, field, formDialog, openDialog, hubHead, skeleton, tabCount, type Field } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -116,7 +116,7 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Outlet Dan Toko', 'Outlet Langganan Dipakai Driver Untuk Mengisi Alamat Jemput Dengan Cepat.', canWrite ? h('div', { class: 'ce-outlet-actions' }, button('Rapikan Dobel', { variant: 'secondary', onClick: () => openOutletTidy(() => { void load(false); }) }), button('Tambah Outlet', { variant: 'primary', icon: 'plus', onClick: () => { void openOutlet(null, () => { void load(false); }); } })) : null),
+  mount(host, hubHead('Outlet Langganan Dipakai Driver Untuk Mengisi Alamat Jemput Dengan Cepat.', canWrite ? h('div', { class: 'ce-outlet-actions' }, button('Rapikan Dobel', { variant: 'secondary', onClick: () => openOutletTidy(() => { void load(false); }) }), button('Tambah Outlet', { variant: 'primary', icon: 'plus', onClick: () => { void openOutlet(null, () => { void load(false); }); } })) : null),
     h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more.root);
   drawTabs();
   void load(false);
@@ -136,7 +136,7 @@ function openProduct(product: Product | null, onSaved: () => void): void {
   const status = withValue(field({ name: 'status', label: 'Status', options: STATUS_OPTIONS }), product?.status ?? 'ACTIVE');
   drawerForm({
     title: product ? 'Ubah Produk' : 'Tambah Produk', fields: [name, type, category, sku, unit, price, description, order, status], submitLabel: 'Simpan', successMessage: 'Produk Disimpan.',
-    intro: 'Perubahan Harga Tidak Mengubah Order Yang Sudah Dibuat.',
+    about: 'Perubahan Harga Tidak Mengubah Order Yang Sudah Dibuat.',
     onSubmit: async () => {
       const body = {
         name: name.value(), product_type: type.value(), unit: unit.value(), price: Number(price.value()), sort_order: Number(order.value() || 0), status: status.value(),
@@ -184,7 +184,7 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Produk', 'Katalog Produk Untuk Toko Dan Merchant Yang Aktif.', canWrite ? button('Tambah Produk', { variant: 'primary', icon: 'plus', onClick: () => openProduct(null, () => { void load(false); }) }) : null),
+  mount(host, hubHead('Katalog Produk Untuk Toko Dan Merchant Yang Aktif.', canWrite ? button('Tambah Produk', { variant: 'primary', icon: 'plus', onClick: () => openProduct(null, () => { void load(false); }) }) : null),
     h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more.root);
   drawTabs();
   void load(false);
@@ -245,7 +245,7 @@ function merchantBranchesTab(host: HTMLElement, canWrite: boolean): void {
   }
   const searchForm = h('div', { class: 'ce-toolbar-search' }, search.root);
   search.input.addEventListener('keydown', (event) => { if ((event as KeyboardEvent).key === 'Enter') { event.preventDefault(); more.reset(); void load(false); } });
-  mount(host, pageHead('Cabang Merchant', 'Atur Region Ongkir Tiap Cabang. Merchant Tidak Bisa Mengubahnya Sendiri.'),
+  mount(host, hubHead('Atur Region Ongkir Tiap Cabang. Merchant Tidak Bisa Mengubahnya Sendiri.'),
     h('div', { class: 'ce-toolbar' }, tabs, searchForm), list, more.root);
   drawTabs();
   void load(false);

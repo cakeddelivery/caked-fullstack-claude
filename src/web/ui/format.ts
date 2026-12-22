@@ -17,6 +17,11 @@ export const dateOnly = (value: unknown): string => {
   const date = asDate(value);
   return date ? date.toLocaleDateString('id-ID', { dateStyle: 'long', timeZone: TIME_ZONE }) : '—';
 };
+/** "22 Des 2026": for lists on a phone, where the full month name breaks the line. */
+export const dateShort = (value: unknown): string => {
+  const date = asDate(value);
+  return date ? date.toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: TIME_ZONE }) : '—';
+};
 export const clock = (value: unknown): string => {
   const date = asDate(value);
   return date ? date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE, hour12: false }) : '--:--';

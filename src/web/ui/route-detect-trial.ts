@@ -24,12 +24,12 @@ export function routeDetectTrial(context: { service: () => string }): HTMLElemen
     return f;
   });
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => undefined);
-  const result = h('div', { class: 'ce-stack', 'aria-live': 'polite' }, h('p', { class: 'ce-muted' }, 'Isi Tiga Wilayah, Lalu Tekan Tentukan Rute.'));
+  const result = h('div', { class: 'ce-stack', 'aria-live': 'polite' }, h('p', { class: 'ce-muted ce-keep' }, 'Isi Tiga Wilayah, Lalu Tekan Tentukan Rute.'));
 
   const run = async (): Promise<void> => {
     const [a, b, c] = fields.map((f) => f.value().trim());
     if (!a || !b || !c) { mount(result, h('div', { class: 'ce-quote-error' }, 'Ketiga Wilayah Harus Diisi.')); return; }
-    mount(result, h('p', { class: 'ce-muted' }, 'Menghitung…'));
+    mount(result, h('p', { class: 'ce-muted ce-keep' }, 'Menghitung…'));
     try {
       const { data } = await post<Detection>('admin/route-detect/test', { origin: { region_name: a }, via: { region_name: b }, to: { region_name: c }, service_code: context.service() });
       const rows: (readonly [string, string])[] = [
@@ -48,6 +48,6 @@ export function routeDetectTrial(context: { service: () => string }): HTMLElemen
   };
 
   return card('Uji Rute Otomatis (Percobaan)', h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-muted' }, 'Percobaan Staging: Sistem Menyarankan Searah, Sejalan Atau Beda Arah Dari Rute Jalan. Titik Diambil Dari Tengah Region. Tidak Mengubah Order Atau Ongkir.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Percobaan Staging: Sistem Menyarankan Searah, Sejalan Atau Beda Arah Dari Rute Jalan. Titik Diambil Dari Tengah Region. Tidak Mengubah Order Atau Ongkir.'),
     ...fields.map((f) => f.root), button('Tentukan Rute', { icon: 'route', onClick: () => { void run(); } }), result));
 }

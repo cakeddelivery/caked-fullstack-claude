@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, type ApiError } from '../ui/api.js';
-import { badge, button, card, clearIssues, emptyState, errorState, field, friendlyError, showIssues, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { backHead, badge, button, card, clearIssues, emptyState, errorState, field, friendlyError, showIssues, skeleton, toast, type Tone, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -113,7 +113,7 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
       }))
       : emptyState('file', 'Belum Ada Kiriman', 'Data Outlet Yang Anda Kirim Akan Tampil Di Sini.'));
 
-    mount(host, h('div', { class: 'ce-stack' }, button('Beranda', { variant: 'ghost', icon: 'back', onClick: () => navigate('/beranda') }), summary, form, history));
+    mount(host, h('div', { class: 'ce-stack' }, backHead('Collect Data Outlet', () => navigate('/beranda')), summary, form, history));
   }
 
   void load();

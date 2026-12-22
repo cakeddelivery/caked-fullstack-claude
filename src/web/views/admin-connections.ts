@@ -47,7 +47,7 @@ function liveStatusCard(liveHost: HTMLElement): void {
         ['Diperiksa', status ? when(status.checked_at) : '-'],
       ]),
       h('p', { class: (status && status.state !== 'CONNECTED') || error ? 'ce-inline-notice ce-inline-notice-danger' : 'ce-muted' }, error ?? status?.message ?? ''),
-      h('p', { class: 'ce-muted' }, 'Kode OTP Pendaftaran Marketplace Dikirim Lewat Perangkat Ini. Bila Statusnya Bukan Terhubung, Pelanggan Tidak Menerima Kode: Sambungkan Ulang Perangkat Di Dasbor Fonnte. Diperbarui Otomatis Tiap 30 Detik.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Kode OTP Pendaftaran Marketplace Dikirim Lewat Perangkat Ini. Bila Statusnya Bukan Terhubung, Pelanggan Tidak Menerima Kode: Sambungkan Ulang Perangkat Di Dasbor Fonnte. Diperbarui Otomatis Tiap 30 Detik.'),
       h('div', { class: 'ce-import-actions' }, test))));
   };
   const refresh = async () => {
@@ -163,30 +163,30 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
           ['Pemeriksaan Terakhir', device ? when(device.at) : '-'],
           ['Pesan Tes Terakhir', state.last_test ? (state.last_test.ok ? 'Berhasil' : 'Gagal: ' + state.last_test.message) + ' (' + when(state.last_test.at) + ')' : '-'],
         ]),
-        h('p', { class: 'ce-muted' }, 'Ini Hanya Mengatur Kanal NOTIFIKASI (Invoice Pelanggan, Hasil Top-up, Klaim TF, Perubahan Profil Driver). Kode OTP Login Pelanggan Tetap Lewat Fonnte/File Konfigurasi Server, Tidak Terpengaruh Pilihan Di Sini.'),
-        state.source === 'environment' ? h('p', { class: 'ce-muted' }, 'Saat Ini Memakai Token Fonnte Dari File Konfigurasi Server. Menyimpan Pengaturan Di Sini Akan Menggantikannya Tanpa Perlu Restart.') : null,
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Ini Hanya Mengatur Kanal NOTIFIKASI (Invoice Pelanggan, Hasil Top-up, Klaim TF, Perubahan Profil Driver). Kode OTP Login Pelanggan Tetap Lewat Fonnte/File Konfigurasi Server, Tidak Terpengaruh Pilihan Di Sini.'),
+        state.source === 'environment' ? h('p', { class: 'ce-muted ce-keep' }, 'Saat Ini Memakai Token Fonnte Dari File Konfigurasi Server. Menyimpan Pengaturan Di Sini Akan Menggantikannya Tanpa Perlu Restart.') : null,
         providerField.root, fonnteFields, cloudFields, target.root, notice,
         h('div', { class: 'ce-import-actions' }, save, check, state.token_saved ? remove : null))),
       card('Notifikasi Ke Pelanggan', h('div', { class: 'ce-stack' },
         keyValues([['Status', customerOn ? badge('Menyala', 'success') : badge('Mati', 'warning')]]),
-        h('p', { class: 'ce-muted' }, 'Saat Mati, Tidak Ada Pesan Otomatis (WhatsApp Maupun Push) Yang Dikirim Ke Pelanggan, Jadi Pelanggan Belum Tahu Ada Website Ini. Notifikasi Admin Dan Driver Serta Kode OTP Tidak Terpengaruh. Tombol Kirim Invoice Manual Oleh Driver Tetap Ada.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Saat Mati, Tidak Ada Pesan Otomatis (WhatsApp Maupun Push) Yang Dikirim Ke Pelanggan, Jadi Pelanggan Belum Tahu Ada Website Ini. Notifikasi Admin Dan Driver Serta Kode OTP Tidak Terpengaruh. Tombol Kirim Invoice Manual Oleh Driver Tetap Ada.'),
         h('div', { class: 'ce-import-actions' }, custToggle))),
       card('Kode OTP WhatsApp (Daftar Marketplace Dan Login Portal)', h('div', { class: 'ce-stack' },
         keyValues([
           ['Status', otpOn ? badge('Menyala', 'success') : badge('Mati', 'warning')],
           ['Diatur Dari', state.whatsapp_otp.source === 'database' ? 'Pengaturan Ini' : 'File Konfigurasi Server (Bawaan Mati)'],
         ]),
-        h('p', { class: 'ce-muted' }, 'Saat Menyala: Pelanggan Marketplace Memverifikasi Nomor Dengan Kode Saat Daftar, Dan Admin, Driver Aktif, Serta Merchant Terdaftar Bisa Masuk Dengan Kode WhatsApp. Saat Mati, Semua Kode WhatsApp Berhenti Dikirim Dan Diperiksa.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Saat Menyala: Pelanggan Marketplace Memverifikasi Nomor Dengan Kode Saat Daftar, Dan Admin, Driver Aktif, Serta Merchant Terdaftar Bisa Masuk Dengan Kode WhatsApp. Saat Mati, Semua Kode WhatsApp Berhenti Dikirim Dan Diperiksa.'),
         h('div', { class: 'ce-import-actions' }, otpToggle))),
       card('Penerima Tambahan Notifikasi Admin', recipientsHost),
       card('Jenis Notifikasi WhatsApp (Hemat Kuota Fonnte)', switchesHost),
       card('Panduan Singkat', h('div', { class: 'ce-stack' },
         h('h3', null, 'Fonnte'),
-        h('p', { class: 'ce-muted' }, '1. Masuk Ke Dasbor Fonnte, Tambahkan Perangkat, Lalu Pindai Kode QR Dengan WhatsApp Nomor Cak Ed. 2. Salin Token Perangkat Dan Tempel Di Atas. 3. Kirim Pesan Tes Ke Nomor Anda Sendiri.'),
-        h('p', { class: 'ce-muted' }, 'Fonnte Memakai WhatsApp Tidak Resmi. Gunakan Nomor Khusus (Bukan Nomor Pribadi Owner), Jangan Kirim Massal, Dan Siapkan Cadangan Bila Nomor Dibatasi.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, '1. Masuk Ke Dasbor Fonnte, Tambahkan Perangkat, Lalu Pindai Kode QR Dengan WhatsApp Nomor Cak Ed. 2. Salin Token Perangkat Dan Tempel Di Atas. 3. Kirim Pesan Tes Ke Nomor Anda Sendiri.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Fonnte Memakai WhatsApp Tidak Resmi. Gunakan Nomor Khusus (Bukan Nomor Pribadi Owner), Jangan Kirim Massal, Dan Siapkan Cadangan Bila Nomor Dibatasi.'),
         h('h3', null, 'WhatsApp Resmi (Meta)'),
-        h('p', { class: 'ce-muted' }, '1. Di Meta Business Settings → System Users, Buat Access Token Permanen (Bukan Token Sementara 24 Jam Dari Dashboard App). 2. Salin Phone Number ID Dari WhatsApp > API Setup. 3. Tempel Keduanya Di Atas, Lalu Kirim Pesan Tes.'),
-        h('p', { class: 'ce-muted' }, 'Pesan Bebas Hanya Terkirim Dalam Jendela 24 Jam Sejak Pesan Terakhir Dari Penerima; Di Luar Itu Meta Mewajibkan Template Pesan Pra-disetujui. Cocok Untuk Uji Coba Dengan Nomor Test Dulu Sebelum Dipakai Produksi Penuh.')))));
+        h('p', { class: 'ce-muted ce-desc-hide' }, '1. Di Meta Business Settings → System Users, Buat Access Token Permanen (Bukan Token Sementara 24 Jam Dari Dashboard App). 2. Salin Phone Number ID Dari WhatsApp > API Setup. 3. Tempel Keduanya Di Atas, Lalu Kirim Pesan Tes.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Pesan Bebas Hanya Terkirim Dalam Jendela 24 Jam Sejak Pesan Terakhir Dari Penerima; Di Luar Itu Meta Mewajibkan Template Pesan Pra-disetujui. Cocok Untuk Uji Coba Dengan Nomor Test Dulu Sebelum Dipakai Produksi Penuh.')))));
   };
   mount(host, skeleton(4));
   const { data } = await get<Messaging>('admin/settings/messaging');
@@ -202,7 +202,7 @@ const WA_GROUPS = ['Pelanggan', 'Driver', 'Pendaftar Driver', 'Admin Dan Owner',
 
 async function waSwitches(host: HTMLElement): Promise<void> {
   const draw = (view: WaView) => {
-    const reload = async (work: () => Promise<WaView>) => { try { draw(await work()); } catch (error) { toast(friendlyError(error as never), 'error'); } };
+    const reload = async (work: () => Promise<WaView>, done: string) => { try { draw(await work()); toast(done, 'success'); } catch (error) { toast(friendlyError(error as never), 'error'); } };
     const change = (changes: { kind: string; enabled: boolean }[]) => async () => (await put<WaView>('admin/settings/whatsapp-notifications', { changes })).data;
     const total7 = view.items.reduce((sum, item) => sum + item.sent_7d, 0);
     const total30 = view.items.reduce((sum, item) => sum + item.sent_30d, 0);
@@ -212,12 +212,15 @@ async function waSwitches(host: HTMLElement): Promise<void> {
     const essentialOnly = button('Hemat Maksimal: Hanya Yang Penting', { icon: 'cross', onClick: (_event, self) => {
       void (async () => {
         if (!(await confirmDialog('Matikan Semua Kecuali Yang Penting?', 'Semua Jenis Notifikasi WhatsApp Dimatikan Kecuali Yang Bertanda "Disarankan Menyala" (Hasil Top-up/Klaim/Refund Ke Driver, Peringatan Sistem Dan Keamanan). Pesan Yang Masih Mengantre Dibatalkan. Notifikasi Push Tidak Terpengaruh.', 'Matikan', true))) return;
-        await withBusy(self, async () => { await reload(change(view.items.filter((item) => !item.locked && !item.keep_on && item.enabled).map((item) => ({ kind: item.kind, enabled: false })))); toast('Notifikasi Non-penting Dimatikan.', 'success'); });
+        await withBusy(self, async () => { await reload(change(view.items.filter((item) => !item.locked && !item.keep_on && item.enabled).map((item) => ({ kind: item.kind, enabled: false }))), 'Notifikasi Non-penting Dimatikan.'); });
       })();
     } });
     const allOn = button('Nyalakan Semua', { icon: 'check', onClick: (_event, self) => {
-      void withBusy(self, async () => { await reload(change(view.items.filter((item) => !item.enabled).map((item) => ({ kind: item.kind, enabled: true })))); toast('Semua Jenis Dinyalakan.', 'success'); });
+      void withBusy(self, async () => { await reload(change(view.items.filter((item) => !item.enabled).map((item) => ({ kind: item.kind, enabled: true }))), 'Semua Jenis Dinyalakan.'); });
     } });
+    // With nothing left to switch, the button would only send an empty change.
+    allOn.disabled = view.items.every((item) => item.enabled);
+    essentialOnly.disabled = !view.items.some((item) => !item.locked && !item.keep_on && item.enabled);
     const clear = button('Bersihkan Antrean Macet', { variant: 'danger', icon: 'cross', onClick: (_event, self) => {
       void (async () => {
         if (!(await confirmDialog('Bersihkan Antrean WhatsApp?', 'Semua Pesan WhatsApp Yang Masih Mengantre Atau Sudah Gagal Dibatalkan Dan Tidak Akan Dikirim Lagi (Peringatan Keamanan Tetap Dijaga). Ini Membuat Pemeriksaan Kesehatan Sistem Kembali Hijau. Tidak Bisa Dibatalkan.', 'Bersihkan', true))) return;
@@ -240,7 +243,7 @@ async function waSwitches(host: HTMLElement): Promise<void> {
           item.locked ? badge('Menyala', 'success') : button(item.enabled ? 'Menyala' : 'Mati', { variant: item.enabled ? 'secondary' : 'danger', icon: item.enabled ? 'check' : 'cross', onClick: (_event, self) => {
             void (async () => {
               if (item.enabled && item.keep_on && !(await confirmDialog('Matikan Notifikasi Penting?', '"' + item.label + '" Disarankan Tetap Menyala. Yakin Dimatikan?', 'Matikan', true))) return;
-              await withBusy(self, async () => { await reload(change([{ kind: item.kind, enabled: !item.enabled }])); toast(item.enabled ? 'Dimatikan: Tidak Lagi Dikirim Lewat WhatsApp.' : 'Dinyalakan.', 'success'); });
+              await withBusy(self, async () => { await reload(change([{ kind: item.kind, enabled: !item.enabled }]), item.enabled ? 'Dimatikan: Tidak Lagi Dikirim Lewat WhatsApp.' : 'Dinyalakan.'); });
             })();
           } }),
         ])));
@@ -252,13 +255,13 @@ async function waSwitches(host: HTMLElement): Promise<void> {
         ['Paling Banyak Memakai Kuota', heavy.length ? heavy.map((item) => item.label.split(' (')[0] + ' (' + item.sent_30d + ')').join(', ') : '-'],
         ['Antre Atau Gagal Sekarang', backlog ? badge(String(backlog) + ' Pesan', 'warning') : badge('Kosong', 'success')],
       ]),
-      h('p', { class: 'ce-muted' }, 'Jenis Yang Dimatikan Tidak Lagi Dibuat Dan Tidak Menumpuk Di Antrean. Hanya Mengatur WhatsApp: Notifikasi Push Tetap Jalan. Kode OTP WhatsApp Punya Saklar Sendiri Di Atas. Angka Menghitung Pesan Yang Benar-benar Terkirim (Pesan Ke Beberapa Penerima Dihitung Per Penerima).'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Jenis Yang Dimatikan Tidak Lagi Dibuat Dan Tidak Menumpuk Di Antrean. Hanya Mengatur WhatsApp: Notifikasi Push Tetap Jalan. Kode OTP WhatsApp Punya Saklar Sendiri Di Atas. Angka Menghitung Pesan Yang Benar-benar Terkirim (Pesan Ke Beberapa Penerima Dihitung Per Penerima).'),
       h('div', { class: 'ce-import-actions' }, essentialOnly, allOn, backlog ? clear : null),
       ...sections));
   };
   mount(host, skeleton(4));
   try { draw((await get<WaView>('admin/settings/whatsapp-notifications')).data); }
-  catch { mount(host, h('p', { class: 'ce-muted' }, 'Pengaturan Jenis Notifikasi Hanya Bisa Dibuka Oleh Owner.')); }
+  catch { mount(host, h('p', { class: 'ce-muted ce-keep' }, 'Pengaturan Jenis Notifikasi Hanya Bisa Dibuka Oleh Owner.')); }
 }
 
 // ---- Penerima tambahan: nomor WhatsApp di luar akun staf (mis. nomor Cak Ed) yang ikut menerima notifikasi admin pilihan ----
@@ -271,14 +274,14 @@ async function waRecipients(host: HTMLElement): Promise<void> {
     type Row = { id: string | undefined; name: ReturnType<typeof field>; phone: ReturnType<typeof field>; boxes: { kind: string; box: HTMLInputElement }[]; root: HTMLElement };
     const rows: Row[] = [];
     const list = h('div', { class: 'ce-stack' });
-    const empty = h('p', { class: 'ce-muted' }, 'Belum Ada Nomor Tambahan.');
+    const empty = h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Nomor Tambahan.');
     const addRow = (item: WaRecipient) => {
       empty.remove();
       const name = field({ name: 'extra-name', label: 'Nama (Untuk Catatan)', maxlength: 60, value: item.name, placeholder: 'Contoh: Cak Ed' });
       const phone = field({ name: 'extra-phone', label: 'Nomor WhatsApp', type: 'tel', inputmode: 'tel', maxlength: 20, value: item.phone, placeholder: '0812xxxxxxxx' });
       const boxes = view.kinds.map((entry) => ({ kind: entry.kind, label: entry.label, box: h('input', { type: 'checkbox', checked: item.kinds.includes(entry.kind) }) }));
       const root = h('div', { class: 'ce-stack' }, name.root, phone.root,
-        h('p', { class: 'ce-muted' }, 'Jenis Notifikasi Yang Dikirim Ke Nomor Ini:'),
+        h('p', { class: 'ce-muted ce-keep' }, 'Jenis Notifikasi Yang Dikirim Ke Nomor Ini:'),
         h('div', { class: 'ce-checks' }, boxes.map((entry) => h('label', { class: 'ce-check' }, entry.box, ' ', entry.label))));
       const row: Row = { id: item.id, name, phone, boxes: boxes.map((entry) => ({ kind: entry.kind, box: entry.box })), root };
       const remove = button('Hapus Nomor', { variant: 'danger', icon: 'cross', onClick: () => { rows.splice(rows.indexOf(row), 1); wrapper.remove(); if (!rows.length) list.before(empty); } });
@@ -307,14 +310,14 @@ async function waRecipients(host: HTMLElement): Promise<void> {
       }, (error) => toast(friendlyError(error), 'error'));
     } });
     mount(host, h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Selain Akun Staf Yang Berwenang, Nomor Di Sini Ikut Menerima Pesan WhatsApp Untuk Jenis Notifikasi Yang Dicentang (Contoh: Top-up, Klaim TF, Refund Driver). Nomor Tidak Perlu Punya Akun. Tidak Ada Pesan Push Ke Nomor Ini. Jenis Yang Dimatikan Di Bagian Bawah Tidak Akan Terkirim Ke Siapa Pun.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Selain Akun Staf Yang Berwenang, Nomor Di Sini Ikut Menerima Pesan WhatsApp Untuk Jenis Notifikasi Yang Dicentang (Contoh: Top-up, Klaim TF, Refund Driver). Nomor Tidak Perlu Punya Akun. Tidak Ada Pesan Push Ke Nomor Ini. Jenis Yang Dimatikan Di Bagian Bawah Tidak Akan Terkirim Ke Siapa Pun.'),
       view.recipients.length ? null : empty,
       list,
       h('div', { class: 'ce-import-actions' }, add, save)));
   };
   mount(host, skeleton(2));
   try { draw((await get<WaRecipientsView>('admin/settings/whatsapp-recipients')).data); }
-  catch { mount(host, h('p', { class: 'ce-muted' }, 'Pengaturan Penerima Tambahan Hanya Bisa Dibuka Oleh Owner.')); }
+  catch { mount(host, h('p', { class: 'ce-muted ce-keep' }, 'Pengaturan Penerima Tambahan Hanya Bisa Dibuka Oleh Owner.')); }
 }
 
 // ---- System status ------------------------------------------------------------------------------
@@ -335,8 +338,8 @@ export async function systemTab(host: HTMLElement): Promise<void> {
           ['Jenis', media.label], ['Bucket', media.bucket ?? '-'], ['Jumlah Berkas', String(media.files)], ['Total Ukuran', size(media.total_bytes)], ['Keterangan', media.message],
         ])),
         card('Cara Mengubah Koneksi Database Dan Penyimpanan', h('div', { class: 'ce-stack' },
-          h('p', { class: 'ce-muted' }, 'Alamat Database Dan Kunci Penyimpanan (R2) Sengaja Tidak Diatur Dari Layar Ini. Keduanya Dibutuhkan Server Sebelum Aplikasi Bisa Berjalan Dan Bila Salah Diisi Akan Memutus Seluruh Aplikasi. Kunci Itu Juga Tidak Boleh Disimpan Di Database Yang Dibukanya.'),
-          h('p', { class: 'ce-muted' }, 'Ubah Lewat File Konfigurasi Server (DATABASE_URL, R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) Lalu Restart. Langkah Lengkap Ada Di Docs/DEPLOY.md, Dan Berkas Lama Dipindahkan Dengan Npm Run storage:to-r2. Halaman Ini Akan Menunjukkan Apakah Hasilnya Sudah Terhubung.')))));
+          h('p', { class: 'ce-muted ce-desc-hide' }, 'Alamat Database Dan Kunci Penyimpanan (R2) Sengaja Tidak Diatur Dari Layar Ini. Keduanya Dibutuhkan Server Sebelum Aplikasi Bisa Berjalan Dan Bila Salah Diisi Akan Memutus Seluruh Aplikasi. Kunci Itu Juga Tidak Boleh Disimpan Di Database Yang Dibukanya.'),
+          h('p', { class: 'ce-muted ce-desc-hide' }, 'Ubah Lewat File Konfigurasi Server (DATABASE_URL, R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY) Lalu Restart. Langkah Lengkap Ada Di Docs/DEPLOY.md, Dan Berkas Lama Dipindahkan Dengan Npm Run storage:to-r2. Halaman Ini Akan Menunjukkan Apakah Hasilnya Sudah Terhubung.')), { className: 'ce-desc-hide' })));
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Status Sistem Tidak Dapat Dimuat.', () => { void load(); })); }
   };
   await load();

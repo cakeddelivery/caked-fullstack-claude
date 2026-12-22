@@ -56,7 +56,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
         h('div', null, badge(status.label, status.tone)),
         card('Data Diri', keyValues([
           ['Nama', detail.full_name], ['WhatsApp', detail.whatsapp_number], ['Email', detail.email ?? '—'], ['NIK', detail.nik],
-          ['Jenis Kelamin', detail.gender === 'L' ? 'Laki-laki' : 'Perempuan'], ['Tanggal Lahir', dateOnly(detail.birth_date)], ['Pendidikan', detail.education ?? '—'],
+          ['Gender', detail.gender === 'L' ? 'Laki-laki' : 'Perempuan'], ['Tanggal Lahir', dateOnly(detail.birth_date)], ['Pendidikan', detail.education ?? '—'],
           ['Alamat', detail.address_text], ['Desa/Kelurahan', detail.region_name], ['Link Pendaftaran Area', detail.registration_area_code ?? '—'],
           ['Pernah Gabung Delivery Lokal/Ojek Online', detail.platform_experience === 'YES' ? 'Pernah (' + (detail.platform_name ?? '—') + ')' : 'Tidak Pernah'],
         ])),
@@ -142,8 +142,8 @@ function interviewInvite(detail: ApplicationDetail, applicationId: string, onSen
     });
   } });
   const sentInfo = detail.status === 'INTERVIEW' ? h('div', { class: 'ce-stack' },
-    detail.interview_at ? h('p', { class: 'ce-hint' }, 'Terjadwal: ' + dateTime(detail.interview_at) + ' di ' + (detail.interview_location ?? '—')) : null,
-    h('p', { class: 'ce-hint' }, 'Undangan Dikirim: ' + dateTime(detail.interview_invited_at ?? null) + (detail.interview_reminder_sent_at ? ' · Pengingat Terkirim: ' + dateTime(detail.interview_reminder_sent_at) : '')),
+    detail.interview_at ? h('p', { class: 'ce-hint ce-keep' }, 'Terjadwal: ' + dateTime(detail.interview_at) + ' di ' + (detail.interview_location ?? '—')) : null,
+    h('p', { class: 'ce-hint ce-keep' }, 'Undangan Dikirim: ' + dateTime(detail.interview_invited_at ?? null) + (detail.interview_reminder_sent_at ? ' · Pengingat Terkirim: ' + dateTime(detail.interview_reminder_sent_at) : '')),
     h('div', null, 'Konfirmasi Pelamar: ', confirmationBadge(detail), detail.interview_response_note ? h('span', { class: 'ce-hint' }, ' “' + detail.interview_response_note + '”') : null),
     h('div', { class: 'ce-actions' }, mark('ARRIVED'), mark('NO_SHOW'))) : null;
   // Once the applicant has answered (any answer) the invitation is settled: the form and the send button stay out of the way (Cak Ed, 3 Nov 2026) until HRD asks to change the schedule.
@@ -259,7 +259,7 @@ function openEditProfile(row: DriverDetail, onDone: () => void): void {
   const reason = field({ name: 'reason', label: 'Alasan Perubahan', required: true, multiline: true, maxlength: 300, minlength: 3, capitalize: true, hint: 'Tercatat Di Audit Log Beserta Data Sebelum Dan Sesudah.' });
   formDialog({
     title: 'Ubah Data ' + row.driver_code, fields: [fullName, wa, email, nik, gender, birth, education, address, region, bankName, bankNo, brand, plate, year, sim, stnk, reason], submitLabel: 'Simpan Perubahan', successMessage: 'Data Driver Diperbarui.',
-    intro: 'Hanya Kolom Yang Diubah Yang Disimpan. Saldo Dan Status Akun Tidak Diubah Di Sini.',
+    about: 'Hanya Kolom Yang Diubah Yang Disimpan. Saldo Dan Status Akun Tidak Diubah Di Sini.',
     onSubmit: async () => {
       const body: Record<string, string | number | null> = { reason: reason.value() };
       const put = (key: string, value: string, original: string | null | undefined, asNumber = false) => {
@@ -299,7 +299,7 @@ function privilegeBlock(data: DriverDetail, canManage: boolean, canVerify: boole
   return h('div', { class: 'ce-stack' },
     toggle('Bebas Iuran Operasional', 'Iuran Harian Tidak Dipotong.', state.dues_exempt, save('dues_exempt')),
     toggle('Bebas Semua Denda', 'Denda Target Dan Denda Bolos Tidak Dipotong. BPJSTK Tetap.', state.penalty_exempt, save('penalty_exempt')),
-    canVerify ? null : h('small', { class: 'ce-hint' }, 'Saklar Hanya Bisa Diubah HRD, Admin Finance, Atau Owner.'),
+    canVerify ? null : h('small', { class: 'ce-hint ce-keep' }, 'Saklar Hanya Bisa Diubah HRD, Admin Finance, Atau Owner.'),
     testAccountToggle(data, canManage),
     canManage ? button('Ajukan Izin Untuk Driver Ini', { icon: 'file', onClick: () => openLeaveForm({ path: 'admin/drivers/' + data.id + '/leaves', title: 'Ajukan Izin ' + data.full_name, onDone: () => undefined }) }) : null);
 }

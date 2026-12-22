@@ -41,7 +41,7 @@ function openPromo(branches: Branch[], products: Product[], promo: Promo | null,
   const productChecks = new Map<string, HTMLInputElement>();
   const productScope = h('div', { class: 'ce-field' },
     h('label', null, 'Berlaku Untuk Produk (Opsional)'),
-    h('small', { class: 'ce-hint' }, 'Kosongkan Semua Untuk Berlaku Ke Seluruh Cabang.'),
+    h('small', { class: 'ce-hint ce-desc-hide' }, 'Kosongkan Semua Untuk Berlaku Ke Seluruh Cabang.'),
     h('div', { class: 'ce-list' }, branchProducts.map((item) => {
       const checkbox = h('input', { type: 'checkbox', checked: promo?.product_ids?.includes(item.id) ?? false });
       productChecks.set(item.id, checkbox);
@@ -57,7 +57,7 @@ function openPromo(branches: Branch[], products: Product[], promo: Promo | null,
   const fields = [branch, name, discountType, discountPercent, discountAmount, freeOngkirAmount, maxDiscount, minSubtotal, startsAt, endsAt, status].filter((item): item is Field => item !== null);
   const dialog = formDialog({
     title: promo ? 'Ubah Promo' : 'Tambah Promo', fields, submitLabel: 'Simpan', successMessage: 'Promo Disimpan.',
-    intro: 'Promo Berlaku Otomatis Saat Checkout Memenuhi Syarat — Customer Tidak Perlu Memasukkan Kode Apa Pun.',
+    about: 'Promo Berlaku Otomatis Saat Checkout Memenuhi Syarat — Customer Tidak Perlu Memasukkan Kode Apa Pun.',
     onSubmit: async () => {
       const selectedProducts = [...productChecks.entries()].filter(([, box]) => box.checked).map(([id]) => id);
       const body: Record<string, unknown> = {

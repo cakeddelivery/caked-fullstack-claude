@@ -68,7 +68,7 @@ async function claim(code: string): Promise<void> {
 async function showMine(): Promise<void> {
   shell(skeleton(4));
   if (!(await signedIn())) {
-    shell(h('p', { class: 'ce-muted' }, 'Masuk atau daftar dengan WhatsApp untuk melihat dan menyimpan voucher.'), button('Masuk Dengan WhatsApp', { variant: 'primary', full: true, onClick: () => { openCustomerLogin({ title: 'Masuk Atau Daftar', onSignedIn: () => { void showMine(); } }); } }), h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/' }, 'Kembali Ke Beranda'));
+    shell(h('p', { class: 'ce-muted ce-keep' }, 'Masuk atau daftar dengan WhatsApp untuk melihat dan menyimpan voucher.'), button('Masuk Dengan WhatsApp', { variant: 'primary', full: true, onClick: () => { openCustomerLogin({ title: 'Masuk Atau Daftar', onSignedIn: () => { void showMine(); } }); } }), h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/' }, 'Kembali Ke Beranda'));
     return;
   }
   let items: Mine[];

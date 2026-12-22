@@ -26,7 +26,7 @@ function itemsSummary(items: OrderItem[]): string {
 function openReject(order: Order, onChanged: () => void): void {
   const reason = field({ name: 'reason', label: 'Alasan Penolakan', required: true, multiline: true, maxlength: 300, capitalize: true, hint: 'Dikirim Ke Admin Sebagai Catatan Pembatalan.' });
   const submit = button('Tolak Order', { variant: 'danger', icon: 'cross', full: true });
-  const dialog = openDialog({ title: 'Tolak ' + order.order_code, body: [h('p', { class: 'ce-muted' }, 'Order Akan Langsung Dibatalkan Tanpa Biaya Untuk Customer.'), reason.root], footer: submit });
+  const dialog = openDialog({ title: 'Tolak ' + order.order_code, body: [h('p', { class: 'ce-muted ce-keep' }, 'Order Akan Langsung Dibatalkan Tanpa Biaya Untuk Customer.'), reason.root], footer: submit });
   submit.addEventListener('click', () => {
     reason.setError(null);
     if (reason.value().trim().length < 3) { reason.setError('Tulis Alasan Penolakan (Minimal 3 Karakter).'); reason.input.focus(); return; }

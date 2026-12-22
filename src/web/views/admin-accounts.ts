@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, openDialog, hubHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { dayKey, rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
@@ -37,7 +37,7 @@ function openAccountDialog(onSaved: () => void): void {
   const openingBalance = field({ name: 'opening_balance', label: 'Saldo Awal (Rp)', type: 'number', min: 0, value: '0' });
   drawerForm({
     title: 'Tambah Rekening', fields: [name, type, bankName, accountNumber, holder, openingBalance], submitLabel: 'Simpan', successMessage: 'Rekening Ditambahkan.',
-    intro: 'Rekening Saldo Hanya Boleh Satu Aktif — Dipakai Untuk Top-up Driver Dan Biaya Operasional. Rekening Klaim TF Bisa Lebih Dari Satu, Dipakai Untuk Lacak Transfer Pelanggan Yang Diteruskan Ke Driver.',
+    about: 'Rekening Saldo Hanya Boleh Satu Aktif — Dipakai Untuk Top-up Driver Dan Biaya Operasional. Rekening Klaim TF Bisa Lebih Dari Satu, Dipakai Untuk Lacak Transfer Pelanggan Yang Diteruskan Ke Driver.',
     onSubmit: async () => {
       await post('admin/accounts', { name: name.value(), type: type.value(), bank_name: bankName.value() || undefined, account_number: accountNumber.value() || undefined, account_holder: holder.value() || undefined, opening_balance: Number(openingBalance.value()) || 0 });
       onSaved();
@@ -194,9 +194,9 @@ async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: b
       h('div', { class: 'ce-amt-list' },
         ...data.components.map((part) => amountRow(part.label, part.note, rupiah(part.amount))),
         amountRow('Uang Bebas Milik Perusahaan', null, h('strong', { class: data.shortfall ? 'ce-money-out' : '' }, (data.shortfall ? '- ' : '') + rupiah(Math.abs(data.company_free_money))), true)),
-      data.merchant_sales_record > 0 ? h('p', { class: 'ce-muted' }, 'Catatan Penjualan Merchant Yang Belum Diselesaikan ' + rupiah(data.merchant_sales_record) + ' Hanya Data Penjualan; Uangnya Tidak Ada Di Rekening CV, Jadi Tidak Mengurangi Uang Bebas.') : null,
-      data.pending_topups.count > 0 ? h('p', { class: 'ce-muted' }, 'Ada ' + data.pending_topups.count + ' Top-up Driver Menunggu Verifikasi (' + rupiah(data.pending_topups.amount) + '). Uangnya Mungkin Sudah Masuk Bank Tetapi Belum Ada Di Catatan Aplikasi, Jadi Bisa Menjelaskan Selisih Saat Crosscheck.') : null,
-      data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted' }, 'Dana Titipan Klaim TF Ada Di Rekening Terpisah Dan Tidak Termasuk Hitungan Di Atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,
+      data.merchant_sales_record > 0 ? h('p', { class: 'ce-muted ce-desc-hide' }, 'Catatan Penjualan Merchant Yang Belum Diselesaikan ' + rupiah(data.merchant_sales_record) + ' Hanya Data Penjualan; Uangnya Tidak Ada Di Rekening CV, Jadi Tidak Mengurangi Uang Bebas.') : null,
+      data.pending_topups.count > 0 ? h('p', { class: 'ce-muted ce-keep' }, 'Ada ' + data.pending_topups.count + ' Top-up Driver Menunggu Verifikasi (' + rupiah(data.pending_topups.amount) + '). Uangnya Mungkin Sudah Masuk Bank Tetapi Belum Ada Di Catatan Aplikasi, Jadi Bisa Menjelaskan Selisih Saat Crosscheck.') : null,
+      data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted ce-desc-hide' }, 'Dana Titipan Klaim TF Ada Di Rekening Terpisah Dan Tidak Termasuk Hitungan Di Atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,
       check ? h('p', { class: check.difference === 0 ? 'ce-muted' : 'ce-money-out' }, 'Pengecekan Terakhir ' + check.business_date + ': Saldo Riil ' + rupiah(check.actual_balance) + (check.difference === 0 ? ', Cocok Dengan Catatan Aplikasi.' : ', Selisih ' + (check.difference > 0 ? '+ ' : '- ') + rupiah(Math.abs(check.difference)) + ' Dari Catatan Aplikasi. Periksa Mutasi, Lalu Gunakan Koreksi Bila Perlu.')) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Pernah Dicek Dengan Saldo Bank.'),
       saldo && canManage ? button('Catat Saldo Riil Bank', { variant: 'primary', icon: 'check', onClick: () => openReconcile(saldo, reload) }) : null)));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Peta Uang Tidak Dapat Dimuat.', () => { void loadMoneyMap(host, accounts, canManage, reload); })); }
@@ -228,13 +228,13 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
             account.type === 'SALDO' && canManage ? button('Crosscheck', { size: 'sm', icon: 'check', onClick: () => openReconcile(account, () => { void load(); }) }) : null,
             canManage ? button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openEditDialog(account, () => { void load(); }) }) : null,
             canManage ? button('Koreksi', { size: 'sm', icon: 'file', onClick: () => openManualEntryDialog(account, () => { void load(); }) }) : null),
-        ])));
+        ]), { actionsBelow: true }));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
   mount(host, h('div', { class: 'ce-stack' },
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Rekening'),
-    pageHead('Rekening', 'Rekening Saldo Adalah Kas Riil Perusahaan (Top-up Driver Masuk, Biaya Operasional Keluar). Rekening Klaim TF Hanya Tempat Lewat Uang Pelanggan Sebelum Diteruskan Ke Driver — Bukan Uang Perusahaan.',
+    hubHead('Rekening Saldo Adalah Kas Riil Perusahaan (Top-up Driver Masuk, Biaya Operasional Keluar). Rekening Klaim TF Hanya Tempat Lewat Uang Pelanggan Sebelum Diteruskan Ke Driver — Bukan Uang Perusahaan.',
       canManage ? button('Tambah Rekening', { variant: 'primary', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null),
     moneyMap, danaDenda, list));
   void load();

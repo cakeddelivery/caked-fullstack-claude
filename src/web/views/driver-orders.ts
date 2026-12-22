@@ -66,7 +66,7 @@ export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate
       const first = pages.page() === 1;
       mount(list);
       if (first && scope === 'active') list.append(...queuedOrderRows(navigate));
-      if (fromCache) list.append(h('small', { class: 'ce-hint' }, 'Tidak Ada Sinyal. Daftar Terakhir Yang Tersimpan Di HP.'));
+      if (fromCache) list.append(h('small', { class: 'ce-hint ce-keep' }, 'Tidak Ada Sinyal. Daftar Terakhir Yang Tersimpan Di HP.'));
       if (!data.length && !(first && scope === 'active' && queuedOrderRows(navigate).length)) list.append(emptyState('package', scope === 'active' ? 'Belum Ada Order Aktif' : 'Belum Ada Riwayat', scope === 'active' ? 'Ketuk Tombol + Untuk Membuat Order Baru.' : 'Order Yang Selesai Atau Dibatalkan Tampil Di Sini.', scope === 'active' ? button('Order Baru', { variant: 'primary', icon: 'plus', onClick: () => navigate('/order-baru') }) : undefined));
       for (const row of data) list.append(orderCard(row, (id) => navigate('/order/' + id)));
       const info: PageInfo | null = page;

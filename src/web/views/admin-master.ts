@@ -2,7 +2,7 @@ import { UNIT_GROUP } from './order-meta.js';
 import { unitsWithoutOrderTier } from './unit-tier-gaps.js';
 import type { AppContext } from '../session.js';
 import { get, patch, post, put, type PageInfo } from '../ui/api.js';
-import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, hubHead, skeleton, tabCount, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -124,7 +124,7 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
   }
 
   mount(host,
-    pageHead('Ongkir Per Wilayah', 'Tarif Dasar Pengiriman Tiap Desa Atau Kelurahan.', canWrite ? button('Tambah Tarif', { variant: 'primary', icon: 'plus', onClick: addTariff }) : null),
+    hubHead('Tarif Dasar Pengiriman Tiap Desa Atau Kelurahan.', canWrite ? button('Tambah Tarif', { variant: 'primary', icon: 'plus', onClick: addTariff }) : null),
     h('div', { class: 'ce-toolbar' }, statusTabs, h('div', { class: 'ce-toolbar-search' }, search.root)),
     list, more.root);
   drawStatus();
@@ -286,7 +286,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
           ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editTier(row) })] : [])]))
       : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Tingkatan Qty Untuk Satuan Ini.');
     openDialog({ title: 'Tarif · ' + unitRow.name + ' (' + (FAMILY_LABEL[unitRow.service_family] ?? unitRow.service_family) + ')', variant: 'sheet',
-      body: [h('p', { class: 'ce-muted' }, 'Biaya Tambahan = Rasio × Ongkir, Dibulatkan Ke Atas Kelipatan Rp1.000, Berdasarkan Jumlah Order (Qty) Untuk Satuan Ini.'), table],
+      body: [h('p', { class: 'ce-muted ce-desc-hide' }, 'Biaya Tambahan = Rasio × Ongkir, Dibulatkan Ke Atas Kelipatan Rp1.000, Berdasarkan Jumlah Order (Qty) Untuk Satuan Ini.'), table],
       footer: canWrite ? button('Tambah Tingkatan', { variant: 'primary', icon: 'plus', full: true, onClick: () => addTier(unitRow) }) : null });
   }
 
@@ -318,26 +318,26 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
   const gaps = unitsWithoutOrderTier(units, tiers);
   const gapUnits = new Set(gaps);
   const gapNotice = gaps.length
-    ? h('div', { class: 'ce-inline-notice ce-unit-gap', role: 'alert' },
-      h('strong', null, 'Satuan Ini Belum Punya Tarif Jumlah Order, Jadi Biaya Jumlah Order Tidak Ditagih:'),
+    ? h('details', { class: 'ce-inline-notice ce-unit-gap', role: 'alert', open: gaps.length <= 4 },
+      h('summary', null, gaps.length + ' Satuan Belum Punya Tarif Jumlah Order, Jadi Biayanya Tidak Ditagih'),
       h('ul', null, ...gaps.map((unit) => h('li', null, (FAMILY_LABEL[unit.service_family] ?? unit.service_family) + ' · ' + unit.name))),
-      h('span', null, 'Buka Detail Satuan Lalu Tambah Tingkatan Qty Dengan Rasio Lebih Dari 0%, Atau Tambah Tingkatan "Semua Satuan".'))
+      h('span', { class: 'ce-desc-hide' }, 'Buka Detail Satuan Lalu Tambah Tingkatan Qty Dengan Rasio Lebih Dari 0%, Atau Tambah Tingkatan "Semua Satuan".'))
     : null;
   mount(host, h('div', { class: 'ce-stack' },
     card('Satuan Dan Tarif Jumlah Order', h('div', { class: 'ce-stack' },
       gapNotice,
-      h('p', { class: 'ce-muted' }, 'Tiap Satuan Punya Tarif Jumlah Order Sendiri. Buka Detail Untuk Mengatur Tingkatan Qty Satuan Itu.'),
-      dataTable([{ label: 'Keluarga', title: true }, { label: 'Satuan' }, { label: 'Urutan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Tiap Satuan Punya Tarif Jumlah Order Sendiri. Buka Detail Untuk Mengatur Tingkatan Qty Satuan Itu.'),
+      dataTable([{ label: 'Satuan', title: true }, { label: 'Keluarga' }, { label: 'Urutan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
         units.map((row) => [
-          FAMILY_LABEL[row.service_family] ?? row.service_family,
           h('strong', null, row.name),
+          FAMILY_LABEL[row.service_family] ?? row.service_family,
           String(row.sort_order),
           h('div', { class: 'ce-unit-status' }, badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'), ...(gapUnits.has(row) ? [badge('Belum Ada Tarif', 'warning')] : [])),
           h('div', { class: 'ce-actions' }, ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editUnit(row) })] : []), ...((row.service_family === 'HEWAN' || row.service_family.startsWith('RANDOM_')) ? [] : [button('Detail', { size: 'sm', icon: 'eye', onClick: () => openUnitDetail(row) })])),
         ]))), { action: addButton('Tambah Satuan', addUnit) }),
     // Every quantity tier in one list, with its satuan, so a tier for one satuan shows up right after it is added (Owner, 2 Nov 2026).
     card('Tingkatan Jumlah Order', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Tingkatan "Semua Satuan" Dipakai Bila Satuan Tidak Punya Tingkatan Sendiri.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Tingkatan "Semua Satuan" Dipakai Bila Satuan Tidak Punya Tingkatan Sendiri.'),
       orderTiers.length
         ? dataTable([{ label: 'Layanan', title: true }, { label: 'Satuan' }, { label: 'Qty', num: true }, { label: 'Rasio', num: true }, { label: 'Status' }, ...writeColumn],
           [...orderTiers].sort((a, b) => serviceName(a.service_code).localeCompare(serviceName(b.service_code)) || (a.unit ?? '').localeCompare(b.unit ?? '') || a.min_qty - b.min_qty).map((row) => [
@@ -348,9 +348,9 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
             badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
             ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editTier(row) })] : []),
           ]))
-        : h('p', { class: 'ce-muted' }, services.length ? 'Belum Ada Tingkatan Qty.' : 'Belum Ada Layanan.')), { action: addButton('Tambah Tingkatan', () => addTier(null)) }),
+        : h('p', { class: 'ce-muted ce-keep' }, services.length ? 'Belum Ada Tingkatan Qty.' : 'Belum Ada Layanan.')), { action: addButton('Tambah Tingkatan', () => addTier(null)) }),
     card('Biaya Jumlah Item (Ed Shop)', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Jumlah Item = Jumlah Jenis Produk Yang Dibeli (Beras, Telur, Tepung = 3). Mulai Item Ke-N Tiap Item Dikenai Charge Tetap, Mis. Mulai Item Ke-6 Rp1.000: 8 Item = Rp3.000.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Jumlah Item = Jumlah Jenis Produk Yang Dibeli (Beras, Telur, Tepung = 3). Mulai Item Ke-N Tiap Item Dikenai Charge Tetap, Mis. Mulai Item Ke-6 Rp1.000: 8 Item = Rp3.000.'),
       itemTiers.length
         ? dataTable([{ label: 'Layanan', title: true }, { label: 'Mulai item ke-', num: true }, { label: 'Per Item', num: true }, { label: 'Status' }, ...writeColumn],
           itemTiers.map((row) => [
@@ -362,7 +362,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
           ]))
         : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Aturan Biaya Jumlah Item.')), { action: addButton('Tambah Aturan', addItemTier) }),
     card('Validasi Barang Ed Send (Dimensi Dan Berat)', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Driver Mengisi Panjang, Lebar, Tinggi, Dan Berat Di "Validasi Barang". Charge Diambil Dari Tingkatan Di Bawah (Charge Mulai Rp, Atau Persen Dari Ongkir Bila Lebih Besar); Bila Dimensi Dan Berat Sama-sama Kena, Yang Terbesar Berlaku. Nilai Di Atas Batas Tertinggi Ditolak. Tambahan: Bila Salah Satu Sisi (Panjang/Lebar/Tinggi) Mencapai Angka "Dari" Terendah Tingkatan Panjang Sisi (Mis. 121 Cm), Charge Dari Tingkatan "Panjang Sisi" (Cm) Menurut Sisi Terpanjang Ikut Dibandingkan Dan Yang Terbesar Dari Ketiganya Berlaku; Sebelum Tabel Ini Diisi, Aturan Dimensi/Berat Berjalan Seperti Biasa.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Driver Mengisi Panjang, Lebar, Tinggi, Dan Berat Di "Validasi Barang". Charge Diambil Dari Tingkatan Di Bawah (Charge Mulai Rp, Atau Persen Dari Ongkir Bila Lebih Besar); Bila Dimensi Dan Berat Sama-sama Kena, Yang Terbesar Berlaku. Nilai Di Atas Batas Tertinggi Ditolak. Tambahan: Bila Salah Satu Sisi (Panjang/Lebar/Tinggi) Mencapai Angka "Dari" Terendah Tingkatan Panjang Sisi (Mis. 121 Cm), Charge Dari Tingkatan "Panjang Sisi" (Cm) Menurut Sisi Terpanjang Ikut Dibandingkan Dan Yang Terbesar Dari Ketiganya Berlaku; Sebelum Tabel Ini Diisi, Aturan Dimensi/Berat Berjalan Seperti Biasa.'),
       sizeTiers.length
         ? dataTable([{ label: 'Jenis', title: true }, { label: 'Dari–sampai (Kg / Cm)' }, { label: 'Charge Mulai', num: true }, { label: '% Ongkir', num: true }, { label: 'Status' }, ...writeColumn],
           sizeTiers.map((row) => [
@@ -438,6 +438,8 @@ async function renderAreas(host: HTMLElement, canWrite: boolean, reload: () => v
     drawerForm({ title: 'Ubah Area · ' + row.code, fields: [name], submitLabel: 'Simpan', successMessage: 'Area Diperbarui.', onSubmit: async () => { await patch('admin/areas/' + row.id, { name: name.value() }); reload(); } });
   }
   async function toggle(row: Area, target: HTMLButtonElement): Promise<void> {
+    // Without an active area no order can be made anywhere, so one tap must not be enough (audit 22 Des 2026).
+    if (row.status === 'ACTIVE' && !(await confirmDialog('Nonaktifkan Area ' + row.name + '?', 'Pelanggan, Driver, Dan Admin Tidak Bisa Membuat Order Di Area Ini Sampai Diaktifkan Lagi.', 'Nonaktifkan', true))) return;
     await withBusy(target, async () => { await patch('admin/areas/' + row.id, { status: row.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }); reload(); }, (error) => toast(error.message, 'error'));
   }
   const actions = (row: Area) => h('div', { class: 'ce-actions' }, button('Ubah', { size: 'sm', onClick: () => rename(row) }),

@@ -27,14 +27,14 @@ const regionText = (region: PointRegion): string => {
  * the old region-tariff ongkir beside it and, when Tempat B is set, the Rute suggestion (Searah, Sejalan, Beda Arah) from the Rute otomatis rules. Read-only.
  */
 export function routeFareTrial(context: { service: () => string; origin: () => string; destination: () => string }): HTMLElement {
-  const result = h('div', { class: 'ce-stack', 'aria-live': 'polite' }, h('p', { class: 'ce-muted' }, 'Taruh Titik Asal Dan Tujuan Di Peta, Lalu Tekan Hitung Rute.'));
+  const result = h('div', { class: 'ce-stack', 'aria-live': 'polite' }, h('p', { class: 'ce-muted ce-keep' }, 'Taruh Titik Asal Dan Tujuan Di Peta, Lalu Tekan Hitung Rute.'));
   const perKm = field({ name: 'per_km', label: 'Tarif Per Km (Rp)', type: 'number', inputmode: 'numeric', min: 100, value: '1950' });
   const minimum = field({ name: 'minimum', label: 'Minimum (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: '7000' });
   const osrm = field({ name: 'osrm_url', label: 'Alamat Server OSRM', maxlength: 200, value: 'https://router.project-osrm.org' });
   const osrmCar = field({ name: 'osrm_car_url', label: 'Server OSRM Mobil (Layanan Car)', maxlength: 200, placeholder: 'Kosong = pakai alamat di atas' });
   const osrmMotor = field({ name: 'osrm_motor_url', label: 'Server OSRM Motor (Layanan Lain)', maxlength: 200, placeholder: 'Kosong = pakai alamat di atas' });
   const marketplaceRoute = field({ name: 'marketplace_route', label: 'Ongkir Rute Di Marketplace', options: [{ value: 'false', label: 'Mati (Ongkir Region)' }, { value: 'true', label: 'Nyala (Ongkir Jarak Jalan)' }], value: 'false' });
-  const settingsNote = h('small', { class: 'ce-hint' }, 'Ongkir = jarak jalan x tarif per km, dibulatkan ke atas Rp1.000, lalu dikali pengali layanan.');
+  const settingsNote = h('small', { class: 'ce-hint ce-desc-hide' }, 'Ongkir = jarak jalan x tarif per km, dibulatkan ke atas Rp1.000, lalu dikali pengali layanan.');
   const chips: Record<PointKey, HTMLElement> = { origin: h('span', null, '-'), via: h('span', null, '-'), to: h('span', null, '-') };
   const chipRow = h('div', { class: 'ce-route-chips' }, ...(['origin', 'via', 'to'] as PointKey[]).map((key) => h('div', { class: 'ce-route-chip ce-route-chip-' + key }, h('b', null, POINT_LABEL[key] + ': '), chips[key])));
   const mapHost = h('div', { class: 'ce-stack' });
@@ -64,7 +64,7 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
     const to = trial?.point('to') ?? null;
     const via = trial?.point('via') ?? null;
     if (!origin || !to) { mount(result, h('div', { class: 'ce-quote-error' }, 'Titik Asal Dan Titik Tujuan Harus Ditaruh Dulu.')); return; }
-    mount(result, h('p', { class: 'ce-muted' }, 'Menghitung Rute...'));
+    mount(result, h('p', { class: 'ce-muted ce-keep' }, 'Menghitung Rute...'));
     try {
       const typedFrom = context.origin().trim();
       const typedTo = context.destination().trim();
@@ -97,7 +97,7 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
       mount(result, h('div', { class: 'ce-stack' }, table(rows),
         via ? h('div', { class: 'ce-stack' }, h('b', null, 'Identifikasi Rute'), detection ? table(detectRows) : h('div', { class: 'ce-quote-error' }, detected?.error ?? 'Rute Belum Dapat Ditentukan.'),
           ...(detection ? detection.reasons.map((reason) => h('small', { class: 'ce-hint' }, reason)) : []))
-          : h('small', { class: 'ce-hint' }, 'Identifikasi Rute (Searah, Sejalan, Beda Arah) Butuh Tempat B Di Antara Asal Dan Tujuan. Pilih "Tempat B (Opsional)" Lalu Ketuk Peta.')));
+          : h('small', { class: 'ce-hint ce-desc-hide' }, 'Identifikasi Rute (Searah, Sejalan, Beda Arah) Butuh Tempat B Di Antara Asal Dan Tujuan. Pilih "Tempat B (Opsional)" Lalu Ketuk Peta.')));
     } catch (error) {
       mount(result, h('div', { class: 'ce-quote-error' }, error instanceof Error ? error.message : 'Rute Belum Dapat Dihitung.'));
     }
@@ -112,7 +112,7 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
   };
 
   return card('Uji Ongkir Rute (Percobaan)', h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-muted' }, 'Percobaan Staging: Ongkir Dari Titik Asal Ke Tujuan Mengikuti Jarak Jalan, Bukan Garis Lurus. Tidak Membuat Order.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Percobaan Staging: Ongkir Dari Titik Asal Ke Tujuan Mengikuti Jarak Jalan, Bukan Garis Lurus. Tidak Membuat Order.'),
     mapHost, chipRow, button('Hitung Rute', { icon: 'route', onClick: () => { void run(); } }), result,
     h('details', { class: 'ce-stack' }, h('summary', null, 'Pengaturan Tarif Rute'), perKm.root, minimum.root, osrm.root, osrmCar.root, osrmMotor.root, marketplaceRoute.root, button('Simpan Pengaturan', { variant: 'ghost', onClick: () => { void save(); } }), settingsNote)));
 }

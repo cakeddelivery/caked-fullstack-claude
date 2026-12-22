@@ -22,3 +22,13 @@ export function compactRows(rows: readonly { name: Child; sub?: Child; value: Ch
 
 /** Angka uang singkat untuk sumbu dan label grafik: 1,5 jt, 250 rb. */
 export const compactRp = (value: number): string => (value >= 1_000_000 ? (value / 1_000_000).toFixed(1).replace('.', ',') + ' jt' : value >= 1_000 ? Math.round(value / 1_000) + ' rb' : String(value));
+
+/** Kartu angka mini rata tengah. Angka selalu satu baris: ukurannya mengikuti angka terpanjang, jadi "Rp 4.500.000" tidak patah di tengah. */
+export function miniTiles(items: readonly { label: string; value: string; note?: string; hot?: boolean }[], className = ''): HTMLElement {
+  const figure = (value: string): boolean => /^[−+-]?\s?(Rp\s?)?[\d.,/\s]+$/.test(value);
+  const longest = Math.max(4, ...items.filter((item) => figure(item.value)).map((item) => item.value.length));
+  const box = h('div', { class: 'ce-ms' + (className ? ' ' + className : '') }, items.map((item) => h('div', { class: 'ce-ms-tile' + (item.hot ? ' is-hot' : '') },
+    h('small', null, item.label), h('strong', { class: figure(item.value) ? 'is-figure' : '' }, item.value), item.note ? h('small', { class: 'ce-ms-note' }, item.note) : null)));
+  box.style.setProperty('--ms-chars', String(longest));
+  return box;
+}

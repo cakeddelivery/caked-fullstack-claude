@@ -1,10 +1,10 @@
 import { emit, keys } from '../realtime/hub.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { drivers, fileAssets, orders, payments, transferClaims, users } from '../../db/schema.js';
+import { companyAccounts, drivers, fileAssets, orders, payments, transferClaims, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
@@ -117,6 +117,10 @@ export function createClaimService(db: Database, storage: FileStorage) {
         const [claim] = await tx.select().from(transferClaims).where(eq(transferClaims.id, claimId)).for('update');
         if (!claim) throw new AppError(404, 'NOT_FOUND', 'Klaim tidak ditemukan.');
         if (claim.status !== 'SUBMITTED') throw new AppError(409, 'CLAIM_ALREADY_REVIEWED', 'Klaim ini sudah diproses.', { status: claim.status });
+        if (input.decision === 'PAY') {
+          const [account] = await tx.select({ id: companyAccounts.id }).from(companyAccounts).where(and(eq(companyAccounts.id, input.account_id!), eq(companyAccounts.status, 'ACTIVE'), isNull(companyAccounts.deletedAt)));
+          if (!account) throw new AppError(422, 'ACCOUNT_INVALID', 'Rekening penerima tidak ditemukan atau sudah nonaktif. Pilih rekening lain.');
+        }
         const now = new Date();
         let proofId: string | null = null;
         if (input.decision === 'PAY' && stored) {

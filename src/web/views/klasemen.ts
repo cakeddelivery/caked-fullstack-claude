@@ -14,7 +14,7 @@ export function klasemenTable(category: KlasemenCategory, limit?: number): HTMLE
   if (!category.rows.length) return emptyState('chart', 'Belum Ada Order Selesai', 'Klasemen Terisi Setelah Ada Order Selesai Bulan Ini.');
   const rows = limit ? category.rows.slice(0, limit) : category.rows;
   const mitra = category.category === 'MITRA';
-  return dataTable([{ label: '#', num: true }, { label: 'Driver', title: true }, { label: mitra ? 'Order Mitra RS' : 'Order', num: true }, ...(mitra ? [] : [{ label: 'Ongkir', num: true }])],
+  return dataTable([{ label: '#', num: true, phone: 'lead' }, { label: 'Driver', title: true }, { label: mitra ? 'Order Mitra RS' : 'Order', num: true, ...(category.category === 'FEE' ? {} : { phone: 'value' as const }) }, ...(mitra ? [] : [{ label: 'Ongkir', num: true, ...(category.category === 'FEE' ? { phone: 'value' as const } : {}) }])],
     rows.map((row) => [rankLabel(row.rank), h('div', null, h('strong', null, row.name), row.is_me ? badge('Anda', 'info') : null, h('small', { class: 'ce-hint ce-block' }, row.code)), String(mitra ? row.mitra : row.orders), ...(mitra ? [] : [rupiah(row.fee)])]));
 }
 

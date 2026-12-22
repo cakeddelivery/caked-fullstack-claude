@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
-import { badge, button, card, emptyState, errorState, field, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { backHead, badge, button, card, emptyState, errorState, field, openDialog, pageHead, skeleton, toast, type Tone, withBusy } from '../ui/components.js';
 import { cameraField, type CameraField } from '../ui/camera-field.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
@@ -94,7 +94,7 @@ export function openLeaveForm(options: { path: string; title?: string; intro?: s
   const send = button('Ajukan Izin', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
     title: options.title ?? 'Ajukan Izin', variant: 'sheet', onClose: () => camera?.stop(),
-    body: [options.intro ? h('p', { class: 'ce-muted' }, options.intro) : null, reason.root, start.root, days.root, note.root, h('strong', null, 'Bukti Foto'), counter, thumbs, cameraHost, addPhoto],
+    body: [options.intro ? h('p', { class: 'ce-muted ce-desc-hide' }, options.intro) : null, reason.root, start.root, days.root, note.root, h('strong', null, 'Bukti Foto'), counter, thumbs, cameraHost, addPhoto],
     footer: [send],
   });
   send.addEventListener('click', () => {
@@ -123,7 +123,7 @@ function chargeChecklist(leave: Leave, rates: LeaveRates): { root: HTMLElement; 
       return h('label', { class: 'ce-check' }, box, ' ' + CHARGE_LABEL[key] + ' (' + rupiah(rates[key]) + ')');
     })));
   paint();
-  return { root: h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Centang Potongan Yang Tetap Dibayar Driver Di Hari Izin.'), rows, total), value: () => state };
+  return { root: h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint ce-desc-hide' }, 'Centang Potongan Yang Tetap Dibayar Driver Di Hari Izin.'), rows, total), value: () => state };
 }
 
 /** Verify (approve with the checklist, or reject with a reason), or change the checklist of an approved izin. */
@@ -134,9 +134,9 @@ export function openLeaveReview(leave: Leave, rates: LeaveRates, onDone: () => v
   const reject = leave.status === 'PENDING' ? button('Tolak', { variant: 'danger', icon: 'x', full: true }) : null;
   const dialog = openDialog({
     title: (leave.status === 'PENDING' ? 'Verifikasi Izin ' : 'Ubah Checklist Izin ') + (leave.full_name ?? ''), variant: 'sheet',
-    body: [h('p', { class: 'ce-muted' }, leave.reason_label + ' · ' + rangeLabel(leave) + '. ' + leave.note),
+    body: [h('p', { class: 'ce-muted ce-keep' }, leave.reason_label + ' · ' + rangeLabel(leave) + '. ' + leave.note),
       leave.photo_file_ids.length ? h('div', { class: 'ce-doc-grid' }, leave.photo_file_ids.map((id, index) => authImage(id, 'Bukti Izin ' + (index + 1)))) : null,
-      leave.status === 'APPROVED' ? h('small', { class: 'ce-hint' }, 'Izin Yang Sudah Disetujui Tidak Bisa Dibatalkan. Hari Yang Sudah Ditutup Disesuaikan Otomatis Ke Saldo Driver.') : null,
+      leave.status === 'APPROVED' ? h('small', { class: 'ce-hint ce-keep' }, 'Izin Yang Sudah Disetujui Tidak Bisa Dibatalkan. Hari Yang Sudah Ditutup Disesuaikan Otomatis Ke Saldo Driver.') : null,
       checklist.root, leave.status === 'PENDING' ? note.root : null],
     footer: [reject, approve],
   });
@@ -167,8 +167,7 @@ export function renderDriverLeaves(host: HTMLElement, onBack: () => void): void 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Izin Tidak Dapat Dimuat.', () => void load())); }
   };
   mount(host, h('section', { class: 'ce-page ce-stack' },
-    button('Kembali', { icon: 'back', variant: 'ghost', onClick: onBack }),
-    pageHead('Izin', 'Izin Acara Keluarga, Sakit, Atau Musibah. Diverifikasi HRD, Admin Finance, Atau Owner.'),
+    backHead('Izin', onBack),
     button('Ajukan Izin', { icon: 'plus', variant: 'primary', full: true, onClick: () => openLeaveForm({ path: 'driver/leaves', onDone: () => void load() }) }),
     card('Riwayat Izin', list)));
   void load();

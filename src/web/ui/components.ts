@@ -240,6 +240,8 @@ export type FieldOptions = {
    * 'append' adds the phrase to what is there (tap again to take it out); 'set' replaces the value (one answer only). */
   quick?: readonly (string | { label: string; value: string })[];
   quickMode?: 'append' | 'set';
+  /** A rule the user must read before typing (a password format): shown on a phone too instead of behind the "i" button. */
+  hintKeep?: boolean;
 };
 
 /** Applies title-case on blur only (not on every keystroke) so the cursor never jumps mid-typing. */
@@ -303,6 +305,15 @@ export function quickChips(input: Field['input'], rawChoices: readonly (string |
   return h('div', { class: 'ce-quick-chips', role: 'group', 'aria-label': 'Saran Cepat' }, h('span', { class: 'ce-quick-label' }, 'Saran:'), chips);
 }
 
+const SHORT_HINT = 30;
+
+/** The "i" beside a label: opens and closes the explanation under the field (phones and the phone-wide portals only, by CSS). */
+function tipButton(label: string, hintId: string, field: () => HTMLElement): HTMLButtonElement {
+  const node = h('button', { type: 'button', class: 'ce-tip', 'aria-label': 'Keterangan ' + label, 'aria-expanded': 'false', 'aria-controls': hintId,
+    onClick: () => { node.setAttribute('aria-expanded', String(field().classList.toggle('is-tip-open'))); } }, h('span', { 'aria-hidden': 'true' }, 'i'));
+  return node;
+}
+
 export function field(options: FieldOptions): Field {
   const id = 'f-' + options.name + '-' + Math.random().toString(36).slice(2, 7);
   const hintId = id + '-hint';
@@ -343,10 +354,14 @@ export function field(options: FieldOptions): Field {
   const describedBy = [options.hint ? hintId : '', errorId].filter(Boolean).join(' ');
   input.setAttribute('aria-describedby', describedBy);
   const error = h('small', { id: errorId, class: 'ce-field-error' });
-  const root = h(
+  // Phones show the hint only after a tap on "i" beside the label, so a form stays short (Cak Ed, 22 Des 2026). A short
+  // hint ("Opsional.", "Kelipatan Rp1.000.") is no longer than the button's own line, so it stays.
+  const folded = !!options.hint && options.hint.length > SHORT_HINT && !options.hintKeep;
+  const root: HTMLElement = h(
     'div',
-    { class: 'ce-field' },
+    { class: 'ce-field' + (folded ? ' has-tip' : '') },
     h('label', { for: id }, options.label, options.required ? h('span', { class: 'ce-required' }, ' *') : null),
+    folded ? tipButton(options.label, hintId, () => root) : null,
     buttonGroup ?? withNumberStepper(withRevealToggle(input, options), input, options),
     buttonGroup ? input : null,
     options.quick && options.quick.length > 0 && !buttonGroup ? quickChips(input, options.quick, options.quickMode ?? 'append', options.maxlength) : null,
@@ -405,7 +420,27 @@ export function card(title: Child, body: Child, options: { action?: Child; foote
 
 /** Page heading with its one primary action on the right. Keeps the action at its natural width instead of stretching. */
 export function pageHead(title: string, description: string, action?: Child): HTMLElement {
-  return h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, title), h('p', { class: 'ce-muted' }, description)), action ?? null);
+  return h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, title), h('p', { class: 'ce-muted ce-desc-hide' }, description)), action ?? null);
+}
+
+/**
+ * Top of a sub page: a back arrow, the title beside it, and at most one thing at the right (a button, a status). `sub` is a
+ * second line under the title. One look for every page a phone opens from another page (Cak Ed, 22 Des 2026).
+ */
+export function backHead(title: string, onBack: () => void, options: { extra?: Child; sub?: Child } = {}): HTMLElement {
+  const back = button(icon('back', { size: 22 }), { variant: 'ghost', label: 'Kembali', onClick: onBack });
+  back.classList.add('ce-back');
+  return h('div', { class: 'ce-back-head' }, back, h('div', { class: 'ce-back-title' }, h('h1', { class: 'ce-page-title' }, title), options.sub ? h('div', { class: 'ce-back-sub' }, options.sub) : null), options.extra ?? null);
+}
+
+/** Top of a hub section. The hub already shows the section's name as the page title, so only the description and the action are left (Cak Ed, 22 Des 2026). */
+export function hubHead(description: string, action?: Child): HTMLElement {
+  return h('div', { class: 'ce-page-head ce-hub-head' + (action ? '' : ' ce-desc-hide') }, h('p', { class: 'ce-muted ce-desc-hide' }, description), action ?? null);
+}
+
+/** Heading of a second block inside a page or hub section. */
+export function sectionHead(title: string, description: string, action?: Child): HTMLElement {
+  return h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, title), h('p', { class: 'ce-muted ce-desc-hide' }, description)), action ?? null);
 }
 
 /** Tab label with the number of records behind it, e.g. "Interview (3)" (Cak Ed, 4 Nov 2026). Left plain until the count is known. */
@@ -420,75 +455,115 @@ export function tabCount(counts: Record<string, number>, key: string): number | 
 
 /** "Total Driver: 12" line shown above a list; `set` fills it once the server reports the total. */
 export function listTotal(noun: string): { root: HTMLElement; set: (total: number | undefined) => void } {
-  const root = h('p', { class: 'ce-hint ce-list-total', hidden: true });
+  const root = h('p', { class: 'ce-hint ce-list-total ce-keep', hidden: true });
   return { root, set: (total) => { root.hidden = total === undefined; if (total !== undefined) root.textContent = 'Total ' + noun + ': ' + total.toLocaleString('id-ID'); } };
 }
 
-/** `phone: 'hide'` keeps a column out of the two-line summary a compact row shows on a phone (the desktop table still shows it). */
-export type TableColumn = { label: string; num?: boolean; action?: boolean; title?: boolean; phone?: 'hide' };
+/**
+ * What a column does in the two-line row of a narrow table (a phone, the driver portal, a half-width card):
+ * `hide` leaves it out, `value` is the figure at the right (default: the first column with a rupiah amount), and
+ * `lead` stands in front of the title (a ranking number). The full table on a wide screen shows every column.
+ */
+export type TableColumn = { label: string; num?: boolean; action?: boolean; title?: boolean; phone?: 'hide' | 'value' | 'lead' };
 
-const nodeText = (child: Child): string => {
-  if (child === null || child === undefined || child === false) return '';
-  if (typeof child === 'string' || typeof child === 'number') return String(child);
-  if (child instanceof Node) return child.textContent ?? '';
-  return child.map(nodeText).join(' ');
-};
 const tidy = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const INTERACTIVE = 'button, a[href], input, select, textarea, summary, [role="button"]';
+const OWN_LINE = 'small, div, p, li, br, .ce-badge';
+
+/** A cell read as text, one entry per visual line, so what is stacked on a wide screen never runs together ("Cepat8 Order"). */
+function linesOf(cell: Child): string[] {
+  const lines: string[] = [];
+  let run = '';
+  const flush = (): void => { const text = tidy(run); if (text) lines.push(text); run = ''; };
+  const read = (child: Child): void => {
+    if (child === null || child === undefined || child === false) return;
+    if (typeof child === 'string' || typeof child === 'number') { run += String(child); return; }
+    if (child instanceof Element) {
+      const apart = child.matches(OWN_LINE);
+      if (apart) flush();
+      for (const node of Array.from(child.childNodes)) read(node);
+      if (apart) flush();
+      return;
+    }
+    if (child instanceof Node) { run += child.textContent ?? ''; return; }
+    for (const item of child) read(item);
+  };
+  read(cell);
+  flush();
+  return lines;
+}
+const textOf = (cell: Child): string => linesOf(cell).join(' · ');
 
 /** The badges of a cell that holds nothing else (a status column); null when the cell also carries text or has no badge. */
 function badgesOf(cell: Child): HTMLElement[] | null {
   if (!(cell instanceof Element)) return null;
   const found = cell.matches('.ce-badge') ? [cell as HTMLElement] : Array.from(cell.querySelectorAll<HTMLElement>('.ce-badge'));
   if (!found.length) return null;
-  return tidy(cell.textContent ?? '') === tidy(found.map((item) => item.textContent ?? '').join(' ')) ? found : null;
+  const solid = (value: string | null): string => (value ?? '').replace(/\s+/g, '');
+  return solid(cell.textContent) === found.map((item) => solid(item.textContent)).join('') ? found : null;
 }
 
 /**
- * One record per row, with the Aksi column last. On phones each row becomes a card: the first column (`title`) is the
- * heading and every other cell shows its column label through data-label.
+ * One record per row, with the Aksi column last. Where the table is narrower than its columns need (a phone, the driver
+ * portal on any screen, a half-width card) each row becomes a card: the first column (`title`) is the heading and every
+ * other cell shows its column label through data-label.
  *
  * Cak Ed, 22 Des 2026: a row on a phone may not be taller than two lines. Unless `full` is set, the row is the title
- * and the action on line one, and on line two the first status badge plus the first three other values (a number is
- * prefixed with its column name) on one line; the rest stays on the desktop table and in the detail. A table that
- * has no title column, or holds buttons/links in a non-title cell, keeps the full card.
+ * and the action on line one, and on line two the first status badge, up to three other values, and the row's figure at
+ * the right, which is never cut off. Without an action column the figure stands beside the title. A table that has no
+ * title column, or holds buttons/links in a non-title cell, keeps the full card. `actionsBelow` gives a row with three
+ * or more buttons a line of its own for them.
  */
-export function dataTable(columns: readonly TableColumn[], rows: readonly (readonly Child[])[], options: { full?: boolean } = {}): HTMLElement {
-  const cellClass = (column: TableColumn): string => [column.num ? 'is-num' : '', column.action ? 'is-action' : '', column.title ? 'is-title' : ''].filter(Boolean).join(' ');
+/** An order, driver or invoice code and a phone number: read as one word, so never broken over lines. */
+const CODE_TEXT = /^(?:[A-Z]{2,4}-\d{4,6}-\d{3,5}|\+?\d{9,15})$/;
+
+export function dataTable(columns: readonly TableColumn[], rows: readonly (readonly Child[])[], options: { full?: boolean; actionsBelow?: boolean } = {}): HTMLElement {
   const titleAt = columns.findIndex((column) => column.title);
+  const leadAt = columns.findIndex((column) => column.phone === 'lead');
+  const hasAction = columns.some((column) => column.action);
+  const figures = columns.flatMap((column, index) => (column.title || column.action || column.phone === 'hide' || index === leadAt ? [] : [index]));
+  const chosen = figures.find((index) => columns[index]!.phone === 'value') ?? figures.find((index) => columns[index]!.num && rows.some((cells) => /Rp\s?\d/.test(textOf(cells[index])))) ?? -1;
   const safe = (cells: readonly Child[]): boolean => cells.every((cell, index) => {
     const column = columns[index];
     return !column || column.title || column.action || !(cell instanceof Element) || (!cell.matches(INTERACTIVE) && !cell.querySelector(INTERACTIVE));
   });
   const compact = !options.full && titleAt >= 0 && rows.every(safe);
+  const cellClass = (column: TableColumn, index: number, cell?: Child): string => [cell !== undefined && CODE_TEXT.test(textOf(cell)) ? 'is-code' : '', column.num ? 'is-num' : '', column.action ? 'is-action' : '', column.title ? 'is-title' : '', compact && index === leadAt ? 'is-lead' : ''].filter(Boolean).join(' ');
+  /** The figure of the row: the cell's own look (colour, sign) kept, and a bare count named by its column. */
+  const figure = (cells: readonly Child[]): HTMLTableCellElement | null => {
+    if (chosen < 0) return null;
+    const cell = cells[chosen];
+    const text = textOf(cell);
+    if (!text || text === '—' || text === '-') return null;
+    const [first = text] = linesOf(cell);
+    const shown = cell instanceof Element && linesOf(cell).length === 1 ? cell.cloneNode(true) : /^\d[\d.,]*$/.test(first) ? first + ' ' + columns[chosen]!.label : first;
+    return h('td', { class: 'ce-data-value' }, shown);
+  };
   const summary = (cells: readonly Child[]): HTMLTableCellElement => {
     let badge: HTMLElement | null = null;
     const parts: string[] = [];
     const titleCell = cells[titleAt];
-    if (titleCell instanceof Element) { const small = tidy(Array.from(titleCell.querySelectorAll('small')).map((item) => item.textContent ?? '').join(' ')); if (small) parts.push(small); }
-    cells.forEach((cell, index) => {
-      const column = columns[index];
-      if (!column || column.title || column.action || column.phone === 'hide') return;
-      const badges = badgesOf(cell);
-      if (badges) { if (!badge) badge = badges[0]!.cloneNode(true) as HTMLElement; return; }
-      const text = tidy(nodeText(cell));
-      if (!text || text === '—' || text === '-' || parts.length >= 3) return;
-      parts.push(column.num ? column.label + ' ' + text : text);
-    });
-    return h('td', { class: 'ce-data-meta', 'aria-hidden': 'true' }, badge, h('span', { class: 'ce-data-meta-text' }, parts.join(' · ')));
+    if (titleCell instanceof Element) for (const small of Array.from(titleCell.querySelectorAll('small'))) { const text = tidy(small.textContent ?? ''); if (text) parts.push(text); }
+    for (const index of figures) {
+      const badges = badgesOf(cells[index]);
+      if (badges) { badge ??= badges[0]!.cloneNode(true) as HTMLElement; continue; }
+      if (index === chosen) continue;
+      const text = textOf(cells[index]);
+      if (!text || text === '—' || text === '-' || parts.length >= 3) continue;
+      parts.push(columns[index]!.num ? columns[index]!.label + ' ' + text : text);
+    }
+    return h('td', { class: 'ce-data-meta' }, badge, h('span', { class: 'ce-data-meta-text' }, parts.join(' · ')));
   };
-  return h('div', { class: 'ce-data-wrap' }, h('table', { class: 'ce-data' + (compact ? ' ce-data-compact' : '') },
-    h('thead', null, h('tr', null, columns.map((column) => h('th', { scope: 'col', class: cellClass(column) }, column.label)))),
+  const flags = [compact ? 'ce-data-compact' : '', compact && leadAt >= 0 ? 'has-lead' : '', hasAction ? '' : 'is-plain', options.actionsBelow ? 'has-actions-below' : ''].filter(Boolean).join(' ');
+  return h('div', { class: 'ce-data-box' }, h('div', { class: 'ce-data-wrap' }, h('table', { class: 'ce-data' + (flags ? ' ' + flags : '') },
+    h('thead', null, h('tr', null, columns.map((column, index) => h('th', { scope: 'col', class: cellClass(column, index) }, column.label)))),
     h('tbody', null, rows.map((cells) => {
-      const tds: HTMLTableCellElement[] = cells.map((cell, index) => {
-        const column = columns[index]!;
-        return h('td', { class: cellClass(column), 'data-label': column.label }, cell);
-      });
-      // Last in the row (the grid CSS places it) so a text search finds the real cell before this duplicate.
-      if (compact) tds.push(summary(cells));
+      const tds: HTMLTableCellElement[] = cells.map((cell, index) => h('td', { class: cellClass(columns[index]!, index, cell), 'data-label': columns[index]!.label }, cell));
+      // Last in the row (the grid CSS places them) so a text search finds the real cell before this duplicate.
+      if (compact) { tds.push(summary(cells)); const value = figure(cells); if (value) tds.push(value); }
       return h('tr', null, tds);
     })),
-  ));
+  )));
 }
 
 export function keyValues(rows: readonly (readonly [string, Child])[]): HTMLElement {
@@ -513,10 +588,11 @@ export function friendlyError(error: ApiError): string {
 }
 
 /** A modal form: server validation lands under the right field, success closes and reports. */
-export function formDialog(options: { title: string; fields: readonly Field[]; submitLabel: string; intro?: string; onSubmit: () => Promise<void>; successMessage: string; draftKey?: string; variant?: 'modal' | 'drawer'; extra?: Child; onClose?: () => void }): DialogHandle {
+/** `intro` states a consequence and is always shown; `about` explains the form and is left out on a phone (Cak Ed, 21 Des 2026). */
+export function formDialog(options: { title: string; fields: readonly Field[]; submitLabel: string; intro?: string; about?: string; onSubmit: () => Promise<void>; successMessage: string; draftKey?: string; variant?: 'modal' | 'drawer'; extra?: Child; onClose?: () => void }): DialogHandle {
   const submit = button(options.submitLabel, { variant: 'primary', type: 'submit', icon: 'check' });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
-  const form = h('form', { class: 'ce-form', novalidate: true }, options.intro ? h('p', { class: 'ce-muted' }, options.intro) : null, summary, options.fields.map((item) => item.root), options.extra ?? null, h('div', { class: 'ce-dialog-foot' }, submit));
+  const form = h('form', { class: 'ce-form', novalidate: true }, options.intro ? h('p', { class: 'ce-muted ce-keep' }, options.intro) : null, options.about ? h('p', { class: 'ce-muted ce-desc-hide' }, options.about) : null, summary, options.fields.map((item) => item.root), options.extra ?? null, h('div', { class: 'ce-dialog-foot' }, submit));
   const dialog = openDialog({ title: options.title, body: form, variant: options.variant ?? 'modal', ...(options.draftKey ? { draftKey: options.draftKey } : {}), ...(options.onClose ? { onClose: options.onClose } : {}) });
   form.addEventListener('submit', (event) => {
     event.preventDefault();

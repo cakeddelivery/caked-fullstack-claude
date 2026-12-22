@@ -31,7 +31,7 @@ async function openLedger(account: Account): Promise<void> {
   try {
     const { data } = await get<Ledger>('admin/accounting/ledger/' + account.code + '?date_from=' + period.from + '&date_to=' + period.to);
     mount(body, h('div', { class: 'ce-stack ce-ledger' },
-      h('p', { class: 'ce-muted' }, 'Buku Besar ' + dateOnly(period.from) + ' – ' + dateOnly(period.to) + ' · Saldo Awal ' + rupiah(data.opening) + ' · Saldo Akhir ' + rupiah(data.closing)),
+      h('p', { class: 'ce-muted ce-keep' }, 'Buku Besar ' + dateOnly(period.from) + ' – ' + dateOnly(period.to) + ' · Saldo Awal ' + rupiah(data.opening) + ' · Saldo Akhir ' + rupiah(data.closing)),
       data.rows.length
         ? h('div', { class: 'ce-list' }, data.rows.slice().reverse().map((row) => h('div', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.description), h('small', { class: 'ce-muted' }, dateOnly(row.date) + ' · Saldo ' + rupiah(row.balance))),
@@ -71,7 +71,7 @@ export async function journalTab(host: HTMLElement): Promise<void> {
             h('span', { class: 'ce-acct-amount' }, rupiah(row.closing)))))
           : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Transaksi Pada Periode Ini.'))),
       card('Jurnal Umum', h('div', { class: 'ce-stack' },
-        journal.total_entries > journal.entries.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + journal.entries.length + ' Jurnal Terbaru Dari ' + journal.total_entries + '. Persempit Rentang Tanggal Untuk Melihat Semuanya.') : null,
+        journal.total_entries > journal.entries.length ? h('p', { class: 'ce-muted ce-keep' }, 'Menampilkan ' + journal.entries.length + ' Jurnal Terbaru Dari ' + journal.total_entries + '. Persempit Rentang Tanggal Untuk Melihat Semuanya.') : null,
         journal.entries.length
           ? h('div', { class: 'ce-list' }, journal.entries.map((entry) => h('div', { class: 'ce-list-item' },
             h('div', null, h('strong', null, entry.description), h('small', { class: 'ce-muted' }, dateOnly(entry.date)),

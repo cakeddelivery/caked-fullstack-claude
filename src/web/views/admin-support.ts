@@ -64,8 +64,8 @@ export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate:
           h('div', { class: 'ce-stack' }, data.messages.map((entry) => h('div', { class: 'ce-list-item' },
             h('div', null, h('strong', null, entry.from === 'CUSTOMER' ? data.customer.name : 'Tim Cak Ed'), h('small', { class: 'ce-hint ce-block' }, dateTime(entry.at)), h('p', null, entry.body))))),
           data.status === 'RESOLVED'
-            ? h('p', { class: 'ce-muted' }, 'Selesai. ' + (data.resolution_note ?? '') + (data.target === 'DRIVER' && data.driver_fault !== null ? (data.driver_fault ? ' (Terbukti, Dihitung Ke Rating Driver)' : ' (Tidak Terbukti, Tidak Dihitung Ke Rating Driver)') : ''))
-            : canAnswer ? h('div', { class: 'ce-stack' }, reply.root, send, resolveNote.root, data.target === 'DRIVER' ? verdict : null, finish) : h('p', { class: 'ce-muted' }, 'Hanya Owner Dan Admin Operasional Yang Dapat Membalas Keluhan.'),
+            ? h('p', { class: 'ce-muted ce-keep' }, 'Selesai. ' + (data.resolution_note ?? '') + (data.target === 'DRIVER' && data.driver_fault !== null ? (data.driver_fault ? ' (Terbukti, Dihitung Ke Rating Driver)' : ' (Tidak Terbukti, Tidak Dihitung Ke Rating Driver)') : ''))
+            : canAnswer ? h('div', { class: 'ce-stack' }, reply.root, send, resolveNote.root, data.target === 'DRIVER' ? verdict : null, finish) : h('p', { class: 'ce-muted ce-keep' }, 'Hanya Owner Dan Admin Operasional Yang Dapat Membalas Keluhan.'),
           data.events.length ? h('details', null, h('summary', null, 'Riwayat Status'), h('ul', null, data.events.map((event) => h('li', null, dateTime(event.at) + ' · ' + (event.from ? event.from + ' → ' : '') + event.to + (event.note ? ' · ' + event.note : ''))))) : null);
       } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Keluhan Tidak Dapat Dimuat.', refresh)); }
     }

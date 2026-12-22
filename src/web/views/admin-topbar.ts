@@ -37,7 +37,7 @@ export function createAdminTools(options: { can: (permission: string) => boolean
   // ---- Search ------------------------------------------------------------------------------------------------
   const searchable = can('orders.read.all') || can('drivers.read.all');
   if (searchable) {
-    const input = h('input', { type: 'search', class: 'ce-search-input', placeholder: 'Cari Order, Pelanggan, Atau Driver…', 'aria-label': 'Cari Order, Pelanggan, Atau Driver', autocomplete: 'off', maxlength: 80 }) as HTMLInputElement;
+    const input = h('input', { type: 'search', class: 'ce-search-input', placeholder: window.matchMedia('(max-width: 767px)').matches ? 'Cari…' : 'Cari Order, Pelanggan, Atau Driver…', 'aria-label': 'Cari Order, Pelanggan, Atau Driver', autocomplete: 'off', maxlength: 80 }) as HTMLInputElement;
     const results = h('div', { class: 'ce-search-results', role: 'listbox', hidden: true });
     const box = h('div', { class: 'ce-search' }, icon('search', { size: 18 }), input, results);
     let debounce = 0; let token = 0; let hits: SearchHit[] = [];

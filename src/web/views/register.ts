@@ -84,7 +84,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Nomor Aktif Yang Dihubungi Admin Cak Ed. Satu Nomor Hanya Untuk Satu Akun.' }),
     email: field({ name: 'email', label: 'Email Akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai Untuk Masuk Ke Portal Driver Dengan Google.' }),
     nik: field({ name: 'nik', label: 'NIK (16 Digit)', required: true, inputmode: 'numeric', maxlength: 16, minlength: 16 }),
-    gender: field({ name: 'gender', label: 'Jenis Kelamin', required: true, options: GENDER, buttons: true }),
+    gender: field({ name: 'gender', label: 'Gender', required: true, options: GENDER, buttons: true }),
     birth_date: field({ name: 'birth_date', label: 'Tanggal Lahir', type: 'date', required: true }),
     education: field({ name: 'education', label: 'Pendidikan Terakhir', options: EDUCATION, hint: 'Opsional.' }),
     address_text: field({ name: 'address_text', label: 'Alamat Lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
@@ -238,7 +238,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima Kasih. Tim Cak Ed Akan Memeriksa Data Anda.'),
         h('div', { class: 'ce-auth-body' },
-          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Admin Memverifikasi Dokumen Anda. Setelah Disetujui, Masuk Ke Portal Driver Cak Ed Dengan Akun Google Yang Sama Dengan Email Yang Anda Daftarkan.')),
+          card('Langkah Berikutnya', h('p', { class: 'ce-muted ce-keep' }, 'Admin Memverifikasi Dokumen Anda. Setelah Disetujui, Masuk Ke Portal Driver Cak Ed Dengan Akun Google Yang Sama Dengan Email Yang Anda Daftarkan.')),
           portalLinkButton('driver'), button(options.backLabel ?? 'Kembali Ke Halaman Masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
     }, (error) => {
       if (showIssues(all, error)) {

@@ -331,7 +331,7 @@ function notificationCard(view: View): HTMLElement | null {
   if (permission === 'granted') return null;
   // iPhone in a Safari tab (or an old browser): say why there is no button, instead of showing nothing.
   if (permission === 'unsupported') { const reason = pushBlockedReason(); return reason ? card('Notifikasi', h('p', { class: 'ce-muted' }, reason), { collapsible: true, open: false }) : null; }
-  const status = h('p', { class: 'ce-muted' }, permission === 'denied'
+  const status = h('p', { class: 'ce-muted ce-keep' }, permission === 'denied'
     ? 'Notifikasi Diblokir Di Pengaturan Peramban. Aktifkan Lewat Pengaturan Situs Untuk Menerima Kabar Order Ini.'
     : 'Aktifkan Notifikasi Supaya Kabar Order (Progress, Chat Driver) Langsung Muncul Di HP Anda, Tanpa Harus Membuka Halaman Ini Terus-menerus.');
   const enableBtn = button('Aktifkan Notifikasi', { variant: 'primary', icon: 'bell', full: true, onClick: (_event, target) => {

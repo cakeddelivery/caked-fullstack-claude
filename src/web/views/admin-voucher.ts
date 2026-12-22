@@ -80,9 +80,9 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
               batch.status === 'PENDING_APPROVAL' && data.can_approve ? button('Tolak', { size: 'sm', variant: 'danger', onClick: () => decide(batch, 'REJECT') }) : null,
               batch.status === 'ACTIVE' ? button('Matikan', { size: 'sm', onClick: () => { void toggle(batch, false); } }) : null,
               batch.status === 'DISABLED' ? button('Nyalakan', { size: 'sm', onClick: () => { void toggle(batch, true); } }) : null),
-          ]))
+          ]), { actionsBelow: true })
         : emptyState('l-ticket-percent', 'Belum Ada Voucher', 'Buat batch pertama: kartu ber-QR untuk dibagikan, atau kode promo untuk banyak orang.', button('Buat Batch Voucher', { variant: 'primary', onClick: () => createDialog() })),
-      h('p', { class: 'ce-hint' }, 'Voucher memotong ongkir pesanan berikutnya secara otomatis, sekali pakai. Sisa nilai yang tidak terpakai hangus. Finance bisa membuat batch sampai total ' + rupiah(data.finance_limit) + '; di atasnya diajukan ke Owner.'));
+      h('p', { class: 'ce-hint ce-desc-hide' }, 'Voucher memotong ongkir pesanan berikutnya secara otomatis, sekali pakai. Sisa nilai yang tidak terpakai hangus. Finance bisa membuat batch sampai total ' + rupiah(data.finance_limit) + '; di atasnya diajukan ke Owner.'));
   }
 
   function decide(batch: Batch, decision: 'APPROVE' | 'REJECT'): void {
@@ -111,7 +111,7 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
     if (batch.kind === 'PUBLIC') {
       const link = origin + '/v/' + batch.public_code;
       mount(body, h('div', { class: 'ce-stack' },
-        card('Kode Promo ' + batch.public_code, h('div', { class: 'ce-stack' }, h('p', null, link), h('p', { class: 'ce-hint' }, 'Bagikan link ini di media sosial atau tempel di banner. Kuota ' + num(batch.quota) + ', tiap akun sekali.'),
+        card('Kode Promo ' + batch.public_code, h('div', { class: 'ce-stack' }, h('p', null, link), h('p', { class: 'ce-hint ce-desc-hide' }, 'Bagikan link ini di media sosial atau tempel di banner. Kuota ' + num(batch.quota) + ', tiap akun sekali.'),
           h('div', { class: 'ce-row' }, button('Unduh JPG', { variant: 'primary', icon: 'download', onClick: one(null) }), button('Salin Link', { icon: 'file', onClick: () => { void navigator.clipboard?.writeText(link).then(() => toast('Link Disalin.', 'success')); } })))),
         codes.length ? dataTable([{ label: 'Pelanggan', title: true }, { label: 'Disimpan' }, { label: 'Status' }], codes.map((row) => [row.customer_name ?? '—', dateTime(row.claimed_at), row.state ? badge(CODE_STATE[row.state]!.label, CODE_STATE[row.state]!.tone) : '—']))
           : emptyState('users', 'Belum Ada Yang Menyimpan', 'Pelanggan yang menyimpan kode promo ini muncul di sini.')));
@@ -128,7 +128,7 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
       void navigator.clipboard?.writeText(text).then(() => toast('Link Disalin.', 'success'));
     } });
     mount(body, h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-hint' }, num(codes.length) + ' kode, ' + num(available.length) + ' belum disimpan. ' + validityText(batch) + '. Layanan: ' + servicesText(batch.service_codes) + '.'),
+      h('p', { class: 'ce-hint ce-keep' }, num(codes.length) + ' kode, ' + num(available.length) + ' belum disimpan. ' + validityText(batch) + '. Layanan: ' + servicesText(batch.service_codes) + '.'),
       h('div', { class: 'ce-row' }, zipButton, copyLinks),
       h('div', { class: 'ce-stack' }, codes.map((row) => h('div', { class: 'ce-list-item' },
         h('div', null, h('strong', null, row.code ?? ''), h('small', { class: 'ce-hint' }, row.recipient_name ?? 'Tanpa nama'), row.recipient_whatsapp ? h('small', { class: 'ce-hint' }, row.recipient_whatsapp) : null),

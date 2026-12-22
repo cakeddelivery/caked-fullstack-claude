@@ -118,7 +118,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     h('summary', { class: 'ce-quote-total' }, h('span', null, 'Total Tagihan Pelanggan'), h('strong', null, rupiah(data.total_amount))),
     h('div', { class: 'ce-stack ce-ship-detail' },
       dataTable([{ label: 'Komponen', title: true }, { label: 'Nominal', num: true }], data.lines.map((line) => [lineLabel(line), rupiah(line.amount)])),
-      h('small', { class: 'ce-hint' }, timingOf(data) + '. Jam dihitung dari jam server (WIB). Cek ini tidak menyimpan order.')));
+      h('small', { class: 'ce-hint ce-desc-hide' }, timingOf(data) + '. Jam dihitung dari jam server (WIB). Cek ini tidak menyimpan order.')));
 
   /** The places table: Rute (Searah, Sejalan, Beda Arah) with its nominal for every added place; the Rute can be corrected by hand. */
   const placesTable = (analysis: Analysis, keys: string[]): HTMLElement => {
@@ -135,7 +135,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     const notes = analysis.places.flatMap((row) => (row.needs_review ? row.reasons.map((reason) => row.label + ': ' + reason) : []));
     return h('div', { class: 'ce-stack' },
       h('strong', null, 'Rute Tempat Tambahan'),
-      h('small', { class: 'ce-hint' }, 'Tujuan terakhir otomatis region dengan ongkir tertinggi: ' + (analysis.final_destination?.region ?? '-') + '. Tiap tempat lain dinilai terhadap jalur dari titik nol ke tujuan terakhir.'),
+      h('small', { class: 'ce-hint ce-desc-hide' }, 'Tujuan terakhir otomatis region dengan ongkir tertinggi: ' + (analysis.final_destination?.region ?? '-') + '. Tiap tempat lain dinilai terhadap jalur dari titik nol ke tujuan terakhir.'),
       dataTable([{ label: 'Tempat', title: true }, { label: 'Rute' }, { label: 'Nominal', num: true }, { label: 'Keterangan' }], rows),
       ...notes.map((note) => h('small', { class: 'ce-hint ce-ship-keep' }, 'Perlu dicek HRD - ' + note)));
   };
@@ -149,9 +149,9 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
       if (noExtras) {
         // One destination by region: the plain check, as before.
         const dest = destination.value().trim();
-        if (dest.length < 2) { mount(result, h('p', { class: 'ce-muted' }, 'Isi Region Tujuan Untuk Melihat Ongkir Dan Charge.')); return; }
+        if (dest.length < 2) { mount(result, h('p', { class: 'ce-muted ce-keep' }, 'Isi Region Tujuan Untuk Melihat Ongkir Dan Charge.')); return; }
         const noLamkot = tariff.value() === 'NO_LAMKOT';
-        if (noLamkot && origin.value().trim().length < 2) { mount(result, h('p', { class: 'ce-muted' }, 'Isi Region Asal Untuk Tarif NO LAMKOT.')); return; }
+        if (noLamkot && origin.value().trim().length < 2) { mount(result, h('p', { class: 'ce-muted ce-keep' }, 'Isi Region Asal Untuk Tarif NO LAMKOT.')); return; }
         const dims = sizeOf();
         const { data } = await post<CheckResult>('admin/shipping-check', {
           service_code: service.value(), tariff_type: tariff.value(), destination_region: dest,
@@ -169,15 +169,15 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
       if (byPoint) {
         const at = points;
         const o = at?.origin(); const d = at?.destination();
-        if (!at || !o || !d) { mount(result, h('p', { class: 'ce-muted' }, 'Pilih Titik Nol Dan Tujuan Di Peta Untuk Melihat Ongkir.')); return; }
+        if (!at || !o || !d) { mount(result, h('p', { class: 'ce-muted ce-keep' }, 'Pilih Titik Nol Dan Tujuan Di Peta Untuk Melihat Ongkir.')); return; }
         const extraPoints = at.extras();
-        if (extraPoints.some((item) => !item.point)) { mount(result, h('p', { class: 'ce-muted' }, 'Ada Tempat Tambahan Yang Belum Dipilih Di Peta.')); return; }
+        if (extraPoints.some((item) => !item.point)) { mount(result, h('p', { class: 'ce-muted ce-keep' }, 'Ada Tempat Tambahan Yang Belum Dipilih Di Peta.')); return; }
         keys = extraPoints.map((item) => item.key);
         places = { origin: { ...o }, destination: { ...d }, extras: extraPoints.map((item) => ({ ...item.point!, ...(overrides.has(item.key) ? { route: overrides.get(item.key) } : {}) })) };
       } else {
         const dest = destination.value().trim(); const from = origin.value().trim();
-        if (dest.length < 2 || from.length < 2) { mount(result, h('p', { class: 'ce-muted' }, 'Isi Region Asal Dan Region Tujuan Untuk Menghitung Tempat Tambahan.')); return; }
-        if (regionExtras.some((item) => item.region.length < 2)) { mount(result, h('p', { class: 'ce-muted' }, 'Ada Tempat Tambahan Yang Regionnya Belum Diisi.')); return; }
+        if (dest.length < 2 || from.length < 2) { mount(result, h('p', { class: 'ce-muted ce-keep' }, 'Isi Region Asal Dan Region Tujuan Untuk Menghitung Tempat Tambahan.')); return; }
+        if (regionExtras.some((item) => item.region.length < 2)) { mount(result, h('p', { class: 'ce-muted ce-keep' }, 'Ada Tempat Tambahan Yang Regionnya Belum Diisi.')); return; }
         keys = regionExtras.map((item) => item.key);
         places = { origin: { region_name: from }, destination: { region_name: dest }, extras: regionExtras.map((item) => ({ region_name: item.region, ...(overrides.has(item.key) ? { route: overrides.get(item.key) } : {}) })) };
       }
@@ -202,7 +202,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
       if (mine !== token) return;
       mount(result, h('div', { class: 'ce-stack' }, totalCard(data), placesTable(analysis, keys),
         ...(analysis.route_error ? [h('small', { class: 'ce-hint-danger ce-ship-keep' }, 'Garis rute belum muncul: ' + analysis.route_error)] : []),
-        ...(analysis.zero === 'AREA' ? [h('small', { class: 'ce-hint' }, 'Rute dinilai dari titik nol area, bukan dari alamat asal.')] : []),
+        ...(analysis.zero === 'AREA' ? [h('small', { class: 'ce-hint ce-desc-hide' }, 'Rute dinilai dari titik nol area, bukan dari alamat asal.')] : []),
         ...(analysis.leg ? [h('small', { class: 'ce-hint' }, 'Jalur lewat semua tempat: ' + analysis.leg.distance_km.toLocaleString('id-ID') + ' Km, sekitar ' + analysis.leg.duration_minutes.toLocaleString('id-ID') + ' Menit (hanya perkiraan).')] : []),
         ...((analysis.legs ?? []).map((item) => h('small', { class: 'ce-hint' }, item.from + ' ke ' + item.to + ': ' + item.distance_km.toLocaleString('id-ID') + ' Km, ' + item.duration_minutes.toLocaleString('id-ID') + ' Menit'))),
         ...(analysis.avoid ? [h('small', { class: 'ce-hint ce-ship-keep' }, analysis.exclude_applied ? 'Rute motor tidak lewat jalan tol.' : 'Peringatan: server rute' + (analysis.osrm_host ? ' (' + analysis.osrm_host + ')' : '') + ' belum bisa menghindari jalan tol, jalur bisa lewat tol. Pastikan Alamat Server Motor di Pengaturan Tarif Rute berisi server motor sendiri, bukan server umum.')] : [])));
@@ -299,7 +299,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     } })),
     h('div', { class: 'ce-shipping-form-col' }, form),
     experiment));
-  mount(result, h('p', { class: 'ce-muted' }, 'Isi Region Tujuan Untuk Melihat Ongkir Dan Charge.'));
+  mount(result, h('p', { class: 'ce-muted ce-keep' }, 'Isi Region Tujuan Untuk Melihat Ongkir Dan Charge.'));
   fillUnits();
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regions = data; }, () => undefined);
   void get<MasterUnit[]>('admin/master/units').then(({ data }) => { units = data; fillUnits(); }, () => undefined);

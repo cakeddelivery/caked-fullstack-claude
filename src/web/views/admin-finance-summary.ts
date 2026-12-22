@@ -2,7 +2,7 @@ import { get } from '../ui/api.js';
 import { card, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, dayKey, rupiah } from '../ui/format.js';
-import { cols, compactRows, compactRp, shareRows } from '../ui/layout-rows.js';
+import { cols, compactRows, compactRp, miniTiles, shareRows } from '../ui/layout-rows.js';
 import { columnChart } from '../ui/report-charts.js';
 
 /**
@@ -35,7 +35,7 @@ export function financeSummary(host: HTMLElement, open: (section: string) => voi
     if (!points.length) return h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Data Bulanan.');
     return h('div', { class: 'ce-stack' },
       columnChart(points.map((point) => ({ key: point.year + '-' + point.month, label: MONTHS[point.month - 1]!, value: point.net, valueLabel: (point.net < 0 ? '−' : '') + compactRp(Math.abs(point.net)), tip: MONTHS[point.month - 1] + ' ' + point.year + ': ' + rupiah(point.net) })), { ariaLabel: 'Laba Bersih Per Bulan', signed: true, minHeight: 250 }),
-      h('p', { class: 'ce-muted' }, 'Merah = Rugi. Buka Laporan > Ringkasan Untuk Rincian Tiap Bulan.'));
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Merah = Rugi. Buka Laporan > Ringkasan Untuk Rincian Tiap Bulan.'));
   });
   const money = lazyCard('Uang Di Rekening', async () => {
     const { data } = await get<MoneyMap>('admin/accounts/money-map');
@@ -117,11 +117,11 @@ const MINI: Record<string, () => Promise<Mini[]>> = {
 export function financeMiniStats(section: string): HTMLElement | null {
   const load = MINI[section];
   if (!load) return null;
-  const box = h('div', { class: 'ce-ms' });
+  const box = h('div', null);
   box.hidden = true;
   void load().then((items) => {
     if (!items.length) return;
-    mount(box, items.map((item) => h('div', { class: 'ce-ms-tile' + (item.hot ? ' is-hot' : '') }, h('small', null, item.label), h('strong', null, item.value))));
+    mount(box, miniTiles(items));
     box.hidden = false;
   }).catch(() => { /* kartu mini hanya pelengkap; tabel di bawahnya tetap tampil */ });
   return box;

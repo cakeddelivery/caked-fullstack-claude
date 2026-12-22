@@ -21,7 +21,7 @@ function openWeeklyHours(branch: Branch, onSaved: () => void): void {
   void get<DayHours[]>('merchant/branches/' + branch.id + '/hours').then(({ data }) => {
     const byDay = new Map(data.map((row) => [row.day_of_week, row]));
     mount(body,
-      h('p', { class: 'ce-muted' }, 'Centang Hari Yang Jamnya Berbeda Dari Jadwal Harian (' + (branch.opens_at ?? '—') + '–' + (branch.closes_at ?? '—') + '). Hari Lain Memakai Jadwal Harian.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Centang Hari Yang Jamnya Berbeda Dari Jadwal Harian' + (branch.opens_at && branch.closes_at ? ' (' + branch.opens_at + '–' + branch.closes_at + ')' : '') + '. Hari Lain Memakai Jadwal Harian.'),
       DAY_LABEL.map((label, day) => {
         const existing = byDay.get(day);
         const checkbox = h('input', { type: 'checkbox', checked: Boolean(existing) });
@@ -49,7 +49,7 @@ function openWeeklyHours(branch: Branch, onSaved: () => void): void {
 function closedDaysPicker(selected: readonly number[]): { root: HTMLElement; value(): number[] } {
   const boxes = DAY_LABEL.map((label, day) => ({ day, box: h('input', { type: 'checkbox', checked: selected.includes(day) }), label }));
   const root = h('fieldset', { class: 'ce-stack' }, h('legend', null, 'Hari Libur Rutin'),
-    h('small', { class: 'ce-muted' }, 'Centang Hari Toko Tutup. Pada Hari Itu Toko Tampil Tutup Dan Tidak Bisa Dipesan.'),
+    h('small', { class: 'ce-muted ce-desc-hide' }, 'Centang Hari Toko Tutup. Pada Hari Itu Toko Tampil Tutup Dan Tidak Bisa Dipesan.'),
     h('div', { class: 'ce-row' }, boxes.map(({ box, label }) => h('label', { class: 'ce-qty-stepper' }, box, h('span', null, label)))));
   return { root, value: () => boxes.filter((item) => item.box.checked).map((item) => item.day) };
 }
@@ -66,7 +66,7 @@ function openBranch(branch: Branch | null, onSaved: () => void): void {
   formDialog({
     extra: libur.root,
     title: branch ? 'Ubah Cabang' : 'Tambah Cabang', fields, submitLabel: 'Simpan', successMessage: 'Cabang Disimpan.',
-    intro: 'Jam Buka/Tutup Dipakai Otomatis Untuk Menutup Pesanan Marketplace Di Luar Jam Tersebut. Status "Tutup Sementara" Terpisah, Untuk Libur Atau Tutup Mendadak.',
+    about: 'Jam Buka/Tutup Dipakai Otomatis Untuk Menutup Pesanan Marketplace Di Luar Jam Tersebut. Status "Tutup Sementara" Terpisah, Untuk Libur Atau Tutup Mendadak.',
     onSubmit: async () => {
       const body: Record<string, string | number[] | null> = { name: name.value(), address: address.value() };
       if (branch) { body.opens_at = opensAt.value() || null; body.closes_at = closesAt.value() || null; }

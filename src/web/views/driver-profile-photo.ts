@@ -1,5 +1,5 @@
 import { get, post, type ApiError } from '../ui/api.js';
-import { badge, button, card, toast, withBusy, type Tone } from '../ui/components.js';
+import { backHead, badge, button, card, toast, type Tone, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { playShutter } from '../ui/sounds.js';
@@ -40,7 +40,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
   const stopCamera = (): void => { stream?.getTracks().forEach((track) => track.stop()); stream = null; };
   const leave = (action: () => void): void => { stopCamera(); source = null; analysis = null; result = null; action(); };
   const goto = (next: Stage): void => { stage = next; draw(); };
-  const head = (): HTMLElement => h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => leave(options.onBack) }), h('strong', null, 'Ganti Foto Profil'));
+  const head = (): HTMLElement => backHead('Ganti Foto Profil', () => leave(options.onBack));
 
   function checkRows(checks: readonly Check[], onlyIssues: boolean): HTMLElement {
     const rows = checks.filter((item) => !onlyIssues || item.level !== 'ok');
@@ -52,9 +52,9 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
   function drawIntro(): HTMLElement {
     return h('div', { class: 'ce-stack' }, head(),
       card('Foto Profil Berjaket', [
-        h('p', { class: 'ce-muted' }, 'Ambil Selfie Terbaik Anda. Aplikasi Menempatkan Kepala Anda Di Atas Jaket Cak Ed Dengan Latar Putih Polos, Cahayanya Disesuaikan Agar Senada.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Ambil Selfie Terbaik Anda. Aplikasi Menempatkan Kepala Anda Di Atas Jaket Cak Ed Dengan Latar Putih Polos, Cahayanya Disesuaikan Agar Senada.'),
         h('ul', { class: 'ce-tips' }, TIPS.map((tip) => h('li', null, tip))),
-        h('p', { class: 'ce-hint' }, icon('shield', { size: 14 }), ' Foto Asli Tidak Dikirim. Hanya Hasil Akhir Yang Diunggah Dan Berlaku Setelah Admin Memverifikasi.'),
+        h('p', { class: 'ce-hint ce-keep' }, icon('shield', { size: 14 }), ' Foto Asli Tidak Dikirim. Hanya Hasil Akhir Yang Diunggah Dan Berlaku Setelah Admin Memverifikasi.'),
       ]),
       pending
         ? h('div', { class: 'ce-inline-notice', role: 'status' }, 'Masih Ada Permintaan Perubahan Yang Sedang Diverifikasi Admin. Tunggu Sampai Selesai Sebelum Mengganti Foto.')
@@ -99,7 +99,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
       h('div', { class: 'ce-inline-notice', role: 'status' }, 'Kamera Tidak Bisa Dibuka Di Aplikasi. Izinkan Akses Kamera Di Browser, Atau Ambil Foto Dengan Kamera Depan HP Di Bawah Ini.'),
       button('Buka Kamera HP', { variant: 'secondary', icon: 'camera', full: true, onClick: () => picker.click() }), picker);
     return h('div', { class: 'ce-stack' }, head(), frame,
-      h('p', { class: 'ce-hint' }, 'Posisikan Wajah Di Dalam Oval, Bahu Ikut Terlihat, Lalu Ketuk Ambil Selfie.'),
+      h('p', { class: 'ce-hint ce-keep' }, 'Posisikan Wajah Di Dalam Oval, Bahu Ikut Terlihat, Lalu Ketuk Ambil Selfie.'),
       fallback, button('Batal', { variant: 'ghost', full: true, onClick: () => { stopCamera(); goto('intro'); } }));
   }
 
@@ -167,7 +167,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
     return h('div', { class: 'ce-stack' }, head(), h('div', { class: 'ce-pp-stage' }, preview),
       level === 'warn' ? card('Perhatian', checkRows(checks, true)) : null,
       card('Atur Cahaya', controls, { className: 'ce-pp-light' }),
-      h('p', { class: 'ce-hint' }, 'Cahaya Wajah Sudah Disesuaikan Otomatis Dengan Jaket. Geser Bila Masih Terlihat Beda.'),
+      h('p', { class: 'ce-hint ce-desc-hide' }, 'Cahaya Wajah Sudah Disesuaikan Otomatis Dengan Jaket. Geser Bila Masih Terlihat Beda.'),
       send, retake);
   }
 

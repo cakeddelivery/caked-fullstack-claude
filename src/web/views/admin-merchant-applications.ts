@@ -22,16 +22,16 @@ function review(row: Application, onDecided: () => void): void {
     card('Pemilik', keyValues([['Nama', row.owner_name], ['WhatsApp', row.whatsapp_number], ['Email Google', row.email]])),
     card('Outlet', keyValues([['Nama Outlet', row.outlet_name], ['Jenis', TYPE_LABEL[row.merchant_type]], ['Alamat', row.address_text], ['Desa/Kelurahan', row.region_name], ['Kontak Outlet', row.contact_reference ?? '—'], ['Link Pendaftaran Area', row.registration_area_code ?? '—'], ['Masuk', dateTime(row.submitted_at)]])),
   ];
-  const vat = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-hint' }, 'Pendaftar Berjanji Tidak Menaikkan Harga Jual Kecuali Outlet Ber-PPN. Tolak Atau Batalkan Bila Diketahui Menaikkan Harga.'));
+  const vat = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-hint ce-desc-hide' }, 'Pendaftar Berjanji Tidak Menaikkan Harga Jual Kecuali Outlet Ber-PPN. Tolak Atau Batalkan Bila Diketahui Menaikkan Harga.'));
   if (row.vat_registered && row.vat_proof_file_id) {
-    void getObjectUrl('files/' + encodeURIComponent(row.vat_proof_file_id)).then((url) => vat.append(h('img', { class: 'ce-photo-preview', src: url, alt: 'Bukti PPN ' + row.outlet_name })), () => vat.append(h('p', { class: 'ce-hint' }, 'Bukti PPN Belum Dapat Dimuat.')));
+    void getObjectUrl('files/' + encodeURIComponent(row.vat_proof_file_id)).then((url) => vat.append(h('img', { class: 'ce-photo-preview', src: url, alt: 'Bukti PPN ' + row.outlet_name })), () => vat.append(h('p', { class: 'ce-hint ce-keep' }, 'Bukti PPN Belum Dapat Dimuat.')));
   }
   parts.push(card('PPN Dan Harga', [keyValues([['PPN Outlet', row.vat_registered ? 'Ada PPN (Bukti Dilampirkan)' : 'Tidak Ada PPN']]), vat]));
   if (row.claim_outlet) {
     const outlet = row.claim_outlet;
     parts.push(card('Klaim Outlet Terdata', [
       keyValues([['Outlet Di Master', outlet.name], ['Alamat', outlet.address], ['WhatsApp Outlet', outlet.whatsapp_number ?? '—'], ['WhatsApp Pemilik (Data Collect)', outlet.owner_whatsapp ?? '—']]),
-      h('p', { class: 'ce-hint' }, 'Pendaftar Menyatakan Ini Outlet Miliknya. Saat Disetujui, Outlet Tersebut Ditautkan Ke Akun Merchant Baru.'),
+      h('p', { class: 'ce-hint ce-keep' }, 'Pendaftar Menyatakan Ini Outlet Miliknya. Saat Disetujui, Outlet Tersebut Ditautkan Ke Akun Merchant Baru.'),
     ]));
   }
   if (row.status !== 'PENDING') {

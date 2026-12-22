@@ -1,5 +1,5 @@
 import { del, get, patch, post } from '../ui/api.js';
-import { badge, button, confirmDialog, emptyState, field, openDialog, toast, withBusy } from '../ui/components.js';
+import { badge, button, confirmDialog, dataTable, emptyState, field, openDialog, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 
 type Category = { id: string; merchant_type: 'FOOD' | 'SHOP'; name: string; status: 'ACTIVE' | 'INACTIVE'; sort_order: number };
@@ -11,9 +11,9 @@ const TYPE_LABEL: Record<string, string> = { FOOD: 'Food (Makanan Dan Minuman)',
  * categories for Food and Shop. Merchants pick from the active ones at registration.
  */
 export function merchantCategoriesTab(panel: HTMLElement, canWrite: boolean): void {
-  const list = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Memuat Kategori…'));
+  const list = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted ce-keep' }, 'Memuat Kategori…'));
   const add = canWrite ? button('Tambah Kategori', { variant: 'primary', icon: 'plus', onClick: () => openEditor(null) }) : null;
-  mount(panel, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('p', { class: 'ce-muted' }, 'Pilihan Kategori Yang Tampil Saat Merchant Mendaftar.'), add), list));
+  mount(panel, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('p', { class: 'ce-muted ce-desc-hide' }, 'Pilihan Kategori Yang Tampil Saat Merchant Mendaftar.'), add), list));
 
   async function load(): Promise<void> {
     try {
@@ -29,11 +29,9 @@ export function merchantCategoriesTab(panel: HTMLElement, canWrite: boolean): vo
     const groups = (['FOOD', 'SHOP'] as const).map((type) => {
       const items = rows.filter((row) => row.merchant_type === type);
       return h('section', { class: 'ce-stack' }, h('h3', null, TYPE_LABEL[type]),
-        items.length ? items.map((row) => h('div', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, row.name), h('small', null, 'Urutan ' + row.sort_order)),
-          h('div', { class: 'ce-actions-row' },
-            badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
-            canWrite ? button('Ubah', { variant: 'ghost', size: 'sm', onClick: () => openEditor(row) }) : null))) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Kategori.'));
+        items.length ? dataTable([{ label: 'Kategori', title: true }, { label: 'Urutan', num: true }, { label: 'Status' }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])], items.map((row) => [
+          h('strong', null, row.name), String(row.sort_order), badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
+          ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => openEditor(row) })] : [])])) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Kategori.'));
     });
     mount(list, groups);
   }

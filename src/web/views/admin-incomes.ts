@@ -1,5 +1,5 @@
 import { ApiError, get, post } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton } from '../ui/components.js';
+import { badge, button, dataTable, emptyState, errorState, field, formDialog, hubHead, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 
@@ -58,7 +58,7 @@ export function renderAdminIncomes(host: HTMLElement): void {
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    pageHead('Pemasukan', 'Catat Manual Modal, Bunga Bank, Dan Pendapatan Lain Di Luar Order. Masuk Ke Saldo Rekening Dan Laporan Laba Rugi, Arus Kas, Dan Neraca.', button('Catat Pemasukan', { variant: 'primary', icon: 'plus', onClick: addIncome })),
+    hubHead('Catat Manual Modal, Bunga Bank, Dan Pendapatan Lain Di Luar Order. Masuk Ke Saldo Rekening Dan Laporan Laba Rugi, Arus Kas, Dan Neraca.', button('Catat Pemasukan', { variant: 'primary', icon: 'plus', onClick: addIncome })),
     list));
   void load();
 }

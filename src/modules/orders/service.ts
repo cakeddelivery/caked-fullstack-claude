@@ -15,7 +15,7 @@ import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
   areas, cancelReasons, customers, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
-  orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, users,
+  orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, users, rewardRedemptions,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -478,6 +478,31 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   };
   /** Statuses in which the driver may still change the pickup charges: after Pesanan Diambil, before Completed. */
 
+  const REWARD_LINE = 'Diskon gratis ongkir';
+  /** The merchant promo as the invoice names it, so a re-priced order keeps its name; a free-ongkir promo may only cut the ongkir. */
+  async function promoLineOf(store: Store, invoiceId: string): Promise<{ label: string; ongkirOnly: boolean }> {
+    const [line] = await store.select({ label: invoiceItems.label }).from(invoiceItems).where(and(eq(invoiceItems.invoiceId, invoiceId), eq(invoiceItems.kind, 'DISCOUNT'), ne(invoiceItems.label, REWARD_LINE))).limit(1);
+    return { label: line?.label ?? 'Promo', ongkirOnly: Boolean(line?.label.startsWith('Gratis ongkir: ')) };
+  }
+  /**
+   * What the discounts granted at checkout may still cut when the ongkir changes on the road (audit 22 Des 2026). The reward never goes beyond ongkir
+   * plus charges (without parkir) and the promo never beyond the bill, as at checkout; before this a voucher order could not move to a cheaper region.
+   * The granted amounts are kept in the pricing snapshot, so a later change back to a dearer region gives the customer their full discount again.
+   */
+  function discountsWithin(order: typeof orders.$inferSelect, now: { deliveryFee: number; additionalCharge: number; parking: number; products: number; promoOngkirOnly: boolean }) {
+    const stored = order.pricingSnapshot as { promo_granted?: number; reward_granted?: number } | null;
+    const promoGranted = Math.max(stored?.promo_granted ?? 0, order.promoDiscountAmount);
+    const rewardGranted = Math.max(stored?.reward_granted ?? 0, order.rewardDiscountAmount);
+    const promo = Math.min(promoGranted, now.promoOngkirOnly ? now.deliveryFee : now.products + now.deliveryFee);
+    const reward = Math.min(rewardGranted, Math.max(0, now.deliveryFee + now.additionalCharge - now.parking - promo));
+    return { promo, reward, granted: { ...(promoGranted > 0 ? { promo_granted: promoGranted } : {}), ...(rewardGranted > 0 ? { reward_granted: rewardGranted } : {}) } };
+  }
+
+  /** The reward report counts what a reward really cut, so the redemption follows the order. */
+  async function keepRedemption(tx: Transaction, orderId: string, discount: number): Promise<void> {
+    if (discount > 0) await tx.update(rewardRedemptions).set({ discountAmount: discount }).where(and(eq(rewardRedemptions.orderId, orderId), eq(rewardRedemptions.status, 'APPLIED')));
+  }
+
   /** Re-prices an order from its stored inputs plus what changed. Waiting is measured from Tiba di Pickup to Pesanan
    * Diambil; night and out-of-hours come from the clock; the draft invoice lines are rebuilt so the bill, the payment
    * amount, and the commission always agree. The reward discount already granted is kept as it was. */
@@ -628,20 +653,23 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     };
     const quote = computeQuote(quoteInput, context.rates, partTiers ? { ...context.rules, partTiers } : context.rules);
     const productTotal = purchaseRows.reduce((sum, row) => sum + row.subtotal, 0) + catalogRows.reduce((sum, row) => sum + row.subtotal, 0);
-    // The merchant promo granted at checkout stays on the order, so the total keeps matching orders_total_consistent.
-    const total = quote.deliveryFee + quote.additionalCharge + productTotal - order.promoDiscountAmount - order.rewardDiscountAmount;
+    // The merchant promo and the reward granted at checkout stay on the order, but never above what they may cut now that the ongkir changed.
+    const promoLine = await promoLineOf(tx, invoice.id);
+    const discounts = discountsWithin(order, { deliveryFee: quote.deliveryFee, additionalCharge: quote.additionalCharge, parking: parkingTotal, products: productTotal, promoOngkirOnly: promoLine.ongkirOnly });
+    const total = quote.deliveryFee + quote.additionalCharge + productTotal - discounts.promo - discounts.reward;
 
     const lines: { kind: 'DELIVERY_FEE' | 'ADDITIONAL_CHARGE' | 'PRODUCT' | 'DISCOUNT'; label: string; amount: number }[] = [
       ...quote.lines.map((line) => ({ kind: line.kind, label: line.label, amount: line.amount })),
       ...catalogRows.map((row) => ({ kind: 'PRODUCT' as const, label: row.nameSnapshot, amount: row.subtotal })),
       ...purchaseRows.map((row) => ({ kind: 'PRODUCT' as const, label: (row.serviceCode === 'ED_SEND' ? 'Pembayaran Ke Pengirim: ' : 'Pembelian: ') + row.nameSnapshot, amount: row.subtotal })),
-      ...(order.promoDiscountAmount > 0 ? [{ kind: 'DISCOUNT' as const, label: 'Promo', amount: order.promoDiscountAmount }] : []),
-      ...(order.rewardDiscountAmount > 0 ? [{ kind: 'DISCOUNT' as const, label: 'Diskon gratis ongkir', amount: order.rewardDiscountAmount }] : []),
+      ...(discounts.promo > 0 ? [{ kind: 'DISCOUNT' as const, label: promoLine.label, amount: discounts.promo }] : []),
+      ...(discounts.reward > 0 ? [{ kind: 'DISCOUNT' as const, label: REWARD_LINE, amount: discounts.reward }] : []),
     ];
     await tx.delete(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id));
     if (lines.length) await tx.insert(invoiceItems).values(lines.map((line, index) => ({ invoiceId: invoice.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
     await tx.update(invoices).set({ totalAmount: total, updatedAt: now }).where(eq(invoices.id, invoice.id));
-    await tx.update(orders).set({ deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productTotal, totalAmount: total, commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: { ...quote.snapshot, order_unit: unitNow }, updatedAt: now }).where(eq(orders.id, order.id));
+    await tx.update(orders).set({ deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productTotal, promoDiscountAmount: discounts.promo, rewardDiscountAmount: discounts.reward, totalAmount: total, commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: { ...quote.snapshot, order_unit: unitNow, ...discounts.granted }, updatedAt: now }).where(eq(orders.id, order.id));
+    if (discounts.reward !== order.rewardDiscountAmount) await keepRedemption(tx, order.id, discounts.reward);
     await tx.update(payments).set({ amount: total, updatedAt: now }).where(and(eq(payments.orderId, order.id), sql`${payments.status} <> 'VERIFIED'`));
     await writeAudit(tx, { correlationId: requestId, actorId: change.actorId, action: 'order.charges_settled', entityType: 'order', entityId: order.id, before: { total_amount: order.totalAmount }, after: { total_amount: total, waiting_minutes: waitingMinutes, parking_amount: change.parking_amount ?? 0 } });
   }
@@ -918,13 +946,18 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         let [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
         if (input.delivery_fee !== undefined && after) {
           const parking = (after.pricingSnapshot as { inputs?: { parking_amount?: number } } | null)?.inputs?.parking_amount ?? 0;
-          const total = input.delivery_fee + after.additionalChargeAmount + after.subtotalAmount - after.promoDiscountAmount - after.rewardDiscountAmount;
+          const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
+          const promoLine = invoice ? await promoLineOf(tx, invoice.id) : { label: 'Promo', ongkirOnly: false };
+          const discounts = discountsWithin(after, { deliveryFee: input.delivery_fee, additionalCharge: after.additionalChargeAmount, parking, products: after.subtotalAmount, promoOngkirOnly: promoLine.ongkirOnly });
+          const total = input.delivery_fee + after.additionalChargeAmount + after.subtotalAmount - discounts.promo - discounts.reward;
           const commission = Math.round((input.delivery_fee + after.additionalChargeAmount - parking) * Number(after.commissionPercent) / 100);
           if (total < 0) throw new AppError(422, 'VALIDATION_ERROR', 'Total order tidak boleh negatif.', [{ field: 'delivery_fee', code: 'too_small' }]);
-          [after] = await tx.update(orders).set({ deliveryFeeAmount: input.delivery_fee, totalAmount: total, commissionAmount: commission, updatedAt: now }).where(eq(orders.id, order.id)).returning();
-          const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
+          [after] = await tx.update(orders).set({ deliveryFeeAmount: input.delivery_fee, promoDiscountAmount: discounts.promo, rewardDiscountAmount: discounts.reward, totalAmount: total, commissionAmount: commission, updatedAt: now }).where(eq(orders.id, order.id)).returning();
+          await keepRedemption(tx, order.id, discounts.reward);
           if (invoice) {
             await tx.update(invoiceItems).set({ amount: input.delivery_fee }).where(and(eq(invoiceItems.invoiceId, invoice.id), eq(invoiceItems.kind, 'DELIVERY_FEE')));
+            await tx.update(invoiceItems).set({ amount: discounts.promo }).where(and(eq(invoiceItems.invoiceId, invoice.id), eq(invoiceItems.kind, 'DISCOUNT'), eq(invoiceItems.label, promoLine.label)));
+            await tx.update(invoiceItems).set({ amount: discounts.reward }).where(and(eq(invoiceItems.invoiceId, invoice.id), eq(invoiceItems.kind, 'DISCOUNT'), eq(invoiceItems.label, REWARD_LINE)));
             await tx.update(invoices).set({ totalAmount: total, updatedAt: now }).where(eq(invoices.id, invoice.id));
           }
           await tx.update(payments).set({ amount: total, updatedAt: now }).where(and(eq(payments.orderId, order.id), sql`${payments.status} <> 'VERIFIED'`));
@@ -1055,6 +1088,13 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (!last) return 0;
     return Math.max(0, Math.ceil(gap - (Date.now() - new Date(last.at).getTime()) / 1000));
   }
+
+  /** The second driver of a Boncengan order rides along, they do not contact anyone: every phone number (customer, sender, recipients) is blanked. */
+  const withoutPhones = <T,>(value: T): T => {
+    if (value instanceof Date || value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map((item) => withoutPhones(item)) as T;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key.endsWith('whatsapp') && typeof item === 'string' ? '' : withoutPhones(item)])) as T;
+  };
 
   const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
     id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: nextProgressFor(row) ?? null,
@@ -1681,7 +1721,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const mine = and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt), orderFilterSql(query));
       const [open] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(mine, notInArray(orders.status, [...TERMINAL])));
       const [closed] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(mine, inArray(orders.status, [...TERMINAL])));
-      return withStats(pageOf(rows.map((row) => ({ ...summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), my_role: row.order.boncenganDriverId === driver.id ? 'BONCENGAN' as const : 'MAIN' as const, service_code: row.serviceCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { active: open?.total ?? 0, history: closed?.total ?? 0 } });
+      return withStats(pageOf(rows.map((row) => ({ ...(row.order.boncenganDriverId === driver.id ? withoutPhones : <T,>(value: T) => value)(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null)), my_role: row.order.boncenganDriverId === driver.id ? 'BONCENGAN' as const : 'MAIN' as const, service_code: row.serviceCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { active: open?.total ?? 0, history: closed?.total ?? 0 } });
     },
 
     async detail(principal: Principal, orderId: string) {
@@ -1711,7 +1751,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       if (!isPartner) return withSplit;
       // The partner sees their own share only: no customer phone number, no chat, no actions.
       const myCommission = commissionShares(order).find((item) => item.driverId === driver.id)?.amount ?? 0;
-      return { ...withSplit, customer_whatsapp: '', unread_messages: 0, has_merchant: false, unread_merchant_messages: 0, commission_amount: myCommission, partner_share: { percent: 100 - (order.boncenganMainPercent ?? 60), delivery_fee: split!.partner.gross, commission_amount: myCommission } };
+      return { ...withoutPhones(withSplit), unread_messages: 0, has_merchant: false, unread_merchant_messages: 0, commission_amount: myCommission, partner_share: { percent: 100 - (order.boncenganMainPercent ?? 60), delivery_fee: split!.partner.gross, commission_amount: myCommission } };
     },
 
     async rotatePortalLink(principal: Principal, orderId: string, requestId: string) {

@@ -55,7 +55,7 @@ export function renderAdminGame(host: HTMLElement, _app: AppContext): void {
         ? dataTable([{ label: '#', num: true }, { label: 'Pemain', title: true }, { label: 'Skor', num: true }, { label: 'Hadiah', num: true }],
           data.ranking.map((row) => [String(row.rank), row.name, num(row.score), row.prize ? rupiah(row.prize) : '—']))
         : emptyState('chart', 'Belum Ada Skor', 'Skor muncul setelah pelanggan bermain saat menunggu driver.')),
-      h('p', { class: 'ce-hint' }, 'Ranking dihitung dari skor terbaik tiap pelanggan dalam satu bulan. Tiga teratas mendapat voucher potongan ongkir otomatis tiap tanggal 1 pukul 00.05 WIB.')));
+      h('p', { class: 'ce-hint ce-desc-hide' }, 'Ranking dihitung dari skor terbaik tiap pelanggan dalam satu bulan. Tiga teratas mendapat voucher potongan ongkir otomatis tiap tanggal 1 pukul 00.05 WIB.')));
   }
 
   function reasonDialog(run: Run, disqualify: boolean): void {
@@ -79,8 +79,8 @@ export function renderAdminGame(host: HTMLElement, _app: AppContext): void {
           h('div', null, run.status === 'DISQUALIFIED' ? badge('Didiskualifikasi', 'danger') : run.flagged ? badge('Dicurigai', 'warning') : badge('Wajar', 'success'), run.flags.map((flag) => h('small', { class: 'ce-hint ce-block' }, flag.label)), run.disqualify_reason ? h('small', { class: 'ce-hint ce-block' }, run.disqualify_reason) : null),
           run.status === 'DISQUALIFIED' ? button('Pulihkan', { size: 'sm', onClick: () => reasonDialog(run, false) }) : button('Diskualifikasi', { size: 'sm', onClick: () => reasonDialog(run, true) })]))
         : emptyState('chart', 'Belum Ada Skor', flaggedOnly ? 'Tidak ada skor yang dicurigai.' : 'Belum ada permainan selesai pada bulan ini.'),
-      data.has_more ? h('p', { class: 'ce-hint' }, 'Menampilkan 50 skor terbaru. Gunakan pencarian nama untuk mempersempit.') : null,
-      h('p', { class: 'ce-hint' }, 'Skor selalu dihitung ulang server dari jarak dan koin. Yang janggal hanya ditandai, keputusan diskualifikasi ada di Owner dan Admin OPS.')));
+      data.has_more ? h('p', { class: 'ce-hint ce-desc-hide' }, 'Menampilkan 50 skor terbaru. Gunakan pencarian nama untuk mempersempit.') : null,
+      h('p', { class: 'ce-hint ce-desc-hide' }, 'Skor selalu dihitung ulang server dari jarak dan koin. Yang janggal hanya ditandai, keputusan diskualifikasi ada di Owner dan Admin OPS.')));
   }
 
   function cancelDialog(prize: Prize): void {
@@ -96,7 +96,7 @@ export function renderAdminGame(host: HTMLElement, _app: AppContext): void {
           h('div', null, prize.status === 'CANCELLED' ? badge('Dibatalkan', 'danger') : badge(VOUCHER[prize.voucher_status ?? ''] ?? 'Aktif', prize.voucher_status === 'EXPIRED' ? 'warning' : 'success'), prize.expires_at ? h('small', { class: 'ce-hint ce-block' }, 'Batas klaim ' + dateTime(prize.expires_at)) : null, prize.cancel_reason ? h('small', { class: 'ce-hint ce-block' }, prize.cancel_reason) : null),
           prize.status === 'AWARDED' && prize.voucher_status !== 'REDEEMED' && prize.voucher_status !== 'USED' ? button('Batalkan', { size: 'sm', onClick: () => cancelDialog(prize) }) : '']))
         : emptyState('star', 'Belum Ada Pemenang', 'Pemenang ditetapkan otomatis tiap tanggal 1 pukul 00.05 WIB. Hadiah ditanggung perusahaan.'),
-      h('p', { class: 'ce-hint' }, 'Voucher memotong ongkir pesanan berikutnya. Pelanggan mengklaimnya di Profil, masa klaim mengikuti Pengaturan.')));
+      h('p', { class: 'ce-hint ce-desc-hide' }, 'Voucher memotong ongkir pesanan berikutnya. Pelanggan mengklaimnya di Profil, masa klaim mengikuti Pengaturan.')));
   }
 
   async function drawPengaturan(): Promise<void> {
@@ -111,8 +111,8 @@ export function renderAdminGame(host: HTMLElement, _app: AppContext): void {
       await change(() => put('admin/game/config', { prizes: [v(p1), v(p2), v(p3)], claim_days: Math.max(1, v(claim)), points_per_order: v(perOrder), bonus_every: Math.max(1, v(everyN)), bonus_points: v(bonus), starter_points: v(starter), upgrade_costs: [v(u1), v(u2), v(u3)], skin_cost: v(skin) }), 'Pengaturan Game Disimpan.');
     }); } });
     mount(content, h('div', { class: 'ce-stack' },
-      card('Hadiah Bulanan', h('div', { class: 'ce-form' }, p1.root, p2.root, p3.root, claim.root, h('p', { class: 'ce-hint' }, 'Berlaku untuk bulan yang ditutup berikutnya. Hadiah ditanggung perusahaan dan berupa voucher potongan ongkir.'))),
-      card('Poin Garasi', h('div', { class: 'ce-form' }, perOrder.root, everyN.root, bonus.root, starter.root, u1.root, u2.root, u3.root, skin.root, h('p', { class: 'ce-hint' }, 'Poin pelanggan dihitung dari order selesai ditambah poin awal, dikurangi belanja di Garasi. Perubahan biaya tidak mengubah upgrade yang sudah dibeli.'))),
+      card('Hadiah Bulanan', h('div', { class: 'ce-form' }, p1.root, p2.root, p3.root, claim.root, h('p', { class: 'ce-hint ce-desc-hide' }, 'Berlaku untuk bulan yang ditutup berikutnya. Hadiah ditanggung perusahaan dan berupa voucher potongan ongkir.'))),
+      card('Poin Garasi', h('div', { class: 'ce-form' }, perOrder.root, everyN.root, bonus.root, starter.root, u1.root, u2.root, u3.root, skin.root, h('p', { class: 'ce-hint ce-desc-hide' }, 'Poin pelanggan dihitung dari order selesai ditambah poin awal, dikurangi belanja di Garasi. Perubahan biaya tidak mengubah upgrade yang sudah dibeli.'))),
       save));
   }
 

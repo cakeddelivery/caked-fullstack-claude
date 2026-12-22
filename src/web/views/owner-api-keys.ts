@@ -28,7 +28,7 @@ export function renderOwnerApiKeys(host: HTMLElement, _app: AppContext): void {
     openDialog({
       title: 'Key Baru: ' + created.name, variant: 'sheet',
       body: [
-        h('p', { class: 'ce-muted' }, 'Key Ini Hanya Ditampilkan Sekali. Simpan Di Konfigurasi Hermes Sekarang; Setelah Ditutup, Key Tidak Bisa Dilihat Lagi.'),
+        h('p', { class: 'ce-muted ce-keep' }, 'Key Ini Hanya Ditampilkan Sekali. Simpan Di Konfigurasi Hermes Sekarang; Setelah Ditutup, Key Tidak Bisa Dilihat Lagi.'),
         h('code', { class: 'ce-block', style: 'word-break: break-all; padding: 12px; border-radius: 12px; background: var(--surface-section);' }, created.key),
         h('small', { class: 'ce-hint' }, 'Berlaku Sampai ' + dateTime(created.expires_at) + ' · Kuota ' + created.daily_quota + ' Permintaan Per Hari.'),
       ],
@@ -43,7 +43,7 @@ export function renderOwnerApiKeys(host: HTMLElement, _app: AppContext): void {
     const save = button('Buat Key', { variant: 'primary', icon: 'check', full: true });
     const dialog = openDialog({
       title: 'Buat Key Hermes', variant: 'sheet',
-      body: [h('p', { class: 'ce-muted' }, 'Key Hanya Membaca Laporan Harian. Masa Berlaku Dan Kuota Per Hari Bisa Diatur Di Sini.'), name.root, days.root, quota.root],
+      body: [h('p', { class: 'ce-muted ce-desc-hide' }, 'Key Hanya Membaca Laporan Harian. Masa Berlaku Dan Kuota Per Hari Bisa Diatur Di Sini.'), name.root, days.root, quota.root],
       footer: save,
     });
     save.addEventListener('click', () => {

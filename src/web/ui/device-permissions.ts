@@ -99,7 +99,7 @@ export async function ensureDevicePermissions(): Promise<boolean> {
       void Promise.all((['camera', 'location'] as const).map(permissionState)).then((next) => { proceed.hidden = !next.every((state) => state === 'granted' || state === 'unknown'); });
     });
     const dialog = openDialog({ title: 'Aktifkan Izin Dulu', variant: 'sheet', guard: false, onClose: () => finish(false),
-      body: [h('p', { class: 'ce-muted' }, 'ON BID Hanya Bisa Bila Izin Kamera Dan Lokasi Sudah Aktif, Supaya Foto Dan Posisi Order Tercatat.'), rows],
+      body: [h('p', { class: 'ce-muted ce-keep' }, 'ON BID Hanya Bisa Bila Izin Kamera Dan Lokasi Sudah Aktif, Supaya Foto Dan Posisi Order Tercatat.'), rows],
       footer: [proceed, button('Batal', { variant: 'ghost', full: true, onClick: () => dialog.close() })] });
   });
 }

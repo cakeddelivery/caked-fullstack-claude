@@ -43,7 +43,7 @@ export function refundSection(wallet: { balance: number }, onChanged: () => void
       const pending = data.find((row) => row.status === 'SUBMITTED');
       if (pending) {
         mount(host, card('Pengajuan Resign & Refund Saldo', [
-          h('p', { class: 'ce-muted' }, 'Pengajuan ' + pending.request_number + ' Sedang Menunggu Admin Keuangan — Anda OFF BID Sampai Diproses Atau Dibatalkan.'),
+          h('p', { class: 'ce-muted ce-keep' }, 'Pengajuan ' + pending.request_number + ' Sedang Menunggu Admin Keuangan — Anda OFF BID Sampai Diproses Atau Dibatalkan.'),
           h('div', { class: 'ce-row-between' }, h('span', null, 'Nominal Diajukan'), h('strong', { class: 'ce-money' }, rupiah(pending.amount))),
           button('Batalkan Pengajuan', { variant: 'secondary', icon: 'cross', full: true, onClick: (_event, target) => {
             void (async () => {
@@ -61,7 +61,7 @@ export function refundSection(wallet: { balance: number }, onChanged: () => void
       }
       if (wallet.balance <= 0) { mount(host); return; }
       mount(host, card('Mau Resign?', [
-        h('p', { class: 'ce-muted' }, 'Ajukan Refund Saldo Anda Yang Masih Tersisa, Diverifikasi Admin Keuangan Sebelum Ditransfer.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Ajukan Refund Saldo Anda Yang Masih Tersisa, Diverifikasi Admin Keuangan Sebelum Ditransfer.'),
         button('Ajukan Resign Dan Refund Saldo', { variant: 'secondary', icon: 'wallet', full: true, onClick: () => openSubmit(wallet.balance, () => { void load(); onChanged(); }) }),
       ]));
     } catch { mount(host); }
@@ -80,7 +80,7 @@ export function resignPanel(): HTMLElement {
       mount(root, refundSection({ balance: data.balance }, () => { void load(); }), h('h2', { class: 'ce-section-title' }, 'Riwayat Pengajuan'), history);
       const rows = await get<RefundRequest[]>('driver/refund-requests?limit=15');
       mount(history, rows.data.length ? rows.data.map(refundRow) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Pengajuan Resign Dan Refund Saldo.'));
-    } catch (error) { mount(root, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.')); }
+    } catch (error) { mount(root, h('p', { class: 'ce-muted ce-keep' }, error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.')); }
   }
   void load();
   return root;

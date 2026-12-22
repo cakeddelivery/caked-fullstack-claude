@@ -144,6 +144,6 @@ export function routePlanCard(options: { view: RoutePlanView; endpoint: string; 
   paint();
   void dirty;
   return card('Rute & Ongkir Tempat', h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-muted ce-route-intro' }, options.hint ?? 'Urutan Dari Titik Nol Sampai Tujuan Terakhir. Region Terisi Dari Data Order Dan Bisa Diganti.'),
+    h('p', { class: 'ce-muted ce-route-intro ce-desc-hide' }, options.hint ?? 'Urutan Dari Titik Nol Sampai Tujuan Terakhir. Region Terisi Dari Data Order Dan Bisa Diganti.'),
     list, summary, status, save), { className: 'ce-route-card' });
 }

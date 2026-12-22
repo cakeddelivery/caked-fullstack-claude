@@ -33,7 +33,7 @@ function openEditProfile(profile: Profile, onSaved: () => void): void {
 /** Logo + foto depan merchant: satu picker per foto, compressed then posted as base64 (same pipeline as banners/variants). */
 export function photoPicker(label: string): { root: HTMLElement; value: () => string } {
   let data = '';
-  const input = h('input', { type: 'file', accept: 'image/jpeg,image/png' });
+  const input = h('input', { type: 'file', accept: 'image/jpeg,image/png', 'aria-label': label });
   const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau ' + label, hidden: true });
   input.addEventListener('change', () => {
     const file = input.files?.[0]; data = ''; preview.hidden = true;
@@ -79,7 +79,7 @@ function financeSummaryCard(): HTMLElement {
     ])),
     (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Ringkasan Tidak Dapat Dimuat.')),
   );
-  return card('Ringkasan Penjualan', body);
+  return card(null, body);
 }
 
 const stars = (average: number): string => '★'.repeat(Math.round(average)) + '☆'.repeat(5 - Math.round(average));
@@ -98,7 +98,7 @@ function settlementCard(): HTMLElement {
     ),
     (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.')),
   );
-  return card('Tagihan Mingguan', body);
+  return card(null, body);
 }
 
 const initials = (name: string): string => name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
@@ -119,14 +119,14 @@ function drawMe(host: HTMLElement, app: AppContext, profile: Profile, reload: ()
   mount(host, h('div', { class: 'ce-stack' },
     h('section', { class: 'ce-mh-profile' },
       h('div', { class: 'ce-store-logo ce-store-logo-lg' }, logo),
-      h('div', null, h('strong', null, profile.name), h('small', null, TYPE_LABEL[profile.merchant_type])),
-      badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
+      h('div', null, h('strong', null, profile.name), h('small', null, TYPE_LABEL[profile.merchant_type]),
+        badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status]))),
     h('div', { class: 'ce-mh-tiles' },
       h('div', { class: 'ce-mh-tile' }, h('small', null, 'Rating'), h('strong', null, rating.count > 0 ? rating.average.toFixed(1).replace('.', ',') + ' / 5,0' : 'Belum Ada'), h('small', null, rating.count > 0 ? stars(rating.average) + ' · ' + rating.count + ' penilaian' : 'Menunggu Penilaian Pertama')),
       h('div', { class: 'ce-mh-tile' }, h('small', null, 'Saldo Berjalan'), h('strong', null, rupiah(profile.balance_amount)), h('small', null, profile.status === 'ACTIVE' ? 'Usaha Aktif' : 'Usaha Nonaktif'))),
-    profile.cover_url ? null : h('section', { class: 'ce-inline-notice', role: 'alert' },
+    profile.cover_url ? null : h('section', { class: 'ce-inline-notice ce-notice-action', role: 'alert' },
       h('strong', null, 'Foto Tampak Depan Outlet Wajib Diisi'),
-      h('p', null, 'Pelanggan Perlu Melihat Tampak Depan Outlet Anda. Unggah Sekarang Agar Toko Tampil Lengkap.'),
+      h('p', { class: 'ce-desc-hide' }, 'Pelanggan Perlu Melihat Tampak Depan Outlet Anda. Unggah Sekarang Agar Toko Tampil Lengkap.'),
       button('Unggah Foto Depan', { size: 'sm', variant: 'primary', icon: 'camera', onClick: () => openPhotoDialog(profile, reload) })),
     menuList([
       menuRow('Ringkasan Penjualan', () => { window.location.hash = '/ringkasan'; }),
@@ -170,7 +170,7 @@ function drawCreateForm(host: HTMLElement, areas: Area[], reload: () => void): v
   });
   mount(host, h('div', { class: 'ce-stack' },
     h('h1', { class: 'ce-page-title' }, 'Lengkapi Profil Usaha'),
-    card('Profil Belum Dibuat', [h('p', { class: 'ce-muted' }, 'Isi Profil Usaha Anda Dulu Sebelum Mengelola Produk.'), form]),
+    card('Profil Belum Dibuat', [h('p', { class: 'ce-muted ce-keep' }, 'Isi Profil Usaha Anda Dulu Sebelum Mengelola Produk.'), form]),
   ));
 }
 

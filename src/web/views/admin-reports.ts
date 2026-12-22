@@ -70,13 +70,13 @@ function openOrderList(title: string, query: string): void {
       const { data } = await get<OrderList>('admin/reports/orders?' + query);
       const created = data.basis === 'created';
       mount(body, h('div', { class: 'ce-stack' },
-        h('p', { class: 'ce-muted' }, data.total_rows + (created ? ' Order Masuk' : ' Order Selesai') + (created ? '' : ' · Omset ' + rupiah(data.total_omset) + ' · Komisi ' + rupiah(data.total_commission))),
+        h('p', { class: 'ce-muted ce-keep' }, data.total_rows + (created ? ' Order Masuk' : ' Order Selesai') + (created ? '' : ' · Omset ' + rupiah(data.total_omset) + ' · Komisi ' + rupiah(data.total_commission))),
         data.rows.length
           ? h('div', { class: 'ce-list' }, data.rows.map((row) => h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', 'aria-label': 'Buka Order ' + row.order_code, onClick: () => { if (appContext) openOrder({ id: row.id, order_code: row.order_code } as Row, appContext, () => undefined); } },
             h('div', null, h('strong', null, row.order_code), h('small', { class: 'ce-muted' }, dateTime(row.at) + ' · ' + row.region), h('small', null, row.driver_name ? row.driver_name + ' (' + (row.driver_code ?? '-') + ')' : 'Belum Ada Driver')),
             h('div', { class: 'ce-stack-end' }, h('strong', null, rupiah(created ? row.total_amount : row.omset)), badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status))))))
           : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Order Pada Filter Ini.'),
-        data.total_rows > data.rows.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + data.rows.length + ' Order Terbaru Dari ' + data.total_rows + '.') : null));
+        data.total_rows > data.rows.length ? h('p', { class: 'ce-muted ce-keep' }, 'Menampilkan ' + data.rows.length + ' Order Terbaru Dari ' + data.total_rows + '.') : null));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Daftar Order Tidak Dapat Dimuat.')); }
   })();
 }
@@ -133,7 +133,7 @@ async function omsetTab(host: HTMLElement, days: number): Promise<void> {
           h('div', { class: 'ce-row-between' }, h('strong', null, 'Tren ' + data.trend.length + ' Hari'), h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Ukuran' },
             ...([['order', 'Order'], ['omset', 'Omset']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(metric === value), onClick: () => { metric = value; draw(); } }, label)))),
           lineChart(points, { ariaLabel: 'Tren Order Selesai ' + data.trend.length + ' Hari', axisLabel: (value) => (metric === 'omset' ? compactRp(value) : String(Math.round(value))), onSelect: (point) => openPeriodDay(point.key) }),
-          h('p', { class: 'ce-muted' }, 'Ketuk Titik Atau Hari Untuk Melihat Order Hari Itu. Titik Putus-Putus Adalah Hari Berjalan.'))
+          h('p', { class: 'ce-muted ce-desc-hide' }, 'Ketuk Titik Atau Hari Untuk Melihat Order Hari Itu. Titik Putus-Putus Adalah Hari Berjalan.'))
           : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Data.'));
       };
       const openPeriodDay = (date: string): void => openOrderList(dayTitle(date), 'basis=completed&date_from=' + date + '&date_to=' + date);
@@ -231,11 +231,11 @@ async function tahunanTab(host: HTMLElement, year = new Date(Date.now() + 7 * 3_
           kpiCard('orange', 'wallet', 'Biaya Operasional', rupiah(data.total.operating_expense)),
           kpiCard('skin', 'star', 'Reward Ke Driver', rupiah(data.total.reward_expense))]),
         data.previous && data.delta !== null
-          ? h('p', { class: 'ce-muted' }, (data.delta >= 0 ? 'Naik ' : 'Turun ') + rupiah(Math.abs(data.delta)) + (data.delta_percent !== null ? ' (' + Math.abs(data.delta_percent) + '%)' : '') + ' Dari Tahun ' + data.previous.year + ' (' + rupiah(data.previous.net) + ').')
+          ? h('p', { class: 'ce-muted ce-keep' }, (data.delta >= 0 ? 'Naik ' : 'Turun ') + rupiah(Math.abs(data.delta)) + (data.delta_percent !== null ? ' (' + Math.abs(data.delta_percent) + '%)' : '') + ' Dari Tahun ' + data.previous.year + ' (' + rupiah(data.previous.net) + ').')
           : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Data Tahun ' + (year - 1) + ' Untuk Dibandingkan.'))),
       cols([reached.length
         ? card('Laba Bersih Per Bulan', h('div', { class: 'ce-stack' }, columnChart(reached.map((point) => ({ key: String(point.month), label: MONTH_NAMES[point.month - 1]!.slice(0, 3), value: point.net, valueLabel: (point.net < 0 ? '−' : '') + compactRp(Math.abs(point.net)), tip: MONTH_NAMES[point.month - 1] + ' ' + year + ': ' + rupiah(point.net) + '. Ketuk untuk melihat Laba Rugi bulan ini.' })), { signed: true, ariaLabel: 'Laba Bersih Per Bulan ' + year, onSelect: (point) => openMonth(Number(point.key)) }),
-          h('p', { class: 'ce-muted' }, 'Ketuk Satu Bulan Untuk Membuka Laba Rugi Bulan Itu. Bulan Tanpa Data Tidak Digambar.')))
+          h('p', { class: 'ce-muted ce-desc-hide' }, 'Ketuk Satu Bulan Untuk Membuka Laba Rugi Bulan Itu. Bulan Tanpa Data Tidak Digambar.')))
         : card('Laba Bersih Per Bulan', h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Data Di Tahun Ini.')),
       card('Pendapatan Vs Biaya', shareRows((() => {
         const income = data.total.revenue + data.total.merchant_revenue + data.total.other_revenue;
@@ -246,7 +246,7 @@ async function tahunanTab(host: HTMLElement, year = new Date(Date.now() + 7 * 3_
       card('Rincian Per Bulan', h('div', { class: 'ce-list' }, reached.map((point) => h('button', { type: 'button', class: 'ce-row-between ce-link-row', onClick: () => openMonth(point.month) },
         h('span', null, MONTH_NAMES[point.month - 1]),
         h('strong', { class: point.net < 0 ? 'ce-money-out' : undefined }, rupiah(point.net)))))),
-      h('p', { class: 'ce-muted' }, 'Untuk Rincian Per Komponen Satu Tahun Penuh, Buka Laba Rugi Atau Arus Kas Lalu Pilih Tahun Ini Atau Tahun Lalu.')));
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Untuk Rincian Per Komponen Satu Tahun Penuh, Buka Laba Rugi Atau Arus Kas Lalu Pilih Tahun Ini Atau Tahun Lalu.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Ringkasan Tahunan Tidak Dapat Dimuat.', () => { void tahunanTab(host, year); })); }
 }
 
@@ -276,11 +276,11 @@ async function kepadatanTab(host: HTMLElement, days: number): Promise<void> {
         kpiCard('mint', 'history', 'Jam Tersibuk', String(data.peak_hour).padStart(2, '0') + ':00', 'Jam ' + peakBand.label + ' Paling Padat', () => openHour(data.peak_hour ?? 0)),
         kpiCard('orange', 'chart', 'Hari Tersibuk', WEEKDAYS[(data.peak_weekday ?? 1) - 1]!, String(data.by_weekday[(data.peak_weekday ?? 1) - 1]) + ' Order', () => openWeekday(data.peak_weekday ?? 1)),
         kpiCard('skin', 'pin', 'Wilayah Tersibuk', busiestRegion.region, busiestRegion.total + ' Order', () => openCreated('Wilayah ' + busiestRegion.region, '&region=' + encodeURIComponent(busiestRegion.region)))]),
-      card('Order Per Jam (WIB)', h('div', { class: 'ce-stack' }, columnChart(data.by_hour.map((value, hour) => ({ key: String(hour), label: String(hour).padStart(2, '0'), value, valueLabel: String(value), tip: 'Jam ' + String(hour).padStart(2, '0') + '.00: ' + value + ' order. Ketuk untuk melihat order.' })), { ariaLabel: 'Order Per Jam WIB', highlightTop: 3, minHeight: 210, onSelect: (point) => openHour(Number(point.key)) }), h('p', { class: 'ce-muted' }, 'Batang Ungu Tua Adalah 3 Jam Teratas. Ketuk Batang Untuk Melihat Order Jam Itu.'))),
+      card('Order Per Jam (WIB)', h('div', { class: 'ce-stack' }, columnChart(data.by_hour.map((value, hour) => ({ key: String(hour), label: String(hour).padStart(2, '0'), value, valueLabel: String(value), tip: 'Jam ' + String(hour).padStart(2, '0') + '.00: ' + value + ' order. Ketuk untuk melihat order.' })), { ariaLabel: 'Order Per Jam WIB', highlightTop: 3, minHeight: 210, onSelect: (point) => openHour(Number(point.key)) }), h('p', { class: 'ce-muted ce-desc-hide' }, 'Batang Ungu Tua Adalah 3 Jam Teratas. Ketuk Batang Untuk Melihat Order Jam Itu.'))),
       cols([
       card('Kepadatan Per Wilayah Dan Jam', h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-heat', role: 'table', 'aria-label': 'Kepadatan Order Per Wilayah Dan Jam' },
-          h('div', { class: 'ce-heat-row ce-heat-head', role: 'row' }, h('span', { role: 'columnheader' }, 'Wilayah'), ...HOUR_BANDS.map((range) => h('span', { role: 'columnheader' }, range.label))),
+          h('div', { class: 'ce-heat-row ce-heat-head', role: 'row' }, h('span', { role: 'columnheader' }, 'Wilayah'), ...HOUR_BANDS.map((range) => h('span', { role: 'columnheader', 'aria-label': 'Jam ' + range.label, 'data-hour': String(range.from).padStart(2, '0') }, h('b', { 'aria-hidden': 'true' }, range.label)))),
           ...data.regions.map((row) => h('div', { class: 'ce-heat-row', role: 'row' },
             h('span', { class: 'ce-heat-name', role: 'rowheader', title: row.region }, row.region + ' (' + row.total + ')'),
             ...HOUR_BANDS.map((range) => {
@@ -289,8 +289,8 @@ async function kepadatanTab(host: HTMLElement, days: number): Promise<void> {
                 ? h('button', { type: 'button', class: 'ce-heat-cell ce-heat-l' + Math.max(1, Math.ceil((value / bandMax) * 5)), role: 'cell', title: row.region + ' · ' + range.label + ': ' + value + ' order', 'aria-label': row.region + ' jam ' + range.label + ': ' + value + ' order. Ketuk untuk melihat order.', onClick: () => openCreated(row.region + ' · ' + range.label, '&region=' + encodeURIComponent(row.region) + '&hour_from=' + range.from + '&hour_to=' + range.to) }, String(value))
                 : h('span', { class: 'ce-heat-cell ce-heat-l0', role: 'cell' }, '');
             })))),
-        h('p', { class: 'ce-muted' }, 'Jam Dikelompokkan Per 3 Jam (WIB), Dihitung Dari Waktu Order Dibuat. Makin Pekat Warnanya, Makin Banyak Order. Menampilkan ' + data.regions.length + ' Wilayah Teratas.'))),
-      card('Order Per Hari', h('div', { class: 'ce-stack' }, columnChart(data.by_weekday.map((value, index) => ({ key: String(index + 1), label: WEEKDAYS[index]!.slice(0, 3), value, valueLabel: String(value), tip: WEEKDAYS[index] + ': ' + value + ' order. Ketuk untuk melihat order.' })), { ariaLabel: 'Order Per Hari Dalam Seminggu', highlightTop: 1, onSelect: (point) => openWeekday(Number(point.key)) }), h('p', { class: 'ce-muted' }, 'Ketuk Batang Untuk Melihat Order Hari Itu.')))
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Jam Dikelompokkan Per 3 Jam (WIB), Dihitung Dari Waktu Order Dibuat. Makin Pekat Warnanya, Makin Banyak Order. Menampilkan ' + data.regions.length + ' Wilayah Teratas.'))),
+      card('Order Per Hari', h('div', { class: 'ce-stack' }, columnChart(data.by_weekday.map((value, index) => ({ key: String(index + 1), label: WEEKDAYS[index]!.slice(0, 3), value, valueLabel: String(value), tip: WEEKDAYS[index] + ': ' + value + ' order. Ketuk untuk melihat order.' })), { ariaLabel: 'Order Per Hari Dalam Seminggu', highlightTop: 1, onSelect: (point) => openWeekday(Number(point.key)) }), h('p', { class: 'ce-muted ce-desc-hide' }, 'Ketuk Batang Untuk Melihat Order Hari Itu.')))
 ])));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Kepadatan Order Tidak Dapat Dimuat.', () => { void kepadatanTab(host, days); })); }
 }
@@ -324,13 +324,13 @@ async function openComponentDetail(component: LabaRugiComponent, days: number): 
   try {
     const { data } = await get<LabaRugiDetail>('admin/reports/laba-rugi/detail?component=' + component.key + '&' + periodQuery(days));
     mount(body, h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, data.total_rows + ' Transaksi · Total ' + rupiah(data.total_amount) + ' · ' + (financePeriod ? dateOnly(financePeriod.from) + ' – ' + dateOnly(financePeriod.to) : days + ' Hari Terakhir')),
+      h('p', { class: 'ce-muted ce-keep' }, data.total_rows + ' Transaksi · Total ' + rupiah(data.total_amount) + ' · ' + (financePeriod ? dateOnly(financePeriod.from) + ' – ' + dateOnly(financePeriod.to) : days + ' Hari Terakhir')),
       data.rows.length
         ? h('div', { class: 'ce-list' }, data.rows.map((row) => h('div', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.party), h('small', { class: 'ce-muted' }, dateOnly(row.date) + (row.reference && row.reference !== '-' ? ' · ' + row.reference : '')), h('small', null, row.description)),
           h('strong', null, rupiah(row.amount)))))
         : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Transaksi Pada Periode Ini.'),
-      data.total_rows > data.rows.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + data.rows.length + ' Transaksi Terbaru Dari ' + data.total_rows + '.') : null));
+      data.total_rows > data.rows.length ? h('p', { class: 'ce-muted ce-keep' }, 'Menampilkan ' + data.rows.length + ' Transaksi Terbaru Dari ' + data.total_rows + '.') : null));
   } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Rincian Tidak Dapat Dimuat.')); }
 }
 
@@ -341,7 +341,7 @@ async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
     mount(host, h('div', { class: 'ce-stack' },
       periodBar(() => { void labaRugiTab(host, days); }, days),
       exportBar('laba-rugi', days, financePeriod),
-      h('p', { class: 'ce-muted' }, 'Model Akuntansi Sederhana Dari Data Sistem, Bukan Pembukuan Bersertifikat Akuntan.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Model Akuntansi Sederhana Dari Data Sistem, Bukan Pembukuan Bersertifikat Akuntan.'),
       card('Laba Rugi · ' + periodLabel(data), kpiGrid([
         kpiCard('purple', 'chart', 'Pendapatan Driver', rupiah(data.revenue), 'Komisi + Iuran + Denda'),
         kpiCard('purple', 'shop', 'Pendapatan Marketplace', rupiah(data.merchant_revenue), 'Biaya Admin Merchant'),
@@ -350,7 +350,7 @@ async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
         kpiCard('mint', 'gauge', 'Laba Bersih', rupiah(data.net))])),
       cols([
         card('Rincian Per Komponen', h('div', { class: 'ce-stack' },
-          h('p', { class: 'ce-muted' }, 'Ketuk Nama Komponen Untuk Melihat Transaksi Di Baliknya.'),
+          h('p', { class: 'ce-muted ce-desc-hide' }, 'Ketuk Nama Komponen Untuk Melihat Transaksi Di Baliknya.'),
           compactRows(data.components.map((row) => ({ name: row.label, sub: row.kind === 'income' ? 'Pendapatan' : 'Biaya', value: rupiah(row.amount), ariaLabel: 'Lihat Transaksi ' + row.label, onClick: () => { void openComponentDetail(row, days); } }))))),
         card('Biaya Operasional Per Kategori', data.operating_expense_by_category.length
           ? shareRows(data.operating_expense_by_category.map((row) => ({ label: row.category, value: rupiah(row.amount), percent: (row.amount / Math.max(1, ...data.operating_expense_by_category.map((item) => item.amount))) * 100 })))
@@ -375,13 +375,13 @@ async function arusKasTab(host: HTMLElement, days: number): Promise<void> {
           kpiCard('purple', 'wallet', 'Kas Awal Periode', rupiah(data.opening_cash)),
           kpiCard('skin', 'wallet', 'Koreksi Manual Dan Lainnya', rupiah(data.other_movement ?? 0), 'Tidak Termasuk Arus Di Atas'),
           kpiCard('mint', 'wallet', 'Kas Akhir Periode', rupiah(data.closing_cash))]),
-        h('p', { class: 'ce-muted' }, 'Kas Akhir = Kas Awal + Arus Kas Bersih + Koreksi Manual Dan Lainnya. Cocokkan Dengan Mutasi Bank Pada Tanggal Yang Sama.')]) : null,
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Kas Akhir = Kas Awal + Arus Kas Bersih + Koreksi Manual Dan Lainnya. Cocokkan Dengan Mutasi Bank Pada Tanggal Yang Sama.')]) : null,
       card('Pindah Ke Saldo Driver · Uang Tetap Di Rekening', [
-        h('p', { class: 'ce-muted' }, 'Reward Dan Biaya Collector Menambah Saldo Driver. Uangnya Belum Keluar Dari Rekening, Tetapi Sudah Menjadi Hak Driver Dan Berkurang Dari Uang Bebas Perusahaan. Keduanya Sudah Dihitung Sebagai Pengeluaran Di Laba Rugi.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Reward Dan Biaya Collector Menambah Saldo Driver. Uangnya Belum Keluar Dari Rekening, Tetapi Sudah Menjadi Hak Driver Dan Berkurang Dari Uang Bebas Perusahaan. Keduanya Sudah Dihitung Sebagai Pengeluaran Di Laba Rugi.'),
         kpiGrid([
           kpiCard('orange', 'wallet', 'Reward Driver', rupiah(data.reallocation.reward_to_driver_balance), 'Masuk Saldo Driver'),
           kpiCard('skin', 'wallet', 'Biaya Collector', rupiah(data.reallocation.collector_fee_to_driver_balance), 'Masuk Saldo Driver')])])]),
-      h('p', { class: 'ce-muted' }, 'Klaim TF Tidak Masuk Di Sini Karena Uangnya Lewat Rekening Klaim TF Terpisah, Bukan Rekening Kas Perusahaan. Tidak Ada Data Aktivitas Investasi Atau Pendanaan Di Sistem Ini.')));
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Klaim TF Tidak Masuk Di Sini Karena Uangnya Lewat Rekening Klaim TF Terpisah, Bukan Rekening Kas Perusahaan. Tidak Ada Data Aktivitas Investasi Atau Pendanaan Di Sistem Ini.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Arus Kas Tidak Dapat Dimuat.', () => { void arusKasTab(host, days); })); }
 }
 
@@ -420,7 +420,7 @@ async function neracaTab(host: HTMLElement): Promise<void> {
           data.equity.unclassified_corrections ? line('Koreksi Lama Belum Berjenis', data.equity.unclassified_corrections) : null,
           line('Total Ekuitas', data.equity.total, true),
           line('Selisih', data.unreconciled_difference, true),
-          data.cash_check.difference ? h('p', { class: 'ce-hint' }, 'Kas Di Jurnal ' + rupiah(data.cash_check.journal) + ', Kas Di Mutasi Rekening ' + rupiah(data.cash_check.ledger) + '. Selisih ' + rupiah(data.cash_check.difference) + ' Berasal Dari Transaksi Lama Yang Tidak Tercatat Di Rekening.') : null))]),
+          data.cash_check.difference ? h('p', { class: 'ce-hint ce-keep' }, 'Kas Di Jurnal ' + rupiah(data.cash_check.journal) + ', Kas Di Mutasi Rekening ' + rupiah(data.cash_check.ledger) + '. Selisih ' + rupiah(data.cash_check.difference) + ' Berasal Dari Transaksi Lama Yang Tidak Tercatat Di Rekening.') : null))]),
       card('Rekening Klaim TF (Pass-through)', data.pass_through_accounts.length
         ? h('div', { class: 'ce-list' }, data.pass_through_accounts.map((row) => h('div', { class: 'ce-row-between' }, h('span', null, row.name), h('strong', null, rupiah(row.balance)))))
         : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Rekening Klaim TF.'))));
@@ -464,7 +464,7 @@ async function pajakTab(host: HTMLElement, year: number): Promise<void> {
       const ntpn = field({ name: 'tax_ntpn', label: 'NTPN (Dari Bukti Penerimaan Negara)', maxlength: 20, hint: 'Boleh Dikosongkan Dulu, Tapi Isi Setelah Bukti Setor Terbit.' });
       period.input.addEventListener('change', () => { const row = open.find((item) => item.month === period.value()); if (row && row.remaining > 0) amount.input.value = String(row.remaining); });
       formDialog({ title: 'Catat Setoran Pajak', fields: [period, amount, date, ntpn], submitLabel: 'Simpan Setoran', successMessage: 'Setoran Pajak Tersimpan.', variant: 'drawer',
-        intro: 'Catat Setelah Pembayaran Di Coretax Berhasil. Setoran Mengurangi Utang Pajak Dan Tercatat Sebagai Pengeluaran Dari Rekening Saldo.',
+        about: 'Catat Setelah Pembayaran Di Coretax Berhasil. Setoran Mengurangi Utang Pajak Dan Tercatat Sebagai Pengeluaran Dari Rekening Saldo.',
         onSubmit: async () => {
           const value = Number(amount.value());
           if (!period.value() || !value || value <= 0 || !date.value()) throw new ApiError('Lengkapi Masa Pajak, Nominal, Dan Tanggal Setor.', 422, 'VALIDATION');
@@ -497,16 +497,16 @@ async function pajakTab(host: HTMLElement, year: number): Promise<void> {
     const settlementRows = data.settlements.map((row) => [row.tax_period ? taxMonthLabel(row.tax_period) : 'Tanpa Masa Pajak', taxShortDate(row.expense_date), row.ntpn ?? '-', rupiah(row.amount)]);
 
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-warnc', role: 'note' }, badge('Rekap Internal, Bukan Formulir DJP', 'warning'), h('p', null, umum
+      h('div', { class: 'ce-warnc', role: 'note' }, badge('Rekap Internal, Bukan Formulir DJP', 'warning'), h('p', { class: 'ce-desc-hide' }, umum
         ? 'Tahun ' + year + ' Memakai Tarif Umum PPh Badan (22% Dengan Fasilitas Pasal 31E, Tarif Efektif ' + ratePct(data.rate) + '%). Angka Adalah Estimasi Dari Laba Pembukuan Tanpa Koreksi Fiskal. Cek Ke Konsultan Pajak Atau KPP Sebelum Setor Dan Melapor.'
         : 'Angka Dihitung Dari Pembukuan Aplikasi (PPh Final UMKM ' + ratePct(data.rate) + '% Dari Peredaran Bruto). Tarif Ini Hanya Berlaku Selama CV Masih Dalam Masa Fasilitas PP 55/2022 (PP 20/2026 Mencabutnya Untuk CV Baru). Cek Ke Konsultan Pajak Atau KPP Sebelum Setor Dan Melapor.')),
       card('Skema Pajak', h('div', { class: 'ce-stack' },
-        data.final_until_year === null ? h('p', null, badge('Belum Diisi', 'warning'), ' Sistem Memakai PPh Final 0,5% Untuk Semua Tahun. Cek Di Coretax Atau KPP Tahun Terakhir CV Boleh 0,5%, Lalu Isi Di Sini. Tahun Sesudahnya Otomatis Memakai Tarif Umum PPh Badan.')
-          : h('p', null, 'PPh Final 0,5% Sampai Tahun Pajak ' + data.final_until_year + '. Tahun Sesudahnya Memakai Tarif Umum PPh Badan (Estimasi).'),
-        h('div', { class: 'ce-row' }, schemeSelect, button('Simpan Skema', { variant: 'secondary', onClick: saveScheme })),
-        h('p', { class: 'ce-hint' }, 'Mengubah Skema Menggeser Beban Pajak Di Laba Rugi, Jurnal, Dan Neraca Untuk Tahun Yang Berubah. Hanya Owner Dan Finance.'))),
+        data.final_until_year === null ? h('p', null, badge('Belum Diisi', 'warning'), h('span', { class: 'ce-desc-hide' }, ' Sistem Memakai PPh Final 0,5% Untuk Semua Tahun. Cek Di Coretax Atau KPP Tahun Terakhir CV Boleh 0,5%, Lalu Isi Di Sini. Tahun Sesudahnya Otomatis Memakai Tarif Umum PPh Badan.'))
+          : h('p', null, 'PPh Final 0,5% Sampai Tahun Pajak ' + data.final_until_year + '.', h('span', { class: 'ce-desc-hide' }, ' Tahun Sesudahnya Memakai Tarif Umum PPh Badan (Estimasi).')),
+        h('div', { class: 'ce-row ce-pajak-scheme' }, schemeSelect, button('Simpan Skema', { variant: 'secondary', onClick: saveScheme })),
+        h('p', { class: 'ce-hint ce-desc-hide' }, 'Mengubah Skema Menggeser Beban Pajak Di Laba Rugi, Jurnal, Dan Neraca Untuk Tahun Yang Berubah. Hanya Owner Dan Finance.'))),
       card('Status Setoran', h('div', { class: 'ce-stack' }, alert)),
-      h('div', { class: 'ce-row' }, yearStep, exportBar('pajak', 7, null, year), button('Catat Setoran', { icon: 'wallet', onClick: () => recordPayment() })),
+      h('div', { class: 'ce-row ce-pajak-bar' }, yearStep, exportBar('pajak', 7, null, year), button('Catat Setoran', { icon: 'wallet', onClick: () => recordPayment() })),
       cols([kpiGrid([
         kpiCard('purple', 'chart', 'Peredaran Bruto ' + year, rupiah(data.totals.turnover), 'Komisi, Iuran, Denda, Biaya Admin Merchant, Iklan, Pendapatan Lain'),
         kpiCard('orange', 'wallet', (umum ? 'Beban PPh Badan ' : 'PPh Terutang ') + year, rupiah(data.totals.tax_due), umum ? 'Estimasi, Tarif Efektif ' + ratePct(data.rate) + '%' : 'Tarif ' + ratePct(data.rate) + '%'),
@@ -515,16 +515,16 @@ async function pajakTab(host: HTMLElement, year: number): Promise<void> {
       ]),
       card('Profil Wajib Pajak', h('div', { class: 'ce-stack' }, nameInput, npwpInput, h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', onClick: () => { void saveProfile(); } }, 'Simpan Profil')))], true),
       card('Rekap Per Masa Pajak', h('div', { class: 'ce-stack' },
-        dataTable([{ label: 'Masa' }, { label: 'Peredaran Bruto', num: true }, { label: umum ? 'Beban Estimasi' : 'PPh Terutang', num: true }, { label: 'Disetor', num: true }, { label: 'Sisa', num: true }, { label: 'Jatuh Tempo' }, { label: 'Status' }, { label: '', action: true }], monthRows),
-        data.unassigned_paid > 0 ? h('p', { class: 'ce-hint' }, 'Setoran Lama Tanpa Masa Pajak ' + rupiah(data.unassigned_paid) + ' Tidak Dibagi Ke Bulan Mana Pun, Tapi Sudah Mengurangi Utang Pajak Total. Batalkan Dan Catat Ulang Dengan Masa Pajak Bila Mau Dirinci.') : null)),
+        dataTable([{ label: 'Masa', title: true }, { label: 'Peredaran Bruto', num: true }, { label: umum ? 'Beban Estimasi' : 'PPh Terutang', num: true }, { label: 'Disetor', num: true }, { label: 'Sisa', num: true }, { label: 'Jatuh Tempo' }, { label: 'Status' }, { label: '', action: true }], monthRows),
+        data.unassigned_paid > 0 ? h('p', { class: 'ce-hint ce-keep' }, 'Setoran Lama Tanpa Masa Pajak ' + rupiah(data.unassigned_paid) + ' Tidak Dibagi Ke Bulan Mana Pun, Tapi Sudah Mengurangi Utang Pajak Total. Batalkan Dan Catat Ulang Dengan Masa Pajak Bila Mau Dirinci.') : null)),
       umum && data.estimate ? card('Estimasi PPh Badan ' + year, h('div', { class: 'ce-stack' },
         kpiGrid([
           kpiCard('purple', 'chart', 'Laba Sebelum Pajak', rupiah(data.estimate.pretax_income), 'Dari Laba Rugi, Tanpa Koreksi Fiskal'),
           kpiCard('orange', 'wallet', 'Estimasi PPh Badan', rupiah(data.estimate.tax_ytd), 'Tarif Efektif ' + ratePct(data.estimate.effective_rate) + '%'),
           kpiCard('mint', 'check', 'Rata-Rata Angsuran/Bulan', rupiah(data.estimate.monthly_average), 'Taksiran, Angsuran Pasal 25 Mengikuti SPT Tahun Lalu'),
         ]),
-        h('p', { class: 'ce-hint' }, 'Tarif 22% Dengan Pengurangan 50% (Pasal 31E) Atas Bagian Laba Dari Peredaran Sampai Rp4,8 Miliar. Kekurangan Dilunasi Lewat Pasal 29 Saat SPT Tahunan Badan (Batas 30 April).'))) : null,
-      card('Catatan Setoran (NTPN)', settlementRows.length ? dataTable([{ label: 'Masa Pajak' }, { label: 'Tanggal Setor' }, { label: 'NTPN' }, { label: 'Nominal', num: true }], settlementRows) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Setoran Tercatat.')),
+        h('p', { class: 'ce-hint ce-desc-hide' }, 'Tarif 22% Dengan Pengurangan 50% (Pasal 31E) Atas Bagian Laba Dari Peredaran Sampai Rp4,8 Miliar. Kekurangan Dilunasi Lewat Pasal 29 Saat SPT Tahunan Badan (Batas 30 April).'))) : null,
+      card('Catatan Setoran (NTPN)', settlementRows.length ? dataTable([{ label: 'Masa Pajak', title: true }, { label: 'Tanggal Setor' }, { label: 'NTPN' }, { label: 'Nominal', num: true }], settlementRows) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Setoran Tercatat.')),
       card('Cara Setor Di Coretax', h('ol', { class: 'ce-steps' }, umum ? [
         h('li', null, '1. Tarif Umum: Angsuran Bulanan PPh Pasal 25 Badan Dibayar Lewat Coretax, Menu Pembayaran, Mandiri Kode Billing.'),
         h('li', null, '2. Besar Angsuran Mengikuti SPT Tahunan Tahun Lalu (Tanya Konsultan Pajak). Angka Di Atas Hanya Taksiran.'),
@@ -549,7 +549,7 @@ async function bulananTab(host: HTMLElement): Promise<void> {
       card('Bulan Ini (' + monthLabel(data.current) + ')', h('div', { class: 'ce-stack' },
         kpiGrid([kpiCard('purple', 'gauge', 'Laba Bersih Bulan Ini', rupiah(data.current.net), data.status === 'LABA' ? 'Laba' : data.status === 'RUGI' ? 'Rugi' : 'Impas'), kpiCard('mint', 'chart', 'Pendapatan Bulan Ini', rupiah(data.current.revenue))]),
         data.previous && data.delta !== null
-          ? h('p', { class: 'ce-muted' }, (data.delta >= 0 ? 'Naik ' : 'Turun ') + rupiah(Math.abs(data.delta)) + (data.delta_percent !== null ? ' (' + Math.abs(data.delta_percent) + '%)' : '') + ' Dari Bulan Lalu (' + rupiah(data.previous.net) + ').')
+          ? h('p', { class: 'ce-muted ce-keep' }, (data.delta >= 0 ? 'Naik ' : 'Turun ') + rupiah(Math.abs(data.delta)) + (data.delta_percent !== null ? ' (' + Math.abs(data.delta_percent) + '%)' : '') + ' Dari Bulan Lalu (' + rupiah(data.previous.net) + ').')
           : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Data Bulan Lalu Untuk Dibandingkan.'))),
       cols([
         card('Tren 12 Bulan Terakhir', columnChart(data.series.map((point) => ({ key: monthLabel(point), label: String(point.month).padStart(2, '0'), value: point.net, valueLabel: (point.net < 0 ? '−' : '') + compactRp(Math.abs(point.net)), tip: monthLabel(point) + ': ' + rupiah(point.net) + '.' })), { signed: true, ariaLabel: 'Laba Bersih 12 Bulan Terakhir', onSelect: (point) => { financePeriod = monthRangeOf(Number(point.key.slice(3)), Number(point.key.slice(0, 2))); selectTab?.('laba-rugi'); } })),
@@ -606,7 +606,7 @@ async function ringkasanTab(host: HTMLElement): Promise<void> {
             kpiCard('skin', 'wallet', 'Komisi', rupiah(c.commission.current), changeNote(c.commission, rupiah)),
             kpiCard('orange', 'alert', 'Dibatalkan', String(c.cancelled.current), 'Tingkat Batal ' + percentText(data.cancel_rate.current) + ' (sebelumnya ' + percentText(data.cancel_rate.previous) + ')'),
           ]),
-          h('p', { class: 'ce-muted' }, 'Dibanding ' + (data.previous_from === data.previous_to ? dateOnly(data.previous_from) : dateOnly(data.previous_from) + ' – ' + dateOnly(data.previous_to)) + '.'))),
+          h('p', { class: 'ce-muted ce-keep' }, 'Dibanding ' + (data.previous_from === data.previous_to ? dateOnly(data.previous_from) : dateOnly(data.previous_from) + ' – ' + dateOnly(data.previous_to)) + '.'))),
         cols([
         card('Rincian', compactRows([
           ['Order Masuk', c.orders_created, String], ['Order Selesai', c.completed, String], ['Rata-rata Omset Per Order', c.average_per_order, rupiah], ['Driver Yang Menyelesaikan Order', c.active_drivers, String],
@@ -636,7 +636,7 @@ async function rewardTab(host: HTMLElement, days: number): Promise<void> {
     const r = data.rewards;
     const nearest = data.program ? data.progress.filter((row) => row.orders >= data.program!.min_orders - 2) : [];
     mount(host, h('div', { class: 'ce-stack' },
-      data.program ? h('p', { class: 'ce-muted' }, data.program.name + ': ' + data.program.min_orders + ' Order Dalam ' + data.program.window_days + ' Hari Memberi Potongan ' + data.program.reward_percent + '% Dari Ongkir' + (data.program.validity_days ? ', Berlaku ' + data.program.validity_days + ' hari' : '') + '. Periode ' + data.days + ' Hari Terakhir.') : h('p', { class: 'ce-muted' }, 'Program Reward Gratis Ongkir Sedang Tidak Aktif.'),
+      data.program ? h('p', { class: 'ce-muted ce-desc-hide' }, data.program.name + ': ' + data.program.min_orders + ' Order Dalam ' + data.program.window_days + ' Hari Memberi Potongan ' + data.program.reward_percent + '% Dari Ongkir' + (data.program.validity_days ? ', Berlaku ' + data.program.validity_days + ' hari' : '') + '. Periode ' + data.days + ' Hari Terakhir.') : h('p', { class: 'ce-muted ce-keep' }, 'Program Reward Gratis Ongkir Sedang Tidak Aktif.'),
       kpiGrid([
         kpiCard('purple', 'file', 'Invoice Dibuka', percentText(data.invoices.open_rate), data.invoices.opened + ' dari ' + data.invoices.sent + ' Invoice · ' + data.invoices.visits + ' kunjungan'),
         kpiCard('mint', 'star', 'Reward Didapat', String(r.earned), rupiah(r.earned_amount)),
@@ -650,7 +650,7 @@ async function rewardTab(host: HTMLElement, days: number): Promise<void> {
       card('Per Minggu', dataTable([{ label: 'Minggu', title: true }, { label: 'Didapat', num: true }, { label: 'Diklaim', num: true }, { label: 'Dipakai', num: true }, { label: 'Potongan', num: true }],
         data.weekly.map((week) => [dateOnly(week.from) + ' – ' + dateOnly(week.to), String(week.earned), String(week.claimed), String(week.redeemed), rupiah(week.discount)]))),
       data.program ? card('Pelanggan Menuju Reward', nearest.length
-        ? h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Pelanggan Yang Tinggal 2 Order Lagi Atau Kurang Dari Reward. Cocok Untuk Diingatkan Lewat Promo Atau Kabar Dari Admin.'),
+        ? h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted ce-desc-hide' }, 'Pelanggan Yang Tinggal 2 Order Lagi Atau Kurang Dari Reward. Cocok Untuk Diingatkan Lewat Promo Atau Kabar Dari Admin.'),
           dataTable([{ label: 'Order Siklus Ini', title: true }, { label: 'Pelanggan', num: true }, { label: 'Kurang', num: true }], nearest.map((row) => [row.orders + ' dari ' + data.program!.min_orders, String(row.customers), row.orders >= data.program!.min_orders ? '0' : String(data.program!.min_orders - row.orders) + ' order'])))
         : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Pelanggan Yang Mendekati Reward.')) : null])));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Statistik Reward Tidak Dapat Dimuat.', () => { void rewardTab(host, days); })); }
@@ -688,11 +688,11 @@ async function advisorTab(host: HTMLElement): Promise<void> {
   const ask = button('Tanya', { variant: 'primary', onClick: (_event, target) => { void send(question.value, target); } });
   question.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(question.value); } });
   mount(host, h('div', { class: 'ce-stack' }, cols([
-    card('Advisor AI', h('div', { class: 'ce-chat' }, log, h('div', { class: 'ce-chat-compose' }, question, ask))),
+    card(null, h('div', { class: 'ce-chat' }, log, h('div', { class: 'ce-chat-compose' }, question, ask))),
     h('div', { class: 'ce-stack' },
       card('Contoh Pertanyaan', h('div', { class: 'ce-chat-sug' }, ADVISOR_SAMPLES.map((text) => h('button', { type: 'button', class: 'ce-chat-chip', onClick: () => { void send(text); } }, text)))),
-      card('Data Yang Dipakai', h('p', { class: 'ce-muted' }, 'Omset, komisi, biaya, dan laba bulan berjalan dari laporan di menu ini.')))], true),
-    h('p', { class: 'ce-muted' }, 'Jawaban Dihasilkan AI Dari Data Laporan Bulan Berjalan — Bukan Nasihat Keuangan/Pajak Resmi, Selalu Verifikasi Angka Penting Sebelum Dipakai Untuk Keputusan.')));
+      card('Data Yang Dipakai', h('p', { class: 'ce-muted' }, 'Omset, komisi, biaya, dan laba bulan berjalan dari laporan di menu ini.'), { className: 'ce-desc-hide' }))], true),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Jawaban Dihasilkan AI Dari Data Laporan Bulan Berjalan — Bukan Nasihat Keuangan/Pajak Resmi, Selalu Verifikasi Angka Penting Sebelum Dipakai Untuk Keputusan.')));
 }
 
 /** Owner/Finance view of business health, grouped by what the reader wants to know: how the business does, the money, and tax/analysis. */
@@ -725,7 +725,7 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
     // laporan akuntansi formal, sisanya (ringkasan operasional) gabung ke Bisnis bersama Omset/Performa/Bulanan.
     { id: 'omset', label: 'Omset Dan Pendapatan', group: 'Bisnis', icon: 'chart', render: period(omsetTab) },
     { id: 'performa', label: 'Performa Driver', group: 'Bisnis', icon: 'star', render: period(performaTab) },
-    { id: 'ringkasan', label: 'Ringkasan', group: 'Bisnis', icon: 'gauge', aliases: ['bulanan', 'tahunan'], render: (panel) => ringkasanTab(panel) },
+    { id: 'ringkasan', label: 'Ringkasan', heading: 'Ringkasan Bisnis', group: 'Bisnis', icon: 'gauge', aliases: ['bulanan', 'tahunan'], render: (panel) => ringkasanTab(panel) },
     { id: 'reward', label: 'Statistik Reward Gratis Ongkir', group: 'Bisnis', icon: 'star', render: period(rewardTab) },
     { id: 'kepadatan', label: 'Kepadatan Order', group: 'Bisnis', icon: 'pin', render: period(kepadatanTab) },
     { id: 'setoran', label: 'Setoran Dan Saldo Driver', group: 'Bisnis', icon: 'bike', render: period(setoranTab) },
@@ -759,7 +759,7 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   };
   // Tombol rentang tanggal hanya ada di tab yang mendukungnya; tab lain mengosongkannya.
   const sectionsWithSlot: HubSection[] = sections.map((section) => ({ ...section, render: (panel, refresh) => { rangeSlot.replaceChildren(); return section.render(panel, refresh); } }));
-  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections: sectionsWithSlot, toolbar: pills, kpis, toolbarHiddenOn: ['ringkasan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor'], kpiHiddenOn: ['omset', 'ringkasan', 'reward', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Laporan', titleFollowsSection: true, subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections: sectionsWithSlot, toolbar: pills, kpis, toolbarHiddenOn: ['ringkasan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor'], kpiHiddenOn: ['omset', 'ringkasan', 'reward', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
   // Kartu angka di Laporan rata tengah tanpa ikon (Cak Ed, 21 Des 2026); hanya Beranda yang memakai ikon dan rata kiri.
   host.querySelector('.ce-hub')?.classList.add('ce-ctr');
 }
