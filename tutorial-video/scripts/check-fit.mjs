@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module'; const { chromium } = createRequire(import.meta.url)('playwright');
 import { scripts } from '../src/videos/scripts.ts';
 import { adminScripts } from '../src/videos/admin/index.ts';
+import { merchantScripts } from '../src/videos/merchant/index.ts';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 const root = new URL("..", import.meta.url).pathname;
 const b = await chromium.launch(); const p = await b.newPage();
@@ -27,6 +28,18 @@ for (const s of adminScripts) {
     const [dt, dc, pt, pc] = await p.evaluate(([t, c]) => { d.textContent = f.textContent = t; e.textContent = g.textContent = c; return [Math.round(d.offsetHeight / 67.2), Math.round(e.offsetHeight / 53.96), f.offsetWidth, Math.round(g.offsetHeight / 58.8)]; }, [x.title, x.caption]);
     if (dt > 3 || dc > 6 || pt > 904 || pc > 4) console.log(s.id, x.title, { dt, dc, pt, pc });
     for (const mode of ['desktop', 'hp']) if (!existsSync(`${root}public/shots/${s.flow}-${mode}/${x.shot}.png`)) console.log(s.id, mode, 'TANPA GAMBAR', x.shot);
+  }
+}
+// Merchant: judul adegan 1 baris (904 px), keterangan nota 824 px maks 4 baris, judul video maks 3 baris.
+await p.setContent(`${await p.evaluate(() => document.querySelector('style').outerHTML)}<div id=d style="font:800 92px/1.08 P;letter-spacing:-2px;width:824px">x</div><div id=f style="font:800 68px P;letter-spacing:-1px;white-space:nowrap;display:inline-block">x</div><div id=g style="font:600 43px/1.4 P;width:824px">x</div><div id=h style="font:700 48px/1.3 P;width:710px">x</div>`);
+await p.evaluate(() => Promise.all(['800 68px P', '600 43px P'].map((f) => document.fonts.load(f))));
+for (const s of merchantScripts) {
+  const [title, subtitle] = await p.evaluate(([x, y]) => { d.textContent = x; g.textContent = y; return [Math.round(d.offsetHeight / 99.4), Math.round(g.offsetHeight / 60.2)]; }, [s.title, s.subtitle]); if (title > 3 || title + subtitle > 4) console.log(s.id, 'JUDUL', title, subtitle);
+  for (const line of s.recap) { const lines = await p.evaluate((x) => { h.textContent = x; return Math.round(h.offsetHeight / 62.4); }, line); if (lines > 2) console.log(s.id, line, lines); }
+  for (const x of s.steps) {
+    const [t, c] = await p.evaluate(([t, c]) => { f.textContent = t; g.textContent = c; return [f.offsetWidth, Math.round(g.offsetHeight / 60.2)]; }, [x.title, x.caption]);
+    if (t > 904 || c > 3) console.log(s.id, x.title, { t, c });
+    if (!existsSync(`${root}public/shots/${s.flow}-merchant/${x.shot}.png`)) console.log(s.id, 'TANPA GAMBAR', x.shot);
   }
 }
 await b.close();

@@ -1,28 +1,34 @@
 /**
- * Mengambil layar asli portal Admin untuk video tutorial, satu alur per ukuran layar.
- *   TEST_DATABASE_URL=postgres://.../adm_auth_test STORAGE_DIR=... node --import tsx tutorial-video/scripts/capture-admin.mjs <desktop|hp> <id> [port]
+ * Mengambil layar asli portal Admin dan Merchant untuk video tutorial, satu alur per ukuran layar.
+ *   TEST_DATABASE_URL=postgres://.../adm_auth_test STORAGE_DIR=... node --import tsx tutorial-video/scripts/capture-admin.mjs <desktop|hp|merchant> <id> [port]
+ * Mode merchant memakai database seed-merchant.mjs dan ukuran layar HP.
  * Database (hasil seed-admin.mjs) disalin dulu, jadi tiap alur mulai dari data yang sama.
  * Hasil: public/shots/<id>-<desktop|hp>/*.png dan src/videos/admin/<id>.<desktop|hp>.json
  */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import postgres from 'postgres';
 import { buildApp } from '../../src/app.js';
 import { createDatabase } from '../../src/db/client.js';
 import { users } from '../../src/db/schema.js';
 import { issueSession, requireTestDatabase, testConfig } from '../../tests/helpers.js';
-import { flows } from './admin-flows.mjs';
+import { flows as adminFlows } from './admin-flows.mjs';
+import { flows as merchantFlows } from './merchant-flows.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [mode, id, portText = '3100'] = process.argv.slice(2);
+const merchant = mode === 'merchant';
+const flows = merchant ? merchantFlows : adminFlows;
 const flow = flows[id];
-if (!['desktop', 'hp'].includes(mode) || !flow) throw new Error('Pakai: capture-admin.mjs <desktop|hp> <' + Object.keys(flows).join('|') + '>');
-const hp = mode === 'hp';
+if (!['desktop', 'hp', 'merchant'].includes(mode) || !flow) throw new Error('Pakai: capture-admin.mjs <desktop|hp|merchant> <' + Object.keys(flows).join('|') + '>');
+const hp = mode !== 'desktop';
 const source = new URL(requireTestDatabase());
 const port = Number(portText);
-const base = 'http://127.0.0.1:' + port;
+const base = merchant ? 'http://merchant.localhost:' + port : 'http://127.0.0.1:' + port;
+const shell = merchant ? '.ce-mh-body' : '.ce-admin-body';
+const data = merchant ? 'tutorial-video/src/videos/merchant/' + id + '.json' : 'tutorial-video/src/videos/admin/' + id + '.' + mode + '.json';
 const name = id + '-' + mode;
 
 const copy = name.replace(/\W/g, '_') + '_auth_test';
@@ -34,21 +40,21 @@ const url = new URL(source); url.pathname = '/' + copy;
 const { db, client } = createDatabase(url.href);
 const app = await buildApp(testConfig(url.href, process.env.STORAGE_DIR, port));
 await app.listen({ host: '127.0.0.1', port });
-const [account] = await db.select().from(users).where(eq(users.email, flow.as + '@contoh.id'));
+const [account] = await db.select().from(users).where(eq(users.email, (flow.as ?? 'ani') + '@contoh.id'));
 const token = await issueSession(db, account.id, { elevated: true });
 
-const browser = await chromium.launch({ env: { ...process.env, LANGUAGE: 'id', LANG: 'id_ID.UTF-8' }, args: ['--lang=id-ID'] });
+const browser = await chromium.launch({ ...(merchant ? { channel: 'chromium' } : {}), env: { ...process.env, LANGUAGE: 'id', LANG: 'id_ID.UTF-8' }, args: ['--lang=id-ID'] });
 const viewport = hp ? { width: 390, height: 720 } : { width: 1280, height: 760 };
 const context = await browser.newContext({ viewport, deviceScaleFactor: hp ? 2.5 : 2, locale: 'id-ID', timezoneId: 'Asia/Jakarta', hasTouch: hp, isMobile: hp });
-await context.addCookies([{ name: 'ce_s', value: '1', url: base }]);
-await context.route('**/api/v1/auth/refresh', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { session: { access_token: token, expires_at: new Date(Date.now() + 3_000_000).toISOString() } }, meta: {} }) }));
+if (!flow.guest) await context.addCookies([{ name: 'ce_s', value: '1', url: base }]);
+if (!flow.guest) await context.route('**/api/v1/auth/refresh', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { session: { access_token: token, expires_at: new Date(Date.now() + 3_000_000).toISOString() } }, meta: {} }) }));
 const page = await context.newPage();
 page.setDefaultTimeout(9_000);
 page.on('dialog', (dialog) => dialog.accept());
 const out = 'tutorial-video/public/shots/' + name;
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-mkdirSync('tutorial-video/src/videos/admin', { recursive: true });
+mkdirSync(dirname(data), { recursive: true });
 
 const targets = {};
 const calm = async (wait = 500) => { await page.waitForTimeout(150); await page.waitForFunction(() => !document.querySelector('.ce-skeleton'), undefined, { timeout: 8000 }).catch(() => undefined); await page.waitForTimeout(wait); };
@@ -65,7 +71,7 @@ const boxOf = async (target) => {
 const place = async (target) => {
   await target.scrollIntoViewIfNeeded(); await page.waitForTimeout(250);
   await target.evaluate((element) => {
-    if (element.closest('nav, .ce-admin-top, .ce-pdrawer, .ce-sidebar')) return;
+    if (element.closest('nav, .ce-admin-top, .ce-bottom-nav, .ce-pdrawer, .ce-sidebar')) return;
     let host = element.parentElement;
     while (host && !(host.scrollHeight > host.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(host).overflowY))) host = host.parentElement;
     const box = element.getBoundingClientRect();
@@ -76,13 +82,13 @@ const place = async (target) => {
   await page.waitForTimeout(300);
 };
 const m = {
-  hp, page, db, app, token, calm, noToast,
+  hp, page, db, app, token, base, calm, noToast,
   dialog: page.locator('dialog[open]').last(),
   button: (label, exact = true) => page.getByRole('button', { name: label, exact }).first(),
   inDialog: (label, exact = true) => page.locator('dialog[open]').last().getByRole('button', { name: label, exact }).first(),
   field: (field) => page.locator('dialog[open] [name="' + field + '"]:visible, [name="' + field + '"]:visible').last(),
   row: (text) => page.locator('tr, .ce-list-item, .ce-tappable-row, .ce-m-card, .ce-card', { hasText: text }).filter({ visible: true }).last(),
-  async go(path) { await page.goto('about:blank'); await page.goto(base + '/#' + path); await page.waitForSelector('.ce-admin-body'); await calm(); },
+  async go(path) { await page.goto('about:blank'); await page.goto(base + '/#' + path); await page.waitForSelector(shell); await calm(); },
   /** Layar sebelum berpindah menu: di HP lewat laci ☰, di desktop lewat rel dan panel di kiri. */
   async menu(shot, group, item) {
     let target;
@@ -103,7 +109,7 @@ const m = {
     if (target && scroll) await place(target);
     // Nomor dan email contoh disamarkan supaya tidak menampilkan nomor milik orang lain.
     await page.evaluate(() => {
-      const mask = (text) => text.replace(/(?:\+?62|\b0)8\d{7,}/g, '+62812xxxxxxxx').replace(/https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/g, 'https://app.caked.id').replace(/(\/portal\/)[\w-]{12,}/g, '$1contoh-link-invoice').replace(/\b35\d{14}\b/g, '3524xxxxxxxxxxxx');
+      const mask = (text) => text.replace(/(?:\+?62|\b0)8\d{7,}/g, '+62812xxxxxxxx').replace(/https?:\/\/(?:merchant\.localhost|localhost|127\.0\.0\.1)(?::\d+)?/g, 'https://app.caked.id').replace(/(\/portal\/)[\w-]{12,}/g, '$1contoh-link-invoice').replace(/\b35\d{14}\b/g, '3524xxxxxxxxxxxx');
       // Penanda "Geser Ke Bawah" menutup tombol yang ditunjuk; peta jalan tidak tersedia di server rekam (yang tampil denah jarak).
       for (const cue of document.querySelectorAll('[class*="ce-scroll-cue"]')) cue.style.setProperty('display', 'none', 'important');
       for (const note of document.querySelectorAll('p, small')) if (/^Peta Jalan Tidak Dapat Dimuat/.test(note.textContent)) note.style.display = 'none';
@@ -123,16 +129,17 @@ const m = {
 let failed = false;
 const start = Date.now();
 try {
-  await page.goto(base + '/#' + (flow.start ?? '/dashboard'));
-  await page.waitForSelector('.ce-admin-body', { timeout: 15_000 }); await calm();
+  if (flow.guest) await page.goto(base + '/');
+  else { await page.goto(base + '/#' + (flow.start ?? (merchant ? '/beranda' : '/dashboard'))); await page.waitForSelector(shell, { timeout: 15_000 }); }
+  await calm();
   await flow.run(m);
-  writeFileSync('tutorial-video/src/videos/admin/' + id + '.' + mode + '.json', JSON.stringify(targets, null, 2) + '\n');
+  writeFileSync(data, JSON.stringify(targets, null, 2) + '\n');
   console.info('OK ' + name + ' ' + Math.round((Date.now() - start) / 1000) + ' dtk');
 } catch (error) {
   failed = true;
   await page.screenshot({ path: join(process.env.FAIL_DIR ?? '/tmp', 'gagal-' + name + '.png') }).catch(() => undefined);
   const stack = String(error.stack ?? error).split('\n');
-  console.error('GAGAL ' + name + ': ' + stack.slice(0, 4).join(' ') + ' @ ' + (stack.find((line) => line.includes('admin-flows')) ?? '').trim());
+  console.error('GAGAL ' + name + ': ' + stack.slice(0, 4).join(' ') + ' @ ' + (stack.find((line) => line.includes('-flows')) ?? '').trim());
 }
 await browser.close(); await app.close(); await client.end();
 await root.unsafe(`drop database if exists "${copy}" with (force)`); await root.end();

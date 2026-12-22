@@ -7,11 +7,11 @@ const PAPER = '#F1EAFB';
 const MUTED = '#5B5370';
 type Point = [number, number];
 
-const Typed: FC<{ text: string }> = ({ text }) => {
+export const Typed: FC<{ text: string }> = ({ text }) => {
   const typed = Math.max(0, Math.floor((useCurrentFrame() - 6) / 2));
   return <>{text.slice(0, typed)}<span style={{ opacity: 0 }}>{text.slice(typed)}</span><Sfx name="typing" at={6} length={text.length * 2} volume={0.5} /></>;
 };
-const StepSounds: FC<StepProps> = ({ scene, end }) => <>{scene.tap ? <Sfx name="click" at={end - 12} volume={0.9} /> : null}{scene.done ? <Sfx name="done" at={4} volume={0.45} /> : null}</>;
+export const StepSounds: FC<StepProps> = ({ scene, end }) => <>{scene.tap ? <Sfx name="click" at={end - 12} volume={0.9} /> : null}{scene.done ? <Sfx name="done" at={4} volume={0.45} /> : null}</>;
 const Bars: FC<{ index: number; total: number; on: string; off: string }> = ({ index, total, on, off }) => (
   <div style={{ display: 'flex', gap: 10 }}>{Array.from({ length: total }, (_, i) => <div key={i} style={{ flex: 1, height: 10, borderRadius: 5, background: i <= index ? on : off }} />)}</div>
 );
@@ -149,7 +149,7 @@ export const AdminDesktop: FC<{ video: Video }> = ({ video }) => (
 
 /* ---------- HP: Kartu Tugas ---------- */
 
-const Flower: FC<{ x: number; y: number; size: number; fill: string; opacity: number }> = ({ x, y, size, fill, opacity }) => (
+export const Flower: FC<{ x: number; y: number; size: number; fill: string; opacity: number }> = ({ x, y, size, fill, opacity }) => (
   <g transform={`translate(${x} ${y}) scale(${size}) rotate(${useCurrentFrame() * 0.12})`} fill={fill} opacity={opacity}>
     {[0, 90, 180, 270].map((a) => <ellipse key={a} cy={-18} rx={9} ry={17} transform={`rotate(${a})`} />)}
     <g opacity={0.6}>{[45, 135, 225, 315].map((a) => <ellipse key={a} cy={-14} rx={6} ry={11} transform={`rotate(${a})`} />)}</g>
