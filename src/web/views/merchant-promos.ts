@@ -11,7 +11,8 @@ type Promo = {
   max_discount_amount: number | null; min_subtotal_amount: number; product_ids: string[] | null; starts_at: string | null; ends_at: string | null; status: 'ACTIVE' | 'INACTIVE';
 };
 
-const withValue = (item: Field, value: string): Field => { item.input.value = value; return item; };
+/** Mengisi nilai awal; 'change' membuat pilihan berbentuk tombol ikut menandai nilai itu. */
+const withValue = (item: Field, value: string): Field => { item.input.value = value; item.input.dispatchEvent(new Event('change')); return item; };
 const optionalNumber = (value: string): number | undefined => (value ? Number(value) : undefined);
 const toLocalInput = (iso: string | null): string => (iso ? iso.slice(0, 16) : '');
 

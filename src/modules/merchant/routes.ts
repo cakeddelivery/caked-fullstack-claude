@@ -45,7 +45,11 @@ const discountShapeRefine = (value: { discount_type: 'PERCENT' | 'FIXED' | 'FREE
   if (value.discount_type === 'FIXED' && value.discount_amount === undefined) context.addIssue({ code: 'custom', path: ['discount_amount'], message: 'Wajib diisi untuk diskon nominal.' });
   if (value.discount_type === 'FREE_ONGKIR' && (value.discount_amount === undefined || value.discount_amount < 1000)) context.addIssue({ code: 'custom', path: ['discount_amount'], message: 'Nominal gratis ongkir minimal Rp1000.' });
 };
-const createPromoSchema = z.object({ branch_id: z.string().uuid(), ...promoBase }).strict().superRefine(discountShapeRefine);
+// Formulir promo mengirim null untuk isian opsional yang dikosongkan.
+const createPromoSchema = z.object({
+  branch_id: z.string().uuid(), ...promoBase, max_discount_amount: promoBase.max_discount_amount.nullable(), product_ids: promoBase.product_ids.nullable(),
+  starts_at: promoBase.starts_at.nullable(), ends_at: promoBase.ends_at.nullable(),
+}).strict().superRefine(discountShapeRefine);
 const updatePromoSchema = z.object({
   name: promoBase.name.optional(), discount_type: promoBase.discount_type.optional(), discount_percent: promoBase.discount_percent, discount_amount: promoBase.discount_amount,
   max_discount_amount: promoBase.max_discount_amount.nullable(), min_subtotal_amount: promoBase.min_subtotal_amount, product_ids: promoBase.product_ids.nullable(),
