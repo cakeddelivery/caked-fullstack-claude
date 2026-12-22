@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { companyAccounts, drivers, fileAssets, orders, payments, transferClaims, users } from '../../db/schema.js';
+import { companyAccounts, driverBalanceEntries, drivers, fileAssets, orders, payments, transferClaims, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
@@ -29,8 +29,13 @@ const reviewSchema = z.object({ decision: z.enum(['PAY', 'REJECT']), proof: z.st
   });
 const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'PAID_OUT', 'REJECTED']).optional(), id: z.string().uuid().optional() });
 
-/** What Cak Ed owes the driver for a transfer order: delivery fee, charges and the goods the driver bought. Commission was already taken from the saldo at completion. */
-const payout = (row: { delivery: number; additional: number; products: number }) => row.delivery + row.additional + row.products;
+/**
+ * What Cak Ed owes the driver for a transfer order: what the customer transferred for the ongkir, charges and goods. A discount on the ongkir already went to
+ * the driver's saldo when the order was done (PROMO_REIMBURSEMENT, 22 Des 2026), so it is only added for an order finished before that rule. A Merchant's promo
+ * is added, because the driver paid the store in full. The commission was already taken from the saldo as well.
+ */
+export const claimableAmount = sql<number>`(${orders.totalAmount} + ${orders.promoDiscountAmount} + case when ${orders.rewardDiscountAmount} > 0 and not exists (
+  select 1 from ${driverBalanceEntries} where ${driverBalanceEntries.driverId} = ${orders.assignedDriverId} and ${driverBalanceEntries.orderId} = ${orders.id} and ${driverBalanceEntries.entryType} = 'PROMO_REIMBURSEMENT') then ${orders.rewardDiscountAmount} else 0 end)::int`;
 
 export function createClaimService(db: Database, storage: FileStorage) {
   const view = (row: typeof transferClaims.$inferSelect) => ({
@@ -48,25 +53,25 @@ export function createClaimService(db: Database, storage: FileStorage) {
   return {
     async eligible(principal: Principal) {
       const { driver } = await requireOwnDriver(db, principal, 'settlements.claim.own');
-      const rows = await db.select({ id: orders.id, order_code: orders.orderCode, customer_name: orders.customerNameSnapshot, completed_at: orders.completedAt, delivery: orders.deliveryFeeAmount, additional: orders.additionalChargeAmount, products: orders.subtotalAmount, total_paid: orders.totalAmount })
+      const rows = await db.select({ id: orders.id, order_code: orders.orderCode, customer_name: orders.customerNameSnapshot, completed_at: orders.completedAt, total_paid: orders.totalAmount, amount: claimableAmount })
         .from(orders).innerJoin(payments, eq(payments.orderId, orders.id))
-        .where(and(eq(orders.assignedDriverId, driver.id), eq(orders.status, 'COMPLETED'), eq(payments.method, 'BANK_TRANSFER'), eq(payments.claimStatus, 'NOT_CLAIMED')))
+        .where(and(eq(orders.assignedDriverId, driver.id), eq(orders.status, 'COMPLETED'), eq(payments.method, 'BANK_TRANSFER'), eq(payments.claimStatus, 'NOT_CLAIMED'), sql`${claimableAmount} > 0`))
         .orderBy(desc(orders.completedAt)).limit(200);
-      const items = rows.map((row) => ({ order_id: row.id, order_code: row.order_code, customer_name: row.customer_name, completed_at: row.completed_at, total_paid: row.total_paid, amount: payout(row) }));
+      const items = rows.map(({ id, ...row }) => ({ order_id: id, ...row }));
       return { items, total_amount: items.reduce((sum, item) => sum + item.amount, 0) };
     },
 
     async submit(principal: Principal, input: { order_ids: string[] }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'settlements.claim.own');
       return db.transaction(async (tx) => {
-        const rows = await tx.select({ orderId: orders.id, orderCode: orders.orderCode, status: orders.status, driverId: orders.assignedDriverId, delivery: orders.deliveryFeeAmount, additional: orders.additionalChargeAmount, products: orders.subtotalAmount, method: payments.method, claim: payments.claimStatus, paymentId: payments.id })
+        const rows = await tx.select({ orderId: orders.id, orderCode: orders.orderCode, status: orders.status, driverId: orders.assignedDriverId, amount: claimableAmount, method: payments.method, claim: payments.claimStatus, paymentId: payments.id })
           .from(orders).innerJoin(payments, eq(payments.orderId, orders.id)).where(inArray(orders.id, input.order_ids)).for('update', { of: payments });
         const invalid = input.order_ids.filter((id) => {
           const row = rows.find((item) => item.orderId === id);
-          return !row || row.driverId !== driver.id || row.status !== 'COMPLETED' || row.method !== 'BANK_TRANSFER' || row.claim !== 'NOT_CLAIMED';
+          return !row || row.driverId !== driver.id || row.status !== 'COMPLETED' || row.method !== 'BANK_TRANSFER' || row.claim !== 'NOT_CLAIMED' || row.amount <= 0;
         });
         if (invalid.length) throw new AppError(422, 'CLAIM_ORDER_INVALID', 'Sebagian order tidak dapat diklaim (belum selesai, bukan transfer, atau sudah diklaim).', { order_ids: invalid });
-        const items: ClaimItem[] = rows.map((row) => ({ order_id: row.orderId, order_code: row.orderCode, amount: payout(row) }));
+        const items: ClaimItem[] = rows.map((row) => ({ order_id: row.orderId, order_code: row.orderCode, amount: row.amount }));
         const total = items.reduce((sum, item) => sum + item.amount, 0);
         const number = await nextNumber(tx);
         const [claim] = await tx.insert(transferClaims).values({ claimNumber: number, driverId: driver.id, totalAmount: total, items }).returning();
