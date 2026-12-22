@@ -1,4 +1,4 @@
-import type { FC } from 'react';
+import type { CSSProperties, FC, ReactNode } from 'react';
 import { AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from 'remotion';
 import { Backdrop, Rider } from './DriverBackdrop';
 import { FPS, color, font } from './theme';
@@ -7,7 +7,7 @@ export type Box = { x: number; y: number; w: number; h: number };
 export type Scene = { shot: string; title: string; caption: string; tap?: Box; look?: Box; done?: boolean };
 /** Potongan [mulai, selesai] dalam detik di berkas narasi, urut: pembuka, tiap adegan, penutup. `cues`: saat tiap poin penutup lalu ajakan bertanya disebut. */
 export type Voice = { file: string; parts: number[][]; cues: number[] };
-export type Video = { id: string; title: string; subtitle: string; scenes: Scene[]; recap: string[]; voice: Voice };
+export type Video = { id: string; title: string; subtitle: string; scenes: Scene[]; recap: string[]; closing?: string; voice: Voice };
 
 /** Jeda sebelum suara mulai, dan setelah selesai. Adegan berketuk butuh waktu untuk gerak tangan. */
 const LEAD = 0.35;
@@ -20,8 +20,8 @@ const TYPE_SPEED = 2;
 const SCREEN = { w: 390, h: 720 };
 const SCREEN_W = 640;
 const SCALE = SCREEN_W / SCREEN.w;
-const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
-const ease = { ...clamp, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
+export const clamp = { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' } as const;
+export const ease = { ...clamp, easing: Easing.bezier(0.2, 0.8, 0.2, 1) };
 
 const spoken = ([start, end]: number[]) => end - start;
 const frames = (seconds: number) => Math.round(seconds * FPS);
@@ -37,11 +37,11 @@ const Say: FC<{ voice: Voice; part: number }> = ({ voice, part }) => {
   const [start, end] = voice.parts[part];
   return <Sequence from={frames(LEAD)} layout="none"><Audio src={staticFile(voice.file)} trimBefore={frames(start)} trimAfter={frames(end)} /></Sequence>;
 };
-const Sfx: FC<{ name: 'click' | 'typing' | 'done'; at: number; length?: number; volume: number }> = ({ name, at, length, volume }) => (
+export const Sfx: FC<{ name: 'click' | 'typing' | 'done'; at: number; length?: number; volume: number }> = ({ name, at, length, volume }) => (
   <Sequence from={at} durationInFrames={length} layout="none"><Audio src={staticFile(`audio/sfx-${name}.mp3`)} volume={volume} /></Sequence>
 );
 
-const Rise: FC<{ delay?: number; children: React.ReactNode }> = ({ delay = 0, children }) => {
+export const Rise: FC<{ delay?: number; children: ReactNode }> = ({ delay = 0, children }) => {
   const p = interpolate(useCurrentFrame(), [delay, delay + 14], [0, 1], ease);
   return <div style={{ opacity: p, position: 'relative', transform: `translateY(${(1 - p) * 28}px)` }}>{children}</div>;
 };
@@ -69,30 +69,31 @@ const Hand: FC = () => (
   </svg>
 );
 
-const Ring: FC<{ box: Box; from: number }> = ({ box, from }) => {
+/** `zoom`: pembesaran kamera di atasnya, supaya garis dan tangan tidak ikut membesar. */
+export const Ring: FC<{ box: Box; from: number; scale?: number; zoom?: number; radius?: number }> = ({ box, from, scale = SCALE, zoom = 1, radius = 30 }) => {
   const p = interpolate(useCurrentFrame(), [from, from + 10], [0, 1], ease);
-  const pad = 6;
-  return <div style={{ position: 'absolute', left: (box.x - pad) * SCALE, top: (box.y - pad) * SCALE, width: (box.w + pad * 2) * SCALE, height: (box.h + pad * 2) * SCALE, borderRadius: 30, border: `7px solid ${color.accent}`, opacity: p, transform: `scale(${1.12 - p * 0.12})` }} />;
+  const pad = 6 / zoom;
+  return <div style={{ position: 'absolute', left: (box.x - pad) * scale, top: (box.y - pad) * scale, width: (box.w + pad * 2) * scale, height: (box.h + pad * 2) * scale, borderRadius: radius / zoom, border: `${7 / zoom}px solid ${color.accent}`, opacity: p, transform: `scale(${1.12 - p * 0.12})` }} />;
 };
 
 /** Tangan mengetuk tepat sebelum pindah layar, jadi setiap perubahan layar punya sebab yang terlihat. */
-const Tap: FC<{ box: Box; end: number }> = ({ box, end }) => {
+export const Tap: FC<{ box: Box; end: number; scale?: number; zoom?: number }> = ({ box, end, scale = SCALE, zoom = 1 }) => {
   const frame = useCurrentFrame();
   const at = end - 12;
-  const x = (box.x + box.w * 0.6) * SCALE;
-  const y = (box.y + box.h * 0.55) * SCALE;
+  const x = (box.x + box.w * 0.6) * scale;
+  const y = (box.y + box.h * 0.55) * scale;
   const move = interpolate(frame, [at - 34, at - 6], [0, 1], { ...clamp, easing: Easing.inOut(Easing.cubic) });
   const press = interpolate(frame, [at - 4, at, at + 6], [1, 0.84, 1], clamp);
   const ripple = interpolate(frame, [at, at + 12], [0, 1], clamp);
   return (
-    <>
-      <div style={{ position: 'absolute', left: x - 90, top: y - 90, width: 180, height: 180, borderRadius: 90, background: color.accent, opacity: ripple ? 0.5 * (1 - ripple) : 0, transform: `scale(${ripple})` }} />
-      <div style={{ position: 'absolute', left: x - 30 + (1 - move) * 130, top: y - 12 + (1 - move) * 230, opacity: interpolate(frame, [at - 34, at - 26], [0, 1], clamp), transform: `scale(${press})`, transformOrigin: '30px 12px' }}><Hand /></div>
-    </>
+    <div style={{ position: 'absolute', left: x, top: y, transform: `scale(${1 / zoom})` }}>
+      <div style={{ position: 'absolute', left: -90, top: -90, width: 180, height: 180, borderRadius: 90, background: color.accent, opacity: ripple ? 0.5 * (1 - ripple) : 0, transform: `scale(${ripple})` }} />
+      <div style={{ position: 'absolute', left: (1 - move) * 130 - 30, top: (1 - move) * 230 - 12, opacity: interpolate(frame, [at - 34, at - 26], [0, 1], clamp), transform: `scale(${press})`, transformOrigin: '30px 12px' }}><Hand /></div>
+    </div>
   );
 };
 
-const Step: FC<{ videoId: string; scene: Scene; index: number; total: number; end: number }> = ({ videoId, scene, index, total, end }) => {
+const Step: FC<StepProps> = ({ videoId, scene, index, total, end }) => {
   const box = scene.tap ?? scene.look;
   return (
     <AbsoluteFill>
@@ -123,9 +124,11 @@ const Step: FC<{ videoId: string; scene: Scene; index: number; total: number; en
   );
 };
 
+/** Bingkai saat poin penutup ke-i disebut, dihitung dari awal penutup. */
+export const cueOf = ({ voice }: Video, i: number) => frames(LEAD + voice.cues[i] - voice.parts[voice.parts.length - 1][0]) - 5;
+
 const Outro: FC<{ video: Video }> = ({ video }) => {
-  const [start] = video.voice.parts[video.voice.parts.length - 1];
-  const cue = (i: number) => frames(LEAD + video.voice.cues[i] - start) - 5;
+  const cue = (i: number) => cueOf(video, i);
   return (
   <AbsoluteFill style={{ padding: '150px 88px 0' }}>
     <Backdrop horizon={1400} />
@@ -147,16 +150,18 @@ const Outro: FC<{ video: Video }> = ({ video }) => {
   );
 };
 
-export const Tutorial: FC<{ video: Video }> = ({ video }) => {
+export type StepProps = { videoId: string; scene: Scene; index: number; total: number; end: number };
+/** Susunan waktu yang sama untuk semua gaya: pembuka, langkah, penutup, narasi, dan musik. */
+export const Timeline: FC<{ video: Video; style: CSSProperties; Intro: FC<{ video: Video }>; Step: FC<StepProps>; Outro: FC<{ video: Video }>; backdrop: ReactNode }> = ({ video, style, Intro, Step, Outro, backdrop }) => {
   const lengths = lengthsOf(video);
   const starts = lengths.map((_, i) => lengths.slice(0, i).reduce((sum, length) => sum + length, 0));
   const total = durationOf(video);
   const last = lengths.length - 1;
   return (
-    <AbsoluteFill style={{ background: color.primary, color: color.white, fontFamily: font, textWrap: 'balance' }}>
+    <AbsoluteFill style={{ fontFamily: font, textWrap: 'balance', ...style }}>
       <Audio loop src={staticFile('audio/bgm.mp3')} volume={(frame) => interpolate(frame, [0, 15, total - 45, total - 1], [0, MUSIC, MUSIC, 0], clamp)} loopVolumeCurveBehavior="extend" />
       <Sequence durationInFrames={lengths[0]}><Intro video={video} /></Sequence>
-      <Sequence name="Latar langkah" from={starts[1]} durationInFrames={starts[last] - starts[1]}><Backdrop horizon={1400} /><Rider height={560} left={56} top={1420} from={0} /></Sequence>
+      <Sequence name="Latar langkah" from={starts[1]} durationInFrames={starts[last] - starts[1]}>{backdrop}</Sequence>
       {video.scenes.map((scene, i) => (
         <Sequence key={starts[i + 1]} name={scene.title} from={starts[i + 1]} durationInFrames={lengths[i + 1]}>
           <Step videoId={video.id} scene={scene} index={i} total={video.scenes.length} end={lengths[i + 1]} />
@@ -167,3 +172,7 @@ export const Tutorial: FC<{ video: Video }> = ({ video }) => {
     </AbsoluteFill>
   );
 };
+
+export const Tutorial: FC<{ video: Video }> = ({ video }) => (
+  <Timeline video={video} style={{ background: color.primary, color: color.white }} Intro={Intro} Step={Step} Outro={Outro} backdrop={<><Backdrop horizon={1400} /><Rider height={560} left={56} top={1420} from={0} /></>} />
+);

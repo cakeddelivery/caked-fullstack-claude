@@ -2,6 +2,7 @@
 // node --import tsx scripts/check-fit.mjs public/font.woff2
 import { createRequire } from 'node:module'; const { chromium } = createRequire(import.meta.url)('playwright');
 import { scripts } from '../src/videos/scripts.ts';
+import { adminScripts } from '../src/videos/admin/index.ts';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 const root = new URL("..", import.meta.url).pathname;
 const b = await chromium.launch(); const p = await b.newPage();
@@ -15,6 +16,17 @@ for (const s of scripts) {
     if (w>904||l>4) console.log(s.id, x.title, w, 'baris', l);
     if (!existsSync(`${root}public/shots/${s.id}/${x.shot}.png`)) console.log(s.id,'TANPA GAMBAR',x.shot);
 
+  }
+}
+// Admin: desktop (judul 460 px maks 3 baris, keterangan 440 px maks 6 baris) dan HP (judul 1 baris, keterangan 650 px maks 4 baris).
+await p.setContent(`${await p.evaluate(() => document.querySelector('style').outerHTML)}<div id=d style="font:800 60px/1.12 P;letter-spacing:-1px;width:460px">x</div><div id=e style="font:600 38px/1.42 P;width:440px">x</div><div id=f style="font:800 66px P;letter-spacing:-1px;white-space:nowrap;display:inline-block">x</div><div id=g style="font:600 42px/1.4 P;width:650px">x</div><div id=h style="font:800 108px/1.08 P;letter-spacing:-2px;width:800px">x</div>`);
+await p.evaluate(() => Promise.all(['800 66px P', '600 38px P'].map((f) => document.fonts.load(f))));
+for (const s of adminScripts) {
+  const lines = await p.evaluate((x) => { h.textContent = x; return Math.round(h.offsetHeight / 116.6); }, s.title); if (lines > 4) console.log(s.id, 'JUDUL', lines);
+  for (const x of s.steps) {
+    const [dt, dc, pt, pc] = await p.evaluate(([t, c]) => { d.textContent = f.textContent = t; e.textContent = g.textContent = c; return [Math.round(d.offsetHeight / 67.2), Math.round(e.offsetHeight / 53.96), f.offsetWidth, Math.round(g.offsetHeight / 58.8)]; }, [x.title, x.caption]);
+    if (dt > 3 || dc > 6 || pt > 904 || pc > 4) console.log(s.id, x.title, { dt, dc, pt, pc });
+    for (const mode of ['desktop', 'hp']) if (!existsSync(`${root}public/shots/${s.flow}-${mode}/${x.shot}.png`)) console.log(s.id, mode, 'TANPA GAMBAR', x.shot);
   }
 }
 await b.close();

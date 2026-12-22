@@ -4,6 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { adminNarration } from '../src/videos/admin/index.ts';
 import { scripts } from '../src/videos/scripts.ts';
 
 const root = join(import.meta.dirname, '..');
@@ -12,7 +13,7 @@ const voices = JSON.parse(readFileSync(target, 'utf8'));
 const wanted = process.argv.slice(2);
 const round = (n) => Math.round(n * 100) / 100;
 
-for (const script of scripts.filter(({ id }) => !wanted.length || wanted.includes(id))) {
+for (const script of [...scripts, ...adminNarration].filter(({ id }) => !wanted.length || wanted.includes(id))) {
   const file = `audio/${script.id}.mp3`;
   if (!existsSync(join(root, 'public', file))) continue;
   const log = spawnSync('ffmpeg', ['-i', join(root, 'public', file), '-af', 'silencedetect=noise=-35dB:d=0.1', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
