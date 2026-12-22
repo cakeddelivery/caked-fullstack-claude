@@ -218,6 +218,14 @@ describe.skipIf(!databaseUrl)('Tutorial video API', () => {
     expect(first.statusCode).toBe(206);
     expect(first.headers['content-range']).toBe('bytes 0-4194303/' + big.length);
     expect(first.rawPayload.length).toBe(4 * 1024 * 1024);
+    // Safari on iPhone always names the end of the range and expects exactly that much.
+    const whole = await app.inject({ method: 'GET', url: bigUrl, headers: { range: 'bytes=0-' + (big.length - 1) } });
+    expect(whole.statusCode).toBe(206);
+    expect(whole.headers['content-range']).toBe('bytes 0-' + (big.length - 1) + '/' + big.length);
+    expect(whole.rawPayload.length).toBe(big.length);
+    const probe = await app.inject({ method: 'GET', url: bigUrl, headers: { range: 'bytes=0-1' } });
+    expect(probe.headers['content-range']).toBe('bytes 0-1/' + big.length);
+    expect(probe.rawPayload.length).toBe(2);
 
     const forged = url.replace(/sig=[^&]+/, 'sig=' + 'A'.repeat(43));
     expect((await app.inject({ method: 'GET', url: forged })).statusCode).toBe(403);

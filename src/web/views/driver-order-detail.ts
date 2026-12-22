@@ -1,7 +1,7 @@
 import { routeQuery } from '../ui/router.js';
 import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
-import { ApiError, get, getObjectUrl, post } from '../ui/api.js';
+import { ApiError, get, getObjectUrl, isUnreachable, post } from '../ui/api.js';
 import { cachedUnder, getCached } from '../ui/offline-cache.js';
 import { effectiveNext } from '../ui/offline-logic.js';
 import { cameraField } from '../ui/camera-field.js';
@@ -141,7 +141,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       await post(path, body, { idempotencyKey, timeoutMs: 30_000 });
       return 'sent';
     } catch (error) {
-      if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return keep();
+      if (isUnreachable(error)) return keep();
       throw error;
     }
   }
@@ -446,7 +446,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       search: async (typed) => {
         const wanted = service.value();
         const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed) + (wanted === 'ED_FOOD' || wanted === 'ED_SHOP' ? '&service=' + wanted : ''), { timeoutMs: 8000, retry: false }).catch(async (error: unknown) => {
-          if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: (await cachedUnder<OutletHit>('driver/outlets')).filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
+          if (isUnreachable(error)) return { data: (await cachedUnder<OutletHit>('driver/outlets')).filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
           throw error;
         });
         return data.map((row) => ({ label: row.name, data: row }));
@@ -756,7 +756,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       search: async (typed) => {
         const wanted = place.service;
         const { data } = await get<MasterHit[]>('driver/outlets?q=' + encodeURIComponent(typed) + (wanted === 'ED_FOOD' || wanted === 'ED_SHOP' ? '&service=' + wanted : ''), { timeoutMs: 8000, retry: false }).catch(async (error: unknown) => {
-          if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: (await cachedUnder<MasterHit>('driver/outlets')).filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
+          if (isUnreachable(error)) return { data: (await cachedUnder<MasterHit>('driver/outlets')).filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
           throw error;
         });
         return data.map((row) => ({ label: row.name, data: row, ...(row.address && row.address !== '-' ? { detail: row.address } : {}) }));

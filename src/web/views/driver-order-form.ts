@@ -7,7 +7,7 @@ import { driverOrderPartyPayload, PartyFieldError } from '../ui/order-party-form
 import type { CustomerRole, DeliveryFeePayer } from '../../modules/orders/parties.js';
 import { detectOrderService, filterServiceDraft, marketplaceServiceFromOutlets } from '../ui/order-service-schema.js';
 import { draftWhatsapp } from '../ui/whatsapp.js';
-import { ApiError, get, post } from '../ui/api.js';
+import { ApiError, get, isUnreachable, post } from '../ui/api.js';
 import { backHead, badge, button, capitalizeWords, card, errorState, field, type Field, openDialog, showIssues, skeleton, toast, withBusy } from '../ui/components.js';
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
 import { h, mount } from '../ui/dom.js';
@@ -382,7 +382,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           // Outlets are classified by service (Cak Ed, 1 Des 2026): a Food outlet does not show under Shop.
           const wanted = stopRef.current ? stopCode(stopRef.current, stops.indexOf(stopRef.current)) : f.service_code.value();
           const { data } = await get<{ id: string; name: string }[]>('driver/outlets?q=' + encodeURIComponent(typed) + (wanted === 'ED_FOOD' || wanted === 'ED_SHOP' ? '&service=' + wanted : ''), { timeoutMs: 8000, retry: false }).catch((error: unknown) => {
-            if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: extras.outlets.filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
+            if (isUnreachable(error)) return { data: extras.outlets.filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
             throw error;
           });
           return data.map((row) => ({ label: row.name, data: extras.outlets.find((known) => known.id === row.id) ?? { id: row.id, name: row.name, address: '', region_name: null } }));
@@ -723,7 +723,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       measure: (typed) => typed.replace(/\D/g, '').length, minChars: 4,
       search: async (typed) => {
         const { data } = await getCached<CustomerHit[]>('driver/customers/search?q=' + encodeURIComponent(typed), 8000).catch((error: unknown) => {
-          if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: [] as CustomerHit[] };
+          if (isUnreachable(error)) return { data: [] as CustomerHit[] };
           throw error;
         });
         return data.map((row) => ({ label: row.name, detail: localPhone(row.whatsapp), data: row }));
@@ -1120,7 +1120,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
               }
             }
           } catch (error) {
-            if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) keepOffline = true; else throw error;
+            if (isUnreachable(error)) keepOffline = true; else throw error;
           }
         }
         const stopPayload = (stop: Stop) => ({
@@ -1168,7 +1168,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           drawDone(data);
         } catch (error) {
           // A timeout (weak signal) may still have reached the server: the queued copy reuses the same key, so it is never created twice.
-          if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) { await saveOffline(); return; }
+          if (isUnreachable(error)) { await saveOffline(); return; }
           throw error;
         }
       }, (error) => {
