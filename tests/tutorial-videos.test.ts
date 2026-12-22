@@ -26,6 +26,8 @@ describe('Tutorial video catalog', () => {
     expect(matchUploadName('M02-admin-dashboard-hp.MP4')).toEqual({ id: 'admin-dashboard', mode: 'hp' });
     expect(matchUploadName('D03-on-bid.mp4')).toEqual({ id: 'on-bid', mode: 'hp' });
     expect(matchUploadName('kerjakan.mp4')).toEqual({ id: 'kerjakan', mode: 'hp' });
+    expect(matchUploadName('01-on-bid.mp4')).toEqual({ id: 'on-bid', mode: 'hp' });
+    expect(matchUploadName('03b-proses-shop.mp4')).toEqual({ id: 'proses-shop', mode: 'hp' });
     expect(matchUploadName('C:\\video\\A15-hrd-interview-desktop.mp4')).toEqual({ id: 'hrd-interview', mode: 'desktop' });
   });
 
