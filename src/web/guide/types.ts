@@ -7,6 +7,9 @@ export type Block =
   | { kind: 'note'; tone: 'info' | 'warn' | 'ok' | 'danger'; title?: string; text: string }
   | { kind: 'demo'; id: string };
 
+/** Work the Admin gives to chosen drivers: Order Mitra Rumah Sakit, or collecting outlet data. */
+export type DriverDuty = 'mitra' | 'collector';
+
 export type Faq = { q: string; a: string };
 
 export type Chapter = {
@@ -24,6 +27,11 @@ export type Chapter = {
   checked: string;
   /** Admin guide only: the chapter shows for accounts holding this permission (the permission that opens its menu item). */
   permission?: string;
+  /** Driver guide only: the chapter shows for drivers the Admin chose for this work (Cak Ed, 22 Des 2026). */
+  only?: DriverDuty;
 };
 
 export type Guide = { role: 'driver' | 'merchant' | 'admin' | 'ops' | 'hrd' | 'finance' | 'owner'; title: string; intro: string; chapters: readonly Chapter[] };
+
+/** Chapters about work for chosen drivers only (Order Mitra, Collect Data) are left out for everyone else. */
+export const chaptersFor = (chapters: readonly Chapter[], duties: readonly DriverDuty[]): Chapter[] => chapters.filter((chapter) => !chapter.only || duties.includes(chapter.only));

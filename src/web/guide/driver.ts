@@ -40,8 +40,8 @@ export const driverGuide: Guide = {
       ],
     },
     {
-      id: 'beranda', title: 'Mengenal Beranda', summary: 'Arti setiap kartu dan tombol di layar utama.', routes: ['/beranda'], checked: '2026-11-15',
-      features: ['Sapaan, nama, kode driver, area, kendaraan', 'Badge dan nama emas Driver Gacor', 'Chip Saldo', 'Chip Rating', 'Lonceng Informasi dan penanda belum dibaca', 'Kartu Status dan saklar ON BID', 'Peringatan saldo rendah', 'Kartu Order Aktif dan Lanjutkan Order', 'Menunggu Sinkron', 'Kartu Hari Ini', 'Kartu Order Mitra', 'Kartu Collect Data Outlet', 'Antrian Stay', 'Tanda tidak ada sinyal', 'Pembaruan otomatis'],
+      id: 'beranda', title: 'Mengenal Beranda', summary: 'Arti setiap kartu dan tombol di layar utama.', routes: ['/beranda'], checked: '2026-12-22',
+      features: ['Sapaan, nama, kode driver, area, kendaraan', 'Badge dan nama emas Driver Gacor', 'Chip Saldo', 'Chip Rating', 'Lonceng Informasi dan penanda belum dibaca', 'Kartu Status dan saklar ON BID', 'Peringatan saldo rendah', 'Kartu Order Aktif dan Lanjutkan Order', 'Menunggu Sinkron', 'Kartu Hari Ini', 'Antrian Stay', 'Tanda tidak ada sinyal', 'Pembaruan otomatis'],
       blocks: [
         { kind: 'p', text: 'Beranda adalah layar yang pertama terbuka. Isinya dari atas ke bawah:' },
         { kind: 'list', title: 'Bagian atas', items: [
@@ -56,8 +56,6 @@ export const driverGuide: Guide = {
           'Order Aktif: order yang sedang Anda kerjakan beserta pelanggan, alamat antar, dan total. Ketuk Lanjutkan Order untuk membuka. Bila ada beberapa order aktif, ketuk Lihat Semua Order Aktif.',
           'Menunggu Sinkron: order yang tersimpan di HP karena tidak ada sinyal dan belum terkirim.',
           'Hari Ini: jumlah order selesai dan omset hari ini. Ketuk kartu omset untuk ke Saldo.',
-          'Order Mitra: hanya muncul bila Admin menunjuk Anda. Lihat bab Order Mitra Rumah Sakit.',
-          'Collect Data Outlet: hanya untuk driver yang ditunjuk sebagai collector.',
           'Antrian Stay: urutan driver yang menunggu order di area Anda. Anda ditandai "Anda". Maksimal lima baris di sekitar urutan Anda.',
         ] },
         { kind: 'note', tone: 'info', title: 'Tanpa sinyal', text: 'Bila sinyal hilang, Beranda menampilkan data terakhir yang tersimpan di HP dengan tulisan "Tidak Ada Sinyal. Data Terakhir Yang Tersimpan Di HP." Saat sinyal kembali, halaman diperbarui sendiri.' },
@@ -65,7 +63,6 @@ export const driverGuide: Guide = {
       ],
       faq: [
         { q: 'Apa arti angka di samping ikon dompet?', a: 'Itu saldo Anda. Saldo dipakai untuk setoran order dan potongan harian. Ketuk untuk membuka halaman Saldo.' },
-        { q: 'Kenapa kartu Order Mitra atau Collect Data tidak muncul?', a: 'Kartu itu hanya tampil untuk driver yang ditunjuk Admin. Hubungi Admin bila Anda merasa seharusnya punya akses.' },
         { q: 'Apa itu Antrian Stay?', a: 'Daftar driver ON BID yang sedang menunggu order di area Anda, yang paling lama menunggu ada di urutan pertama. Posisi Anda ditandai "Anda".' },
         { q: 'Titik merah di lonceng itu apa?', a: 'Ada informasi dari Admin yang belum Anda buka. Ketuk lonceng, lalu ketuk informasinya sampai terbaca.' },
         { q: 'Kenapa muncul tulisan "Tidak Ada Sinyal"?', a: 'HP Anda tidak terhubung ke internet. Data yang tampil adalah yang terakhir tersimpan. Aksi penting seperti membuat order tetap bisa disimpan dan dikirim nanti.' },
@@ -361,10 +358,10 @@ export const driverGuide: Guide = {
       ],
     },
     {
-      id: 'mitra-rs', title: 'Order Mitra Rumah Sakit', summary: 'Order khusus mitra rumah sakit dan laboratorium untuk driver terpilih.', routes: ['/mitra'], checked: '2026-11-15',
+      id: 'mitra-rs', title: 'Order Mitra Rumah Sakit', summary: 'Order khusus mitra rumah sakit dan laboratorium untuk driver terpilih.', routes: ['/mitra'], checked: '2026-12-22', only: 'mitra',
       features: ['Kartu Order Mitra', 'Pilih tujuan dan ongkir mitra', 'Mulai order', 'Laporan tiap tempat dengan foto langsung kamera', 'Ada atau Kosong', 'Parkir', 'Charge tunggu', 'Salin Teks WhatsApp', 'Riwayat Order Mitra', 'Kunjungan sudah dilaporkan hari ini'],
       blocks: [
-        { kind: 'p', text: 'Menu Order Mitra hanya muncul di Beranda bila Admin menunjuk Anda untuk minimal satu mitra. Bila belum, halaman menampilkan "Admin Belum Memilih Anda Untuk Order Mitra Rumah Sakit."' },
+        { kind: 'p', text: 'Admin sudah memilih Anda untuk Order Mitra, jadi kartu Order Mitra tampil di Beranda. Bab ini hanya terlihat oleh driver yang dipilih.' },
         { kind: 'steps', items: [
           'Ketuk kartu Order Mitra di Beranda.',
           'Pilih mitra dan tujuan. Ongkir tampil sesuai tujuan: "Pilih Tujuan Untuk Melihat Ongkir."',
@@ -382,16 +379,16 @@ export const driverGuide: Guide = {
         ] },
       ],
       faq: [
-        { q: 'Kenapa saya tidak punya menu Mitra?', a: 'Admin yang memilih driver untuk tiap mitra. Hubungi Admin bila Anda perlu ditambahkan.' },
+        { q: 'Kenapa mitra tertentu tidak ada di pilihan saya?', a: 'Admin yang memilih driver untuk tiap mitra. Hubungi Admin bila Anda perlu ditambahkan ke mitra lain.' },
         { q: 'Ongkir mitra siapa yang menentukan?', a: 'Ditentukan Admin lewat Master Mitra. Anda tinggal memilih tujuan, ongkir tampil otomatis.' },
         { q: 'Bagaimana laporan tempat yang kosong?', a: 'Pilih Kosong, tidak perlu foto. Pilih Ada bila ada berkas atau barang, lalu foto bukti dari kamera.' },
       ],
     },
     {
-      id: 'collect', title: 'Collect Data Outlet', summary: 'Khusus driver collector: mengirim data outlet baru.', routes: ['/collect'], checked: '2026-11-15',
+      id: 'collect', title: 'Collect Data Outlet', summary: 'Khusus driver collector: mengirim data outlet baru.', routes: ['/collect'], checked: '2026-12-22', only: 'collector',
       features: ['Syarat ditunjuk collector', 'Kirim Data Outlet Baru', 'Ambil titik lokasi', 'Foto tampak depan', 'Foto menu', 'Nomor WhatsApp outlet dan penanggung jawab', 'Jam buka', 'Region dari daftar ongkir', 'Menunggu Persetujuan', 'Fee collector'],
       blocks: [
-        { kind: 'p', text: 'Bila Anda belum ditunjuk, halaman menampilkan "Belum Ditunjuk Sebagai Collector". Hubungi Admin bila ingin membantu mengumpulkan data outlet.' },
+        { kind: 'p', text: 'Admin sudah menunjuk Anda sebagai collector, jadi kartu Collect Data Outlet tampil di Beranda. Bab ini hanya terlihat oleh driver yang ditunjuk.' },
         { kind: 'steps', title: 'Mengirim data outlet', items: [
           'Berdirilah di depan outlet lalu ketuk Ambil Titik Lokasi Saat Ini. Titik lokasi wajib diambil.',
           'Isi nama dan alamat outlet, pilih region dari daftar ongkir, dan jam buka (per 30 menit, 24:00 untuk tengah malam).',

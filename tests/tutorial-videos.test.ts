@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.js';
@@ -7,7 +7,7 @@ import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCom
 import { Readable } from 'node:stream';
 import { createObjectVideoStorage } from '../src/adapters/video-storage.js';
 import { createDatabase } from '../src/db/client.js';
-import { TUTORIAL_VIDEOS, VIDEO_CHAPTERS, guideGroups, matchUploadName, videosForChapter, visibleGroups } from '../src/shared/tutorial-videos.js';
+import { TUTORIAL_VIDEOS, VIDEO_CHAPTERS, guideGroups, matchUploadName, thumbUrl, videosForChapter, visibleGroups } from '../src/shared/tutorial-videos.js';
 import { adminGuide } from '../src/web/guide/admin.js';
 import { driverGuide } from '../src/web/guide/driver.js';
 import { merchantGuide } from '../src/web/guide/merchant.js';
@@ -38,6 +38,21 @@ describe('Tutorial videos inside Panduan chapters', () => {
 });
 
 describe('Tutorial video catalog', () => {
+  it('has a small square thumbnail with the title for every video', () => {
+    for (const video of TUTORIAL_VIDEOS) {
+      const bytes = readFileSync(join('public', thumbUrl(video.id)));
+      expect(bytes.subarray(8, 12).toString('latin1'), video.id).toBe('WEBP');
+      expect(bytes.length, video.id).toBeLessThan(40_000);
+      // Lossy WebP: the frame size follows the start code of the VP8 chunk.
+      expect([bytes.readUInt16LE(26) & 0x3fff, bytes.readUInt16LE(28) & 0x3fff], video.id).toEqual([320, 320]);
+    }
+  });
+
+  it('never uses a video element as a thumbnail (it starves the video being played)', () => {
+    const source = readFileSync('src/web/guide/video-view.ts', 'utf8');
+    expect(source.match(/h\('video'/g)).toHaveLength(1);
+  });
+
   it('has unique ids and sensible modes', () => {
     const ids = TUTORIAL_VIDEOS.map((video) => video.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -194,6 +209,15 @@ describe.skipIf(!databaseUrl)('Tutorial video API', () => {
     expect(tail.statusCode).toBe(206);
     expect(tail.rawPayload.length).toBe(96);
     expect((await app.inject({ method: 'GET', url, headers: { range: 'bytes=9000-9999' } })).statusCode).toBe(416);
+
+    // An open-ended request gets at most 4 MB, so a paused video does not hold a storage connection; the player asks for the rest.
+    const big = Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from('ftypisom'), Buffer.alloc(5 * 1024 * 1024)]);
+    expect((await upload(owner.token, 'riwayat', 'hp', big)).statusCode).toBe(200);
+    const bigUrl = (await link(driver.token, 'riwayat', 'hp')).json().data.url as string;
+    const first = await app.inject({ method: 'GET', url: bigUrl, headers: { range: 'bytes=0-' } });
+    expect(first.statusCode).toBe(206);
+    expect(first.headers['content-range']).toBe('bytes 0-4194303/' + big.length);
+    expect(first.rawPayload.length).toBe(4 * 1024 * 1024);
 
     const forged = url.replace(/sig=[^&]+/, 'sig=' + 'A'.repeat(43));
     expect((await app.inject({ method: 'GET', url: forged })).statusCode).toBe(403);

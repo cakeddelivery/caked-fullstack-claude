@@ -1,13 +1,15 @@
 import { ApiError, get, post, put } from '../ui/api.js';
 import { button, errorState, openDialog, skeleton, toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { matchUploadName, videosForChapter, TUTORIAL_VIDEOS, type VideoGroup, type VideoMode } from '../../shared/tutorial-videos.js';
+import { matchUploadName, thumbUrl, videosForChapter, TUTORIAL_VIDEOS, type VideoGroup, type VideoMode } from '../../shared/tutorial-videos.js';
 
 type VideoRow = { id: string; group: VideoGroup; title: string; summary: string; modes: VideoMode[]; available: VideoMode[] };
 type VideoList = { videos: VideoRow[]; can_upload: boolean };
 
 /** Hanya satu video yang aktif: membuka video baru menutup dan menjeda video inline sebelumnya (pratinjaunya kembali ke thumbnail). */
 let closeActive: (() => void) | null = null;
+
+const PLAY_FAILED = 'Video terputus saat dimuat. Periksa koneksi Anda lalu coba lagi.';
 
 const MODE_LABEL: Record<VideoMode, string> = { hp: 'Versi HP', desktop: 'Versi Laptop' };
 
@@ -16,6 +18,13 @@ const preferredMode = (row: VideoRow): VideoMode => (window.innerWidth >= 900 &&
 
 /** HP dan tablet (layar sentuh): video diputar langsung di bab dan boleh layar penuh. Desktop: hanya popup pratinjau. */
 function isTouch(): boolean { return window.matchMedia('(hover: none) and (pointer: coarse)').matches; }
+
+/** Pemutar satu video. Sampulnya langsung tampil selama video dimuat, dan kegagalan memuat tampil sebagai pesan dengan tombol ulang, bukan kotak hitam. */
+function player(row: VideoRow, mode: VideoMode, url: string, extra: Record<string, unknown>, onFail: () => void): HTMLVideoElement {
+  const video = h('video', { class: 'ce-video is-' + mode, controls: true, autoplay: true, playsinline: true, preload: 'auto', poster: thumbUrl(row.id), 'aria-label': row.title, src: url, ...extra });
+  video.addEventListener('error', onFail, { once: true });
+  return video;
+}
 
 const signedLink = async (row: VideoRow, mode: VideoMode): Promise<string> => (await post<{ url: string }>('tutorial-videos/' + row.id + '/link', { mode })).data.url;
 
@@ -35,7 +44,7 @@ async function play(row: VideoRow): Promise<void> {
     try {
       const url = await signedLink(row, mode);
       // Desktop: pratinjau saja di popup, tanpa layar penuh dan tanpa gambar-dalam-gambar.
-      const video = h('video', { class: 'ce-video is-' + mode, controls: true, autoplay: true, playsinline: true, preload: 'auto', controlslist: 'nofullscreen noremoteplayback', disablepictureinpicture: true, 'aria-label': row.title, src: url });
+      const video = player(row, mode, url, { controlslist: 'nofullscreen noremoteplayback', disablepictureinpicture: true }, () => mount(stage, errorState(PLAY_FAILED, () => { void load(); })));
       mount(stage, video);
     } catch (error) {
       mount(stage, errorState(error instanceof ApiError ? error.message : 'Video belum bisa dibuka.', () => { void load(); }));
@@ -95,14 +104,14 @@ function loadVideos(force = false): Promise<VideoList> {
   return cache;
 }
 
-/** Satu video di daftar bab: thumbnail (gambar pertama video), judul, dan ringkasan. Di HP diketuk lalu diputar langsung di
+/** Satu video di daftar bab: thumbnail 1:1 berisi judul, lalu judul dan ringkasan. Thumbnail adalah gambar kecil, bukan elemen video: belasan
+ * elemen video dalam satu daftar menahan semua koneksi, sehingga video yang diketuk tampil hitam (22 Des 2026). Di HP diketuk lalu diputar langsung di
  * tempat dengan tombol Layar Penuh; di desktop diketuk lalu terbuka popup pratinjau. */
 function videoCard(row: VideoRow): HTMLElement {
   const mode = preferredMode(row);
-  const thumb = h('span', { class: 'ce-video-thumb is-' + mode }, h('span', { class: 'ce-video-playmark ce-video-thumb-play', 'aria-hidden': 'true' }));
-  void signedLink(row, mode).then((url) => {
-    thumb.prepend(h('video', { class: 'ce-video-thumb-img', muted: true, playsinline: true, preload: 'metadata', tabindex: '-1', 'aria-hidden': 'true', src: url + '#t=0.1' }));
-  }).catch(() => undefined);
+  const thumb = h('span', { class: 'ce-video-thumb' },
+    h('img', { class: 'ce-video-thumb-img', src: thumbUrl(row.id), alt: '', width: 320, height: 320, loading: 'lazy', decoding: 'async' }),
+    h('span', { class: 'ce-video-playmark ce-video-thumb-play', 'aria-hidden': 'true' }));
   const inline = h('div', { class: 'ce-video-inline', hidden: true });
   let opened = false;
   function close(): void {
@@ -127,7 +136,10 @@ function videoCard(row: VideoRow): HTMLElement {
     mount(inline, skeleton(3));
     try {
       const url = await signedLink(row, mode);
-      const video = h('video', { class: 'ce-video is-' + mode, controls: true, autoplay: true, playsinline: true, preload: 'auto', controlslist: 'noremoteplayback', 'aria-label': row.title, src: url });
+      const video = player(row, mode, url, { controlslist: 'noremoteplayback' }, () => {
+        opened = false;
+        mount(inline, errorState(PLAY_FAILED, () => { void openInline(); }));
+      });
       mount(inline, video, h('div', { class: 'ce-video-actions' },
         button('Layar Penuh', { icon: 'expand', variant: 'secondary', onClick: () => enterFullscreen(video) }),
         button('Tutup', { variant: 'ghost', onClick: close })));
@@ -161,13 +173,13 @@ export function renderChapterVideos(guideRole: string, chapterId: string): HTMLE
 }
 
 /** Bagian Owner di daftar bab: unggah massal. Akun lain tidak melihat apa pun. */
-export function renderVideoUploader(): HTMLElement {
+export function renderVideoUploader(onUploaded: () => void = () => undefined): HTMLElement {
   const host = h('div', { class: 'ce-guide-videoupload', hidden: true });
   function paint(force: boolean): void {
     void loadVideos(force).then((list) => {
       if (!list.can_upload) return;
       host.hidden = false;
-      mount(host, uploader(() => paint(true), list.videos.reduce((sum, row) => sum + row.available.length, 0)));
+      mount(host, uploader(() => { paint(true); onUploaded(); }, list.videos.reduce((sum, row) => sum + row.available.length, 0)));
     }).catch(() => undefined);
   }
   paint(false);
@@ -176,8 +188,7 @@ export function renderVideoUploader(): HTMLElement {
 
 /** Staf Admin boleh melihat semua video, termasuk video aplikasi Driver dan Merchant. Videonya tidak punya bab di panduan Admin,
  * jadi dikumpulkan di bawah daftar bab, satu lipatan untuk tiap aplikasi. */
-export function renderAppVideos(): HTMLElement {
-  const host = h('div', { class: 'ce-guide-appvideos', hidden: true });
+export function renderAppVideos(host: HTMLElement = h('div', { class: 'ce-guide-appvideos', hidden: true })): HTMLElement {
   void loadVideos().then((list) => {
     const sections = ([['driver', 'Video Aplikasi Driver'], ['merchant', 'Video Aplikasi Merchant']] as const).flatMap(([group, label]) => {
       const rows = list.videos.filter((row) => row.group === group && row.available.length > 0);

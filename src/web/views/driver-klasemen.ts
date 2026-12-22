@@ -1,5 +1,6 @@
 import type { AppContext } from '../session.js';
-import { get, post } from '../ui/api.js';
+import { post } from '../ui/api.js';
+import { getCached, storedNote } from '../ui/offline-cache.js';
 import { backHead, badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -53,9 +54,9 @@ export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initia
   }
 
   async function drawHadiah(): Promise<void> {
-    const { data } = await get<{ items: RewardItem[]; bank: { bank_name: string | null; bank_account_number: string | null } }>('driver/monthly-rewards');
+    const { data, fromCache } = await getCached<{ items: RewardItem[]; bank: { bank_name: string | null; bank_account_number: string | null } }>('driver/monthly-rewards');
     if (!data.items.length) { mount(content, emptyState('star', 'Belum Ada Hadiah', 'Jadilah Juara Order Terbanyak Atau Ongkir Terbanyak Bulan Ini. Pemenang Dikabari Lewat WhatsApp.')); return; }
-    mount(content, data.items.map((item) => {
+    mount(content, storedNote(fromCache), data.items.map((item) => {
       const status = REWARD_STATUS[item.status];
       return card(item.category_label + ' · ' + item.month_label, h('div', { class: 'ce-stack' },
         keyValues([['Hasil', rewardValue(item)], ['Hadiah', rupiah(item.prize_amount)], ['Status', badge(status.label, status.tone)],
@@ -68,10 +69,10 @@ export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initia
   }
 
   async function drawKlasemen(): Promise<void> {
-    const { data } = await get<Klasemen>('driver/klasemen?month=' + month);
+    const { data, fromCache } = await getCached<Klasemen>('driver/klasemen?month=' + month);
     const picker = field({ name: 'month', label: 'Bulan', options: recentMonths(), value: month });
     picker.input.addEventListener('change', () => { month = picker.value(); void draw(); });
-    mount(content, h('div', { class: 'ce-stack' }, picker.root,
+    mount(content, h('div', { class: 'ce-stack' }, storedNote(fromCache), picker.root,
       h('p', { class: 'ce-hint ce-desc-hide' }, (data.is_current ? 'Peringkat sementara ' : 'Hasil akhir ') + data.month_label + '. Yang dihitung: order selesai dan ongkir bagian Anda. Driver Training dan driver Gacor tidak ikut klasemen.'),
       button('Pratinjau PDF', { icon: 'file', onClick: () => openKlasemenPreview(data) }),
       data.categories.map((category) => card(category.label + (category.prize > 0 ? ' · Hadiah ' + rupiah(category.prize) : ''), klasemenTable(category)))));

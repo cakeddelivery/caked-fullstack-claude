@@ -106,6 +106,8 @@ export function visibleGroups(roleCodes: readonly string[]): readonly VideoGroup
 
 export const findVideo = (id: string): TutorialVideo | undefined => TUTORIAL_VIDEOS.find((item) => item.id === id);
 export const storageKey = (id: string, mode: VideoMode): string => 'tutorial-video/' + id + '-' + mode + '.mp4';
+/** Thumbnail 1:1 berisi judul (diambil dari sampul video), berkas kecil di public/icons supaya ikut tersimpan untuk mode offline. */
+export const thumbUrl = (id: string): string => '/icons/tutorial/' + id + '.webp';
 export const STORAGE_KEY_PATTERN = /^tutorial-video\/[a-z0-9-]{2,60}-(hp|desktop)\.mp4$/;
 
 /** Mencocokkan nama berkas hasil render dengan video: "T01-merchant-daftar.mp4", "A02-admin-dashboard-desktop.mp4",

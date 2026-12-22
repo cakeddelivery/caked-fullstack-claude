@@ -1,4 +1,4 @@
-import { ApiError } from './api.js';
+import { ApiError, SERVICE_BACK_EVENT } from './api.js';
 import { applyValues, clearDraft, collectValues, isDirty, loadDraft, saveDraft } from './drafts.js';
 import { h, type Child } from './dom.js';
 import { icon, type IconName } from './icons.js';
@@ -82,7 +82,10 @@ export function emptyState(iconName: IconName, title: string, text: string, acti
 }
 
 export function errorState(message: string, retry?: () => void): HTMLElement {
-  return h('div', { class: 'ce-empty ce-empty-error', role: 'alert' }, icon('alert', { size: 32 }), h('strong', null, 'Gagal Memuat'), h('p', null, message), retry ? button('Coba Lagi', { icon: 'refresh', onClick: retry }) : null);
+  const node = h('div', { class: 'ce-empty ce-empty-error', role: 'alert' }, icon('alert', { size: 32 }), h('strong', null, 'Gagal Memuat'), h('p', null, message), retry ? button('Coba Lagi', { icon: 'refresh', onClick: retry }) : null);
+  // After an outage the screen loads itself again; nobody has to tap Coba Lagi.
+  if (retry) window.addEventListener(SERVICE_BACK_EVENT, () => { if (node.isConnected) retry(); }, { once: true });
+  return node;
 }
 
 // ---- Overlays ---------------------------------------------------------------------------
