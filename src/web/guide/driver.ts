@@ -212,7 +212,7 @@ export const driverGuide: Guide = {
           'Alamat: asal, tujuan, dan tempat tambahan. Tambah Tempat tersedia dari Order Diterima sampai Anda tiba di pelanggan.',
           'Pelanggan: nama dan nomor. Chat Pelanggan membuka WhatsApp dengan pesan siap pakai, termasuk Minta Share Location.',
           'Pembayaran: Ubah Pembayaran bisa dipakai sebelum pembayaran dikonfirmasi. Setiap perubahan dicatat. Admin Keuangan tetap memverifikasi transfer.',
-          'Pembelian: Ubah Pembelian untuk jumlah, satuan, dan total pembelian setiap tempat.',
+          'Pembelian: Ubah Pembelian untuk jumlah, satuan, dan total pembelian setiap tempat. Untuk order Marketplace, Bayar Ke Toko adalah uang yang Anda serahkan ke toko, sudah dikurangi promo toko.',
           'Ed Send: isi Total Pembayaran bila Anda membayar dulu ke pengirim, lalu penerima mengganti. Jumlah ini masuk ke Total Tagihan dan invoice. Pilih satuan Hewan untuk memilih jenis hewan peliharaan.',
           'Ed Shop: Rincian Order (Jumlah Barang dan Satuan) diisi di bawah pembelian saat Pesanan Diambil. Jumlah Barang menentukan charge jumlah order, Jumlah Item menentukan charge item.',
           'Pembayar Ongkir: Ubah Pembayar Ongkir lalu Simpan Pembayar Ongkir.',

@@ -136,11 +136,12 @@ export const merchantGuide: Guide = {
       ],
     },
     {
-      id: 'promo', title: 'Promo Diskon', summary: 'Diskon persen, nominal, atau gratis ongkir yang berlaku otomatis.', routes: ['/promosi', '/promo'], checked: '2026-11-16',
+      id: 'promo', title: 'Promo Diskon', summary: 'Diskon persen, nominal, atau gratis ongkir yang berlaku otomatis.', routes: ['/promosi', '/promo'], checked: '2026-12-22',
       features: ['Tab Promo dan Banner Iklan', 'Daftar promo dengan ringkasan diskon dan lencana Aktif atau Nonaktif', 'Tambah Promo', 'Jenis Diskon Persen, Nominal Tetap, Gratis Ongkir', 'Maks. Potongan', 'Minimal Belanja', 'Mulai dan Berakhir (opsional)', 'Berlaku Untuk Produk (opsional)', 'Ubah dan nonaktifkan promo'],
       blocks: [
         { kind: 'demo', id: 'tambah-promo' },
         { kind: 'p', text: 'Promo berlaku otomatis saat checkout pelanggan memenuhi syarat. Pelanggan tidak perlu memasukkan kode apa pun.' },
+        { kind: 'note', tone: 'info', title: 'Promo ditanggung toko', text: 'Tagihan pelanggan berkurang sebesar promo, dan driver membayar toko sebesar harga belanja dikurangi promo. Angkanya tampil di detail order sebagai Dibayar Driver.' },
         { kind: 'steps', title: 'Membuat promo', items: [
           'Buka menu Promosi, pastikan tab Promo aktif, lalu ketuk Tambah Promo.',
           'Isi Nama Promo. Nama ini tampil ke pelanggan, misalnya "Diskon Akhir Bulan".',
@@ -153,7 +154,7 @@ export const merchantGuide: Guide = {
         { kind: 'list', title: 'Tiga jenis diskon', items: [
           'Persen: isi Besar Diskon (%) dan, bila perlu, Maks. Potongan (Rp) sebagai batas atas. Kosongkan bila tidak ada batas.',
           'Nominal Tetap: isi Besar Diskon (Rp), potongan yang sama untuk setiap order yang memenuhi syarat.',
-          'Gratis Ongkir: isi Nominal Gratis Ongkir (Rp, minimal 1.000). Potongan diambil dari ongkos kirim, bukan harga produk, dan dibatasi maksimal sebesar ongkirnya.',
+          'Gratis Ongkir: isi Nominal Gratis Ongkir (Rp, minimal 1.000). Potongan diambil dari ongkos kirim, bukan harga produk, dan dibatasi sebesar ongkir atau total belanja, mana yang lebih kecil.',
         ] },
         { kind: 'note', tone: 'info', text: 'Untuk mengubah atau mematikan promo, ketuk Ubah pada promo itu. Pada formulir ubah ada pilihan Status Aktif atau Nonaktif.' },
       ],
@@ -218,13 +219,13 @@ export const merchantGuide: Guide = {
       ],
     },
     {
-      id: 'keuangan', title: 'Ringkasan Penjualan Dan Tagihan', summary: 'Membaca laporan penjualan 30 hari, tagihan mingguan, dan saldo berjalan.', routes: ['/ringkasan', '/tagihan'], checked: '2026-11-16',
+      id: 'keuangan', title: 'Ringkasan Penjualan Dan Tagihan', summary: 'Membaca laporan penjualan 30 hari, tagihan mingguan, dan saldo berjalan.', routes: ['/ringkasan', '/tagihan'], checked: '2026-12-22',
       features: ['Ringkasan Penjualan: Order Selesai, Total Penjualan, Biaya Admin, Perkiraan Pendapatan Bersih', 'Tagihan Mingguan: Saldo Berjalan, riwayat tagihan dan koreksi Admin Keuangan'],
       blocks: [
         { kind: 'p', text: 'Kedua halaman ada di menu Saya: Ringkasan Penjualan dan Tagihan Mingguan. Keduanya hanya untuk dibaca.' },
         { kind: 'list', title: 'Ringkasan Penjualan (30 hari)', items: [
           'Order Selesai (30 Hari): jumlah order yang selesai.',
-          'Total Penjualan: jumlah penjualan kotor.',
+          'Total Penjualan: harga belanja yang dibayar driver, sudah dikurangi promo toko.',
           'Biaya Admin: potongan Cak Ed dari order selesai, tampil bertanda minus.',
           'Perkiraan Pendapatan Bersih: Total Penjualan dikurangi Biaya Admin. Ini perkiraan, bukan bukti uang sudah dibayarkan.',
         ] },

@@ -77,14 +77,16 @@ function openOrder(order: Order, onChanged: () => void): void {
     card('Pesanan', keyValues([
       ['Pelanggan', order.customer_name], ['Waktu Masuk', dateTime(order.created_at)], ['Catatan', order.notes ?? '—'],
     ])),
-    card('Item', h('div', { class: 'ce-list' }, order.items.map((item) => h('article', { class: 'ce-list-item' },
-      h('div', null, h('strong', null, item.name), h('small', null, item.quantity + ' × ' + rupiah(item.unit_price))),
-      h('strong', { class: 'ce-money' }, rupiah(item.subtotal))))),
+    card('Item', [
+      h('div', { class: 'ce-list' }, order.items.map((item) => h('article', { class: 'ce-list-item' },
+        h('div', null, h('strong', null, item.name), h('small', null, item.quantity + ' × ' + rupiah(item.unit_price))),
+        h('strong', { class: 'ce-money' }, rupiah(item.subtotal))))),
       // What the driver pays here: the store's own promo is already taken off the customer's bill (Cak Ed, 22 Des 2026).
       typeof order.store_payable === 'number' ? keyValues([
         ...((order.promo_discount ?? 0) > 0 ? [['Promo Toko', '- ' + rupiah(order.promo_discount!)] as const] : []),
         ['Dibayar Driver', h('strong', { class: 'ce-money' }, rupiah(order.store_payable))] as const,
-      ]) : null),
+      ]) : null,
+    ]),
     terminal ? null : button('Chat Driver', { variant: 'secondary', icon: 'chat', full: true, onClick: () => openDriverChat(order) }),
     advanceBtn, rejectBtn);
 }
