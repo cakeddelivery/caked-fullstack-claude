@@ -11,7 +11,8 @@ type Product = { id: string; branch_id: string; name: string; category: string |
 type Choice = { id: string; name: string; price_delta: number; status: 'ACTIVE' | 'INACTIVE'; sort_order: number };
 type Group = { id: string; product_id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: Choice[] };
 
-const withValue = (item: Field, value: string): Field => { item.input.value = value; return item; };
+/** Mengisi nilai awal; 'change' membuat pilihan berbentuk tombol ikut menandai nilai itu. */
+const withValue = (item: Field, value: string): Field => { item.input.value = value; item.input.dispatchEvent(new Event('change')); return item; };
 const optional = (value: string): string | undefined => (value ? value : undefined);
 
 // Cabang itu opsional (kebanyakan Merchant cuma satu lokasi, dibuatkan otomatis saat profil dibuat) — jadi

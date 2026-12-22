@@ -348,7 +348,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     },
 
     // ---- Promo (AC-MER-006): automatic at checkout, no code, no Admin approval (Owner decision, 27 Sep 2026) ----
-    async createPromo(principal: Principal, input: { branch_id: string; name: string; discount_type: 'PERCENT' | 'FIXED' | 'FREE_ONGKIR'; discount_percent?: number | undefined; discount_amount?: number | undefined; max_discount_amount?: number | undefined; min_subtotal_amount?: number | undefined; product_ids?: string[] | undefined; starts_at?: string | undefined; ends_at?: string | undefined }, requestId: string) {
+    async createPromo(principal: Principal, input: { branch_id: string; name: string; discount_type: 'PERCENT' | 'FIXED' | 'FREE_ONGKIR'; discount_percent?: number | undefined; discount_amount?: number | undefined; max_discount_amount?: number | null | undefined; min_subtotal_amount?: number | undefined; product_ids?: string[] | null | undefined; starts_at?: string | null | undefined; ends_at?: string | null | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [branch] = await db.select({ id: merchantBranches.id }).from(merchantBranches).where(and(eq(merchantBranches.id, input.branch_id), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
       if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');

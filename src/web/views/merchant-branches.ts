@@ -7,7 +7,8 @@ type Branch = { id: string; name: string; address: string; latitude: number | nu
 type DayHours = { day_of_week: number; opens_at: string; closes_at: string };
 const DAY_LABEL = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
-const withValue = (item: Field, value: string): Field => { item.input.value = value; return item; };
+/** Mengisi nilai awal; 'change' membuat pilihan berbentuk tombol ikut menandai nilai itu. */
+const withValue = (item: Field, value: string): Field => { item.input.value = value; item.input.dispatchEvent(new Event('change')); return item; };
 
 /** Owner decision, 27 Sep 2026: an opt-in per-day-of-week override of the branch's single daily schedule above —
  * a day left unchecked here just keeps using that single opens_at/closes_at, exactly as before. */

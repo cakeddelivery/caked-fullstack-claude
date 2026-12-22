@@ -259,6 +259,11 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     await call('POST', '/merchant/profile', stranger.token, { name: 'Toko Promo Lain ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Promo Lain No. 1' });
     expect((await call('POST', '/merchant/promos', stranger.token, { branch_id: branchId, name: 'Curi Cabang', discount_type: 'PERCENT', discount_percent: 50 })).statusCode).toBe(404);
 
+    // The form sends null for every optional field left empty.
+    const emptyOptionals = await call('POST', '/merchant/promos', merchant.token, { branch_id: branchId, name: 'Isian Opsional Kosong', discount_type: 'PERCENT', discount_percent: 1, max_discount_amount: null, min_subtotal_amount: 0, product_ids: null, starts_at: null, ends_at: null });
+    expect(emptyOptionals.statusCode, JSON.stringify(emptyOptionals.json())).toBe(200);
+    await call('PATCH', '/merchant/promos/' + emptyOptionals.json().data.id, merchant.token, { status: 'INACTIVE' });
+
     const tenPercentOff = await call('POST', '/merchant/promos', merchant.token, { branch_id: branchId, name: 'Diskon 10%', discount_type: 'PERCENT', discount_percent: 10, max_discount_amount: 3000 });
     expect(tenPercentOff.statusCode).toBe(200);
     // Requires more spend than a single item reaches — should never apply on its own.
