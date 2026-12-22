@@ -27,7 +27,7 @@ export const driverGuide: Guide = {
         { kind: 'note', tone: 'info', title: 'Cara masuk yang dimatikan', text: 'Admin bisa mematikan salah satu cara masuk. Bila muncul pesan seperti "Login Dengan Email Belum Aktif", pakai cara lain yang tersedia di layar.' },
         { kind: 'list', title: 'Izin dan pemasangan', items: [
           'Kamera: dipakai untuk absen masuk, foto profil, foto bukti, dan foto barang. Foto dari galeri tidak diterima untuk foto bukti pengambilan.',
-          'Lokasi: browser meminta izin lokasi. Bila ditolak, aktifkan lagi lewat pengaturan browser.',
+          'Lokasi: nyalakan GPS (Lokasi) di HP, lalu izinkan lokasi saat browser memintanya. Tanpa GPS Anda tidak bisa absen masuk dan ON BID.',
           'Pasang aplikasi: buka Profil, cari kartu pasang aplikasi, ikuti langkahnya. Di Chrome pilih "Instal Aplikasi" atau "Tambahkan Ke Layar Utama". Di iPhone pakai Safari lalu tombol Bagikan, "Tambahkan Ke Layar Utama".',
           'Keluar: tombol Keluar ada di paling bawah halaman Profil.',
         ] },
@@ -73,13 +73,14 @@ export const driverGuide: Guide = {
     },
     {
       id: 'status-absen', title: 'Status Dan Absen', summary: 'ON BID, OFF BID, absen masuk berjaket, dan lokasi.', routes: [], checked: '2026-11-15',
-      features: ['Saklar ON BID', 'Saldo minimal ON BID', 'Absen masuk wajib sebelum ON BID', 'Foto selfie berjaket dan deteksi jaket', 'Cek lokasi terhadap area kerja', 'Catatan lokasi', 'Lembar Mau OFF BID', 'ON BID lagi di hari yang sama', 'Lokasi dibagikan ke admin', 'Foto dari kamera perangkat bila kamera tidak terbuka'],
+      features: ['Saklar ON BID', 'Saldo minimal ON BID', 'Absen masuk wajib sebelum ON BID', 'GPS HP wajib menyala', 'Foto selfie berjaket dan deteksi jaket', 'Cek lokasi terhadap area kerja', 'Catatan lokasi', 'Lembar Mau OFF BID', 'ON BID lagi di hari yang sama', 'Lokasi dibagikan ke admin', 'Foto dari kamera perangkat bila kamera tidak terbuka'],
       blocks: [
         { kind: 'p', text: 'Order hanya datang saat status Anda ON BID. Ada dua status: ON BID (siap menerima order) dan OFF BID (tidak menerima order). Setelah OFF BID, Anda boleh ON BID lagi di hari yang sama.' },
         { kind: 'demo', id: 'on-bid' },
         { kind: 'steps', title: 'Menyalakan ON BID', items: [
-          'Buka Beranda, ketuk saklar di kartu Status.',
-          'Bila Anda belum absen masuk hari ini, lembar Absen Masuk terbuka lebih dulu. Ketuk Ambil Foto, arahkan wajah ke kamera depan, lalu Kirim Absen Masuk.',
+          'Nyalakan GPS (Lokasi) di HP lebih dulu.',
+          'Buka Beranda, ketuk saklar di kartu Status. Bila GPS belum menyala, muncul lembar "Siapkan HP Untuk ON BID" berisi tombol Aktifkan Lokasi dan langkah menyalakannya.',
+          'Bila Anda belum absen masuk hari ini, lembar Absen Masuk terbuka lebih dulu. Foto wajib: paskan wajah dan jaket ke garis di kamera, ketuk Ambil Foto, lalu Kirim Absen.',
           'Setelah absen tercatat, ON BID menyala otomatis dan muncul pesan sukses.',
           'Setelah OFF BID di hari yang sama, ketuk saklar lagi untuk ON BID kembali tanpa absen masuk ulang. Bila status mati karena saldo di bawah minimal, top-up dulu.',
         ] },
@@ -89,18 +90,19 @@ export const driverGuide: Guide = {
           'Pilih Batal / Tetap ON BID bila tidak jadi.',
         ] },
         { kind: 'list', title: 'Tentang foto absen', items: [
-          'Pakai jaket atau seragam Cak Ed dan pastikan terlihat jelas. Aplikasi menampilkan "Jaket Terdeteksi. Hari Ini Dihitung Memakai Jaket." atau peringatan bila belum terdeteksi. Hasilnya masuk ke nilai Profesionalitas di Rating.',
+          'Pakai jaket atau seragam Cak Ed dan pastikan terlihat jelas. Aplikasi menampilkan "Jaket Terdeteksi. Hari Ini Dihitung Memakai Jaket." atau peringatan bila belum terdeteksi. Bila jaket belum terlihat, Anda harus Foto Ulang. Foto kedua boleh dikirim, tetapi ditandai Tanpa Jaket untuk Admin. Hasilnya masuk ke nilai Profesionalitas di Rating.',
           'Bila kamera tidak bisa dipakai, tombol berubah menjadi Buka Kamera Perangkat. Ambil foto dari kamera HP.',
           'Foto Ulang bila hasilnya kurang jelas.',
-          'Lokasi dicek terhadap area kerja. Tertulis "Dalam Jangkauan" atau "Di Luar Jangkauan" beserta jarak dan akurasi. Bila area kerja Anda memakai batas lokasi, tombol kirim baru aktif setelah lokasi terbaca.',
+          'Lokasi dicek terhadap area kerja. Tertulis "Dalam Jangkauan" atau "Di Luar Jangkauan" beserta jarak dan akurasi. Tombol kirim baru aktif setelah lokasi terbaca. Bila belum, ketuk Baca Ulang Lokasi.',
           'Catatan Lokasi bersifat opsional.',
         ] },
         { kind: 'note', tone: 'info', title: 'Lokasi dibagikan ke admin', text: 'Saat ON BID dan aplikasi terbuka di depan, posisi Anda dikirim berkala ke admin operasional. Saat OFF BID tidak ada pengiriman. Layar mati atau aplikasi ditutup berarti posisi tidak terkirim.' },
+        { kind: 'note', tone: 'warn', title: 'GPS harus tetap menyala selama ON BID', text: 'Bila GPS dimatikan saat ON BID, muncul bilah merah "GPS Mati, Order Baru Dikunci". Order baru tidak masuk dan tidak bisa dibuat sampai GPS menyala lagi. Order yang sedang berjalan tetap bisa diselesaikan, dan tempat antrean Anda tidak hilang.' },
         { kind: 'note', tone: 'warn', title: 'ON BID tidak bisa menyala', text: 'Bila saldo di bawah saldo minimal ON BID, muncul pesan yang menyebut saldo Anda dan batas minimalnya. Lakukan top-up dan tunggu terverifikasi. Bila pesannya soal absensi, lakukan absen masuk dulu.' },
       ],
       faq: [
         { q: 'Apakah ada Break (istirahat)?', a: 'Tidak ada lagi. Bila ingin berhenti sebentar, matikan ON BID. Anda boleh ON BID lagi di hari yang sama. Hari yang seharian OFF BID punya aturan potongan sendiri di bab Saldo.' },
-        { q: 'Kenapa ON BID tidak bisa saya nyalakan?', a: 'Penyebab paling umum: saldo di bawah saldo minimal ON BID, atau belum absen masuk hari ini. Pesan yang muncul menyebut penyebabnya. Solusinya top-up dulu sampai diverifikasi Admin Keuangan, atau lakukan absen masuk.' },
+        { q: 'Kenapa ON BID tidak bisa saya nyalakan?', a: 'Penyebab paling umum: GPS HP mati, saldo di bawah saldo minimal ON BID, atau belum absen masuk hari ini. Pesan yang muncul menyebut penyebabnya. Solusinya nyalakan GPS HP, top-up dulu sampai diverifikasi Admin Keuangan, atau lakukan absen masuk.' },
         { q: 'Kenapa harus berjaket saat absen?', a: 'Foto absen dipakai untuk menilai Profesionalitas di Rating Anda. Pakai jaket atau seragam Cak Ed dan pastikan terlihat jelas di foto.' },
         { q: 'Lokasi saya dilihat siapa saja?', a: 'Admin operasional, hanya selama Anda ON BID dan aplikasi terbuka. Yang disimpan hanya posisi terakhir, tidak ada riwayat perjalanan. Saat OFF BID posisi dihapus.' },
         { q: 'ON BID mati sendiri, kenapa?', a: 'Bila saldo turun di bawah saldo minimal, ON BID berhenti otomatis (status BREAK, ditahan sistem). Top-up lalu nyalakan lagi setelah terverifikasi.' },
@@ -452,7 +454,7 @@ export const driverGuide: Guide = {
           'Harga final order yang dibuat tanpa sinyal dihitung server saat terkirim.',
         ] },
         { kind: 'list', title: 'Lokasi dan notifikasi', items: [
-          'Izin lokasi ditolak: buka pengaturan browser dan izinkan lokasi untuk situs Cak Ed.',
+          'GPS tidak terbaca: nyalakan Lokasi di HP, lalu buka pengaturan browser dan izinkan lokasi untuk situs Cak Ed.',
           'Layar mati atau aplikasi ditutup: posisi tidak terkirim ke admin. Biarkan aplikasi terbuka saat ON BID.',
           'Notifikasi tidak muncul: Profil, Pengaturan, Notifikasi Push, Aktifkan Notifikasi Di Perangkat Ini.',
         ] },

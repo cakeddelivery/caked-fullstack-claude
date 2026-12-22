@@ -4,6 +4,8 @@ type Envelope<T> = { data: T; meta?: { request_id?: string; page?: PageInfo }; e
 export type ApiResult<T> = { data: T; page: PageInfo | null; requestId: string | null };
 
 export class ApiError extends Error {
+  /** From the Retry-After header of a 429: how long the server asks to wait. */
+  retryAfterSeconds?: number;
   constructor(message: string, readonly status: number, readonly code: string, readonly issues: FieldIssue[] = [], readonly details?: unknown) { super(message); }
 }
 
@@ -109,6 +111,12 @@ const wake = () => { if (token && expiresAt - Date.now() < RENEW_BEFORE_MS) void
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
 window.addEventListener('online', wake);
 
+function withRetryAfter(error: ApiError, response: Response): ApiError {
+  const seconds = Number(response.headers.get('retry-after'));
+  if (response.status === 429 && Number.isFinite(seconds) && seconds > 0) error.retryAfterSeconds = seconds;
+  return error;
+}
+
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 type Options = { body?: unknown; /** Berkas biner (mis. video) yang dikirim apa adanya, tanpa JSON. */ raw?: Blob; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean; signal?: AbortSignal };
 
@@ -162,7 +170,7 @@ export async function request<T>(method: Method, path: string, options: Options 
       if (response.status === 401 && hadSession) { token = ''; onExpired?.(); }
       // Any refused sensitive action asks the shell to open the verification popup; the views only report the error.
       if (envelope.error?.code === 'ELEVATION_REQUIRED') window.dispatchEvent(new Event('ce-elevation-required'));
-      throw new ApiError(envelope.error?.message ?? 'Permintaan gagal. Coba lagi nanti.', response.status, envelope.error?.code ?? 'ERROR', issuesOf(envelope.error?.details), envelope.error?.details);
+      throw withRetryAfter(new ApiError(envelope.error?.message ?? 'Permintaan gagal. Coba lagi nanti.', response.status, envelope.error?.code ?? 'ERROR', issuesOf(envelope.error?.details), envelope.error?.details), response);
     }
     return { data: envelope.data, page: envelope.meta?.page ?? null, requestId: envelope.meta?.request_id ?? null };
   } catch (error) {
@@ -186,7 +194,7 @@ export async function getFileBlob(path: string): Promise<Blob> {
   let response = await fetchFile();
   if (response.status === 401 && (await refreshSession()) === 'ok') response = await fetchFile();
   if (response.status === 401) onExpired?.();
-  if (!response.ok) throw new ApiError('Berkas tidak dapat dimuat.', response.status, 'FILE_UNAVAILABLE');
+  if (!response.ok) throw withRetryAfter(new ApiError('Berkas tidak dapat dimuat.', response.status, 'FILE_UNAVAILABLE'), response);
   return response.blob();
 }
 

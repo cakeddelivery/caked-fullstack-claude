@@ -52,3 +52,12 @@ export function planCatalog<T extends CatalogItem>(items: T[]): CatalogPlan<T> {
   while (keep.length > 0 && contentHeight(group(keep), densest) > AVAILABLE) keep.pop();
   return { tier: densest, groups: group(keep), shown: keep.length, cut: items.length - keep.length };
 }
+
+export type CatalogTheme = 'putih' | 'abu' | 'lavender' | 'titik' | 'blok' | 'klasik' | 'ungu' | 'gelombang' | 'gelombang-ungu' | 'pita' | 'mitra';
+/** The style every catalog uses unless another one is asked for. */
+export const DEFAULT_THEME: CatalogTheme = 'mitra';
+const LIGHT_FOOTER: readonly CatalogTheme[] = ['putih', 'abu', 'lavender', 'titik', 'klasik'];
+export const LOGO_WHITE_URL = '/brand/logo-cak-ed-putih.png';
+export const LOGO_PURPLE_URL = '/brand/logo-cak-ed-ungu.png';
+/** White lettering on a dark footer, purple lettering on a light one (Cak Ed, 22 Des 2026). */
+export const catalogLogo = (theme: CatalogTheme = DEFAULT_THEME): string => (LIGHT_FOOTER.includes(theme) ? LOGO_PURPLE_URL : LOGO_WHITE_URL);

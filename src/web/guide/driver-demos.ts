@@ -25,10 +25,10 @@ const attendance = (photo: boolean) => [
   home(false),
   k.overlay(
     k.strong('Absen Masuk'),
-    k.box(photo ? '✓ Foto sudah diambil' : 'Arahkan Wajah Ke Kamera Lalu Ambil Foto.', undefined, photo),
-    photo ? k.notice('Jaket Terdeteksi. Hari Ini Dihitung Memakai Jaket.') : k.button('📷 Ambil Foto', 'foto'),
+    k.box(photo ? '✓ Foto sudah diambil' : 'Paskan Wajah Dan Jaket Ke Garis, Lalu Ambil Foto.', undefined, photo),
+    photo ? k.notice('Jaket Terdeteksi. Hari Ini Dihitung Memakai Jaket.') : null,
     k.small('Dalam Jangkauan Kantor Cak Ed · Akurasi ±12 m'),
-    k.button('Kirim Absen Masuk', photo ? 'kirim' : undefined, photo ? '' : 'ghost')),
+    photo ? k.row(k.button('Foto Ulang', undefined, 'ghost'), k.button('Kirim Absen', 'kirim')) : k.button('📷 Ambil Foto', 'foto')),
 ];
 const withLayers = (layers: HTMLElement[]) => { const wrap = document.createElement('div'); wrap.className = 'ce-gm-layers'; wrap.append(...layers); return wrap; };
 
@@ -43,7 +43,7 @@ export const onBidDemo: DemoSpec = {
   steps: [
     { screen: 'off', target: 'sw', title: 'Ketuk saklar ON BID', text: 'Saklar abu-abu di kartu Status berarti OFF BID.' },
     { screen: 'absen', target: 'foto', title: 'Ambil foto berjaket', text: 'Belum absen hari ini, jadi lembar Absen Masuk terbuka. Ketuk Ambil Foto.' },
-    { screen: 'foto', target: 'kirim', title: 'Kirim absen masuk', text: 'Foto selfie berjaket terbaca. Ketuk Kirim Absen Masuk.' },
+    { screen: 'foto', target: 'kirim', title: 'Kirim absen masuk', text: 'Foto selfie berjaket terbaca. Ketuk Kirim Absen.' },
     { screen: 'on', title: 'ON BID aktif', text: 'Saklar oranye, status ON BID, dan muncul pesan sukses. Order mulai berdatangan.', hold: 2400 },
   ],
 };

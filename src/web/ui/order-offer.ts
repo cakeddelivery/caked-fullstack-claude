@@ -2,6 +2,7 @@ import { post, get, ApiError } from './api.js';
 import { button, confirmDialog, friendlyError, toast } from './components.js';
 import { h, mount } from './dom.js';
 import { rupiah } from './format.js';
+import { unlockGps } from './gps-guard.js';
 import { liveRefresh } from './realtime.js';
 import { playConfiguredCue } from './sounds.js';
 
@@ -70,7 +71,11 @@ export function watchOrderOffers(host: HTMLElement, navigate: (path: string) => 
     accept.addEventListener('click', () => {
       busy(true);
       post<{ order_id: string }>('driver/offers/' + offer.id + '/accept').then(({ data }) => { finish(); toast('Order diterima. Selamat bekerja!', 'success'); navigate('/order/' + data.order_id); },
-        (error: unknown) => { finish(); toast(error instanceof ApiError ? friendlyError(error) : 'Order gagal diterima.', 'error'); });
+        (error: unknown) => {
+          // GPS switched off: the offer stays on screen, so the driver can switch it on and still take the order in time.
+          if (error instanceof ApiError && error.code === 'GPS_OFF') { busy(false); void unlockGps().then((on) => { if (on) toast('GPS Menyala. Ketuk Terima Order Lagi.', 'success'); }); return; }
+          finish(); toast(error instanceof ApiError ? friendlyError(error) : 'Order gagal diterima.', 'error');
+        });
     });
     decline.addEventListener('click', () => {
       const last = offer.miss_count + 1 >= offer.miss_limit;

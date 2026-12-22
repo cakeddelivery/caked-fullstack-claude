@@ -42,7 +42,8 @@ let where = 'awal';
 const fail = (what) => { failures.push(where + ': ' + what); console.error('GAGAL ' + where + ' -> ' + what); };
 const browser = await chromium.launch();
 const open = async (viewport, token) => {
-  const context = await browser.newContext({ viewport });
+  // ON BID drivers need a phone with its GPS on (22 Des 2026).
+  const context = await browser.newContext({ viewport, geolocation: { latitude: -7.119, longitude: 112.415 }, permissions: ['geolocation'] });
   if (token) {
     await context.addCookies([{ name: 'ce_s', value: '1', url: base }]);
     await context.route('**/api/v1/auth/refresh', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { session: { access_token: token, expires_at: new Date(Date.now() + 3_600_000).toISOString() } } }) }));

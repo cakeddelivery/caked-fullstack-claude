@@ -5,7 +5,7 @@ import { rupiah } from './format.js';
 import { liveRefresh } from './realtime.js';
 
 /** Dispatch (Cak Ed, 12 Nov 2026): an order no STAY driver took pops up for Ops Admin on any admin page, with the drivers to pick from. */
-type Candidate = { id: string; driver_code: string; name: string; active_orders: number; enough_balance: boolean; distance_m: number | null; queue_position?: number; stay_minutes?: number | null; match_label?: string };
+type Candidate = { id: string; driver_code: string; name: string; active_orders: number; enough_balance: boolean; distance_m: number | null; queue_position?: number; stay_minutes?: number | null; match_label?: string; gps_off?: boolean };
 type Pending = {
   order_id: string; order_code: string; service_name: string; customer_name: string; outlet_name: string | null; pickup_address: string | null; pickup_region: string | null;
   destination_address: string | null; destination_region: string | null; delivery_fee: number; total_amount: number; payment_method: string;
@@ -48,6 +48,7 @@ export function watchDispatchForAdmin(host: HTMLElement): void {
           row.queue_position !== undefined ? badge('Antrean ' + row.queue_position, 'info') : badge(row.match_label ?? 'Terdekat', row.match_label === 'Alamat Sama' ? 'success' : row.match_label === 'Sejalan' ? 'info' : 'neutral'),
           row.queue_position !== undefined ? (row.stay_minutes !== null && row.stay_minutes !== undefined ? h('small', null, 'Stay ' + row.stay_minutes + ' Menit') : null) : h('small', null, row.active_orders + ' Order Sedang Dikerjakan'),
           row.distance_m !== null ? h('small', null, distance(row.distance_m) + ' Dari Titik Jemput') : null,
+          row.gps_off ? badge('GPS Mati', 'danger', 'pin') : null,
           row.enough_balance ? null : badge('Saldo Kurang', 'danger')))));
       submit.disabled = !picked;
     };
