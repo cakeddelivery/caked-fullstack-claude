@@ -190,7 +190,7 @@ export function createRainSatellite(options: { baseUrl?: string; fetcher?: typeo
     try {
       const found = (await Promise.all([list(hourOf(now) - 60 * MINUTE), list(hourOf(now))])).flat().at(-1);
       if (found && (!newest || found.startedAt > newest.startedAt)) newest = await open(found);
-      lastError = newest && now - newest.startedAt <= MAX_AGE ? null : 'Belum ada citra satelit baru dalam satu jam terakhir.';
+      lastError = null;
     } catch (error) {
       // The last picture stays usable until it is too old.
       lastError = error instanceof Error ? error.message : 'Satelit tidak dapat dihubungi.';
@@ -224,7 +224,14 @@ export function createRainSatellite(options: { baseUrl?: string; fetcher?: typeo
         return rainInScan(await open(best), latitude, longitude);
       } catch { return { available: false, reason: 'NO_DATA' }; }
     },
-    /** For the monitoring page: when the newest picture was taken, and the last problem. */
-    status: (): { newest_at: string | null; error: string | null } => ({ newest_at: newest ? new Date(newest.startedAt).toISOString() : null, error: lastError }),
+    /** For the monitoring page: when the newest picture was taken, and why there is none to use (null while there is one). Never throws. */
+    async check(): Promise<{ newest_at: string | null; error: string | null }> {
+      const usable = await current();
+      return { newest_at: newest ? new Date(newest.startedAt).toISOString() : null, error: usable ? null : lastError ?? 'Belum ada citra satelit baru dalam satu jam terakhir.' };
+    },
   };
 }
+
+const nothing: RainReading = { available: false, reason: 'NO_DATA' };
+/** For the test suite: no network, no data, no alert. */
+export const rainSatelliteOff: RainSatellite = { read: async () => nothing, readAt: async () => nothing, check: async () => ({ newest_at: null, error: null }) };

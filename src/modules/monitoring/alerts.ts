@@ -20,7 +20,7 @@ export const RENEWAL_LABEL: Record<string, string> = { domain: 'Domain', vps: 'V
 export function evaluateAlerts(snapshot: Snapshot): Alert[] {
   const alerts: Alert[] = [];
   const add = (key: string, severity: Alert['severity'], title: string, detail: string) => alerts.push({ key, severity, title, detail });
-  const { server, database, app, backups, wal, cloudflare, fonnte, ssl, docker, renewals, kelontong } = snapshot;
+  const { server, database, app, backups, wal, cloudflare, fonnte, ssl, docker, renewals, kelontong, rain } = snapshot;
 
   if (server.disk) {
     const free = 1 - server.disk.used_percent / 100;
@@ -78,6 +78,7 @@ export function evaluateAlerts(snapshot: Snapshot): Alert[] {
     const label = RENEWAL_LABEL[key] ?? key;
     add('renewal-' + key, item.days_left <= 1 ? 'critical' : 'warning', label + (item.days_left < 0 ? ' sudah kedaluwarsa' : ' segera berakhir'), item.days_left < 0 ? 'Lewat ' + Math.abs(item.days_left) + ' hari (' + item.expires_on + '). Segera perpanjang.' : 'Berakhir ' + item.expires_on + ' (H-' + item.days_left + '). Mohon diperpanjang.');
   }
+  if (rain.error) add('rain-satellite', 'warning', 'Data hujan satelit tidak tersedia', 'Hujan tidak terdeteksi otomatis; driver tetap bisa menyalakan Charge Hujan dengan foto. Keterangan: ' + rain.error);
   if (kelontong.configured && kelontong.last_24h.requests >= 10 && kelontong.last_24h.errors / kelontong.last_24h.requests >= 0.5) add('kelontong-errors', 'warning', 'KelontongAI sering gagal', kelontong.last_24h.errors + ' dari ' + kelontong.last_24h.requests + ' permintaan parser 24 jam terakhir gagal. Cek token dan masa aktifnya.');
   return alerts;
 }

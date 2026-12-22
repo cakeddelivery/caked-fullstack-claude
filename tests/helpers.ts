@@ -8,6 +8,7 @@ import { nextDriverCode } from '../src/modules/drivers/codes.js';
 import { ensureFinanceDefaults } from '../src/modules/finance/service.js';
 import { ensureMasterDefaults } from '../src/modules/master/defaults.js';
 import { PERMISSION_KEYS, REGISTRY } from '../src/modules/rbac/registry.js';
+import type { RainReading } from '../src/modules/weather/rain-satellite.js';
 import { hashToken } from '../src/shared/security.js';
 
 export const TOKEN_SECRET = 'test-only-secret-longer-than-thirty-two-characters';
@@ -146,4 +147,26 @@ export async function customerTokenForOrder(db: Database, orderId: string): Prom
   await db.insert(devices).values({ id: deviceId, userId, customerId: customer!.id, name: 'test', platform: 'test' });
   await db.insert(sessions).values({ id: randomUUID(), userId, customerId: customer!.id, deviceId, tokenHash: hashToken(token, TOKEN_SECRET), kind: 'ACCOUNT', verificationLevel: 'VERIFIED', expiresAt: new Date(Date.now() + 3_600_000) });
   return token;
+}
+
+type Sky = 'HERE' | 'NEAR' | 'NONE' | null;
+/** What the rain satellite says at one place; null: no picture. */
+export function sky(level: Sky, at: Date | string = new Date(Date.now() - 20 * 60_000), over: { mm_per_hour?: number; nearest_km?: number } = {}): RainReading {
+  if (level === null) return { available: false, reason: 'NO_DATA' };
+  const seen = { HERE: { mm_per_hour: 3.2, nearest_km: 1.4 }, NEAR: { mm_per_hour: 0, nearest_km: 8.3 }, NONE: { mm_per_hour: 0, nearest_km: null } }[level];
+  return { available: true, level, raining: level === 'HERE', ...seen, ...over, observed_at: new Date(at).toISOString() };
+}
+
+/** A rain satellite for tests: `now` answers read() and `past` answers readAt(); both get the place, so a test can make it rain in one spot. */
+export function fakeSatellite() {
+  const calls: { latitude: number; longitude: number; at?: Date }[] = [];
+  const fake = {
+    calls,
+    now: (_latitude: number, _longitude: number): RainReading | Promise<RainReading> => sky('NONE'),
+    past: (_latitude: number, _longitude: number, _at: Date): RainReading | Promise<RainReading> => sky(null),
+    async read(latitude: number, longitude: number) { calls.push({ latitude, longitude }); return fake.now(latitude, longitude); },
+    async readAt(latitude: number, longitude: number, at: Date) { calls.push({ latitude, longitude, at }); return fake.past(latitude, longitude, at); },
+    async check() { return { newest_at: null as string | null, error: null as string | null }; },
+  };
+  return fake;
 }

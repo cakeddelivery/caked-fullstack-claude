@@ -69,14 +69,14 @@ describe('satellite reader', () => {
     expect(near).toMatchObject({ available: true, raining: false, nearest_km: 12.4 });
     await satellite.read(...JUANDA);
     expect(calls).toEqual({ list: 2, file: 1 });
-    expect(satellite.status()).toEqual({ newest_at: '2026-12-19T12:40:20.000Z', error: null });
+    expect(await satellite.check()).toEqual({ newest_at: '2026-12-19T12:40:20.000Z', error: null });
   });
   it('does not call an hour-old picture the rain of now', async () => {
     const { state, satellite } = server();
     await satellite.read(...JUANDA);
     state.now += 45 * 60_000;
     expect(await satellite.read(...JUANDA)).toEqual({ available: false, reason: 'NO_DATA' });
-    expect(satellite.status().error).toContain('satu jam');
+    expect((await satellite.check()).error).toContain('satu jam');
   });
   it('waits a minute before it asks a server again that does not answer', async () => {
     const { calls, state, satellite } = server({ down: true });
@@ -84,7 +84,7 @@ describe('satellite reader', () => {
     const asked = calls.list;
     await satellite.read(...LAMONGAN);
     expect(calls.list).toBe(asked);
-    expect(satellite.status().error).toBe('fetch failed');
+    expect((await satellite.check()).error).toBe('fetch failed');
     state.down = false; state.now += 61_000;
     expect(await satellite.read(...JUANDA)).toMatchObject({ available: true, raining: true });
   });
