@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy } from '../ui/components.js';
+import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, toast, wideNote, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { cameraField } from '../ui/camera-field.js';
@@ -37,7 +37,8 @@ type Reason = { code: string; label: string; fee_percent: number };
 /** Total Tagihan; a discount (promo or free-ongkir reward) is shown under it so the three money columns still add up on screen. */
 function totalCell(row: Row): HTMLElement {
   const discount = (row.promo_discount ?? 0) + (row.reward_discount ?? 0);
-  return h('div', { class: 'ce-total-cell' }, h('strong', null, rupiah(row.total_amount)), discount > 0 ? h('small', { class: 'ce-muted' }, 'Diskon - ' + rupiah(discount)) : null);
+  return h('div', { class: 'ce-total-cell' }, h('strong', null, rupiah(row.total_amount)), discount > 0 ? h('small', { class: 'ce-muted' }, 'Diskon - ' + rupiah(discount)) : null,
+    wideNote('Ongkir ' + rupiah((row.delivery_fee ?? 0) + (row.additional_charge ?? 0)), ...(row.product_subtotal ? ['Pembelian ' + rupiah(row.product_subtotal)] : [])));
 }
 
 /** Ops cancels with the same structured reasons as drivers; a reason with a fee shows it before confirming. */
@@ -335,7 +336,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
         mount(list, emptyState('package', 'Tidak Ada Order', 'Belum Ada Order Pada Filter Ini.'));
       } else {
         mount(list, dataTable(
-          [{ label: 'Kode Order', title: true }, { label: 'Pelanggan' }, { label: 'Layanan' }, { label: 'Tujuan' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Subtotal Ongkir', num: true }, { label: 'Pembelian', num: true }, { label: 'Total Tagihan', num: true, phone: 'value' }, { label: 'Aksi', action: true }],
+          [{ label: 'Kode Order', title: true }, { label: 'Pelanggan' }, { label: 'Layanan' }, { label: 'Tujuan' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Subtotal Ongkir', num: true, wide: true }, { label: 'Pembelian', num: true, wide: true }, { label: 'Total Tagihan', num: true, phone: 'value' }, { label: 'Aksi', action: true }],
           rows.map((row) => [
             h('strong', null, row.order_code),
             row.customer_name,

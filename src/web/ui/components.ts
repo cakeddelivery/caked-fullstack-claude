@@ -463,8 +463,13 @@ export function listTotal(noun: string): { root: HTMLElement; set: (total: numbe
  * What a column does in the two-line row of a narrow table (a phone, the driver portal, a half-width card):
  * `hide` leaves it out, `value` is the figure at the right (default: the first column with a rupiah amount), and
  * `lead` stands in front of the title (a ranking number). The full table on a wide screen shows every column.
+ * `wide` columns are left out on a laptop, where the table would otherwise not fit; another cell must then carry the
+ * same values with `wideNote`.
  */
-export type TableColumn = { label: string; num?: boolean; action?: boolean; title?: boolean; phone?: 'hide' | 'value' | 'lead' };
+export type TableColumn = { label: string; num?: boolean; action?: boolean; title?: boolean; wide?: boolean; phone?: 'hide' | 'value' | 'lead' };
+
+/** The values of the `wide` columns as small lines under another cell, shown only while those columns are left out. */
+export const wideNote = (...lines: readonly string[]): HTMLElement[] => lines.map((line) => h('span', { class: 'ce-wide-note', 'data-text': line }));
 
 const tidy = (text: string): string => text.replace(/\s+/g, ' ').trim();
 const INTERACTIVE = 'button, a[href], input, select, textarea, summary, [role="button"]';
@@ -528,7 +533,7 @@ export function dataTable(columns: readonly TableColumn[], rows: readonly (reado
     return !column || column.title || column.action || !(cell instanceof Element) || (!cell.matches(INTERACTIVE) && !cell.querySelector(INTERACTIVE));
   });
   const compact = !options.full && titleAt >= 0 && rows.every(safe);
-  const cellClass = (column: TableColumn, index: number, cell?: Child): string => [cell !== undefined && CODE_TEXT.test(textOf(cell)) ? 'is-code' : '', column.num ? 'is-num' : '', column.action ? 'is-action' : '', column.title ? 'is-title' : '', compact && index === leadAt ? 'is-lead' : ''].filter(Boolean).join(' ');
+  const cellClass = (column: TableColumn, index: number, cell?: Child): string => [cell !== undefined && CODE_TEXT.test(textOf(cell)) ? 'is-code' : '', column.num ? 'is-num' : '', column.action ? 'is-action' : '', column.title ? 'is-title' : '', column.wide ? 'is-wide' : '', compact && index === leadAt ? 'is-lead' : ''].filter(Boolean).join(' ');
   /** The figure of the row: the cell's own look (colour, sign) kept, and a bare count named by its column. */
   const figure = (cells: readonly Child[]): HTMLTableCellElement | null => {
     if (chosen < 0) return null;
