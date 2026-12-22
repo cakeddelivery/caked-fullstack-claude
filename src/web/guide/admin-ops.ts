@@ -347,10 +347,15 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Tidak ada tanda lokasi: area driver tidak memakai batas lokasi.',
         'Pulang Otomatis Saat OFF BID: dicatat aplikasi tanpa foto saat driver mematikan ON BID.',
       ] },
+      { kind: 'list', title: 'Arti tanda jaket', items: [
+        'Berjaket: jaket ungu Cak Ed terbaca di foto absen masuk.',
+        'Tanpa Jaket: jaket tidak terbaca setelah foto ulang. Menurunkan nilai Profesionalitas di Rating.',
+        'Hari libur tidak punya absen, jadi tidak dihitung.',
+      ] },
     ],
     faq: [
       { q: 'Driver tidak muncul di tanggal tertentu, kenapa?', a: 'Driver belum absen pada tanggal itu. Tidak ada baris berarti tidak ada catatan absensi.' },
-      { q: 'Apakah absensi tanpa jaket menimbulkan denda?', a: 'Halaman ini hanya mencatat dan menampilkan. Aturan denda ditetapkan oleh Owner; tanyakan Owner bila ada keraguan.' },
+      { q: 'Apakah absensi tanpa jaket menimbulkan denda?', a: 'Tidak ada denda otomatis. Hari Tanpa Jaket menurunkan rating driver. Aturan denda ditetapkan oleh Owner; tanyakan Owner bila ada keraguan.' },
     ],
   },
   {

@@ -90,7 +90,8 @@ export const driverGuide: Guide = {
           'Pilih Batal / Tetap ON BID bila tidak jadi.',
         ] },
         { kind: 'list', title: 'Tentang foto absen', items: [
-          'Pakai jaket atau seragam Cak Ed dan pastikan terlihat jelas. Aplikasi menampilkan "Jaket Terdeteksi. Hari Ini Dihitung Memakai Jaket." atau peringatan bila belum terdeteksi. Bila jaket belum terlihat, Anda harus Foto Ulang. Foto kedua boleh dikirim, tetapi ditandai Tanpa Jaket untuk Admin. Hasilnya masuk ke nilai Profesionalitas di Rating.',
+          'Pakai jaket atau seragam Cak Ed dan pastikan terlihat jelas. Aplikasi menampilkan "Jaket Terdeteksi. Hari Ini Dihitung Memakai Jaket." atau peringatan bila belum terdeteksi. Hasilnya masuk ke nilai Profesionalitas di Rating.',
+          'Jaket wajib di setiap hari ON BID. Bila jaket belum terlihat, Anda harus Foto Ulang. Foto kedua boleh dikirim, tetapi ditandai Tanpa Jaket untuk Admin dan menurunkan rating. Hari libur tidak dihitung.',
           'Bila kamera tidak bisa dipakai, tombol berubah menjadi Buka Kamera Perangkat. Ambil foto dari kamera HP.',
           'Foto Ulang bila hasilnya kurang jelas.',
           'Lokasi dicek terhadap area kerja. Tertulis "Dalam Jangkauan" atau "Di Luar Jangkauan" beserta jarak dan akurasi. Tombol kirim baru aktif setelah lokasi terbaca. Bila belum, ketuk Baca Ulang Lokasi.',
@@ -103,7 +104,7 @@ export const driverGuide: Guide = {
       faq: [
         { q: 'Apakah ada Break (istirahat)?', a: 'Tidak ada lagi. Bila ingin berhenti sebentar, matikan ON BID. Anda boleh ON BID lagi di hari yang sama. Hari yang seharian OFF BID punya aturan potongan sendiri di bab Saldo.' },
         { q: 'Kenapa ON BID tidak bisa saya nyalakan?', a: 'Penyebab paling umum: GPS HP mati, saldo di bawah saldo minimal ON BID, atau belum absen masuk hari ini. Pesan yang muncul menyebut penyebabnya. Solusinya nyalakan GPS HP, top-up dulu sampai diverifikasi Admin Keuangan, atau lakukan absen masuk.' },
-        { q: 'Kenapa harus berjaket saat absen?', a: 'Foto absen dipakai untuk menilai Profesionalitas di Rating Anda. Pakai jaket atau seragam Cak Ed dan pastikan terlihat jelas di foto.' },
+        { q: 'Kenapa harus berjaket saat absen?', a: 'Foto absen dipakai untuk menilai Profesionalitas di Rating Anda. Pakai jaket atau seragam Cak Ed di setiap hari ON BID dan pastikan terlihat jelas di foto. Hari libur tidak dihitung.' },
         { q: 'Lokasi saya dilihat siapa saja?', a: 'Admin operasional, hanya selama Anda ON BID dan aplikasi terbuka. Yang disimpan hanya posisi terakhir, tidak ada riwayat perjalanan. Saat OFF BID posisi dihapus.' },
         { q: 'ON BID mati sendiri, kenapa?', a: 'Bila saldo turun di bawah saldo minimal, ON BID berhenti otomatis (status BREAK, ditahan sistem). Top-up lalu nyalakan lagi setelah terverifikasi.' },
         { q: 'Apakah ada absen pulang?', a: 'Di aplikasi Driver saat ini hanya ada absen masuk. Tidak ada tombol absen pulang.' },
