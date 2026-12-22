@@ -1,5 +1,5 @@
 import { ApiError, get, patch } from '../ui/api.js';
-import { badge, button, field, openDialog, pageHead, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, field, openDialog, hubHead, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { type AppContext } from '../session.js';
 
@@ -20,12 +20,12 @@ export function renderOwnerPeople(host: HTMLElement, _app: AppContext): void {
   let rows: PersonRow[] = [];
   let areas: Area[] = [];
   const search = field({ name: 'q', label: 'Cari Nama', type: 'search', placeholder: 'Ketik Kata Kunci…', maxlength: 120 });
-  const list = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Memuat Daftar Pengguna…'));
+  const list = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted ce-keep' }, 'Memuat Daftar Pengguna…'));
 
   function paint(): void {
     const term = search.value().trim().toLowerCase();
     const shown = rows.filter((row) => !term || row.display_name.toLowerCase().includes(term));
-    if (!shown.length) { mount(list, h('p', { class: 'ce-muted' }, rows.length ? 'Tidak Ada Pengguna Dengan Nama Itu.' : 'Belum Ada Pengguna.')); return; }
+    if (!shown.length) { mount(list, h('p', { class: 'ce-muted ce-keep' }, rows.length ? 'Tidak Ada Pengguna Dengan Nama Itu.' : 'Belum Ada Pengguna.')); return; }
     mount(list, shown.map((row) => h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => { void openEdit(row.id); } },
       h('div', null, h('strong', null, row.display_name), h('small', null, (ROLE_LABEL[row.user_type] ?? row.user_type) + ' · ' + (row.status === 'ACTIVE' ? 'aktif' : 'nonaktif'))),
       badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'))));
@@ -67,7 +67,7 @@ export function renderOwnerPeople(host: HTMLElement, _app: AppContext): void {
     const dialog = openDialog({
       title: person.display_name, variant: 'drawer',
       body: [
-        h('p', { class: 'ce-muted' }, (ROLE_LABEL[person.user_type] ?? person.user_type) + ' · Peran Dan Akses Tidak Diubah Di Sini.'),
+        h('p', { class: 'ce-muted ce-keep' }, (ROLE_LABEL[person.user_type] ?? person.user_type) + ' · Peran Dan Akses Tidak Diubah Di Sini.'),
         ...fields.map((item) => item.root),
       ],
       footer: save,
@@ -102,7 +102,7 @@ export function renderOwnerPeople(host: HTMLElement, _app: AppContext): void {
   }
 
   search.input.addEventListener('input', paint);
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Pengguna', 'Ubah Data Akun, Driver, Dan Kendaraan. Peran Dan Akses Diatur Di Bagian Bawah.'), search.root, list));
+  mount(host, h('div', { class: 'ce-stack' }, hubHead('Ubah Data Akun, Driver, Dan Kendaraan. Peran Dan Akses Diatur Di Bagian Bawah.'), search.root, list));
   void get<Area[]>('admin/areas').then(({ data }) => { areas = data; }, () => undefined);
   void load();
 }

@@ -45,7 +45,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') + (options.inSidebar ? ' ce-hub-in-sidebar' : '') + (options.centered ? ' ce-ctr' : '') });
   const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
   const titleNode = h('h1', { class: 'ce-page-title' }, options.title);
-  const subtitleNode = h('p', { class: 'ce-muted' }, options.subtitle);
+  const subtitleNode = h('p', { class: 'ce-muted ce-desc-hide' }, options.subtitle);
   const paintTitle = (): void => {
     if (!options.titleFollowsSection) return;
     const current = sections.find((item) => item.id === active);

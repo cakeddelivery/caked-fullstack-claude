@@ -36,6 +36,6 @@ export async function orderParserTab(host: HTMLElement): Promise<void> {
   }
   const refresh = button('Muat Log Evaluasi', { onClick: () => withBusy(refresh, loadLogs) });
   mount(host, card('Eksperimen Parser Order (Reversible)', [h('p', { role: 'status' }, data.setup_reason), mode.root, endpoint.root, combo.root, key.root, clear.root, save]),
-    card('Evaluasi Per Request (Owner)', [h('p', {}, '50 Request Terbaru Sesuai Filter. Tidak Menyimpan Teks WhatsApp, Identitas Pelanggan, Atau Kredensial. Model Dasar Hanya Ditampilkan Bila Diungkapkan Provider; Nama Combo Bukan Bukti Model Dasar.'), filter.root, requestFilter.root, refresh, logHost]));
+    card('Evaluasi Per Request (Owner)', [h('p', { class: 'ce-muted ce-desc-hide' }, '50 Request Terbaru Sesuai Filter. Tidak Menyimpan Teks WhatsApp, Identitas Pelanggan, Atau Kredensial. Model Dasar Hanya Ditampilkan Bila Diungkapkan Provider; Nama Combo Bukan Bukti Model Dasar.'), filter.root, requestFilter.root, refresh, logHost]));
   await loadLogs();
 }

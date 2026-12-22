@@ -408,6 +408,11 @@ export function pageHead(title: string, description: string, action?: Child): HT
   return h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, title), h('p', { class: 'ce-muted' }, description)), action ?? null);
 }
 
+/** Top of a hub section. The hub already shows the section's name as the page title, so only the description and the action are left (Cak Ed, 22 Des 2026). */
+export function hubHead(description: string, action?: Child): HTMLElement {
+  return h('div', { class: 'ce-page-head ce-hub-head' + (action ? '' : ' ce-desc-hide') }, h('p', { class: 'ce-muted ce-desc-hide' }, description), action ?? null);
+}
+
 /** Tab label with the number of records behind it, e.g. "Interview (3)" (Cak Ed, 4 Nov 2026). Left plain until the count is known. */
 export function countLabel(label: string, count: number | undefined): string {
   return count === undefined ? label : label + ' (' + count.toLocaleString('id-ID') + ')';
@@ -441,7 +446,8 @@ function badgesOf(cell: Child): HTMLElement[] | null {
   if (!(cell instanceof Element)) return null;
   const found = cell.matches('.ce-badge') ? [cell as HTMLElement] : Array.from(cell.querySelectorAll<HTMLElement>('.ce-badge'));
   if (!found.length) return null;
-  return tidy(cell.textContent ?? '') === tidy(found.map((item) => item.textContent ?? '').join(' ')) ? found : null;
+  const solid = (value: string | null): string => (value ?? '').replace(/\s+/g, '');
+  return solid(cell.textContent) === found.map((item) => solid(item.textContent)).join('') ? found : null;
 }
 
 /**
