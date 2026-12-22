@@ -1,13 +1,15 @@
-import { ApiError, get, post, put } from '../ui/api.js';
-import { button, errorState, openDialog, skeleton, toast } from '../ui/components.js';
+import { ApiError, ask, get, put } from '../ui/api.js';
+import { button, errorState, openDialog, toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { matchUploadName, videosForChapter, TUTORIAL_VIDEOS, type VideoGroup, type VideoMode } from '../../shared/tutorial-videos.js';
+import { matchUploadName, thumbUrl, videosForChapter, TUTORIAL_VIDEOS, type VideoGroup, type VideoMode } from '../../shared/tutorial-videos.js';
 
 type VideoRow = { id: string; group: VideoGroup; title: string; summary: string; modes: VideoMode[]; available: VideoMode[] };
 type VideoList = { videos: VideoRow[]; can_upload: boolean };
 
 /** Hanya satu video yang aktif: membuka video baru menutup dan menjeda video inline sebelumnya (pratinjaunya kembali ke thumbnail). */
 let closeActive: (() => void) | null = null;
+
+const PLAY_FAILED = 'Video terputus saat dimuat. Periksa koneksi Anda lalu coba lagi.';
 
 const MODE_LABEL: Record<VideoMode, string> = { hp: 'Versi HP', desktop: 'Versi Laptop' };
 
@@ -17,7 +19,23 @@ const preferredMode = (row: VideoRow): VideoMode => (window.innerWidth >= 900 &&
 /** HP dan tablet (layar sentuh): video diputar langsung di bab dan boleh layar penuh. Desktop: hanya popup pratinjau. */
 function isTouch(): boolean { return window.matchMedia('(hover: none) and (pointer: coarse)').matches; }
 
-const signedLink = async (row: VideoRow, mode: VideoMode): Promise<string> => (await post<{ url: string }>('tutorial-videos/' + row.id + '/link', { mode })).data.url;
+/** Pemutar satu video, dipasang saat itu juga dengan sampulnya; tautan video datang sesudahnya. Safari di iPhone hanya mengizinkan suara pada
+ * elemen yang dimuat di dalam ketukan, karena itu `load()` dipanggil sebelum menunggu tautan. Kegagalan memuat tampil sebagai pesan dengan
+ * tombol ulang, bukan kotak hitam. */
+function startPlayer(host: HTMLElement, row: VideoRow, mode: VideoMode, extra: Record<string, unknown>, retry: () => void, actions?: (video: HTMLVideoElement) => HTMLElement): void {
+  const video = h('video', { class: 'ce-video is-' + mode, controls: true, playsinline: true, preload: 'auto', poster: thumbUrl(row.id), 'aria-label': row.title, ...extra });
+  // Video yang sudah ditutup atau diganti (tidak lagi terpasang) tidak boleh main di belakang atau menampilkan pesan.
+  const fail = (message: string): void => { if (video.isConnected) mount(host, errorState(message, retry)); };
+  video.addEventListener('error', () => fail(PLAY_FAILED), { once: true });
+  video.load();
+  mount(host, video, actions?.(video) ?? null);
+  ask<{ url: string }>('tutorial-videos/' + row.id + '/link', { mode }).then(({ data }) => {
+    if (!video.isConnected) return;
+    video.src = data.url;
+    // Bila peramban menolak memutar otomatis (hemat daya di iPhone), sampul dan tombol putar bawaannya tetap tampil.
+    video.play().catch(() => undefined);
+  }, (error: unknown) => fail(error instanceof ApiError ? error.message : 'Video belum bisa dibuka.'));
+}
 
 function enterFullscreen(video: HTMLVideoElement): void {
   const legacy = video as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
@@ -25,28 +43,19 @@ function enterFullscreen(video: HTMLVideoElement): void {
   else legacy.webkitEnterFullscreen?.();
 }
 
-async function play(row: VideoRow): Promise<void> {
+function play(row: VideoRow): void {
   closeActive?.();
   let mode = preferredMode(row);
   const stage = h('div', { class: 'ce-video-stage' });
   const switcher = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Versi Video' });
-  async function load(): Promise<void> {
-    mount(stage, skeleton(3));
-    try {
-      const url = await signedLink(row, mode);
-      // Desktop: pratinjau saja di popup, tanpa layar penuh dan tanpa gambar-dalam-gambar.
-      const video = h('video', { class: 'ce-video is-' + mode, controls: true, autoplay: true, playsinline: true, preload: 'auto', controlslist: 'nofullscreen noremoteplayback', disablepictureinpicture: true, 'aria-label': row.title, src: url });
-      mount(stage, video);
-    } catch (error) {
-      mount(stage, errorState(error instanceof ApiError ? error.message : 'Video belum bisa dibuka.', () => { void load(); }));
-    }
-  }
+  // Desktop: pratinjau saja di popup, tanpa layar penuh dan tanpa gambar-dalam-gambar.
+  const load = (): void => startPlayer(stage, row, mode, { controlslist: 'nofullscreen noremoteplayback', disablepictureinpicture: true }, load);
   function paintSwitch(): void {
-    mount(switcher, row.available.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(mode === value), onClick: () => { mode = value; paintSwitch(); void load(); } }, MODE_LABEL[value])));
+    mount(switcher, row.available.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(mode === value), onClick: () => { mode = value; paintSwitch(); load(); } }, MODE_LABEL[value])));
   }
   paintSwitch();
   openDialog({ title: row.title, variant: 'modal', body: h('div', { class: 'ce-stack' }, row.available.length > 1 ? switcher : null, stage, h('p', { class: 'ce-muted ce-desc-hide' }, row.summary)), guard: false, onClose: () => { stage.querySelector('video')?.pause(); } });
-  await load();
+  load();
 }
 
 /** Unggah massal oleh Owner: tiap berkas dicocokkan dengan videonya lewat nama berkas, lalu dikirim satu per satu. */
@@ -95,51 +104,40 @@ function loadVideos(force = false): Promise<VideoList> {
   return cache;
 }
 
-/** Satu video di daftar bab: thumbnail (gambar pertama video), judul, dan ringkasan. Di HP diketuk lalu diputar langsung di
+/** Satu video di daftar bab: thumbnail 1:1 berisi judul, lalu judul dan ringkasan. Thumbnail adalah gambar kecil, bukan elemen video: belasan
+ * elemen video dalam satu daftar menahan semua koneksi, sehingga video yang diketuk tampil hitam (22 Des 2026). Di HP diketuk lalu diputar langsung di
  * tempat dengan tombol Layar Penuh; di desktop diketuk lalu terbuka popup pratinjau. */
 function videoCard(row: VideoRow): HTMLElement {
   const mode = preferredMode(row);
-  const thumb = h('span', { class: 'ce-video-thumb is-' + mode }, h('span', { class: 'ce-video-playmark ce-video-thumb-play', 'aria-hidden': 'true' }));
-  void signedLink(row, mode).then((url) => {
-    thumb.prepend(h('video', { class: 'ce-video-thumb-img', muted: true, playsinline: true, preload: 'metadata', tabindex: '-1', 'aria-hidden': 'true', src: url + '#t=0.1' }));
-  }).catch(() => undefined);
+  const thumb = h('span', { class: 'ce-video-thumb' },
+    h('img', { class: 'ce-video-thumb-img', src: thumbUrl(row.id), alt: '', width: 320, height: 320, loading: 'lazy', decoding: 'async' }),
+    h('span', { class: 'ce-video-playmark ce-video-thumb-play', 'aria-hidden': 'true' }));
   const inline = h('div', { class: 'ce-video-inline', hidden: true });
-  let opened = false;
   function close(): void {
-    inline.querySelector('video')?.pause();
+    const video = inline.querySelector('video');
+    video?.pause();
     inline.hidden = true;
+    // Belum sempat main (tautannya belum datang) atau gagal: ketukan berikutnya mulai dari awal.
+    if (!video?.src) mount(inline);
     if (closeActive === close) closeActive = null;
   }
-  async function openInline(): Promise<void> {
-    if (opened) {
-      const video = inline.querySelector('video');
-      if (!inline.hidden) { close(); return; }
-      closeActive?.();
-      inline.hidden = false;
-      closeActive = close;
-      void video?.play().catch(() => undefined);
-      return;
-    }
+  function start(): void {
+    startPlayer(inline, row, mode, { controlslist: 'noremoteplayback' }, start, (video) => h('div', { class: 'ce-video-actions' },
+      button('Layar Penuh', { icon: 'expand', variant: 'secondary', onClick: () => enterFullscreen(video) }),
+      button('Tutup', { variant: 'ghost', onClick: close })));
+  }
+  function toggleInline(): void {
+    if (!inline.hidden) { close(); return; }
     closeActive?.();
-    opened = true;
-    inline.hidden = false;
     closeActive = close;
-    mount(inline, skeleton(3));
-    try {
-      const url = await signedLink(row, mode);
-      const video = h('video', { class: 'ce-video is-' + mode, controls: true, autoplay: true, playsinline: true, preload: 'auto', controlslist: 'noremoteplayback', 'aria-label': row.title, src: url });
-      mount(inline, video, h('div', { class: 'ce-video-actions' },
-        button('Layar Penuh', { icon: 'expand', variant: 'secondary', onClick: () => enterFullscreen(video) }),
-        button('Tutup', { variant: 'ghost', onClick: close })));
-      inline.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    } catch (error) {
-      opened = false;
-      if (closeActive === close) closeActive = null;
-      mount(inline, errorState(error instanceof ApiError ? error.message : 'Video belum bisa dibuka.', () => { void openInline(); }));
-    }
+    inline.hidden = false;
+    const video = inline.querySelector('video');
+    if (video) void video.play().catch(() => undefined);
+    else start();
+    inline.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
   return h('div', { class: 'ce-video-card' },
-    h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-guide-chapter ce-video-open', 'aria-label': 'Putar video ' + row.title, onClick: () => { if (isTouch()) void openInline(); else void play(row); } },
+    h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-guide-chapter ce-video-open', 'aria-label': 'Putar video ' + row.title, onClick: () => { if (isTouch()) toggleInline(); else play(row); } },
       thumb,
       h('div', null, h('strong', null, row.title), h('small', null, row.summary + (row.modes.length > 1 ? ' · HP dan Laptop' : '')))),
     inline);
@@ -161,13 +159,13 @@ export function renderChapterVideos(guideRole: string, chapterId: string): HTMLE
 }
 
 /** Bagian Owner di daftar bab: unggah massal. Akun lain tidak melihat apa pun. */
-export function renderVideoUploader(): HTMLElement {
+export function renderVideoUploader(onUploaded: () => void = () => undefined): HTMLElement {
   const host = h('div', { class: 'ce-guide-videoupload', hidden: true });
   function paint(force: boolean): void {
     void loadVideos(force).then((list) => {
       if (!list.can_upload) return;
       host.hidden = false;
-      mount(host, uploader(() => paint(true), list.videos.reduce((sum, row) => sum + row.available.length, 0)));
+      mount(host, uploader(() => { paint(true); onUploaded(); }, list.videos.reduce((sum, row) => sum + row.available.length, 0)));
     }).catch(() => undefined);
   }
   paint(false);
@@ -176,8 +174,7 @@ export function renderVideoUploader(): HTMLElement {
 
 /** Staf Admin boleh melihat semua video, termasuk video aplikasi Driver dan Merchant. Videonya tidak punya bab di panduan Admin,
  * jadi dikumpulkan di bawah daftar bab, satu lipatan untuk tiap aplikasi. */
-export function renderAppVideos(): HTMLElement {
-  const host = h('div', { class: 'ce-guide-appvideos', hidden: true });
+export function renderAppVideos(host: HTMLElement = h('div', { class: 'ce-guide-appvideos', hidden: true })): HTMLElement {
   void loadVideos().then((list) => {
     const sections = ([['driver', 'Video Aplikasi Driver'], ['merchant', 'Video Aplikasi Merchant']] as const).flatMap(([group, label]) => {
       const rows = list.videos.filter((row) => row.group === group && row.available.length > 0);

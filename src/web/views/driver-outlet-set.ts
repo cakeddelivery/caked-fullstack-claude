@@ -1,4 +1,4 @@
-import { ApiError, get, post } from '../ui/api.js';
+import { ApiError, get, isUnreachable, post } from '../ui/api.js';
 import { cachedUnder, getCached } from '../ui/offline-cache.js';
 import { cameraField } from '../ui/camera-field.js';
 import { button, field, keyValues, openDialog, toast, withBusy } from '../ui/components.js';
@@ -33,8 +33,8 @@ export async function openSetOutletDialog(order: { id: string; searchRegion: str
   const listed = suggestField<OutletHit>({
     name: 'outlet_search', label: 'Cari Di Daftar Outlet / Merchant', placeholder: 'Ketik Nama Outlet', capitalize: true, minChars: 2,
     search: async (typed) => {
-      const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed), { timeoutMs: 8000 }).catch(async (error: unknown) => {
-        if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: (await cachedUnder<OutletHit>('driver/outlets')).filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
+      const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed), { timeoutMs: 8000, retry: false }).catch(async (error: unknown) => {
+        if (isUnreachable(error)) return { data: (await cachedUnder<OutletHit>('driver/outlets')).filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
         throw error;
       });
       return data.map((row) => ({ label: row.name, data: row, ...(row.address && row.address !== '-' ? { detail: row.address } : {}) }));

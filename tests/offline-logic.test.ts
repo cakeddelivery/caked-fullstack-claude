@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { effectiveNext, groupKey, isTransientStatus, refToken, resolvePath } from '../src/web/ui/offline-logic.js';
 import { RIDE_STEPS, STEPS } from '../src/web/views/order-meta.js';
@@ -29,5 +30,15 @@ describe('Driver offline queue rules', () => {
     expect(effectiveNext(STEPS, 'GOING_TO_PICKUP', 'COMPLETED')).toBeNull();
     expect(effectiveNext(RIDE_STEPS, 'GOING_TO_PICKUP', 'ARRIVED_PICKUP')).toBe('GOING_TO_CUSTOMER');
     expect(effectiveNext(STEPS, null, 'UNKNOWN')).toBeNull();
+  });
+
+  // get() repeats a failed read silently (1.5 s, then 4 s). A driver on a weak signal must not wait for that when the phone already holds an answer.
+  it('goes straight to the stored outlets when the signal fails, without waiting for the silent retries', () => {
+    const root = new URL('../src/web/', import.meta.url);
+    const lines = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'))
+      .flatMap((name) => readFileSync(new URL(name, root), 'utf8').split('\n').map((line) => ({ name, line })))
+      .filter(({ line }) => /\bget<.*timeoutMs: \d+.*\}\)\.catch\(/.test(line));
+    expect(lines.length).toBeGreaterThanOrEqual(4);
+    expect(lines.filter(({ line }) => !line.includes('retry: false')).map(({ name }) => name)).toEqual([]);
   });
 });

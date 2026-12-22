@@ -13,6 +13,10 @@ type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
 const LINK_TTL_MS = 30 * 60_000;
 const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
+/** Permintaan tanpa batas akhir ("bytes=0-", Chrome dan Firefox) dijawab paling banyak 4 MB (belasan detik video); pemutar meminta lanjutannya
+ * sendiri. Tanpa batas ini, video yang dijeda menahan satu koneksi R2 selama halamannya terbuka, dan koneksi itu jumlahnya terbatas untuk semua
+ * pengguna. Safari di iPhone selalu menyebut batas akhirnya dan mengharapkan jawaban persis, jadi permintaan itu tidak dipotong. */
+const MAX_RANGE_BYTES = 4 * 1024 * 1024;
 const modeSchema = z.enum(['hp', 'desktop']);
 const idSchema = z.string().regex(/^[a-z0-9-]{2,60}$/);
 
@@ -66,7 +70,7 @@ export function registerTutorialVideoRoutes(app: FastifyInstance, db: Database, 
     let start = 0;
     let end = size - 1;
     if (requested && (requested[1] || requested[2])) {
-      if (requested[1]) { start = Number(requested[1]); if (requested[2]) end = Math.min(Number(requested[2]), size - 1); }
+      if (requested[1]) { start = Number(requested[1]); end = Math.min(requested[2] ? Number(requested[2]) : start + MAX_RANGE_BYTES - 1, size - 1); }
       else { start = Math.max(size - Number(requested[2]), 0); }
       if (start > end || start >= size) return reply.code(416).header('content-range', 'bytes */' + size).send();
     }

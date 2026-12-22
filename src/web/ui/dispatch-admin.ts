@@ -78,7 +78,7 @@ export function watchDispatchForAdmin(host: HTMLElement): void {
   const check = async (): Promise<void> => {
     if (openFor) return;
     try {
-      const { data } = await get<{ items: Pending[] }>('admin/dispatch/pending');
+      const { data } = await get<{ items: Pending[] }>('admin/dispatch/pending', { retry: false });
       const next = data.items.find((item) => !snoozed.has(item.order_id));
       if (next && !openFor && !document.querySelector('dialog[open]')) show(next);
     } catch { /* offline or no access: try again at the next signal */ }

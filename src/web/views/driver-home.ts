@@ -58,7 +58,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
   // Order Mitra (Rumah Sakit): the card shows only for a driver the admin chose for at least one partner.
   let hasPartner = false;
   let partnerRunning = 0;
-  void get<{ partners: unknown[]; open_orders?: unknown[] }>('driver/partner-form').then(({ data }) => { hasPartner = data.partners.length > 0; partnerRunning = data.open_orders?.length ?? 0; redraw(); }, () => undefined);
+  void getCached<{ partners: unknown[]; open_orders?: unknown[] }>('driver/partner-form').then(({ data }) => { hasPartner = data.partners.length > 0; partnerRunning = data.open_orders?.length ?? 0; redraw(); }, () => undefined);
   let latest: { data: Home; orders: OrderRow[]; announcements: Announcement[]; queue: StayQueue | null; wallet: Wallet | null } | null = null;
 
   function redraw(): void {

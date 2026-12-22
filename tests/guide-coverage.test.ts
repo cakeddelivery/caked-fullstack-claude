@@ -6,7 +6,7 @@ import { merchantDemos } from '../src/web/guide/merchant-demos.js';
 import { merchantGuide } from '../src/web/guide/merchant.js';
 import { adminDemos } from '../src/web/guide/admin-demos.js';
 import { adminGuide } from '../src/web/guide/admin.js';
-import type { Guide } from '../src/web/guide/types.js';
+import { chaptersFor, type Guide } from '../src/web/guide/types.js';
 
 /** Panduan dan FAQ (Cak Ed, 15 Nov 2026): a screen of a portal without a chapter, or a chapter that is empty, fails the build.
  * Each guide is paired with the shell file that declares the routes of its portal. */
@@ -21,6 +21,22 @@ function shellRoutes(file: string): string[] {
   const block = source.slice(source.indexOf('createRouter('));
   return [...block.matchAll(/^\s*'(\/[^']*)':\s*(?:\(|guarded\(|openMasterTab\()/gm)].map((match) => match[1]!);
 }
+
+describe('bab untuk driver terpilih', () => {
+  const ids = (duties: ('mitra' | 'collector')[]) => chaptersFor(driverGuide.chapters, duties).map((chapter) => chapter.id);
+  it('hides Order Mitra and Collect Data from drivers who were not chosen', () => {
+    expect(ids([])).not.toContain('mitra-rs');
+    expect(ids([])).not.toContain('collect');
+    expect(ids([])).toHaveLength(driverGuide.chapters.length - 2);
+    expect(ids(['mitra'])).toContain('mitra-rs');
+    expect(ids(['mitra'])).not.toContain('collect');
+    expect(ids(['collector'])).toContain('collect');
+    expect(ids(['mitra', 'collector'])).toHaveLength(driverGuide.chapters.length);
+  });
+  it('is not mentioned in the chapters everyone sees', () => {
+    expect(JSON.stringify(chaptersFor(driverGuide.chapters, []))).not.toMatch(/Kartu Order Mitra|Collect Data|bab Order Mitra/);
+  });
+});
 
 describe.each(guides)('panduan $guide.role', ({ guide, shell, ignore, demos }) => {
   it('has a chapter for every route of the portal', () => {

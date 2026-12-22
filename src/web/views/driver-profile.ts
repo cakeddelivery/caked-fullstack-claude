@@ -1,5 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
+import { getCached, storedNote } from '../ui/offline-cache.js';
 import { backHead, button, card, errorState, keyValues, openDialog, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage, avatarImage } from '../ui/files.js';
@@ -26,7 +27,7 @@ type Change = { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categor
 /** The rating breakdown body, shared by the profile card and the popup opened from Beranda. */
 function ratingBody(): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
-  void get<Rating>('driver/rating').then(({ data }) => {
+  void getCached<Rating>('driver/rating').then(({ data }) => {
     if (!data.active) { mount(body, h('p', { class: 'ce-muted ce-keep' }, 'Penilaian Sedang Dinonaktifkan Oleh Admin.')); return; }
     if (data.score === null) { mount(body, h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Rating. Rating Mulai Dihitung Setelah Anda Punya Riwayat ON BID, Order, Atau Absensi.')); return; }
     const row = (label: string, value: number, note: string, pill: string) => h('article', { class: 'ce-list-item ce-dw-row' },
@@ -125,10 +126,12 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
 
   void (async () => {
     try {
-      const { data } = await get<Profile>('driver/profile');
+      const { data, fromCache } = await getCached<Profile>('driver/profile');
       drawMain(data);
+      const note = storedNote(fromCache);
+      if (note) details.append(note);
     } catch (error) {
-      mount(details, errorState(error instanceof Error ? error.message : 'Profil Tidak Dapat Dimuat.', () => renderDriverProfile(host, app)), button('Muat Ulang', { onClick: () => renderDriverProfile(host, app) }));
+      mount(details, errorState(error instanceof Error ? error.message : 'Profil Tidak Dapat Dimuat.', () => renderDriverProfile(host, app)));
     }
   })();
 }

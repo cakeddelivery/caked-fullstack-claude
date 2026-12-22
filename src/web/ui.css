@@ -2375,18 +2375,17 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-video-playmark::before { content: ''; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent currentColor; margin-left: 2px; }
 .ce-video-card { display: grid; }
 .ce-video-open { align-items: center; }
-.ce-video-thumb { position: relative; flex: none; display: grid; place-items: center; overflow: hidden; border-radius: var(--radius-control); background: #2a0f55; }
-.ce-video-thumb.is-hp { width: 56px; height: 100px; }
-.ce-video-thumb.is-desktop { width: 112px; height: 63px; }
+.ce-video-thumb { position: relative; flex: none; width: 104px; height: 104px; overflow: hidden; border-radius: var(--radius-control); background: #2a0f55; }
 .ce-video-thumb-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-.ce-video-thumb-play { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); color: #fff; }
+.ce-video-thumb-play { position: absolute; right: 6px; bottom: 6px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); color: #fff; }
 .ce-video-inline { display: grid; gap: var(--space-2); padding: var(--space-2) 0 var(--space-3); }
 .ce-video-inline[hidden] { display: none; }
 .ce-video-actions { display: flex; gap: var(--space-2); justify-content: center; }
 .ce-guide-appvideo .ce-list { margin-top: var(--space-2); }
 .ce-video-stage { min-height: 120px; }
-.ce-video { display: block; width: 100%; max-height: 70vh; border-radius: var(--radius-control); background: #000; }
-.ce-video.is-hp { width: auto; max-width: 100%; max-height: 62vh; margin-inline: auto; }
+.ce-video { display: block; width: 100%; max-height: 70vh; border-radius: var(--radius-control); background: #2a0f55; }
+.ce-video.is-hp { width: auto; max-width: 100%; max-height: 62vh; margin-inline: auto; aspect-ratio: 9 / 16; }
+.ce-video.is-desktop { aspect-ratio: 16 / 9; }
 .ce-video-stage .ce-video.is-hp { max-height: 48vh; }
 .ce-video-inline .ce-video.is-hp { max-height: 52vh; }
 .ce-video-upload { display: grid; gap: var(--space-2); padding: var(--space-3); border-radius: var(--radius-control); background: var(--surface-section); margin-bottom: var(--space-3); }
