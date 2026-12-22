@@ -1,4 +1,4 @@
-/** Video tutorial (Cak Ed, 22 Des 2026): daftar video yang tampil di tab Video pada Panduan Dan FAQ tiap portal.
+/** Video tutorial (Cak Ed, 22 Des 2026): daftar video yang tampil di dalam bab Panduan Dan FAQ tiap portal.
  * Berkas MP4 tidak ada di kode: Owner mengunggahnya, lalu disimpan di penyimpanan media (R2). Daftar ini dipakai server
  * (siapa boleh melihat apa) dan tampilan (judul dan urutan). */
 export type VideoGroup = 'driver' | 'merchant' | 'admin' | 'hrd' | 'keuangan';
@@ -56,8 +56,8 @@ export const TUTORIAL_VIDEOS: readonly TutorialVideo[] = [
   video('admin', 'admin-verifikasi-driver', 'Verifikasi Pendaftaran Driver', 'Dari cek dokumen, interview, sampai akun jadi.', both),
   video('admin', 'admin-data-driver', 'Data Driver, Absensi, dan Izin', 'Cek driver, bukti absen, dan pengajuan izin.', both),
   video('admin', 'admin-performa', 'Rating, Gacor, dan Klasemen', 'Pantau kualitas driver dan hadiah bulanannya.', both),
-  video('admin', 'admin-uang', 'Verifikasi Top Up, Klaim TF, dan Refund', 'Khusus Admin Keuangan dan Owner.', both),
-  video('admin', 'admin-tutup-hari', 'Tutup Hari, Mutasi, dan Laporan', 'Khusus Admin Keuangan dan Owner.', both),
+  video('admin', 'admin-uang', 'Verifikasi Top Up, Klaim TF, dan Refund', 'Untuk Admin Operasional, Admin Keuangan, dan Owner.', both),
+  video('admin', 'admin-tutup-hari', 'Tutup Hari, Mutasi, dan Laporan', 'Untuk Admin Operasional, Admin Keuangan, dan Owner.', both),
   video('admin', 'admin-merchant', 'Mengelola Outlet dan Merchant', 'Dari data outlet sampai akun Merchant jadi.', both),
   video('admin', 'admin-bantuan', 'Bantuan, Pesan, dan Informasi Driver', 'Balas keluhan dan kabari semua driver.', both),
   video('admin', 'admin-pengaturan', 'Master Data dan Hak Akses', 'Khusus Owner.', both),
@@ -74,6 +74,25 @@ export const TUTORIAL_VIDEOS: readonly TutorialVideo[] = [
 ];
 
 export const GROUP_LABELS: Record<VideoGroup, string> = { driver: 'Driver', merchant: 'Merchant', admin: 'Admin Operasional', hrd: 'HRD', keuangan: 'Keuangan' };
+
+/** Bab Panduan tempat tiap video tampil (Cak Ed, 22 Des 2026: video digabung ke bab, bukan tab terpisah). Satu bab boleh punya
+ * beberapa video, satu video boleh muncul di beberapa bab. Nomor bab mengikuti `id` bab di src/web/guide; tes memastikan semuanya ada. */
+export const VIDEO_CHAPTERS: Readonly<Record<string, readonly string[]>> = {
+  masuk: ['mulai'], beranda: ['beranda'], 'on-bid': ['status-absen'], penawaran: ['penawaran'],
+  kerjakan: ['kerjakan-order'], 'proses-shop': ['kerjakan-order'], 'proses-send': ['kerjakan-order'], 'proses-bike': ['kerjakan-order'], 'proses-car': ['kerjakan-order'], 'proses-random': ['kerjakan-order'],
+  'order-baru': ['order-baru'], riwayat: ['riwayat'], topup: ['saldo'], 'klaim-tf': ['saldo'], potongan: ['saldo'], klasemen: ['klasemen-hadiah'], izin: ['izin'], profil: ['profil'], masalah: ['masalah'],
+  'merchant-daftar': ['mulai'], 'merchant-profil': ['saya'], 'merchant-cabang': ['cabang'], 'merchant-produk': ['produk'], 'merchant-order': ['order'], 'merchant-chat': ['order'], 'merchant-promo': ['promo'], 'merchant-laporan': ['banner', 'keuangan'],
+  'admin-dashboard': ['dashboard', 'live'], 'admin-order-manual': ['order', 'cek-ongkir'], 'admin-tugaskan': ['order'], 'admin-ubah-batal': ['order', 'perubahan'],
+  'admin-verifikasi-driver': ['verifikasi'], 'admin-data-driver': ['driver-data', 'absensi-driver', 'izin-driver'], 'admin-performa': ['pantau-driver', 'gacor', 'klasemen'],
+  'admin-uang': ['dashboard', 'verifikasi-uang'], 'admin-tutup-hari': ['aturan-tutup-hari', 'laporan'], 'admin-merchant': ['collector', 'master-merchant'], 'admin-bantuan': ['pesan', 'pelanggan'], 'admin-pengaturan': ['master-tarif', 'master-aturan', 'master-sistem'],
+  'hrd-interview': ['verifikasi'], 'hrd-staf-baru': ['pendaftaran-staf'], 'hrd-absensi': ['absensi-staf', 'absensi-driver'],
+  'keuangan-gaji': ['absensi-gaji'], 'keuangan-transaksi': ['transaksi-rekening'], 'keuangan-saldo-aturan': ['saldo-driver', 'aturan-tutup-hari'], 'keuangan-pembukuan': ['akuntansi', 'laporan'], 'keuangan-pajak': ['akuntansi'],
+};
+
+/** Video yang dibuka dari panduan satu portal: Driver dan Merchant punya panduan sendiri, semua video staf ada di panduan Admin. */
+export const guideGroups = (guideRole: string): readonly VideoGroup[] => (guideRole === 'driver' ? ['driver'] : guideRole === 'merchant' ? ['merchant'] : ['admin', 'hrd', 'keuangan']);
+export const videosForChapter = (guideRole: string, chapterId: string): readonly TutorialVideo[] =>
+  TUTORIAL_VIDEOS.filter((item) => guideGroups(guideRole).includes(item.group) && (VIDEO_CHAPTERS[item.id] ?? []).includes(chapterId));
 
 export const STAFF_ROLES_FOR_VIDEOS = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'] as const;
 

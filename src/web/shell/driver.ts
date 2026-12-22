@@ -17,7 +17,6 @@ import { renderDriverProfile } from '../views/driver-profile.js';
 import { renderDriverKlasemen } from '../views/driver-klasemen.js';
 import { renderDriverLeaves } from '../views/leaves.js';
 import { renderDriverWallet } from '../views/driver-wallet.js';
-import { guideTab } from '../guide/tab.js';
 
 type NavItem = { path: string; label: string; icon: IconName };
 const LEFT: NavItem[] = [{ path: '/beranda', label: 'Beranda', icon: 'home' }, { path: '/riwayat', label: 'Riwayat', icon: 'history' }];
@@ -70,7 +69,7 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
       '/profil': (_route, host) => { setActive('/profil'); renderDriverProfile(host, app); },
       '/izin': (_route, host) => { setActive('/profil'); renderDriverLeaves(host, () => router.navigate('/profil')); },
       // Panduan dan FAQ (Cak Ed, 15 Nov 2026): loaded on first use so the text and mockups do not weigh on the first screen.
-      '/panduan': (route, host) => { setActive('/profil'); void import('../guide/driver-view.js').then((module) => { module.renderDriverGuideList(host, router.navigate, guideTab(route.query.get('tab'))); }); },
+      '/panduan': (route, host) => { setActive('/profil'); void import('../guide/driver-view.js').then((module) => { module.renderDriverGuideList(host, router.navigate, route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
       '/panduan/:bab': (route, host) => { setActive('/profil'); void import('../guide/driver-view.js').then((module) => { module.renderDriverGuideChapter(host, route.params.bab ?? '', router.navigate); }); },
     },
     '/beranda',

@@ -1,17 +1,26 @@
 import { ApiError, get, post, put } from '../ui/api.js';
-import { button, emptyState, errorState, openDialog, skeleton, toast } from '../ui/components.js';
+import { button, errorState, openDialog, skeleton, toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { icon } from '../ui/icons.js';
-import { GROUP_LABELS, matchUploadName, type VideoGroup, type VideoMode } from '../../shared/tutorial-videos.js';
+import { matchUploadName, videosForChapter, TUTORIAL_VIDEOS, type VideoGroup, type VideoMode } from '../../shared/tutorial-videos.js';
 
 type VideoRow = { id: string; group: VideoGroup; title: string; summary: string; modes: VideoMode[]; available: VideoMode[] };
 type VideoList = { videos: VideoRow[]; can_upload: boolean };
 
 const MODE_LABEL: Record<VideoMode, string> = { hp: 'Versi HP', desktop: 'Versi Laptop' };
-const GROUP_ORDER: VideoGroup[] = ['driver', 'merchant', 'admin', 'hrd', 'keuangan'];
 
 /** Layar lebar mendapat versi laptop bila ada; selain itu versi HP. */
-const preferredMode = (row: VideoRow): VideoMode => (window.innerWidth >= 900 && row.available.includes('desktop') ? 'desktop' : row.available.includes('hp') ? 'hp' : row.available[0]!);
+const preferredMode = (row: VideoRow): VideoMode => (window.innerWidth >= 900 && !isTouch() && row.available.includes('desktop') ? 'desktop' : row.available.includes('hp') ? 'hp' : row.available[0]!);
+
+/** HP dan tablet (layar sentuh): video diputar langsung di bab dan boleh layar penuh. Desktop: hanya popup pratinjau. */
+function isTouch(): boolean { return window.matchMedia('(hover: none) and (pointer: coarse)').matches; }
+
+const signedLink = async (row: VideoRow, mode: VideoMode): Promise<string> => (await post<{ url: string }>('tutorial-videos/' + row.id + '/link', { mode })).data.url;
+
+function enterFullscreen(video: HTMLVideoElement): void {
+  const legacy = video as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+  if (typeof video.requestFullscreen === 'function') void video.requestFullscreen().catch(() => undefined);
+  else legacy.webkitEnterFullscreen?.();
+}
 
 async function play(row: VideoRow): Promise<void> {
   let mode = preferredMode(row);
@@ -20,8 +29,9 @@ async function play(row: VideoRow): Promise<void> {
   async function load(): Promise<void> {
     mount(stage, skeleton(3));
     try {
-      const { data } = await post<{ url: string }>('tutorial-videos/' + row.id + '/link', { mode });
-      const video = h('video', { class: 'ce-video is-' + mode, controls: true, playsinline: true, preload: 'metadata', 'aria-label': row.title, src: data.url });
+      const url = await signedLink(row, mode);
+      // Desktop: pratinjau saja di popup, tanpa layar penuh dan tanpa gambar-dalam-gambar.
+      const video = h('video', { class: 'ce-video is-' + mode, controls: true, autoplay: true, playsinline: true, preload: 'auto', controlslist: 'nofullscreen noremoteplayback', disablepictureinpicture: true, 'aria-label': row.title, src: url });
       mount(stage, video);
     } catch (error) {
       mount(stage, errorState(error instanceof ApiError ? error.message : 'Video belum bisa dibuka.', () => { void load(); }));
@@ -36,7 +46,7 @@ async function play(row: VideoRow): Promise<void> {
 }
 
 /** Unggah massal oleh Owner: tiap berkas dicocokkan dengan videonya lewat nama berkas, lalu dikirim satu per satu. */
-function uploader(onDone: () => void): HTMLElement {
+function uploader(onDone: () => void, uploaded: number): HTMLElement {
   const input = h('input', { type: 'file', accept: 'video/mp4,.mp4', multiple: true, class: 'ce-visually-hidden', 'aria-label': 'Pilih berkas video MP4' }) as HTMLInputElement;
   const status = h('div', { class: 'ce-video-upload-status', role: 'status', 'aria-live': 'polite' });
   async function run(files: File[]): Promise<void> {
@@ -65,35 +75,102 @@ function uploader(onDone: () => void): HTMLElement {
   }
   input.addEventListener('change', () => { if (input.files?.length) void run(Array.from(input.files)); });
   return h('section', { class: 'ce-video-upload' },
-    h('strong', null, 'Unggah Video'),
+    h('strong', null, 'Unggah Video Tutorial'),
+    h('p', { class: 'ce-muted' }, uploaded + ' dari ' + TUTORIAL_VIDEOS.filter((item) => !item.hold).reduce((sum, item) => sum + item.modes.length, 0) + ' berkas video sudah terunggah. Video tampil di dalam bab Panduan yang sesuai.'),
     h('p', { class: 'ce-muted' }, 'Pilih banyak berkas MP4 sekaligus. Nama berkas harus memuat kode video, misalnya T01-merchant-daftar.mp4 atau A01-admin-dashboard-desktop.mp4. Unggahan baru menggantikan video lama.'),
     button('Pilih Berkas Video', { icon: 'upload', variant: 'secondary', onClick: () => input.click() }), input, status);
 }
 
-/** Tab Video di Panduan Dan FAQ: daftar video yang boleh dilihat akun ini (diatur server), diputar dalam popup. */
-export function renderVideoTab(host: HTMLElement): void {
-  async function load(): Promise<void> {
-    mount(host, skeleton(5));
-    let list: VideoList;
-    try { list = (await get<VideoList>('tutorial-videos')).data; }
-    catch (error) { mount(host, errorState(error instanceof ApiError ? error.message : 'Daftar video belum bisa dimuat.', () => { void load(); })); return; }
-    const groups = GROUP_ORDER.filter((group) => list.videos.some((row) => row.group === group));
-    const sections = groups.map((group) => {
-      const rows = list.videos.filter((row) => row.group === group);
-      return h('section', { class: 'ce-guide-faqgroup' },
-        groups.length > 1 ? h('h3', null, GROUP_LABELS[group]) : null,
-        h('div', { class: 'ce-list' }, rows.map((row) => {
-          const ready = row.available.length > 0;
-          const versions = row.modes.length > 1 ? ' · HP dan Laptop' : '';
-          return h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-guide-chapter' + (ready ? '' : ' is-pending'), disabled: !ready, onClick: () => { void play(row); } },
-            h('span', { class: 'ce-guide-num ce-video-playmark', 'aria-hidden': 'true' }),
-            h('div', null, h('strong', null, row.title), h('small', null, ready ? row.summary + versions : 'Segera hadir')),
-            ready ? icon('chevron', { size: 18 }) : null);
-        })));
-    });
-    mount(host,
-      list.can_upload ? uploader(() => { void load(); }) : null,
-      sections.length ? sections : emptyState('file', 'Belum Ada Video', 'Video tutorial untuk peran Anda belum tersedia.'));
+let cache: Promise<VideoList> | null = null;
+/** Daftar video yang boleh dilihat akun ini (diatur server), dimuat sekali per kunjungan dan dipakai semua bab. */
+function loadVideos(force = false): Promise<VideoList> {
+  if (!cache || force) {
+    cache = get<VideoList>('tutorial-videos').then((response) => response.data);
+    cache.catch(() => { cache = null; });
   }
-  void load();
+  return cache;
+}
+
+/** Satu video di daftar bab: thumbnail (gambar pertama video), judul, dan ringkasan. Di HP diketuk lalu diputar langsung di
+ * tempat dengan tombol Layar Penuh; di desktop diketuk lalu terbuka popup pratinjau. */
+function videoCard(row: VideoRow): HTMLElement {
+  const mode = preferredMode(row);
+  const thumb = h('span', { class: 'ce-video-thumb is-' + mode }, h('span', { class: 'ce-video-playmark ce-video-thumb-play', 'aria-hidden': 'true' }));
+  void signedLink(row, mode).then((url) => {
+    thumb.prepend(h('video', { class: 'ce-video-thumb-img', muted: true, playsinline: true, preload: 'metadata', tabindex: '-1', 'aria-hidden': 'true', src: url + '#t=0.1' }));
+  }).catch(() => undefined);
+  const inline = h('div', { class: 'ce-video-inline', hidden: true });
+  let opened = false;
+  async function openInline(): Promise<void> {
+    if (opened) {
+      const video = inline.querySelector('video');
+      inline.hidden = !inline.hidden;
+      if (inline.hidden) video?.pause(); else void video?.play().catch(() => undefined);
+      return;
+    }
+    opened = true;
+    inline.hidden = false;
+    mount(inline, skeleton(3));
+    try {
+      const url = await signedLink(row, mode);
+      const video = h('video', { class: 'ce-video is-' + mode, controls: true, autoplay: true, playsinline: true, preload: 'auto', controlslist: 'noremoteplayback', 'aria-label': row.title, src: url });
+      mount(inline, video, h('div', { class: 'ce-video-actions' },
+        button('Layar Penuh', { icon: 'expand', variant: 'secondary', onClick: () => enterFullscreen(video) }),
+        button('Tutup', { variant: 'ghost', onClick: () => { video.pause(); inline.hidden = true; } })));
+      inline.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    } catch (error) {
+      opened = false;
+      mount(inline, errorState(error instanceof ApiError ? error.message : 'Video belum bisa dibuka.', () => { void openInline(); }));
+    }
+  }
+  return h('div', { class: 'ce-video-card' },
+    h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-guide-chapter ce-video-open', 'aria-label': 'Putar video ' + row.title, onClick: () => { if (isTouch()) void openInline(); else void play(row); } },
+      thumb,
+      h('div', null, h('strong', null, row.title), h('small', null, row.summary + (row.modes.length > 1 ? ' · HP dan Laptop' : '')))),
+    inline);
+}
+
+/** Video yang relevan dengan satu bab, tampil di bawah ringkasan bab. Hanya video yang sudah diunggah; tanpa video atau
+ * bila daftar gagal dimuat, bagian ini tidak tampil sama sekali (panduan tetap bisa dibaca). */
+export function renderChapterVideos(guideRole: string, chapterId: string): HTMLElement {
+  const host = h('section', { class: 'ce-guide-faqgroup ce-guide-chaptervideos', hidden: true });
+  const wanted = new Set(videosForChapter(guideRole, chapterId).map((item) => item.id));
+  if (!wanted.size) return host;
+  void loadVideos().then((list) => {
+    const rows = list.videos.filter((row) => wanted.has(row.id) && row.available.length > 0);
+    if (!rows.length) return;
+    host.hidden = false;
+    mount(host, h('h2', null, 'Video Panduan'), h('div', { class: 'ce-list' }, rows.map(videoCard)));
+  }).catch(() => undefined);
+  return host;
+}
+
+/** Bagian Owner di daftar bab: unggah massal. Akun lain tidak melihat apa pun. */
+export function renderVideoUploader(): HTMLElement {
+  const host = h('div', { class: 'ce-guide-videoupload', hidden: true });
+  function paint(force: boolean): void {
+    void loadVideos(force).then((list) => {
+      if (!list.can_upload) return;
+      host.hidden = false;
+      mount(host, uploader(() => paint(true), list.videos.reduce((sum, row) => sum + row.available.length, 0)));
+    }).catch(() => undefined);
+  }
+  paint(false);
+  return host;
+}
+
+/** Staf Admin boleh melihat semua video, termasuk video aplikasi Driver dan Merchant. Videonya tidak punya bab di panduan Admin,
+ * jadi dikumpulkan di bawah daftar bab, satu lipatan untuk tiap aplikasi. */
+export function renderAppVideos(): HTMLElement {
+  const host = h('div', { class: 'ce-guide-appvideos', hidden: true });
+  void loadVideos().then((list) => {
+    const sections = ([['driver', 'Video Aplikasi Driver'], ['merchant', 'Video Aplikasi Merchant']] as const).flatMap(([group, label]) => {
+      const rows = list.videos.filter((row) => row.group === group && row.available.length > 0);
+      return rows.length ? [h('details', { class: 'ce-guide-faq ce-guide-appvideo' }, h('summary', null, label + ' (' + rows.length + ')'), h('div', { class: 'ce-list' }, rows.map(videoCard)))] : [];
+    });
+    if (!sections.length) return;
+    host.hidden = false;
+    mount(host, h('h2', null, 'Video Untuk Driver Dan Merchant'), h('p', { class: 'ce-muted' }, 'Admin bisa melihat semua video yang dipakai Driver dan Merchant.'), sections);
+  }).catch(() => undefined);
+  return host;
 }

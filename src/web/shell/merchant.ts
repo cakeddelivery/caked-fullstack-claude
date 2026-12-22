@@ -8,7 +8,6 @@ import { renderMerchantProducts } from '../views/merchant-products.js';
 import { renderMerchantOrders } from '../views/merchant-orders.js';
 import { renderMerchantHome } from '../views/merchant-home.js';
 import { renderMerchantPromotions } from '../views/merchant-promotions.js';
-import { guideTab } from '../guide/tab.js';
 
 type NavItem = { path: string; label: string; icon: IconName };
 // Merchant HP design (Owner, 21 Okt 2026): Promo + Banner share "Promosi"; Cabang dan jadwal moved under "Saya".
@@ -63,7 +62,7 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
       '/cabang': (_route, host) => { renderMerchantBranches(page(host, '/saya', 'Cabang Dan Jadwal', true), app); },
       '/ringkasan': (_route, host) => { renderMerchantSales(page(host, '/saya', 'Ringkasan Penjualan', true)); },
       '/tagihan': (_route, host) => { renderMerchantBills(page(host, '/saya', 'Tagihan Mingguan', true)); },
-      '/panduan': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideList(host, router.navigate, guideTab(route.query.get('tab'))); }); },
+      '/panduan': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideList(host, router.navigate, route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
       '/panduan/:bab': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideChapter(host, route.params.bab ?? '', router.navigate); }); },
     },
     '/beranda',
