@@ -33,7 +33,7 @@ export async function openSetOutletDialog(order: { id: string; searchRegion: str
   const listed = suggestField<OutletHit>({
     name: 'outlet_search', label: 'Cari Di Daftar Outlet / Merchant', placeholder: 'Ketik Nama Outlet', capitalize: true, minChars: 2,
     search: async (typed) => {
-      const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed), { timeoutMs: 8000 }).catch(async (error: unknown) => {
+      const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed), { timeoutMs: 8000, retry: false }).catch(async (error: unknown) => {
         if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: (await cachedUnder<OutletHit>('driver/outlets')).filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
         throw error;
       });

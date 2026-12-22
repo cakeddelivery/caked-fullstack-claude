@@ -92,7 +92,7 @@ export function watchOrderOffers(host: HTMLElement, navigate: (path: string) => 
 
   const check = async (): Promise<void> => {
     try {
-      const { data } = await get<{ offer: Offer | null }>('driver/offers/current');
+      const { data } = await get<{ offer: Offer | null }>('driver/offers/current', { retry: false });
       if (!data.offer) { if (close) close(); shown = null; return; }
       if (data.offer.id !== shown || !close) { if (close) close(); open(data.offer); }
     } catch { /* offline or signed out: the next signal tries again */ }

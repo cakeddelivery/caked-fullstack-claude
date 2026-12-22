@@ -381,7 +381,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           // Without signal the outlets already seen on this phone answer instead.
           // Outlets are classified by service (Cak Ed, 1 Des 2026): a Food outlet does not show under Shop.
           const wanted = stopRef.current ? stopCode(stopRef.current, stops.indexOf(stopRef.current)) : f.service_code.value();
-          const { data } = await get<{ id: string; name: string }[]>('driver/outlets?q=' + encodeURIComponent(typed) + (wanted === 'ED_FOOD' || wanted === 'ED_SHOP' ? '&service=' + wanted : ''), { timeoutMs: 8000 }).catch((error: unknown) => {
+          const { data } = await get<{ id: string; name: string }[]>('driver/outlets?q=' + encodeURIComponent(typed) + (wanted === 'ED_FOOD' || wanted === 'ED_SHOP' ? '&service=' + wanted : ''), { timeoutMs: 8000, retry: false }).catch((error: unknown) => {
             if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: extras.outlets.filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
             throw error;
           });
