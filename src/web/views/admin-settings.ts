@@ -31,7 +31,7 @@ type Loyalty = { name: string; min_orders: number; window_days: number; reward_p
 
 async function loyaltyTab(host: HTMLElement, canWrite: boolean): Promise<void> {
   const { data } = await get<Loyalty | null>('admin/loyalty');
-  if (!data) { mount(host, h('p', { class: 'ce-muted' }, 'Program Loyalty Belum Tersedia.')); return; }
+  if (!data) { mount(host, h('p', { class: 'ce-muted ce-keep' }, 'Program Loyalty Belum Tersedia.')); return; }
   const name = field({ name: 'name', label: 'Nama Program', required: true, maxlength: 80, value: data.name, capitalize: true });
   const minOrders = numberField('min_orders', 'Minimal Order Selesai', data.min_orders, { min: 1 });
   const windowDays = numberField('window_days', 'Rentang Hari', data.window_days, { min: 1, hint: 'Order Dihitung Dalam Rentang Ini.' });
@@ -43,7 +43,7 @@ async function loyaltyTab(host: HTMLElement, canWrite: boolean): Promise<void> {
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   if (!canWrite) for (const item of all) item.input.setAttribute('disabled', '');
   mount(host, card('Loyalty Pelanggan (Gratis Ongkir)', h('div', { class: 'ce-form' },
-    h('p', { class: 'ce-muted' }, 'Pelanggan Yang Menyelesaikan Order Sesuai Target Mendapat Reward Gratis Ongkir Yang Diklaim Lewat Link Invoice Dan Dipakai Otomatis Di Order Berikutnya.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Pelanggan Yang Menyelesaikan Order Sesuai Target Mendapat Reward Gratis Ongkir Yang Diklaim Lewat Link Invoice Dan Dipakai Otomatis Di Order Berikutnya.'),
     name.root,
     h('div', { class: 'ce-form-row' }, minOrders.root, windowDays.root),
     h('div', { class: 'ce-form-row' }, percent.root, round.root),
@@ -62,8 +62,8 @@ async function minBalanceTab(host: HTMLElement, canWrite: boolean): Promise<void
   const amount = numberField('amount', 'Saldo Minimal ON BID (Rp)', data.amount, { min: 0, hint: 'Bawaan ' + rupiah(data.default_amount) + '.' });
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   if (!canWrite) amount.input.setAttribute('disabled', '');
-  mount(host, card('Saldo Minimal ON BID', h('div', { class: 'ce-form' },
-    h('p', { class: 'ce-muted' }, 'Driver Dengan Saldo Di Bawah Nominal Ini Tidak Bisa Absen Masuk Maupun ON BID, Dan Driver Yang Sedang ON BID Otomatis BREAK Bila Saldonya Turun Di Bawah Nominal Ini. Saldo Sama Dengan Nominal Masih Boleh.'),
+  mount(host, card(null, h('div', { class: 'ce-form' },
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Driver Dengan Saldo Di Bawah Nominal Ini Tidak Bisa Absen Masuk Maupun ON BID, Dan Driver Yang Sedang ON BID Otomatis BREAK Bila Saldonya Turun Di Bawah Nominal Ini. Saldo Sama Dengan Nominal Masih Boleh.'),
     amount.root, notice,
     canWrite ? saveButton('Simpan Saldo Minimal', async () => {
       await put('admin/settings/min-on-bid-balance', { amount: num(amount) });
@@ -91,15 +91,15 @@ async function progressGapsTab(host: HTMLElement, canWrite: boolean): Promise<vo
     const input = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: String(data.max_seconds), step: '1', value: String(service.gaps[step]), 'aria-label': 'Jeda Sebelum ' + PROGRESS_STEPS_LABEL[step] + ' ' + service.name + ' (Detik)' }) as HTMLInputElement;
     if (!canWrite) input.setAttribute('disabled', '');
     inputs.push({ code: service.code, step, input });
-    return h('td', null, h('span', { class: 'ce-field ce-gap-cell' }, numberStepper(input)));
+    return h('td', { 'data-label': PROGRESS_STEPS_LABEL[step] }, h('span', { class: 'ce-field ce-gap-cell' }, numberStepper(input)));
   };
   const table = h('div', { class: 'ce-table-wrap ce-gap-wrap' }, h('table', { class: 'ce-table ce-gap-table' },
     h('thead', null, h('tr', null, h('th', null, 'Layanan', h('small', null, 'Dalam Detik')), ...GAP_STEPS.map((step) => h('th', null, h('small', null, 'Jeda Sebelum'), h('span', null, PROGRESS_STEPS_LABEL[step]))))),
     h('tbody', null, ...data.services.map((service) => h('tr', null, h('th', { scope: 'row' }, service.name), ...GAP_STEPS.map((step) => cell(service, step)))))));
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
-  mount(host, card('Jeda Progress Driver', h('div', { class: 'ce-form' },
-    h('p', { class: 'ce-muted' }, 'Angka Dalam Detik. Setiap Kolom Adalah Waktu Tunggu Sebelum Driver Boleh Menekan Tahap Tersebut, Dihitung Sejak Progress Sebelumnya. Contoh: Jeda Sebelum Tiba Di Alamat Jemput 180 Detik Berarti Driver Baru Bisa Menekan Tiba Di Alamat Jemput 180 Detik (3 Menit) Setelah Menekan Menuju Alamat Jemput.'),
-    h('p', { class: 'ce-muted' }, 'Isi 0 Untuk Tanpa Jeda, Maksimal ' + data.max_seconds + ' Detik (' + data.max_seconds / 60 + ' Menit). Driver Tidak Melihat Angkanya, Hanya Himbauan "Sesuaikan Progress Dengan Kondisi Lapangan." Progress Yang Tersimpan Saat Tanpa Sinyal Tidak Ikut Dibatasi.'),
+  mount(host, card(null, h('div', { class: 'ce-form' },
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Angka Dalam Detik. Setiap Kolom Adalah Waktu Tunggu Sebelum Driver Boleh Menekan Tahap Tersebut, Dihitung Sejak Progress Sebelumnya. Contoh: Jeda Sebelum Tiba Di Alamat Jemput 180 Detik Berarti Driver Baru Bisa Menekan Tiba Di Alamat Jemput 180 Detik (3 Menit) Setelah Menekan Menuju Alamat Jemput.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Isi 0 Untuk Tanpa Jeda, Maksimal ' + data.max_seconds + ' Detik (' + data.max_seconds / 60 + ' Menit). Driver Tidak Melihat Angkanya, Hanya Himbauan "Sesuaikan Progress Dengan Kondisi Lapangan." Progress Yang Tersimpan Saat Tanpa Sinyal Tidak Ikut Dibatasi.'),
     table, radius.root, notice,
     canWrite ? saveButton('Simpan Jeda Progress', async () => {
       const services: Record<string, Record<GapStep, number>> = {};
@@ -136,10 +136,10 @@ async function dispatchTab(host: HTMLElement, canWrite: boolean): Promise<void> 
   });
   if (!canWrite) { seconds.input.setAttribute('disabled', ''); drivers.input.setAttribute('disabled', ''); }
   paint();
-  mount(host, card('Dispatch Order Ke Driver', h('div', { class: 'ce-form' },
+  mount(host, card(null, h('div', { class: 'ce-form' },
     keyValues([['Status', status]]),
-    h('p', { class: 'ce-muted' }, 'Saat Aktif, Order Dari Pelanggan Dan Order Manual Admin Ditawarkan Otomatis Ke Driver Antrean Stay Satu Per Satu, Mulai Dari Yang Paling Lama Menunggu. Bila Tidak Ada Yang Mengambil, Ops Admin Mendapat Popup Untuk Menugaskan. Saat Tidak Aktif, Order Menunggu Ditugaskan Admin Seperti Biasa. Order Yang Dibuat Driver Sendiri Tidak Terpengaruh.'),
-    h('p', { class: 'ce-muted' }, 'Driver Yang Menolak Atau Mengabaikan ' + data.miss_limit + ' Kali Dalam Sehari Turun Ke Urutan Paling Bawah Antrean Stay.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Saat Aktif, Order Dari Pelanggan Dan Order Manual Admin Ditawarkan Otomatis Ke Driver Antrean Stay Satu Per Satu, Mulai Dari Yang Paling Lama Menunggu. Bila Tidak Ada Yang Mengambil, Ops Admin Mendapat Popup Untuk Menugaskan. Saat Tidak Aktif, Order Menunggu Ditugaskan Admin Seperti Biasa. Order Yang Dibuat Driver Sendiri Tidak Terpengaruh.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Driver Yang Menolak Atau Mengabaikan ' + data.miss_limit + ' Kali Dalam Sehari Turun Ke Urutan Paling Bawah Antrean Stay.'),
     h('div', { class: 'ce-import-actions' }, toggle),
     seconds.root, drivers.root, notice,
     canWrite ? saveButton('Simpan Waktu Dan Jumlah Driver', async () => { await save(); toast('Pengaturan Dispatch Disimpan.', 'success'); }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Pengaturan Hanya Oleh Owner.')), { className: 'ce-settings' }));
@@ -162,7 +162,7 @@ async function ratingTab(host: HTMLElement, canWrite: boolean): Promise<void> {
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   if (!canWrite) for (const item of all) item.input.setAttribute('disabled', '');
   mount(host, card('Rating Driver (3 Poin)', h('div', { class: 'ce-form' },
-    h('p', { class: 'ce-muted' }, 'Skor Gabungan Dari Penilaian Pelanggan, Performa (Hari ON BID, Order Selesai, Hari Reward) Dan Profesionalitas (Absensi Lengkap, Order Tidak Dibatalkan Driver). Bobot Dijumlahkan Lalu Dinormalkan.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Skor Gabungan Dari Penilaian Pelanggan, Performa (Hari ON BID, Order Selesai, Hari Reward) Dan Profesionalitas (Absensi Lengkap, Order Tidak Dibatalkan Driver). Bobot Dijumlahkan Lalu Dinormalkan.'),
     h('div', { class: 'ce-form-row' }, period.root, wCustomer.root),
     h('div', { class: 'ce-form-row' }, wPerformance.root, wProfessional.root),
     h('div', { class: 'ce-form-row' }, targetDays.root, targetOrders.root),
@@ -196,7 +196,7 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
   if (!canWrite) for (const item of all) item.input.setAttribute('disabled', '');
   /** Logo and QRIS show as an information table; the upload form opens only from the Ganti button. */
   const imageCard = (opts: { title: string; field: string; label: string; hint: string; current: string | null; emptyText: string; usedFor: string; route: string; alt: string; noun: string }): HTMLElement => {
-    const preview = opts.current ? h('img', { class: 'ce-photo-preview', src: opts.current, alt: opts.alt }) : h('p', { class: 'ce-muted' }, opts.emptyText);
+    const preview = opts.current ? h('img', { class: 'ce-photo-preview', src: opts.current, alt: opts.alt }) : h('p', { class: 'ce-muted ce-keep' }, opts.emptyText);
     const openUpload = (): void => {
       const picker = photoField(opts.field, opts.label, { hint: opts.hint });
       const failure = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
@@ -224,7 +224,7 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
     imageCard({ title: 'QRIS CAK ED DELIVERY (Top-up Driver)', field: 'qris', label: 'Gambar QRIS (JPG/PNG)', hint: 'Tampil Di Form Top-up Saldo Driver Dan Bisa Diunduh Driver. Pakai Gambar QRIS Statis CAK ED DELIVERY.', current: data.qris_url, emptyText: 'Belum Ada QRIS. Driver Hanya Melihat Unggah Bukti Transfer.', usedFor: 'Form Top-up Saldo Driver', route: 'admin/settings/qris', alt: 'QRIS Saat Ini', noun: 'QRIS' }),
     card('Invoice Dan Pembayaran Transfer', h('div', { class: 'ce-form' },
       h('div', { class: 'ce-form-row' }, businessName.root, tagline.root), companyAddress.root, h('div', { class: 'ce-form-row' }, companyPhone.root, footer.root),
-      h('p', { class: 'ce-muted' }, 'Rekening Tujuan Transfer Pelanggan Ditampilkan Di Invoice Untuk Order Dengan Pembayaran Transfer.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Rekening Tujuan Transfer Pelanggan Ditampilkan Di Invoice Untuk Order Dengan Pembayaran Transfer.'),
       accounts.flatMap((item) => [item.bank.root, item.number.root, item.holder.root]), notice,
       canWrite ? saveButton('Simpan Pengaturan Invoice', async () => {
         const transfer_accounts = accounts.filter((item) => item.bank.value() || item.number.value() || item.holder.value()).map((item) => ({ bank: item.bank.value(), account_number: item.number.value(), holder: item.holder.value() }));
@@ -278,9 +278,9 @@ async function appIconsTab(host: HTMLElement, canWrite: boolean): Promise<void> 
   const { limits } = data;
   const reload = (): void => { void appIconsTab(host, canWrite); };
   const hint = h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-muted' }, 'Logo Ini Menjadi Ikon Aplikasi Di Layar Utama HP Saat Pengguna Menekan "Pasang Aplikasi", Dan Ikon Tab Browser. Tiap Peran Punya Ikon Sendiri.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Logo Ini Menjadi Ikon Aplikasi Di Layar Utama HP Saat Pengguna Menekan "Pasang Aplikasi", Dan Ikon Tab Browser. Tiap Peran Punya Ikon Sendiri.'),
     keyValues([['Format', limits.format + ' (Bukan JPG)'], ['Resolusi', 'Persegi, ' + limits.min_px + ' x ' + limits.min_px + ' Sampai ' + limits.max_px + ' x ' + limits.max_px + ' px'], ['Ukuran File Maks.', limits.max_bytes / 1000 + ' KB']]),
-    h('p', { class: 'ce-hint' }, 'Letakkan Logo Di Tengah Dengan Ruang Kosong Sekitar 10% Di Tepi Supaya Tidak Terpotong Pada Ikon Bulat Android, Dan Pakai Latar Berwarna (Bukan Transparan). Aplikasi Yang Sudah Terpasang Memperbarui Ikon Sendiri Dalam Beberapa Hari; Pasang Ulang Bila Ingin Langsung Berubah.'));
+    h('p', { class: 'ce-hint ce-desc-hide' }, 'Letakkan Logo Di Tengah Dengan Ruang Kosong Sekitar 10% Di Tepi Supaya Tidak Terpotong Pada Ikon Bulat Android, Dan Pakai Latar Berwarna (Bukan Transparan). Aplikasi Yang Sudah Terpasang Memperbarui Ikon Sendiri Dalam Beberapa Hari; Pasang Ulang Bila Ingin Langsung Berubah.'));
   const roleCard = (item: AppIcons['roles'][number]): HTMLElement => {
     const label = ROLE_LABEL[item.role];
     const openUpload = (): void => {
@@ -326,7 +326,7 @@ async function companySiteTab(host: HTMLElement, canWrite: boolean): Promise<voi
     void companySiteTab(host, canWrite);
   };
 
-  const preview = data.banner_url ? h('img', { class: 'ce-photo-preview', src: data.banner_url, alt: 'Banner Hero Saat Ini' }) : h('p', { class: 'ce-muted' }, 'Memakai Tampilan Bawaan (Pola Cak Ed).');
+  const preview = data.banner_url ? h('img', { class: 'ce-photo-preview', src: data.banner_url, alt: 'Banner Hero Saat Ini' }) : h('p', { class: 'ce-muted ce-keep' }, 'Memakai Tampilan Bawaan (Pola Cak Ed).');
   const openUpload = (): void => {
     const picker = photoField('banner', 'Gambar Banner (JPG/PNG)', { hint: 'Gunakan Gambar Lebar (Landscape). Overlay Gelap Otomatis Supaya Teks Tetap Terbaca.' });
     const failure = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
@@ -353,7 +353,7 @@ async function companySiteTab(host: HTMLElement, canWrite: boolean): Promise<voi
     data.publish_configured ? null : h('p', { class: 'ce-inline-notice' }, 'Folder Situs Belum Diatur Di Server Ini (COMPANY_SITE_DIR). Perubahan Tersimpan Tetapi Belum Tayang Di Situs.'),
     card('Banner Hero', h('div', { class: 'ce-stack' }, preview,
       canWrite ? h('div', { class: 'ce-actions' }, button('Ganti Banner', { icon: 'upload', onClick: openUpload }), data.banner_url ? button('Pakai Bawaan', { onClick: (_event, target) => { resetBanner(target); } }) : null) : null,
-      h('p', { class: 'ce-hint' }, 'Overlay Gelap Otomatis Supaya Teks Tetap Terbaca.')), { className: 'ce-settings' }),
+      h('p', { class: 'ce-hint ce-desc-hide' }, 'Overlay Gelap Otomatis Supaya Teks Tetap Terbaca.')), { className: 'ce-settings' }),
     card('Teks Hero', h('div', { class: 'ce-form' }, title.root, description.root, h('div', { class: 'ce-form-row' }, primary.root, secondary.root), notice,
       canWrite ? saveButton('Simpan Perubahan', async () => {
         for (const item of [title, description, primary, secondary]) item.setError(null);
@@ -382,7 +382,7 @@ async function soundsTab(host: HTMLElement, canWrite: boolean): Promise<void> {
     });
     if (!canWrite) for (const item of [state, sound, voice]) item?.input.setAttribute('disabled', '');
     const preview = button('Coba Suara', { icon: 'bell', onClick: () => { playSound(sound.value() as (typeof SOUND_IDS)[number]); if (voice?.value() === 'on') speak(CUE_INFO[cue].hint.match(/"([^"]+)"/)?.[1] ?? info.title); } });
-    const node = h('div', { class: 'ce-stack' }, h('h3', null, info.title), h('p', { class: 'ce-muted' }, info.hint),
+    const node = h('div', { class: 'ce-stack' }, h('h3', null, info.title), h('p', { class: 'ce-muted ce-desc-hide' }, info.hint),
       h('div', { class: 'ce-form-row' }, state.root, sound.root, voice?.root ?? null),
       h('div', null, h('strong', null, 'Siapa Yang Mendengar'), h('div', { class: 'ce-actions' }, ...roleBoxes.map((item) => item.node))), preview);
     return { cue, state, sound, voice, roleBoxes, node };
@@ -392,10 +392,10 @@ async function soundsTab(host: HTMLElement, canWrite: boolean): Promise<void> {
     return { step, box, node: h('label', { class: 'ce-check' }, box, ' ', PROGRESS_STEPS_LABEL[step]) };
   });
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
-  mount(host, card('Sound Notifikasi', h('div', { class: 'ce-form' },
-    h('p', { class: 'ce-muted' }, 'Atur Setiap Suara: Menyala Atau Mati, Nadanya, Dibacakan Atau Tidak, Dan Peran Mana Yang Mendengarnya. Suara Hanya Berbunyi Saat Aplikasi Atau Portal Terbuka Dan Setelah Layar Pernah Disentuh Atau Diklik (Aturan Peramban). Tombol "Suara" Di Pojok Atas Portal Admin Membisukan Hanya Perangkat Itu.'),
+  mount(host, card(null, h('div', { class: 'ce-form' },
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Atur Setiap Suara: Menyala Atau Mati, Nadanya, Dibacakan Atau Tidak, Dan Peran Mana Yang Mendengarnya. Suara Hanya Berbunyi Saat Aplikasi Atau Portal Terbuka Dan Setelah Layar Pernah Disentuh Atau Diklik (Aturan Peramban). Tombol "Suara" Di Pojok Atas Portal Admin Membisukan Hanya Perangkat Itu.'),
     ...rows.map((row) => row.node),
-    h('div', { class: 'ce-stack' }, h('h3', null, 'Tahap Progress Yang Dibacakan'), h('p', { class: 'ce-muted' }, 'Berlaku Untuk "Progress Driver Dibacakan". Hilangkan Centang Pada Tahap Yang Tidak Perlu Dibacakan Supaya Tidak Terlalu Ramai.'),
+    h('div', { class: 'ce-stack' }, h('h3', null, 'Tahap Progress Yang Dibacakan'), h('p', { class: 'ce-muted ce-desc-hide' }, 'Berlaku Untuk "Progress Driver Dibacakan". Hilangkan Centang Pada Tahap Yang Tidak Perlu Dibacakan Supaya Tidak Terlalu Ramai.'),
       h('div', { class: 'ce-actions' }, ...stepBoxes.map((item) => item.node))),
     notice,
     canWrite ? saveButton('Simpan Sound', async () => {
@@ -420,7 +420,7 @@ export function settingsSections(app: AppContext): HubSection[] {
   const run = (tab: (host: HTMLElement, canWrite: boolean) => Promise<void>) => async (panel: HTMLElement) => { const body = h('div', { class: 'ce-stack' }); await tab(body, canWrite); mount(panel, notice ? notice.cloneNode(true) as HTMLElement : null, body); };
   return [
     { id: 'loyalty', label: 'Loyalty Pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
-    { id: 'rating', label: 'Rating Driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
+    { id: 'rating', label: 'Rating Driver', heading: 'Pengaturan Rating', group: 'Program', icon: 'chart', render: run(ratingTab) },
     { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
     { id: 'dispatch', label: 'Dispatch Order Ke Driver', group: 'Program', icon: 'user', render: run(dispatchTab) },
     { id: 'progress-gaps', label: 'Jeda Progress Driver', group: 'Program', icon: 'progress', render: run(progressGapsTab) },

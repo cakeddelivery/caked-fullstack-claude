@@ -365,7 +365,31 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 .ce-switch-row + .ce-switch-row { border-top: 1px solid var(--border-default); }
 .ce-switch-row p { margin: 2px 0 0; }
 .ce-row-actions { display: inline-flex; flex-wrap: nowrap; white-space: nowrap; gap: var(--space-2); justify-content: flex-end; }
-@media (max-width: 640px) { .ce-switch-row { flex-direction: column; align-items: stretch; } }
+.ce-switch-row > .ce-btn { flex: none; }
+/* Pengaturan pages outside a hub (Log Audit, Monitoring, Pantau Rilis, Uji Staging) carry the same title size as the others. */
+.ce-shell-admin .ce-route-enter > .ce-page-head .ce-section-title, .ce-shell-admin .ce-page-head:has(+ :is(.ce-monitoring, .ce-release, .ce-stg-split)) .ce-section-title { margin: 0; font-size: 24px; letter-spacing: -.01em; }
+.ce-shell-admin .ce-card-head > .ce-btn { flex: none; white-space: nowrap; }
+/* Rows that open and close (Cak Ed, 22 Des 2026): one arrow at the right says the row can be opened, the count sits beside it, and
+   what is inside is a flat list with thin lines, not cards inside a card. */
+.ce-shell-admin .ce-fold-card:not(.ce-fold-hint) > summary { justify-content: space-between; gap: var(--space-2); }
+.ce-shell-admin .ce-fold-card:not(.ce-fold-hint) > summary::after { flex: none; width: 8px; height: 8px; margin: 0 4px 0 var(--space-1); content: ''; border-right: 2px solid currentcolor; border-bottom: 2px solid currentcolor; transform: translateY(-2px) rotate(45deg); transition: transform .15s ease; }
+.ce-shell-admin .ce-fold-card:not(.ce-fold-hint)[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+.ce-fold-count { margin-left: auto; color: var(--text-secondary); font-size: var(--text-caption); font-weight: 600; white-space: nowrap; }
+.ce-fold-count.is-off { color: var(--status-warning); }
+.ce-fold-list { display: grid; gap: var(--space-2); }
+@media (max-width: 767px) {
+  .ce-shell-admin .ce-route-enter > .ce-page-head .ce-section-title, .ce-shell-admin .ce-page-head:has(+ :is(.ce-monitoring, .ce-release, .ce-stg-split)) .ce-section-title { font-size: 22px; }
+  .ce-guide-text > :is(p, h3) { margin: 0; }
+  .ce-shell-admin .ce-data.ce-data-compact td.ce-data-meta { justify-content: flex-start; text-align: left; }
+  .ce-tabs.ce-tabs-even { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; overflow: visible; }
+  .ce-tabs.ce-tabs-even > .ce-tab { min-width: 0; padding: 0 4px; font-size: var(--text-small); text-align: center; white-space: nowrap; }
+  .ce-shell-admin .ce-fold-list { gap: 0; }
+  .ce-shell-admin .ce-fold-list > .ce-fold-card { padding: 0; border: 0; border-top: 1px solid var(--border-default); border-radius: 0; background: transparent; }
+  .ce-shell-admin .ce-fold-list > .ce-fold-card[open] { padding-bottom: var(--space-2); }
+  .ce-shell-admin .ce-fold-list .ce-data tbody tr { margin: 0; padding: 8px 0; border: 0; border-top: 1px solid var(--border-default); border-radius: 0; background: transparent; }
+  .ce-shell-admin .ce-fold-list .ce-data td.is-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--text-small); font-weight: 600; line-height: 1.35; white-space: normal; }
+  .ce-shell-admin .ce-fold-list .ce-data td.is-title .ce-badge { display: none; }
+}
 .ce-checks { display: grid; gap: var(--space-2); }
 .ce-check { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-height); padding: 0 var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-weight: 600; }
 .ce-check input { width: 20px; min-height: 20px; margin: 0; accent-color: var(--brand-primary); }
@@ -958,6 +982,9 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
 .ce-page-head p { margin: 2px 0 0; }
 .ce-page-head > .ce-btn { flex: none; }
+/* Pages that mount their parts straight into the route get the same rhythm as those wrapped in a stack. */
+.ce-shell-admin .ce-route-enter { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); }
+.ce-hub-head > p { flex: 1 1 320px; margin: 0; }
 /* A top-level page's heading matches the hub/dashboard titles; the smaller size stays for headings inside a hub panel. */
 .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { margin: 0; font-size: 28px; letter-spacing: -.02em; }
 @media (max-width: 767px) { .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { font-size: 1.25rem; } }
@@ -2483,6 +2510,17 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-gap-table tbody th { white-space: nowrap; text-align: left; }
 .ce-gap-cell { display: block; min-width: 64px; }
 .ce-gap-cell input { text-align: center; padding-left: var(--space-2); padding-right: var(--space-2); }
+@media (max-width: 767px) {
+  .ce-gap-wrap { overflow: visible; border: 0; }
+  .ce-gap-table, .ce-gap-table tbody { display: block; }
+  .ce-gap-table thead { display: none; }
+  .ce-gap-table tbody tr { display: grid; margin-bottom: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); }
+  .ce-gap-table tbody th { padding: var(--space-1) 0; border: 0; font-size: var(--text-body); }
+  .ce-gap-table tbody td { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 4px 0; border: 0; border-top: 1px solid var(--border-default); }
+  .ce-gap-table tbody td::before { flex: 1 1 0; min-width: 0; content: attr(data-label); color: var(--text-secondary); font-size: var(--text-small); }
+  .ce-gap-cell { flex: 0 0 132px; }
+  .ce-shell-admin .ce-gap-cell .ce-num-btn { width: 32px; height: 32px; }
+}
 
 /* Zoomable photo viewer (zoom-viewer.ts) */
 .ce-zoom { display: grid; gap: var(--space-2, 8px); width: 100%; }
@@ -3097,6 +3135,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-dash-charts > :only-child { grid-column: 1 / -1; }
 .ce-unit-gap { margin-bottom: 0; display: flex; flex-direction: column; gap: var(--space-2); color: var(--status-warning); background: var(--status-warning-soft); }
 .ce-unit-gap ul { margin: 0; padding-left: 18px; }
+.ce-unit-gap > summary { font-weight: 700; cursor: pointer; }
 .ce-unit-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
 /* Voucher Potongan Ongkir (Cak Ed, 20 Des 2026): the customer card follows the printed voucher "Ungu Lembut". */

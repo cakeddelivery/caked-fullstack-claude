@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, patch } from '../ui/api.js';
-import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, field, formDialog, keyValues, openDialog, hubHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -41,7 +41,7 @@ async function renderPlacements(host: HTMLElement, canWrite: boolean): Promise<v
   const { data } = await get<Placement[]>('admin/banner-placements');
   const reload = () => { void renderPlacements(host, canWrite); };
   const add = canWrite ? button('Tambah Opsi Penempatan', { variant: 'primary', icon: 'plus', onClick: () => openPlacement(null, reload) }) : null;
-  mount(host, pageHead('Opsi Penempatan', 'Pilihan Tempat Dan Durasi Banner Yang Bisa Diajukan Merchant.', add),
+  mount(host, hubHead('Pilihan Tempat Dan Durasi Banner Yang Bisa Diajukan Merchant.', add),
     data.length
       ? dataTable([{ label: 'Penempatan', title: true }, { label: 'Harga', num: true }, { label: 'Durasi' }, { label: 'Status' }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])],
         data.map((row) => [
@@ -105,7 +105,7 @@ async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise
       ]),
     ));
   }
-  mount(host, pageHead('Pengajuan Merchant', 'Banner Dari Merchant. Setujui Setelah Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list);
+  mount(host, hubHead('Banner Dari Merchant. Setujui Setelah Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list);
   drawTabs();
   void load();
 }
@@ -114,7 +114,7 @@ async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise
 export function bannerSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('catalog.manage');
   return [
-    { id: 'banner-placements', label: 'Opsi Penempatan', group: 'Sistem & Tampilan', icon: 'camera', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderPlacements(body, canWrite); mount(panel, body); } },
-    { id: 'banner-submissions', label: 'Pengajuan Merchant', group: 'Sistem & Tampilan', icon: 'shop', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderSubmissions(body, canWrite); mount(panel, body); } },
+    { id: 'banner-placements', label: 'Opsi Penempatan', heading: 'Opsi Penempatan Banner', group: 'Sistem & Tampilan', icon: 'camera', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderPlacements(body, canWrite); mount(panel, body); } },
+    { id: 'banner-submissions', label: 'Pengajuan Merchant', heading: 'Pengajuan Banner', group: 'Sistem & Tampilan', icon: 'shop', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderSubmissions(body, canWrite); mount(panel, body); } },
   ];
 }

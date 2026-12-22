@@ -48,7 +48,7 @@ function progressView(job: Job): HTMLElement | null {
       badge(rows.reduce((sum, row) => sum + row.mapped, 0) + ' Region Terpetakan', 'success'),
       job.started_at ? badge('Waktu ' + elapsed(job.started_at, job.finished_at), 'neutral') : null),
     job.status === 'running' ? progressBar(percent, 'Kemajuan Impor') : null,
-    progress.busy && job.status === 'running' ? h('p', { class: 'ce-hint' }, 'Server Peta Sedang Sibuk, Dicoba Lagi Otomatis' + (busyLeft ? ' Dalam ' + busyLeft + ' Detik' : '') + '. Impor Tidak Macet.') : null,
+    progress.busy && job.status === 'running' ? h('p', { class: 'ce-hint ce-keep' }, 'Server Peta Sedang Sibuk, Dicoba Lagi Otomatis' + (busyLeft ? ' Dalam ' + busyLeft + ' Detik' : '') + '. Impor Tidak Macet.') : null,
     dataTable([{ label: 'Kabupaten', title: true }, { label: 'Region', num: true }, { label: 'Kecamatan', num: true }, { label: 'Desa Ditemukan', num: true }, { label: 'Region Terpetakan', num: true }, { label: 'Status' }],
       rows.map((row) => [
         h('div', null, h('strong', null, row.name), row.current ? h('div', { class: 'ce-hint' }, 'Sedang: ' + row.current) : null, row.note ? h('div', { class: 'ce-hint' }, row.note) : null, row.samples?.length ? h('div', { class: 'ce-hint' }, 'Region: ' + row.samples.join(' · ')) : null),
@@ -57,8 +57,8 @@ function progressView(job: Job): HTMLElement | null {
         String(row.desa), String(row.mapped),
         badge(KAB_STATUS[row.status][0], KAB_STATUS[row.status][1]),
       ])),
-    progress.no_kabupaten ? h('p', { class: 'ce-hint' }, progress.no_kabupaten + ' Region Tidak Punya Nama Kabupaten (Format Bukan Desa, Kecamatan, Kabupaten), Jadi Tidak Ikut Impor.') : null,
-    h('p', { class: 'ce-hint' }, 'Daftar Kabupaten Diambil Dari Bagian Ketiga Nama Region. Ejaan Yang Hampir Sama Digabung; Kabupaten Dengan Sedikit Region Biasanya Salah Ketik Di Master Ongkir.'));
+    progress.no_kabupaten ? h('p', { class: 'ce-hint ce-keep' }, progress.no_kabupaten + ' Region Tidak Punya Nama Kabupaten (Format Bukan Desa, Kecamatan, Kabupaten), Jadi Tidak Ikut Impor.') : null,
+    h('p', { class: 'ce-hint ce-desc-hide' }, 'Daftar Kabupaten Diambil Dari Bagian Ketiga Nama Region. Ejaan Yang Hampir Sama Digabung; Kabupaten Dengan Sedikit Region Biasanya Salah Ketik Di Master Ongkir.'));
 }
 type ImportSummary = { regions: number; exact: number; auto_fuzzy: number; pending: number; not_found: number; kept: number; features: number; skipped: number };
 type Item = { id: string | null; area_id: string; region_key: string; region_name: string; status: 'ACTIVE' | 'PENDING' | 'NOT_FOUND'; confidence: number; source_name: string | null; source_kecamatan?: string | null; note: string | null; bbox: [number, number, number, number] | null; choose_owner?: boolean };
@@ -111,7 +111,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
   const researchHost = h('div', { class: 'ce-stack' });
   let researchTimer = 0;
   const listHost = h('div', { class: 'ce-stack' });
-  const mapNote = h('p', { class: 'ce-hint', role: 'status' }, 'Ketuk Peta Untuk Melihat Titik Itu Masuk Region Yang Mana.');
+  const mapNote = h('p', { class: 'ce-hint ce-keep', role: 'status' }, 'Ketuk Peta Untuk Melihat Titik Itu Masuk Region Yang Mana.');
   const drawBar = h('div', { class: 'ce-actions', hidden: true });
   const canvas = h('div', { class: 'ce-region-map', role: 'application', 'aria-label': 'Peta Batas Region' });
   // Layar penuh takes the note and the draw buttons along, so the Owner can draw a boundary full screen (Cak Ed, 30 Nov 2026).
@@ -163,15 +163,15 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
       })();
     });
     mount(jobHost, card('Impor Batas Desa', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Batas Desa Diambil Dari Data Publik Terbuka (OpenStreetMap) Lalu Dicocokkan Otomatis Ke Region Master Ongkir Lewat Nama Desa, Kecamatan, Dan Kabupaten. Anda Hanya Mengecek Yang Ragu-Ragu Dan Menggambar Yang Tidak Ketemu.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Batas Desa Diambil Dari Data Publik Terbuka (OpenStreetMap) Lalu Dicocokkan Otomatis Ke Region Master Ongkir Lewat Nama Desa, Kecamatan, Dan Kabupaten. Anda Hanya Mengecek Yang Ragu-Ragu Dan Menggambar Yang Tidak Ketemu.'),
       canWrite ? h('div', { class: 'ce-actions' },
         button(running ? 'Impor Berjalan…' : 'Impor Dari OpenStreetMap', { variant: 'primary', icon: 'download', onClick: (_e, target) => { void withBusy(target, async () => { await post('admin/region-map/import', {}); toast('Impor Dimulai. Kecamatan Yang Sudah Ada Dilewati, Hasil Langsung Tersimpan.', 'info'); void poll(); }, (error) => toast(friendlyError(error), 'error')); } }),
         running ? null : button('Impor Ulang Dari Awal', { icon: 'refresh', onClick: (_e, target) => { void withBusy(target, async () => { if (!(await confirmDialog('Impor Ulang Dari Awal', 'Semua kecamatan diambil lagi dari OpenStreetMap. Keputusan dan gambar Anda tetap aman.', 'Mulai Ulang'))) return; await post('admin/region-map/import', { restart: true }); toast('Impor Ulang Dimulai.', 'info'); void poll(); }, (error) => toast(friendlyError(error), 'error')); } }),
         button('Unggah Berkas GeoJSON', { icon: 'upload', onClick: () => fileInput.click() }), fileInput,
         button('Ekspor Hasil', { icon: 'download', onClick: (_e, target) => { void withBusy(target, async () => { await downloadFile('admin/region-map/export', 'peta-region-' + new Date().toISOString().slice(0, 10) + '.json'); }, (error) => toast(friendlyError(error), 'error')); } }),
         button('Impor Hasil Staging', { icon: 'upload', onClick: () => carryInput.click() }), carryInput) : null,
-      canWrite ? h('p', { class: 'ce-hint' }, 'Ekspor Hasil Mengunduh Semua Batas Beserta Keputusan Anda. Unggah Berkas Itu Lewat Impor Hasil Staging Di Produksi Agar Tidak Perlu Impor Ulang.') : null,
-      h('p', { class: 'ce-hint', role: 'status' }, job.status === 'idle' ? 'Belum Pernah Dijalankan.' : (job.status === 'failed' ? 'Gagal: ' : '') + job.message),
+      canWrite ? h('p', { class: 'ce-hint ce-desc-hide' }, 'Ekspor Hasil Mengunduh Semua Batas Beserta Keputusan Anda. Unggah Berkas Itu Lewat Impor Hasil Staging Di Produksi Agar Tidak Perlu Impor Ulang.') : null,
+      h('p', { class: 'ce-hint ce-keep', role: 'status' }, job.status === 'idle' ? 'Belum Pernah Dijalankan.' : (job.status === 'failed' ? 'Gagal: ' : '') + job.message),
       progressView(job),
       summary ? h('div', { class: 'ce-actions' },
         badge(summary.exact + ' Nama Persis', 'success'), badge(summary.auto_fuzzy + ' Ejaan Mirip Otomatis', 'success'), badge(summary.pending + ' Menunggu Konfirmasi', 'warning'), badge(summary.not_found + ' Tidak Ketemu', 'danger'),
@@ -183,7 +183,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
     window.clearTimeout(researchTimer);
     if (!state || state.items.length === 0) { mount(researchHost); return; }
     mount(researchHost, card('Pencarian Ulang Desa Kembar', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-hint', role: 'status' }, state.status === 'running' ? 'Region Yang Tidak Terpilih Sedang Dicari Di Data Publik Kecamatannya Sendiri.' : 'Pencarian Ulang Selesai.'),
+      h('p', { class: 'ce-hint ce-keep', role: 'status' }, state.status === 'running' ? 'Region Yang Tidak Terpilih Sedang Dicari Di Data Publik Kecamatannya Sendiri.' : 'Pencarian Ulang Selesai.'),
       dataTable([{ label: 'Region', title: true }, { label: 'Hasil' }, { label: 'Catatan' }], state.items.map((item) => [item.region_name, badge(RESEARCH_STATE[item.state][0], RESEARCH_STATE[item.state][1]), item.note ?? '-'])))));
     if (state.status === 'running' && alive()) researchTimer = window.setTimeout(() => { void (async () => { try { const before = state.items.filter((item) => item.state !== 'waiting' && item.state !== 'running').length; const data = await loadSummary(); if ((data.research?.items.filter((item) => item.state !== 'waiting' && item.state !== 'running').length ?? 0) !== before) { await loadList(); void loadBoundaries(); } } catch { /* retried on the next refresh */ } })(); }, 4000);
   }

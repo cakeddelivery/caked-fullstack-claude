@@ -2,7 +2,7 @@ import { watchDispatchForAdmin } from '../ui/dispatch-admin.js';
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
 import { credentials, get } from '../ui/api.js';
-import { confirmDialog, emptyState } from '../ui/components.js';
+import { confirmDialog, emptyState, pageHead } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { watchListChrome } from '../ui/list-chrome.js';
@@ -641,7 +641,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/keuangan/rekening': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app, 'accounts')),
       '/profil': guarded('/profil', undefined, (host) => {
         const accountHost = h('div', { class: 'ce-stack' });
-        mount(host, accountHost);
+        mount(host, h('div', { class: 'ce-stack' }, pageHead('Profil Saya', 'Akun Dan Verifikasi Tambahan.'), accountHost));
         renderAccount(accountHost, app);
       }),
       // Panduan Dan FAQ (Cak Ed, 16 Nov 2026): loaded on demand; the chapters shown follow the account's permissions.
@@ -651,7 +651,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       // now the same one-row-per-section, tap-to-expand pattern as Keuangan/Laporan/Absensi & Gaji.
       '/akses-owner': guarded('/akses-owner', 'owner.users.manage', (host) => {
         renderHub(host, {
-          title: 'Data Pengguna', subtitle: 'Ubah Data Akun, Driver, Dan Kendaraan, Atau Atur Peran Dan Persetujuan Akses.',
+          title: 'Data Pengguna', titleFollowsSection: true, subtitle: 'Ubah Data Akun, Driver, Dan Kendaraan, Atau Atur Peran Dan Persetujuan Akses.',
           sections: [
             { id: 'people', label: 'Data Pengguna', group: 'Pengguna', icon: 'users', render: (panel) => { mount(panel, ownerPeopleHost); renderOwnerPeople(ownerPeopleHost, app); } },
             { id: 'staff-links', label: 'Link Pendaftaran Staf', group: 'Pengguna', icon: 'key', render: (panel) => { const inner = h('section', { class: 'ce-stack' }); mount(panel, inner); renderOwnerStaffInvites(inner, app); } },
