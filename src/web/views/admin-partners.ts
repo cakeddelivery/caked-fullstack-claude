@@ -70,7 +70,7 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
     const once = checkbox('Satu Kali Sehari (Kunjungan Harian)', existing?.once_per_day ?? false);
     const active = checkbox('Aktif', (existing?.status ?? 'ACTIVE') === 'ACTIVE');
     const save = button('Simpan', { variant: 'primary' });
-    const dialog = openDialog({ title: existing ? 'Ubah Tujuan' : 'Tambah Tujuan', body: h('div', { class: 'ce-stack' }, name.root, patientFee.root, driverFee.root, outFee.root, partner.allow_waiting ? tipe.root : null, fixedSteps ? h('p', { class: 'ce-hint' }, 'Progress Tetap: Ambil Sampel Di Mitra, Tiba Di Tujuan (Tunggu Mulai), OTW Mitra (Tunggu Berakhir), Selesaikan Pesanan. Nama Tujuan Hanya Label.') : stops.root, fixedSteps ? null : mode.root, percent.root, free.root, once.root, active.root), footer: [button('Batal', { onClick: () => dialog.close() }), save] });
+    const dialog = openDialog({ title: existing ? 'Ubah Tujuan' : 'Tambah Tujuan', body: h('div', { class: 'ce-stack' }, name.root, patientFee.root, driverFee.root, outFee.root, partner.allow_waiting ? tipe.root : null, fixedSteps ? h('p', { class: 'ce-hint ce-desc-hide' }, 'Progress Tetap: Ambil Sampel Di Mitra, Tiba Di Tujuan (Tunggu Mulai), OTW Mitra (Tunggu Berakhir), Selesaikan Pesanan. Nama Tujuan Hanya Label.') : stops.root, fixedSteps ? null : mode.root, percent.root, free.root, once.root, active.root), footer: [button('Batal', { onClick: () => dialog.close() }), save] });
     save.addEventListener('click', () => void withBusy(save, async () => {
       const list = stops.input.value.split('\n').map((line) => line.trim()).filter(Boolean);
       const body = { name: name.value(), patient_fee: wholeRupiah(patientFee.value()), driver_fee: wholeRupiah(driverFee.value()), out_of_hours_charge: wholeRupiah(outFee.value()), stops: fixedSteps ? null : list.length ? list : null, stop_mode: fixedSteps ? 'ARRIVAL' : mode.value(), tariff_type: partner.allow_waiting && tipe.value() ? tipe.value() : null, commission_percent: Number(percent.value()) || 0, commission_free_monthly: wholeRupiah(free.value()), once_per_day: once.checked(), status: active.checked() ? 'ACTIVE' : 'INACTIVE' };
@@ -99,7 +99,7 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
     search.input.addEventListener('input', draw);
     draw();
     const save = button('Simpan', { variant: 'primary' });
-    const dialog = openDialog({ title: 'Driver ' + partner.name, body: h('div', { class: 'ce-stack' }, h('p', { class: 'ce-hint' }, 'Hanya Driver Yang Dicentang Bisa Input Order Mitra Ini.'), search.root, list), footer: [button('Batal', { onClick: () => dialog.close() }), save] });
+    const dialog = openDialog({ title: 'Driver ' + partner.name, body: h('div', { class: 'ce-stack' }, h('p', { class: 'ce-hint ce-desc-hide' }, 'Hanya Driver Yang Dicentang Bisa Input Order Mitra Ini.'), search.root, list), footer: [button('Batal', { onClick: () => dialog.close() }), save] });
     save.addEventListener('click', () => void withBusy(save, async () => {
       if (await change(() => put('admin/partners/' + partner.id + '/drivers', { drivers: [...chosen].map(([driver_id, is_coordinator]) => ({ driver_id, is_coordinator })) }), 'Driver Mitra Disimpan.')) dialog.close();
     }));
@@ -126,7 +126,7 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
       h('div', { class: 'ce-row ce-row-between' }, button('Kembali', { icon: 'back', size: 'sm', onClick: () => { openId = null; draw(); } }), canManage ? button('Tambah Tujuan', { icon: 'plus', size: 'sm', variant: 'primary', onClick: () => serviceDialog(partner, null) }) : null),
       card(h('span', null, partner.name + ' ', badge(KIND[partner.kind] ?? partner.kind, 'info'), ' ', statusBadge(partner)),
         h('div', { class: 'ce-stack' },
-          h('p', { class: 'ce-hint' }, 'Kode ' + partner.code + ' · Invoice ' + partner.invoice_prefix + ' · ' + (partner.allow_parking ? 'Parkir' : 'Tanpa Parkir') + ' · ' + (partner.allow_waiting ? 'Charge Tunggu' : 'Tanpa Charge Tunggu')),
+          h('p', { class: 'ce-hint ce-keep' }, 'Kode ' + partner.code + ' · Invoice ' + partner.invoice_prefix + ' · ' + (partner.allow_parking ? 'Parkir' : 'Tanpa Parkir') + ' · ' + (partner.allow_waiting ? 'Charge Tunggu' : 'Tanpa Charge Tunggu')),
           partner.services.length ? dataTable([{ label: 'Tujuan', title: true }, { label: 'Ongkir Pasien', num: true }, { label: 'Ongkir Driver', num: true }, { label: 'Margin', num: true }, { label: 'Luar Operasional', num: true }, { label: 'Tipe' }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])], rows) : emptyState('package', 'Belum Ada Tujuan', canManage ? 'Tambahkan Tujuan Dan Ongkirnya.' : 'Admin Dapat Menambahkan Tujuan.'))));
   }
 
@@ -187,7 +187,7 @@ export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, par
       stop.latitude !== null && stop.longitude !== null ? h('a', { class: 'ce-hint', href: 'https://www.google.com/maps?q=' + stop.latitude + ',' + stop.longitude, target: '_blank', rel: 'noopener noreferrer' }, 'Lihat Lokasi ' + stop.latitude.toFixed(5) + ', ' + stop.longitude.toFixed(5)) : null,
       stop.photo_file_id ? authImage(stop.photo_file_id, 'Foto ' + stop.label) : null)));
     const lines = h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-hint' }, order.invoice_code + ' · ' + dateTime(order.started_at)),
+      h('p', { class: 'ce-hint ce-keep' }, order.invoice_code + ' · ' + dateTime(order.started_at)),
       order.review_flags.length ? h('div', { class: 'ce-inline-notice', role: 'status' }, h('strong', null, 'Perlu Dicek Admin'), h('ul', null, order.review_flags.map((flag) => h('li', null, flag.label)))) : null,
       h('div', { class: 'ce-row ce-row-between' }, h('span', null, 'Ongkir Pasien'), h('strong', null, rupiah(order.patient_fee))),
       h('div', { class: 'ce-row ce-row-between' }, h('span', null, 'Ongkir Driver'), h('strong', null, rupiah(order.driver_fee))),

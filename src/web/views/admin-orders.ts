@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy } from '../ui/components.js';
+import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, toast, wideNote, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { cameraField } from '../ui/camera-field.js';
@@ -37,7 +37,8 @@ type Reason = { code: string; label: string; fee_percent: number };
 /** Total Tagihan; a discount (promo or free-ongkir reward) is shown under it so the three money columns still add up on screen. */
 function totalCell(row: Row): HTMLElement {
   const discount = (row.promo_discount ?? 0) + (row.reward_discount ?? 0);
-  return h('div', { class: 'ce-total-cell' }, h('strong', null, rupiah(row.total_amount)), discount > 0 ? h('small', { class: 'ce-muted' }, 'Diskon - ' + rupiah(discount)) : null);
+  return h('div', { class: 'ce-total-cell' }, h('strong', null, rupiah(row.total_amount)), discount > 0 ? h('small', { class: 'ce-muted' }, 'Diskon - ' + rupiah(discount)) : null,
+    wideNote('Ongkir ' + rupiah((row.delivery_fee ?? 0) + (row.additional_charge ?? 0)), ...(row.product_subtotal ? ['Pembelian ' + rupiah(row.product_subtotal)] : [])));
 }
 
 /** Ops cancels with the same structured reasons as drivers; a reason with a fee shows it before confirming. */
@@ -162,7 +163,7 @@ function pendingFeeBlock(detail: Detail, canApprove: boolean, onDone: () => void
   const decide = (decision: 'APPROVE' | 'REJECT') => async () => { try { await post('admin/orders/' + detail.id + '/correction-review', { decision }); toast(decision === 'APPROVE' ? 'Koreksi Disetujui.' : 'Koreksi Ditolak.', 'success'); onDone(); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal.', 'error'); } };
   return h('div', { class: 'ce-stack' },
     h('small', { class: 'ce-hint' }, 'Menunggu Persetujuan: Ongkir Rp' + pending.current_fee.toLocaleString('id-ID') + ' Menjadi Rp' + pending.delivery_fee.toLocaleString('id-ID') + '. Alasan: ' + pending.reason),
-    canApprove ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => { void decide('APPROVE')(); } }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: () => { void decide('REJECT')(); } })) : h('small', { class: 'ce-hint' }, 'Admin Finance Atau Owner Yang Menyetujui.'));
+    canApprove ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => { void decide('APPROVE')(); } }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: () => { void decide('REJECT')(); } })) : h('small', { class: 'ce-hint ce-desc-hide' }, 'Admin Finance Atau Owner Yang Menyetujui.'));
 }
 
 /** Completed orders: Ops Admin and HRD correct ongkir, charge hujan, pulang pergi and parkir within 7 days; the driver's saldo follows (Cak Ed, 16 Nov 2026, poin 9). */
@@ -207,7 +208,7 @@ function openPlaceChange(detail: Detail, onDone: () => void): void {
   const region = field({ name: 'region_name', label: 'Region Baru (Kosongkan Bila Tetap)', maxlength: 120 });
   const photo = cameraField({ label: 'Foto Bukti', hint: 'Ambil Foto Dari Kamera.', shutterOutside: true });
   const save = button('Simpan Perubahan', { variant: 'primary', icon: 'check', full: true });
-  const dialog = openDialog({ title: 'Ganti Outlet / Alamat ' + detail.order_code, variant: 'sheet', body: [h('small', { class: 'ce-hint' }, 'Ongkir Dihitung Ulang Dari Region Tempat Baru. Order Selesai: Selisih Komisi Masuk Saldo Driver (Maks. 7 Hari).'), place.root, reason.root, action.root, name.root, address.root, region.root, photo.root], footer: [photo.shutter ?? null, save], onClose: () => photo.stop() });
+  const dialog = openDialog({ title: 'Ganti Outlet / Alamat ' + detail.order_code, variant: 'sheet', body: [h('small', { class: 'ce-hint ce-desc-hide' }, 'Ongkir Dihitung Ulang Dari Region Tempat Baru. Order Selesai: Selisih Komisi Masuk Saldo Driver (Maks. 7 Hari).'), place.root, reason.root, action.root, name.root, address.root, region.root, photo.root], footer: [photo.shutter ?? null, save], onClose: () => photo.stop() });
   save.addEventListener('click', () => {
     const [target, index] = place.value().split(':');
     const remove = action.value() === 'REMOVE';
@@ -234,7 +235,7 @@ function openCorrection(detail: { id: string; order_code: string; customer_name:
   const reason = field({ name: 'reason', label: 'Alasan Koreksi', required: true, maxlength: 300, minlength: 3, capitalize: true });
   formDialog({
     title: 'Koreksi ' + detail.order_code, fields: [name, pickup, destination, item, notes, reason], submitLabel: 'Simpan Koreksi', successMessage: 'Koreksi Tersimpan Dan Tercatat Di Riwayat Order.',
-    intro: 'Hanya Data Teks Yang Dapat Dikoreksi. Ongkir, Produk, Driver, Dan Status Tidak Berubah.',
+    about: 'Hanya Data Teks Yang Dapat Dikoreksi. Ongkir, Produk, Driver, Dan Status Tidak Berubah.',
     onSubmit: async () => {
       const body: Record<string, string | null> = { reason: reason.value() };
       if (name.value() && name.value() !== detail.customer_name) body.customer_name = name.value();
@@ -276,6 +277,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
         card('Tagihan', keyValues([
           ...data.lines.map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(data.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(data.reward_discount)] as const] : []), ['Total Tagihan', rupiah(data.total_amount)],
           ...(data.commission_amount === undefined ? [] : [['Komisi Driver (' + data.commission_percent + '%)', rupiah(data.commission_amount)] as const]),
+          ...(data.reward_discount > 0 && data.commission_amount !== undefined ? [['Ganti Potongan Ke Saldo Driver', rupiah(data.reward_discount)] as const] : []),
         ])),
         card('Pembayaran', [keyValues([['Metode', PAYMENT_LABEL[data.payment_method] ?? data.payment_method], ['Status', PAYMENT_STATUS_LABEL[data.payment_status] ?? data.payment_status]]), data.payment?.proof_file_id ? authImage(data.payment.proof_file_id, 'Bukti Transfer') : null]),
         !['COMPLETED', 'CANCELLED', 'FAILED'].includes(data.status) && (app.identity.permissions.includes('orders.cancel.all') || app.identity.permissions.includes('orders.correct'))
@@ -286,7 +288,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
             app.identity.permissions.includes('orders.cancel.all') ? button('Batalkan Order', { variant: 'danger', icon: 'cross', onClick: () => openCancel(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null))
           : null,
         data.status === 'COMPLETED' && app.identity.permissions.includes('orders.correct') && data.completed_at && Date.now() - new Date(data.completed_at).getTime() <= 7 * 86_400_000
-          ? card('Koreksi Order Selesai', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Bisa Sampai 7 Hari Setelah Selesai. Saldo Driver Menyesuaikan.'), pendingFeeBlock(data, app.identity.permissions.includes('settlements.adjust'), () => { dialog.close(); onChanged(); }), button('Koreksi Ongkir, Charge, Dan Parkir', { icon: 'sliders', onClick: () => openCompletedCorrection(data, () => { dialog.close(); onChanged(); }) }), button('Ganti Outlet / Alamat', { icon: 'edit', onClick: () => openPlaceChange(data, () => { dialog.close(); onChanged(); }) })))
+          ? card('Koreksi Order Selesai', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint ce-desc-hide' }, 'Bisa Sampai 7 Hari Setelah Selesai. Saldo Driver Menyesuaikan.'), pendingFeeBlock(data, app.identity.permissions.includes('settlements.adjust'), () => { dialog.close(); onChanged(); }), button('Koreksi Ongkir, Charge, Dan Parkir', { icon: 'sliders', onClick: () => openCompletedCorrection(data, () => { dialog.close(); onChanged(); }) }), button('Ganti Outlet / Alamat', { icon: 'edit', onClick: () => openPlaceChange(data, () => { dialog.close(); onChanged(); }) })))
           : null,
         data.progress_locations?.length ? card('Lokasi Driver Saat Progress', h('div', { class: 'ce-list' }, data.progress_locations.map((row) => {
           const near = row.distance_m === null ? null : row.distance_m <= 150 ? 'success' : row.distance_m <= 500 ? 'warning' : 'danger';
@@ -334,7 +336,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
         mount(list, emptyState('package', 'Tidak Ada Order', 'Belum Ada Order Pada Filter Ini.'));
       } else {
         mount(list, dataTable(
-          [{ label: 'Kode Order', title: true }, { label: 'Pelanggan' }, { label: 'Layanan' }, { label: 'Tujuan' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Subtotal Ongkir', num: true }, { label: 'Pembelian', num: true }, { label: 'Total Tagihan', num: true }, { label: 'Aksi', action: true }],
+          [{ label: 'Kode Order', title: true }, { label: 'Pelanggan' }, { label: 'Layanan' }, { label: 'Tujuan' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Subtotal Ongkir', num: true, wide: true }, { label: 'Pembelian', num: true, wide: true }, { label: 'Total Tagihan', num: true, phone: 'value' }, { label: 'Aksi', action: true }],
           rows.map((row) => [
             h('strong', null, row.order_code),
             row.customer_name,

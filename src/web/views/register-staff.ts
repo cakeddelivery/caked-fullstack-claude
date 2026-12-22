@@ -52,7 +52,7 @@ export function renderRegisterStaff(root: HTMLElement, token: string, options: {
           whatsapp_number: phone.value(), email: email.value(), sim_photo: simPhoto.value(), sim_expires_on: simExpires.value(), consent: true,
         }, { anonymous: true, idempotencyKey, timeoutMs: 90_000 });
         shell('Pendaftaran Terkirim', 'Terima Kasih. HRD Akan Memeriksa Pendaftaran Anda.',
-          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Setelah Disetujui, Anda Menerima Pesan WhatsApp Berisi Link Masuk Dan Kata Sandi Awal, Lalu Diminta Memasang Kata Sandi Baru. Hubungi HRD Bila Belum Ada Kabar.')),
+          card('Langkah Berikutnya', h('p', { class: 'ce-muted ce-keep' }, 'Setelah Disetujui, Anda Menerima Pesan WhatsApp Berisi Link Masuk Dan Kata Sandi Awal, Lalu Diminta Memasang Kata Sandi Baru. Hubungi HRD Bila Belum Ada Kabar.')),
           button('Ke Halaman Masuk', { variant: 'ghost', full: true, onClick: options.onBack }));
       }, (error) => {
         if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; }

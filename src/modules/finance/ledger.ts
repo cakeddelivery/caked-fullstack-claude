@@ -3,10 +3,11 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { driverBalanceEntries, drivers, orders } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
+import { businessDate } from '../../shared/time.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { DEFAULT_MIN_ON_BID_BALANCE, minOnBidBalance } from './min-balance.js';
 
-export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT' | 'BALANCE_REFUND' | 'COLLECTOR_FEE' | 'MONTHLY_REWARD';
+export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT' | 'BALANCE_REFUND' | 'COLLECTOR_FEE' | 'MONTHLY_REWARD' | 'PROMO_REIMBURSEMENT';
 
 export type LedgerPost = {
   driverId: string;
@@ -33,7 +34,7 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
   if (!Number.isInteger(post.amount) || post.amount === 0) return null;
   const [driver] = await tx.select({ id: drivers.id, balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, post.driverId)).for('update');
   if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
-  if (post.orderId && post.type === 'ORDER_COMMISSION') {
+  if (post.orderId && (post.type === 'ORDER_COMMISSION' || post.type === 'PROMO_REIMBURSEMENT')) {
     const [existing] = await tx.select({ id: driverBalanceEntries.id }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.orderId, post.orderId), eq(driverBalanceEntries.entryType, post.type), eq(driverBalanceEntries.driverId, post.driverId)));
     if (existing) return null;
   }
@@ -67,20 +68,42 @@ export function commissionShares(order: { commissionAmount: number; assignedDriv
   return [{ driverId: order.assignedDriverId, amount: order.commissionAmount - boncengan, role: 'MAIN' }, { driverId: order.boncenganDriverId, amount: boncengan, role: 'BONCENGAN' }];
 }
 
+type SharedOrder = Parameters<typeof commissionShares>[0];
+/** What the company gives back to each driver of an order: the voucher, game prize or Gratis Ongkir that was cut from the ongkir, split like the ongkir (Cak Ed, 22 Des 2026). */
+export const promoShares = (order: SharedOrder & { rewardDiscountAmount: number }) => commissionShares({ ...order, commissionAmount: order.rewardDiscountAmount });
+
+/**
+ * The saldo side of a finished order. The discount goes in before the commission comes out, so a driver near the minimum saldo is not sent to BREAK
+ * for a moment by money that is already theirs.
+ */
+export async function postOrderSettlement(tx: Transaction, order: SharedOrder & { id: string; orderCode: string; rewardDiscountAmount: number; commissionPercent: string }, by: { userId: string | null; autoCompleted?: boolean }, now: Date): Promise<void> {
+  const day = businessDate(now);
+  const suffix = (role: 'MAIN' | 'BONCENGAN') => { const notes = [role === 'BONCENGAN' ? 'boncengan' : '', by.autoCompleted ? 'selesai otomatis' : ''].filter(Boolean); return notes.length ? ' (' + notes.join(', ') + ')' : ''; };
+  const auto = by.autoCompleted ? { auto_completed: true } : {};
+  for (const share of promoShares(order)) {
+    await postEntry(tx, { driverId: share.driverId, type: 'PROMO_REIMBURSEMENT', amount: share.amount, businessDate: day, orderId: order.id, description: 'Ganti potongan ongkir order ' + order.orderCode + suffix(share.role), createdBy: by.userId, metadata: { reward_discount: order.rewardDiscountAmount, role: share.role, ...auto } });
+  }
+  for (const share of commissionShares(order)) {
+    await postEntry(tx, { driverId: share.driverId, type: 'ORDER_COMMISSION', amount: -share.amount, businessDate: day, orderId: order.id, description: 'Komisi order ' + order.orderCode + suffix(share.role), createdBy: by.userId, metadata: { commission_percent: Number(order.commissionPercent), role: share.role, ...auto } });
+  }
+}
+
 /**
  * How a finished Boncengan order's money is shared (Owner, 1 Nov 2026): ongkir plus charges are split main/boncengan (60:40) before the commission,
  * and each driver's omset and commission follow their own share. Without a boncengan the main driver has everything.
  */
-export function boncenganSplit(order: { deliveryFeeAmount: number; additionalChargeAmount: number; commissionAmount: number; assignedDriverId: string | null; boncenganDriverId: string | null; boncenganMainPercent: number | null }) {
+export function boncenganSplit(order: { deliveryFeeAmount: number; additionalChargeAmount: number; commissionAmount: number; rewardDiscountAmount: number; assignedDriverId: string | null; boncenganDriverId: string | null; boncenganMainPercent: number | null }) {
   const gross = order.deliveryFeeAmount + order.additionalChargeAmount;
   const split = order.boncenganDriverId && order.boncenganMainPercent;
   const partnerGross = split ? Math.round(gross * (100 - order.boncenganMainPercent!) / 100) : 0;
-  const shares = commissionShares(order);
-  const commissionOf = (role: 'MAIN' | 'BONCENGAN') => shares.find((item) => item.role === role)?.amount ?? 0;
+  const shareOf = (shares: ReturnType<typeof commissionShares>, role: 'MAIN' | 'BONCENGAN') => shares.find((item) => item.role === role)?.amount ?? 0;
+  const commissionOf = (role: 'MAIN' | 'BONCENGAN') => shareOf(commissionShares(order), role);
+  // The part of each driver's share that comes through the saldo instead of the customer's cash.
+  const promoOf = (role: 'MAIN' | 'BONCENGAN') => shareOf(promoShares(order), role);
   return {
     main_percent: split ? order.boncenganMainPercent! : 100,
-    main: { gross: gross - partnerGross, commission: commissionOf('MAIN'), net: gross - partnerGross - commissionOf('MAIN') },
-    partner: { gross: partnerGross, commission: commissionOf('BONCENGAN'), net: partnerGross - commissionOf('BONCENGAN') },
+    main: { gross: gross - partnerGross, commission: commissionOf('MAIN'), net: gross - partnerGross - commissionOf('MAIN'), promo: promoOf('MAIN') },
+    partner: { gross: partnerGross, commission: commissionOf('BONCENGAN'), net: partnerGross - commissionOf('BONCENGAN'), promo: promoOf('BONCENGAN') },
   };
 }
 

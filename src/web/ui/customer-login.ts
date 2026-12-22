@@ -52,7 +52,7 @@ export function customerLoginPanel(options: { onSignedIn: () => void; intro?: st
     };
     verify.addEventListener('click', submit);
     mount(root,
-      h('p', { class: 'ce-muted', role: 'status' }, 'Kode 6 Digit Sudah Dikirim Ke WhatsApp ' + phoneNumber + '. Berlaku beberapa menit, jangan bagikan kepada siapa pun.'),
+      h('p', { class: 'ce-muted ce-keep', role: 'status' }, 'Kode 6 Digit Sudah Dikirim Ke WhatsApp ' + phoneNumber + '. Berlaku beberapa menit, jangan bagikan kepada siapa pun.'),
       h('form', { class: 'ce-form', novalidate: true, onsubmit: (event: Event) => { event.preventDefault(); submit(); } }, code.root, verify, resend, change));
     code.input.focus();
   }
@@ -81,7 +81,7 @@ export function customerLoginPanel(options: { onSignedIn: () => void; intro?: st
     };
     send.addEventListener('click', submit);
     mount(root,
-      h('p', { class: 'ce-muted' }, 'Nomor Ini Belum Terdaftar. Lengkapi Data Berikut Untuk Mendaftar Sebagai Pelanggan, Lalu Kami Kirim Kode Ke WhatsApp Anda.'),
+      h('p', { class: 'ce-muted ce-keep' }, 'Nomor Ini Belum Terdaftar. Lengkapi Data Berikut Untuk Mendaftar Sebagai Pelanggan, Lalu Kami Kirim Kode Ke WhatsApp Anda.'),
       h('form', { class: 'ce-form', novalidate: true, onsubmit: (event: Event) => { event.preventDefault(); submit(); } }, name.root, phone.root, address.root, region.root, send, back));
   }
 

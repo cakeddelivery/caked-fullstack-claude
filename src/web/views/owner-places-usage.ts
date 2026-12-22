@@ -30,7 +30,7 @@ export function renderOwnerPlacesUsage(host: HTMLElement, _app: AppContext): voi
                 String(key.autocomplete),
               ]),
             ),
-            h('small', { class: 'ce-hint' }, 'Kunci Berganti Otomatis Tiap Senin 00.00 WIB; Berikutnya ' + dateTime(google.next_rotation_at) + '. Kunci Yang Kuotanya Habis Atau Ditolak Google Dilewati. Bila Semua Habis, Saran Alamat Memakai Photon.')))
+            h('small', { class: 'ce-hint ce-desc-hide' }, 'Kunci Berganti Otomatis Tiap Senin 00.00 WIB; Berikutnya ' + dateTime(google.next_rotation_at) + '. Kunci Yang Kuotanya Habis Atau Ditolak Google Dilewati. Bila Semua Habis, Saran Alamat Memakai Photon.')))
           : emptyState('pin', 'Google Belum Diaktifkan', 'Isi GOOGLE_PLACES_API_KEYS Di Konfigurasi Server. Sementara Itu Saran Alamat Memakai Photon.'),
         card('Photon (Cadangan)', h('p', null, data.photon.configured ? 'Aktif. Dipakai ' + data.photon.used + ' Kali Bulan Ini.' : 'Belum Diaktifkan (PHOTON_URL Kosong).')),
       );

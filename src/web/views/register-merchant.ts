@@ -72,8 +72,8 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   const categoryHost = h('div', { class: 'ce-stack' });
   const renderCategories = (type: string): void => {
     category = null;
-    if (!type) { mount(categoryHost, h('p', { class: 'ce-muted' }, 'Pilih Jenis Usaha Dulu Untuk Melihat Kategori.')); return; }
-    mount(categoryHost, h('p', { class: 'ce-muted' }, 'Memuat Kategori…'));
+    if (!type) { mount(categoryHost, h('p', { class: 'ce-muted ce-keep' }, 'Pilih Jenis Usaha Dulu Untuk Melihat Kategori.')); return; }
+    mount(categoryHost, h('p', { class: 'ce-muted ce-keep' }, 'Memuat Kategori…'));
     void get<Category[]>('public/merchant-categories?merchant_type=' + type, { anonymous: true }).then(({ data }) => {
       if (text.merchant_type.value() !== type) return;
       if (!data.length) { mount(categoryHost, h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Kategori Untuk Jenis Usaha Ini. Hubungi Admin Cak Ed.')); return; }
@@ -99,7 +99,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   text.vat_registered.input.addEventListener('change', toggleVat);
 
   // The pin needs the map style from the server, so it appears once that answer arrives.
-  const pinHost = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Memuat Peta…'));
+  const pinHost = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted ce-keep' }, 'Memuat Peta…'));
   let pin: LocationPickerField | null = null;
   void get<MapConfig>('public/map-config', { anonymous: true }).then(({ data }) => {
     pin = locationPicker({ label: 'Pin Lokasi Outlet (Opsional)', hint: 'Geser Peta Sampai Titik Di Tengah Tepat Di Outlet. Mulai Dari Lokasi HP Anda.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null });
@@ -211,7 +211,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima Kasih. Tim Cak Ed Akan Memeriksa Data Outlet Anda.'),
         h('div', { class: 'ce-auth-body' },
-          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Admin Memverifikasi Pendaftaran. Setelah Disetujui, Masuk Dengan Akun Google Yang Sama Dengan Email Yang Anda Daftarkan.')),
+          card('Langkah Berikutnya', h('p', { class: 'ce-muted ce-keep' }, 'Admin Memverifikasi Pendaftaran. Setelah Disetujui, Masuk Dengan Akun Google Yang Sama Dengan Email Yang Anda Daftarkan.')),
           portalLinkButton('merchant'), button(options.backLabel ?? 'Kembali Ke Halaman Masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
     }, (error) => {
       if (showIssues(required(), error)) { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; }

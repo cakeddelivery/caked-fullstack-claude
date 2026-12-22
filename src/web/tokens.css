@@ -3,6 +3,10 @@
   --brand-primary: #6834a6;
   --brand-primary-hover: #512584;
   --brand-hero: #51159b;
+  /* Bidang ungu bertulisan putih, dan ungu tua sebagai warna huruf: di mode gelap keduanya butuh nada yang berbeda. */
+  --brand-fill: #6834a6;
+  --brand-fill-hover: #512584;
+  --brand-ink: #51159b;
   --surface-lavender: #ece6f7;
   --surface-lavender-soft: #faf8ff;
   --tint-purple: #efe6fb;
@@ -37,6 +41,7 @@
   --status-warning: #855112;
   --status-warning-soft: #fff3df;
   --status-danger: #ad3344;
+  --status-on-danger: #ffffff;
   --status-danger-soft: #fff0f2;
   --status-info: #3d589b;
   --status-info-soft: #eef3ff;
@@ -80,9 +85,12 @@
 /* Mode gelap (Cak Ed, 22 Des 2026): hanya portal Admin dan Driver; dipasang lewat ui/theme.ts. */
 html[data-theme='dark'] {
   color-scheme: dark;
-  --brand-primary: #a073ec;
-  --brand-primary-hover: #b48df2;
+  --brand-primary: #ab82f0;
+  --brand-primary-hover: #c0a0f6;
   --brand-hero: #7a3fd6;
+  --brand-fill: #7a3fd6;
+  --brand-fill-hover: #8650de;
+  --brand-ink: #c3a4f7;
   --surface-lavender: #2d2545;
   --surface-lavender-soft: #1b1727;
   --tint-purple: #2b2142;
@@ -117,6 +125,7 @@ html[data-theme='dark'] {
   --status-warning: #f0bb6c;
   --status-warning-soft: #33260f;
   --status-danger: #ff8c9a;
+  --status-on-danger: #2b0a10;
   --status-danger-soft: #3a1a20;
   --status-info: #94b3ff;
   --status-info-soft: #1a2440;

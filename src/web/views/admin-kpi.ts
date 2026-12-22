@@ -17,4 +17,9 @@ export function kpiCard(tone: KpiTone, iconName: IconName, label: string, value:
 }
 
 /** The wrapper is the container the grid's column count reads, so it follows the space it is given, not the viewport. */
-export const kpiGrid = (cards: HTMLElement[]): HTMLElement => h('div', { class: 'ce-kpi-wrap' }, h('div', { class: 'ce-kpi-grid' }, cards));
+export function kpiGrid(cards: HTMLElement[]): HTMLElement {
+  // One figure size per block: the longest figure decides, so "Rp 0" is not twice as large as "Rp 4.066.000" beside it.
+  const longest = Math.max(4, ...cards.map((card) => Number(card.style.getPropertyValue('--kpi-chars')) || 0));
+  for (const card of cards) card.style.setProperty('--kpi-chars', String(longest));
+  return h('div', { class: 'ce-kpi-wrap' }, h('div', { class: 'ce-kpi-grid', 'data-count': String(cards.length) }, cards));
+}

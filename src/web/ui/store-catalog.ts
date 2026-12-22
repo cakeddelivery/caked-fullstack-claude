@@ -814,7 +814,7 @@ function draw(body: HTMLElement, merchant: CatalogMerchant, branches: Branch[], 
       const input = h('input', { type: 'checkbox', checked: selected.has(item.id) }) as HTMLInputElement;
       input.addEventListener('change', () => { if (input.checked) selected.add(item.id); else selected.delete(item.id); void refresh(); });
       return h('label', { class: 'ce-check' }, input, h('span', null, item.name));
-    }) : h('p', { class: 'ce-muted' }, 'Cabang Ini Belum Punya Produk.'));
+    }) : h('p', { class: 'ce-muted ce-keep' }, 'Cabang Ini Belum Punya Produk.'));
     await refresh();
   };
   branchSelect.addEventListener('change', () => { branch = branches.find((entry) => entry.id === branchSelect.value) ?? branch; void loadBranch(); });
@@ -855,7 +855,7 @@ function draw(body: HTMLElement, merchant: CatalogMerchant, branches: Branch[], 
     h('div', { class: 'ce-stack' }, toggle('Tampilkan Harga', true, (value) => { showPrice = value; }), toggle('Tampilkan QR Di Kop Katalog', true, (value) => { showQr = value; })),
     h('div', { class: 'ce-stack' }, h('strong', null, 'Produk Yang Dimasukkan'), list),
     h('div', { class: 'ce-stack' }, pdfButton, qrButton, posterButton, copyButton),
-    h('small', { class: 'ce-hint' }, 'QR Membuka Toko Ini Di ' + url.replace(/^https?:\/\//, '') + '. QR Tetap Berlaku Walau Menu Atau Harga Berubah.'));
+    h('small', { class: 'ce-hint ce-desc-hide' }, 'QR Membuka Toko Ini Di ' + url.replace(/^https?:\/\//, '') + '. QR Tetap Berlaku Walau Menu Atau Harga Berubah.'));
   void loadBranch().catch((error: unknown) => mount(list, errorState(error instanceof Error ? error.message : 'Produk Tidak Dapat Dimuat.')));
 }
 
@@ -893,7 +893,7 @@ export function openCustomerCatalogDialog(merchant: CatalogMerchant, branch: Cat
         h('img', { class: 'ce-catalog-preview', alt: 'Pratinjau Katalog', src: result.canvas.toDataURL('image/jpeg', 0.8) }),
         result.cut > 0 ? h('small', { class: 'ce-hint' }, 'Katalog Memuat ' + result.shown + ' Dari ' + (result.shown + result.cut) + ' Produk Agar Tetap 1 Halaman.') : null,
         h('div', { class: 'ce-stack' }, download, share),
-        h('small', { class: 'ce-hint' }, 'Berisi produk yang masih tersedia. Di WhatsApp Yang Tidak Bisa Melampirkan File, Yang Dibagikan Adalah Tautan Toko.'));
+        h('small', { class: 'ce-hint ce-desc-hide' }, 'Berisi produk yang masih tersedia. Di WhatsApp Yang Tidak Bisa Melampirkan File, Yang Dibagikan Adalah Tautan Toko.'));
     } catch (error) {
       mount(body, errorState(error instanceof Error ? error.message : 'Katalog Tidak Dapat Dibuat.'));
     }

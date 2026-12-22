@@ -48,7 +48,7 @@ export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): v
     let image = '';
     const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau Gambar Informasi', hidden: true });
     const imageInput = h('input', { type: 'file', accept: 'image/png,image/jpeg', id: 'announcement-image-input' });
-    const imageField = h('div', { class: 'ce-field' }, h('label', { for: 'announcement-image-input' }, 'Gambar PNG (Opsional)'), imageInput, preview, h('small', { class: 'ce-hint' }, 'Tampil Di Bawah Teks Saat Driver Membuka Informasi.'));
+    const imageField = h('div', { class: 'ce-field' }, h('label', { for: 'announcement-image-input' }, 'Gambar PNG (Opsional)'), imageInput, preview, h('small', { class: 'ce-hint ce-desc-hide' }, 'Tampil Di Bawah Teks Saat Driver Membuka Informasi.'));
     imageInput.addEventListener('change', () => {
       const file = imageInput.files?.[0];
       image = ''; preview.hidden = true;

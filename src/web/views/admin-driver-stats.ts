@@ -1,5 +1,6 @@
 import { get } from '../ui/api.js';
 import { h, mount } from '../ui/dom.js';
+import { miniTiles } from '../ui/layout-rows.js';
 
 /**
  * Data Driver, tata letak padat (Cak Ed, 21 Des 2026): empat kartu angka dan Status BID dalam satu baris di atas daftar,
@@ -21,16 +22,16 @@ export function driverStats(): HTMLElement {
     if (!drivers) return;
     const low = data.queues.low_balances ?? 0;
     const docs = data.queues.documents_expiring ?? 0;
-    const tile = (label: string, value: string, note: string, hot = false): HTMLElement => h('div', { class: 'ce-ms-tile' + (hot ? ' is-hot' : '') }, h('small', null, label), h('strong', null, value), h('small', { class: 'ce-ms-note' }, note));
     const total = Math.max(1, drivers.stay + drivers.on_progress + drivers.on_break + drivers.off_bid);
     const bar = h('div', { class: 'ce-sbar', role: 'img', 'aria-label': 'Status BID: ' + SEGMENTS.map((segment) => segment.label + ' ' + drivers[segment.key]).join(', ') },
       SEGMENTS.map((segment) => { const part = h('span', { class: 'ce-sbar-part ' + segment.cls }); part.style.flexGrow = String(drivers[segment.key]); return drivers[segment.key] > 0 ? part : null; }));
     mount(box,
-      h('div', { class: 'ce-ms ce-ms-4' },
-        tile('Total Driver', String(drivers.total), 'Aktif Dan Training'),
-        tile('ON BID', String(drivers.on_bid), drivers.stay + ' STAY · ' + drivers.on_progress + ' ON PROG.'),
-        tile('Saldo Minim', String(low), 'Tidak Bisa ON BID', low > 0),
-        tile('Dokumen ≤30 Hari', String(docs), 'SIM Atau STNK', docs > 0)),
+      miniTiles([
+        { label: 'Total Driver', value: String(drivers.total), note: 'Aktif Dan Training' },
+        { label: 'ON BID', value: String(drivers.on_bid), note: drivers.stay + ' STAY · ' + drivers.on_progress + ' ON PROG.' },
+        { label: 'Saldo Minim', value: String(low), note: 'Tidak Bisa ON BID', hot: low > 0 },
+        { label: 'Dokumen ≤30 Hari', value: String(docs), note: 'SIM Atau STNK', hot: docs > 0 },
+      ], 'ce-ms-4'),
       h('section', { class: 'ce-sbar-card', 'aria-label': 'Status BID' },
         h('strong', { class: 'ce-sbar-title' }, 'Status BID · ' + total + ' Driver'),
         bar,

@@ -239,7 +239,7 @@ function merchantCard(merchant: Merchant, showType = true): HTMLElement {
       closed ? h('span', { class: 'ce-mp-closed-tag' }, merchant.closed_today ? 'Libur Hari Ini' : 'Tutup' + (merchant.opens_at ? ' · Buka ' + merchant.opens_at.replace(':', '.') : '')) : null),
     h('div', { class: 'ce-mp-pcard-meta' }, h('strong', null, merchant.name),
       h('div', { class: 'ce-mp-pcard-sub' }, showType ? h('span', { class: 'ce-mp-type' + (type === 'SHOP' ? ' is-shop' : '') }, type === 'FOOD' ? 'Ed Food' : 'Ed Shop') : null,
-        rated ? h('span', { class: 'ce-mp-rate' }, icon('star', { size: 13, filled: true }), merchant.rating_summary.average.toFixed(1).replace('.', ',')) : h('small', null, 'Belum Ada Ulasan'))));
+        rated ? h('span', { class: 'ce-mp-rate' }, icon('star', { size: 13, filled: true }), merchant.rating_summary.average.toFixed(1).replace('.', ',')) : h('small', { 'aria-label': 'Belum Ada Ulasan', title: 'Belum Ada Ulasan' }, 'Baru'))));
 }
 
 /** A swipeable row of merchants (sorted by rating — the best-seller ranking needs sales data first). */
@@ -709,7 +709,7 @@ function addressCard(): HTMLElement {
     }));
   };
   void draw();
-  return card('Alamat Saya', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Sampai 3 Alamat, Bisa Dipilih Saat Memesan.'), list));
+  return card('Alamat Saya', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint ce-desc-hide' }, 'Sampai 3 Alamat, Bisa Dipilih Saat Memesan.'), list));
 }
 
 // ---- Checkout --------------------------------------------------------------------------------
@@ -767,9 +767,9 @@ function driverChoiceCard(branchId: string, region: Field) {
       body: h('div', { class: 'ce-stack' },
         driver.wait_minutes !== null
           ? h('div', { class: 'ce-mp-wait' }, h('small', null, 'Perkiraan Perlu Menunggu'), h('strong', { class: 'ce-mp-wait-big' }, '± ' + driver.wait_minutes + ' Menit'),
-            driver.wait_region ? h('small', { class: 'ce-muted' }, 'Berdasarkan Kebiasaan Driver Menyelesaikan Order Di Wilayah ' + driver.wait_region + '.') : null)
+            driver.wait_region ? h('small', { class: 'ce-muted ce-desc-hide' }, 'Berdasarkan Kebiasaan Driver Menyelesaikan Order Di Wilayah ' + driver.wait_region + '.') : null)
           : h('p', { class: 'ce-muted' }, 'Perkiraan Waktu Tunggu Belum Tersedia Karena Data Belum Cukup.'),
-        h('p', { class: 'ce-muted' }, 'Setelah Pesanan Dibuat, ' + driver.name + ' Langsung Menerima Notifikasi Dan Menjemput Setelah Order Sebelumnya Selesai.')),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Setelah Pesanan Dibuat, ' + driver.name + ' Langsung Menerima Notifikasi Dan Menjemput Setelah Order Sebelumnya Selesai.')),
       footer: h('div', { class: 'ce-stack ce-mp-dialog-actions' },
         button('Bersedia Menunggu', { variant: 'primary', full: true, onClick: () => { chosen = driver; draw(); dialog.close(); } }),
         button('Pilih Driver Lain', { full: true, onClick: () => dialog.close() })),

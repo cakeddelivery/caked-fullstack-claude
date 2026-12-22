@@ -121,7 +121,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const sheet = openDialog({
       title: 'Mau OFF BID?', variant: 'sheet',
       body: [
-        h('p', { class: 'ce-muted' }, 'Status OFF BID Tidak Menerima Order. Hari Ini Anda Masih Bisa ON BID Lagi Kapan Saja.'),
+        h('p', { class: 'ce-muted ce-keep' }, 'Status OFF BID Tidak Menerima Order. Hari Ini Anda Masih Bisa ON BID Lagi Kapan Saja.'),
         button([h('strong', null, 'OFF BID'), h('small', null, 'Berhenti Menerima Order')], { variant: 'primary', icon: 'power', full: true, onClick: (_event, target) => { void setStatus('OFF_BID', target).then(() => sheet.close()); } }),
         button('Batal / Tetap ON BID', { variant: 'ghost', full: true, onClick: () => sheet.close() }),
       ],
@@ -190,12 +190,12 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
           h('button', { type: 'button', class: 'ce-dh-primary', onClick: () => navigate('/order/' + firstOrder.id) }, firstOrder.next_progress ? 'Lanjutkan Order' : 'Lihat Order'),
           activeOrders.length > 1 ? h('button', { type: 'button', class: 'ce-dh-link', onClick: () => navigate('/riwayat') }, 'Lihat Semua Order Aktif (' + driver.active_order_count + ')') : null,
         ]
-        : h('p', { class: 'ce-muted' }, onBid ? 'Belum Ada Order Aktif.' : 'Aktifkan ON BID Untuk Mulai Menerima Order.'));
+        : h('p', { class: 'ce-muted ce-keep' }, onBid ? 'Belum Ada Order Aktif.' : 'Aktifkan ON BID Untuk Mulai Menerima Order.'));
 
     // Orders saved on this phone while there was no signal, until they are sent.
     const waitingOrders = queuedOrderRows(navigate);
     if (waitingOrders.length) orderCardNode.append(h('strong', null, 'Menunggu Sinkron (' + waitingOrders.length + ')'), h('div', { class: 'ce-list' }, waitingOrders));
-    if (homeFromCache) orderCardNode.append(h('small', { class: 'ce-hint' }, 'Tidak Ada Sinyal. Data Terakhir Yang Tersimpan Di HP.'));
+    if (homeFromCache) orderCardNode.append(h('small', { class: 'ce-hint ce-keep' }, 'Tidak Ada Sinyal. Data Terakhir Yang Tersimpan Di HP.'));
 
     const today = h('section', { class: 'ce-dh-today', 'aria-label': 'Hari Ini' },
       h('div', { class: 'ce-dh-card' }, h('small', null, 'Order Selesai Hari Ini'), h('strong', null, String(wallet ? wallet.today.completed_orders : driver.completed_order_count))),

@@ -44,7 +44,7 @@ function alertsCard(data: Snapshot): HTMLElement {
 function serverCard(data: Snapshot): HTMLElement {
   const { server, database } = data;
   return card('Server (VPS) Dan Database', h('div', { class: 'ce-stack' },
-    server.disk ? meter('Disk', server.disk.used_percent, bytes(server.disk.total_bytes - server.disk.free_bytes) + ' Terpakai Dari ' + bytes(server.disk.total_bytes) + ' · Sisa ' + bytes(server.disk.free_bytes), 80, 90) : h('p', { class: 'ce-muted' }, 'Disk Tidak Terbaca.'),
+    server.disk ? meter('Disk', server.disk.used_percent, bytes(server.disk.total_bytes - server.disk.free_bytes) + ' Terpakai Dari ' + bytes(server.disk.total_bytes) + ' · Sisa ' + bytes(server.disk.free_bytes), 80, 90) : h('p', { class: 'ce-muted ce-keep' }, 'Disk Tidak Terbaca.'),
     meter('RAM', server.memory.used_percent, bytes(server.memory.total_bytes - server.memory.available_bytes) + ' Terpakai Dari ' + bytes(server.memory.total_bytes), 85, 95),
     meter('CPU', server.cpu.percent ?? 0, server.cpu.percent === null ? 'Mengukur...' : 'Load ' + server.cpu.load1 + ' / ' + server.cpu.load5 + ' / ' + server.cpu.load15 + ' (' + server.cpu.cores + ' Core)', 70, 90),
     keyValues([
@@ -69,7 +69,7 @@ function trafficCard(data: Snapshot): HTMLElement {
     dataTable([{ label: 'Rentang', title: true }, { label: 'Permintaan', num: true }, { label: 'Galat 5xx', num: true }, { label: 'Galat 4xx', num: true }, { label: 'Rata-Rata', num: true }, { label: 'P95', num: true }],
       [row('15 Menit', data.app.last_15m), row('1 Jam', data.app.last_hour), row('24 Jam', data.app.last_24h)]),
     bars,
-    h('small', { class: 'ce-muted' }, 'Batang Per Jam (Merah = Ada Galat Server). Dihitung Sejak Aplikasi Berjalan (' + dateTime(data.app.since) + '); Reset Tiap Deploy. 401 Dan 404 Tidak Dihitung Sebagai Galat.')));
+    h('small', { class: 'ce-muted ce-desc-hide' }, 'Batang Per Jam (Merah = Ada Galat Server). Dihitung Sejak Aplikasi Berjalan (' + dateTime(data.app.since) + '); Reset Tiap Deploy. 401 Dan 404 Tidak Dihitung Sebagai Galat.')));
 }
 
 function healthCard(data: Snapshot): HTMLElement {
@@ -120,7 +120,7 @@ function cloudflareCard(data: Snapshot): HTMLElement {
     c.zone ? keyValues([['Zona', c.zone.name], ['Status', badge(c.zone.status === 'active' && !c.zone.paused ? 'Aktif' : c.zone.status, c.zone.status === 'active' && !c.zone.paused ? 'success' : 'danger')], ['Paket', c.zone.plan ?? '-']]) : null,
     ...c.buckets.map((bucket) => bucket.ok && bucket.payload_bytes !== null
       ? meter('R2 ' + bucket.name, Math.min(100, (bucket.payload_bytes / c.r2_free_bytes) * 100), bytes(bucket.payload_bytes) + ' Dari ' + bytes(c.r2_free_bytes) + ' Batas Gratis · ' + (bucket.object_count ?? 0) + ' Objek', 80, 95)
-      : h('p', { class: 'ce-muted' }, 'R2 ' + bucket.name + ': ' + (bucket.error ?? 'Tidak Terbaca'))),
+      : h('p', { class: 'ce-muted ce-keep' }, 'R2 ' + bucket.name + ': ' + (bucket.error ?? 'Tidak Terbaca'))),
     c.dns.length ? dataTable([{ label: 'Nama DNS', title: true }, { label: 'Tipe' }, { label: 'Proxy' }], c.dns.map((record) => [record.name, record.type, record.proxied ? badge('Proxied', 'info') : badge('DNS Only', 'neutral')])) : null));
 }
 
@@ -136,14 +136,14 @@ function servicesCard(data: Snapshot): HTMLElement {
       ['Perangkat', [f.device_name, f.device_number].filter(Boolean).join(' · ') || '-'],
       ['Paket', sub?.package ?? '-'], ['Sisa Kuota Pesan', sub?.quota === null || sub?.quota === undefined ? '-' : String(sub.quota)],
       ['Masa Aktif', sub?.expires_on ? dateOnly(sub.expires_on) : 'Isi Manual Di Bawah'],
-    ]) : h('p', { class: 'ce-muted' }, 'Status Fonnte Belum Terbaca.'),
+    ]) : h('p', { class: 'ce-muted ce-keep' }, 'Status Fonnte Belum Terbaca.'),
     h('strong', null, 'KelontongAI (Parser Order)'),
     keyValues([
       ['Pemakaian 24 Jam', k.last_24h.requests + ' Permintaan · ' + k.last_24h.errors + ' Gagal'],
       ['Pemakaian 30 Hari', k.last_30d.requests + ' Permintaan · ' + k.last_30d.errors + ' Gagal'],
       ['Masa Aktif Token', data.renewals.kelontong_token ? dateOnly(data.renewals.kelontong_token.expires_on) : 'Isi Manual Di Bawah'],
     ]),
-    h('small', { class: 'ce-muted' }, 'Pemakaian KelontongAI Dihitung Dari Log Parser Aplikasi Ini, Bukan Dari Dasbor KelontongAI.')));
+    h('small', { class: 'ce-muted ce-desc-hide' }, 'Pemakaian KelontongAI Dihitung Dari Log Parser Aplikasi Ini, Bukan Dari Dasbor KelontongAI.')));
 }
 
 function sslDockerCard(data: Snapshot): HTMLElement {
@@ -152,7 +152,7 @@ function sslDockerCard(data: Snapshot): HTMLElement {
     dataTable([{ label: 'Domain', title: true }, { label: 'Berlaku Sampai' }, { label: 'Sisa Hari', num: true }],
       data.ssl.map((item) => [item.domain, item.error ? item.error : dateOnly(item.valid_to), item.days_left === null ? '-' : badge(item.days_left + ' Hari', item.days_left <= 7 ? 'danger' : item.days_left <= 14 ? 'warning' : 'success')])),
     d.available ? keyValues([['Image Docker', (d.images_count ?? '-') + ' Image · ' + bytes(d.images_bytes)], ['Bisa Dibersihkan', bytes(d.reclaimable_bytes)], ['Container Berjalan', String(d.containers_running ?? '-')], ['Data VPS Diperbarui', d.age_hours === null ? '-' : d.age_hours + ' Jam Lalu']])
-      : h('p', { class: 'ce-muted' }, d.error ?? 'Statistik VPS Belum Tersedia.')));
+      : h('p', { class: 'ce-muted ce-keep' }, d.error ?? 'Statistik VPS Belum Tersedia.')));
 }
 
 function renewalCard(data: Snapshot, reload: () => void): HTMLElement {
@@ -163,7 +163,7 @@ function renewalCard(data: Snapshot, reload: () => void): HTMLElement {
   });
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   return card('Langganan Dan Masa Aktif', h('div', { class: 'ce-form' },
-    h('p', { class: 'ce-muted' }, 'Isi Tanggal Berakhir Tiap Langganan. WhatsApp Peringatan Dikirim Ke Owner Mulai H-7.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Isi Tanggal Berakhir Tiap Langganan. WhatsApp Peringatan Dikirim Ke Owner Mulai H-7.'),
     ...inputs.map((item) => item.input.root),
     notice,
     button('Simpan Tanggal', { variant: 'primary', icon: 'check', onClick: (_event, target) => {

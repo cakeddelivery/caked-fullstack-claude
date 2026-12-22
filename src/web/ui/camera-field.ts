@@ -25,7 +25,7 @@ export function cameraField(options: { label: string; hint: string; allowGallery
 
   const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true, hidden: true });
   const preview = h('img', { class: 'ce-camera', alt: 'Pratinjau ' + options.label, hidden: true });
-  const note = h('small', { class: 'ce-hint', role: 'status' }, options.hint);
+  const note = h('small', { class: 'ce-hint ce-desc-hide', role: 'status' }, options.hint);
   const frame = h('div', { class: 'ce-camera-frame' }, video, preview);
 
   const stop = (): void => { stream?.getTracks().forEach((track) => track.stop()); stream = null; };

@@ -1,6 +1,6 @@
 import './ui/no-zoom.js';
 import { credentials, get, onSessionExpired, post, restoreSession, type PageInfo } from './ui/api.js';
-import { badge, button, emptyState, errorState, skeleton, toast, withBusy } from './ui/components.js';
+import { backHead, badge, button, emptyState, errorState, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { pageSize } from './ui/paging.js';
@@ -96,7 +96,7 @@ async function showHistory(): Promise<void> {
   }
 
   mount(root!, h('div', { class: 'ce-portal' },
-    h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, 'Riwayat Order'), button('Keluar', { variant: 'ghost', icon: 'logout', onClick: () => { void logout(); } })),
+    backHead('Riwayat Order', () => { window.location.href = '/'; }, { extra: button('Keluar', { variant: 'ghost', icon: 'logout', onClick: () => { void logout(); } }) }),
     tabs, list, more,
   ));
   drawTabs();

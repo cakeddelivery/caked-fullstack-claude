@@ -15,7 +15,7 @@ const STATUS: Record<Submission['status'], { label: string; tone: Tone }> = { SU
 
 function photoPicker(label: string): { root: HTMLElement; value: () => string } {
   let data = '';
-  const input = h('input', { type: 'file', accept: 'image/jpeg,image/png' });
+  const input = h('input', { type: 'file', accept: 'image/jpeg,image/png', 'aria-label': label });
   const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau ' + label, hidden: true });
   input.addEventListener('change', () => {
     const file = input.files?.[0]; data = ''; preview.hidden = true;
@@ -41,7 +41,7 @@ function openSubmitDialog(placements: Placement[], companyPhone: string | null, 
   const dialog = openDialog({
     title: 'Ajukan Banner Iklan', variant: 'sheet',
     body: [
-      h('p', { class: 'ce-muted' }, 'Pilih Penempatan, Transfer Sesuai Nominal Ke Rekening Cak Ed, Lalu Unggah Bukti Transfer Di Sini. Admin Memverifikasi Secara Manual Setelah Anda Konfirmasi Via WhatsApp.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Pilih Penempatan, Transfer Sesuai Nominal Ke Rekening Cak Ed, Lalu Unggah Bukti Transfer Di Sini. Admin Memverifikasi Secara Manual Setelah Anda Konfirmasi Via WhatsApp.'),
       placement.root, banner.root, proof.root,
     ],
     footer: submit,
@@ -65,7 +65,7 @@ function openResubmitDialog(submission: Submission, onSaved: () => void): void {
   const submit = button('Kirim Ulang', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
     title: 'Unggah Ulang Bukti Transfer', variant: 'sheet',
-    body: [h('p', { class: 'ce-muted' }, 'Alasan Ditolak: ' + (submission.rejection_reason ?? '—')), proof.root],
+    body: [h('p', { class: 'ce-muted ce-keep' }, 'Alasan Ditolak: ' + (submission.rejection_reason ?? '—')), proof.root],
     footer: submit,
   });
   submit.addEventListener('click', () => {
@@ -97,7 +97,7 @@ export function renderMerchantBanners(host: HTMLElement, _app: AppContext): void
         }) : emptyState('star', 'Belum Ada Pengajuan Banner', 'Tampilkan Tokomu Di Halaman Depan Marketplace Lewat Banner Berbayar.'));
       mount(host, h('div', { class: 'ce-stack' },
         h('h1', { class: 'ce-page-title' }, 'Banner Iklan'),
-        card('Cara Kerja', h('p', { class: 'ce-muted' }, 'Pilih Penempatan, Transfer Sesuai Nominal, Unggah Bukti Transfer, Lalu Konfirmasi Via WhatsApp. Banner Tayang Otomatis Setelah Admin Memverifikasi Pembayaran.')),
+        card('Cara Kerja', h('p', { class: 'ce-muted ce-desc-hide' }, 'Pilih Penempatan, Transfer Sesuai Nominal, Unggah Bukti Transfer, Lalu Konfirmasi Via WhatsApp. Banner Tayang Otomatis Setelah Admin Memverifikasi Pembayaran.'), { className: 'ce-desc-hide' }),
         button('Ajukan Banner Baru', { variant: 'primary', icon: 'plus', full: true, onClick: () => openSubmitDialog(placements, branding.company_phone, load) }),
         list,
       ));

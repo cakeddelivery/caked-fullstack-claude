@@ -48,7 +48,7 @@ function reportRows(report: Report): HTMLElement {
         h('small', { class: row.status === 'ERROR' ? 'ce-import-error' : '' }, row.message ?? '—'),
         badge(STATUS[row.status].label, STATUS[row.status].tone),
       ])),
-    sorted.length > shown.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + shown.length + ' dari ' + sorted.length + ' Baris (Error Dan Perubahan Lebih Dulu).') : null);
+    sorted.length > shown.length ? h('p', { class: 'ce-muted ce-keep' }, 'Menampilkan ' + shown.length + ' dari ' + sorted.length + ' Baris (Error Dan Perubahan Lebih Dulu).') : null);
 }
 
 function openPreview(sheet: Sheet, fileName: string, csv: string, report: Report, onApplied: () => void): void {
@@ -56,11 +56,11 @@ function openPreview(sheet: Sheet, fileName: string, csv: string, report: Report
   const canApply = sheet.supported && sheet.allowed && report.summary.error === 0 && changes > 0;
   const body = h('div', { class: 'ce-stack' },
     h('p', { class: 'ce-import-summary' }, report.total_rows + ' Baris Dibaca · ' + (report.total_rows - report.summary.error) + ' Lulus · ' + report.summary.error + ' Gagal'),
-    h('p', { class: 'ce-muted' }, summaryLine(report.summary)),
+    h('p', { class: 'ce-muted ce-keep' }, summaryLine(report.summary)),
     report.summary.error > 0 ? h('p', { class: 'ce-inline-notice ce-inline-notice-danger', role: 'alert' }, 'Ada Baris Bermasalah. Perbaiki File Lalu Unggah Lagi; Tidak Ada Data Yang Disimpan Sebelum Semua Baris Benar.') : null,
     !sheet.supported ? h('p', { class: 'ce-inline-notice' }, 'Data Ini Tidak Diimpor: Aplikasi Baru Tidak Punya Tabel Yang Setara.') : null,
     report.summary.error === 0 && sheet.supported && changes === 0 ? h('p', { class: 'ce-inline-notice' }, 'Semua Baris Sudah Sama Dengan Data Di Aplikasi. Tidak Ada Yang Perlu Diterapkan.') : null,
-    report.ignored_columns.length ? h('p', { class: 'ce-muted' }, 'Kolom Yang Diabaikan: ' + report.ignored_columns.join(', ') + '.') : null,
+    report.ignored_columns.length ? h('p', { class: 'ce-muted ce-keep' }, 'Kolom Yang Diabaikan: ' + report.ignored_columns.join(', ') + '.') : null,
     reportRows(report));
   const apply = button('Terapkan ' + changes + ' perubahan', {
     variant: 'primary', icon: 'check',
@@ -77,7 +77,7 @@ function openPreview(sheet: Sheet, fileName: string, csv: string, report: Report
     },
   });
   apply.disabled = !canApply;
-  const dialog = openDialog({ title: 'Pratinjau · ' + sheet.label, body: [h('p', { class: 'ce-muted' }, fileName), body], footer: [button('Tutup', { onClick: () => dialog.close() }), apply] });
+  const dialog = openDialog({ title: 'Pratinjau · ' + sheet.label, body: [h('p', { class: 'ce-muted ce-keep' }, fileName), body], footer: [button('Tutup', { onClick: () => dialog.close() }), apply] });
   dialog.root.classList.add('ce-dialog-wide');
 }
 
@@ -104,8 +104,8 @@ function sheetCard(sheet: Sheet, index: number, onDone: () => void): HTMLElement
   return h('details', { class: 'ce-import-item', ...(phone ? {} : { open: true }) },
     h('summary', null, h('strong', null, index + 1 + '. ' + sheet.label), h('span', { class: 'ce-badges' }, flags)),
     h('div', { class: 'ce-import-body' },
-      h('p', { class: 'ce-muted' }, sheet.description),
-      h('p', { class: 'ce-muted' }, 'Kolom: ' + columns + (sheet.columns.some((column) => column.required) ? ' (* Wajib)' : '')),
+      h('p', { class: 'ce-muted ce-desc-hide' }, sheet.description),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Kolom: ' + columns + (sheet.columns.some((column) => column.required) ? ' (* Wajib)' : '')),
       h('div', { class: 'ce-import-actions' }, template, upload, input)));
 }
 
@@ -114,7 +114,7 @@ export function renderAdminImport(host: HTMLElement, _app: AppContext, embedded 
   const list = h('div', { class: 'ce-list' });
   mount(host, h('div', { class: 'ce-stack' },
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Impor Massal'),
-    h('p', { class: 'ce-inline-notice' }, 'Unduh Template, Isi Di Excel Atau Google Sheets, Simpan Sebagai CSV UTF-8, Lalu Unggah. Setiap File Diperiksa Dulu (Pratinjau); Data Baru Disimpan Hanya Bila Semua Baris Benar. Ekspor Dari Supabase Bisa Langsung Dipakai Karena Judul Kolomnya Sama. Urutan Yang Disarankan: Sesuai Nomor Di Bawah.'),
+    h('p', { class: 'ce-inline-notice ce-desc-hide' }, 'Unduh Template, Isi Di Excel Atau Google Sheets, Simpan Sebagai CSV UTF-8, Lalu Unggah. Setiap File Diperiksa Dulu (Pratinjau); Data Baru Disimpan Hanya Bila Semua Baris Benar. Ekspor Dari Supabase Bisa Langsung Dipakai Karena Judul Kolomnya Sama. Urutan Yang Disarankan: Sesuai Nomor Di Bawah.'),
     list));
 
   async function load(): Promise<void> {

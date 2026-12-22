@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
 import { cameraField, type CameraField } from '../ui/camera-field.js';
-import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
+import { backHead, badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { clock, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
@@ -43,13 +43,12 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
   let openId: string | null = null;
 
   function draw(form: Form, mine: Mine[]): void {
-    const back = button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/beranda') });
+    const back = backHead('Order Mitra', () => navigate('/beranda'));
     if (!form.partners.length) { mount(host, h('div', { class: 'ce-stack' }, back, emptyState('shop', 'Belum Ada Mitra', 'Admin Belum Memilih Anda Untuk Order Mitra Rumah Sakit.'))); return; }
     // A driver can have several Mitra orders running; the list opens one, and a new order can be started next to them (Cak Ed, 7 Des 2026).
     const open = form.open_orders.find((order) => order.id === openId);
     if (!open) openId = null;
-    const toList = button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => { openId = null; draw(form, mine); } });
-    mount(host, open ? progressView(open, toList) : h('div', { class: 'ce-stack' }, back, runningCard(form, mine), newOrderCard(form), historyCard(mine)));
+    mount(host, open ? progressView(open, () => { openId = null; draw(form, mine); }) : h('div', { class: 'ce-stack' }, back, runningCard(form, mine), newOrderCard(form), historyCard(mine)));
   }
 
   /** Orders in progress, each with its own button, like the Order Aktif card of a regular order. */
@@ -76,13 +75,13 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     const selected = (): PartnerService | undefined => partner.services.find((entry) => entry.id === tujuan.input.value);
     const drawInfo = (): void => {
       const service = selected();
-      if (!service) { mount(info, h('p', { class: 'ce-muted' }, 'Pilih Tujuan Untuk Melihat Ongkir.')); start.disabled = true; return; }
+      if (!service) { mount(info, h('p', { class: 'ce-muted ce-keep' }, 'Pilih Tujuan Untuk Melihat Ongkir.')); start.disabled = true; return; }
       start.disabled = service.used_today;
       mount(info,
         h('div', { class: 'ce-row ce-row-between' }, h('span', null, 'Ongkir Driver'), h('strong', null, service.driver_fee > 0 ? rupiah(service.driver_fee) : 'Flat Bulanan')),
-        h('p', { class: 'ce-hint' }, 'Progress: ' + service.stop_labels.join(' → ') + '.'),
+        h('p', { class: 'ce-hint ce-desc-hide' }, 'Progress: ' + service.stop_labels.join(' → ') + '.'),
         service.used_today ? h('p', { class: 'ce-field-error' }, 'Kunjungan Ini Sudah Dilaporkan Hari Ini.') : null,
-        !partner.allow_parking && !partner.allow_waiting ? h('p', { class: 'ce-hint' }, 'Mitra Ini Tidak Memakai Parkir Dan Charge Tunggu.') : null);
+        !partner.allow_parking && !partner.allow_waiting ? h('p', { class: 'ce-hint ce-desc-hide' }, 'Mitra Ini Tidak Memakai Parkir Dan Charge Tunggu.') : null);
     };
     const drawServices = (): void => {
       const select = tujuan.input as HTMLSelectElement;
@@ -128,14 +127,14 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
         choice = value;
         for (const node of Array.from((event.currentTarget as HTMLElement).parentElement!.children)) node.setAttribute('aria-pressed', String(node === event.currentTarget));
         camera?.stop(); camera = null;
-        if (value === 'ADA') { camera = photoField(); mount(photoHost, camera.root); } else mount(photoHost, h('p', { class: 'ce-hint' }, 'Kosong Tidak Perlu Foto.'));
+        if (value === 'ADA') { camera = photoField(); mount(photoHost, camera.root); } else mount(photoHost, h('p', { class: 'ce-hint ce-keep' }, 'Kosong Tidak Perlu Foto.'));
       },
     }, value === 'ADA' ? 'Ada Sampel' : 'Kosong'))) : null;
     if (!adaKosong) { camera = photoField(); mount(photoHost, camera.root); }
     const confirm = button(next.label, { variant: 'primary', icon: 'check', full: true });
     const dialog = openDialog({
       title: next.label, variant: 'sheet', onClose: () => camera?.stop(),
-      body: [h('p', { class: 'ce-muted' }, last ? 'Pastikan Sampel Sudah Diserahkan Ke Mitra.' : 'Progress Diubah Manual Oleh Anda. GPS Hanya Menjadi Data Pendukung.'), choiceNode, photoHost],
+      body: [h('p', { class: 'ce-muted ce-keep' }, last ? 'Pastikan Sampel Sudah Diserahkan Ke Mitra.' : 'Progress Diubah Manual Oleh Anda. GPS Hanya Menjadi Data Pendukung.'), choiceNode, photoHost],
       footer: [camera?.shutter ?? null, confirm],
     });
     confirm.addEventListener('click', () => {
@@ -160,7 +159,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     return card('Parkir', parking.root);
   }
 
-  function progressView(order: OpenOrder, back: HTMLElement): HTMLElement {
+  function progressView(order: OpenOrder, onBack: () => void): HTMLElement {
     const next = order.stops.find((stop) => stop.reported_at === null);
     const last = next !== undefined && next.seq === order.stops.length;
     const adaKosong = order.stop_mode === 'ADA_KOSONG';
@@ -183,9 +182,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
       else openStep(order, next, last);
     } })) : null;
     return h('div', { class: 'ce-stack ce-has-sticky' },
-      back,
-      h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.invoice_code), badge('Berjalan', 'warning', 'progress')),
-      h('span', { class: 'ce-hint' }, order.partner_name + ' · ' + order.service_name),
+      backHead(order.invoice_code, onBack, { sub: [badge('Berjalan', 'warning', 'progress'), h('span', null, order.partner_name + ' · ' + order.service_name)] }),
       card('Progress', h('div', { class: 'ce-stack' }, steps, ...blocks)),
       parkingCard(order),
       card('Rincian', keyValues([['Ongkir Driver', rupiah(order.driver_fee)], ...(order.out_of_hours_charge > 0 ? [['Charge Luar Operasional', rupiah(order.out_of_hours_charge)] as const] : []), ...(order.allow_waiting ? [['Charge Tunggu', rupiah(order.waiting_charge)] as const] : []), ['Parkir', order.parking_amount > 0 ? rupiah(order.parking_amount) : 'Tidak Ada'] as const])),

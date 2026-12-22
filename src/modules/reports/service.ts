@@ -10,7 +10,7 @@ import { dayRange } from '../finance/daily-close.js';
 import { orderOmsetSql, mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { trialBalance } from '../accounting/journal.js';
-import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, saveCompanyProfile, loadTaxScheme, saveTaxScheme, taxRecapOf } from './accounting.js';
+import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, promoExpenseOf, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, saveCompanyProfile, loadTaxScheme, saveTaxScheme, taxRecapOf } from './accounting.js';
 import { loadBranding } from '../settings/service.js';
 import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
 import { buildXlsx } from './xlsx.js';
@@ -199,12 +199,12 @@ export function createReportService(db: Database) {
       const net = flow.cash_in.driver_topup + flow.cash_in.other_income - flow.cash_out.operating_expense - flow.cash_out.driver_refund;
       // Owner, 25 Okt 2026: rewards and collector fees credit a driver's saldo — the money stays in the bank but changes
       // owner from the company to the driver — so they are shown as a reallocation, not as cash leaving the account.
-      const [reward, collectorFee] = await Promise.all([sumDriverEntries(db, ['DAILY_REWARD', 'MONTHLY_REWARD'], sinceDate, today), sumDriverEntries(db, ['COLLECTOR_FEE'], sinceDate, today)]);
+      const [reward, collectorFee, promo] = await Promise.all([sumDriverEntries(db, ['DAILY_REWARD', 'MONTHLY_REWARD'], sinceDate, today), sumDriverEntries(db, ['COLLECTOR_FEE'], sinceDate, today), promoExpenseOf(db, sinceDate, today)]);
       return {
         days: daysIn(sinceDate, today), period: { from: sinceDate, to: today },
         opening_cash: flow.opening_cash, closing_cash: flow.closing_cash, other_movement: flow.other_movement,
         operating: { cash_in: flow.cash_in, cash_out: flow.cash_out, net },
-        reallocation: { reward_to_driver_balance: reward, collector_fee_to_driver_balance: collectorFee },
+        reallocation: { reward_to_driver_balance: reward, collector_fee_to_driver_balance: collectorFee, promo_to_driver_balance: promo },
         investing: { note: 'Tidak ada data aktivitas investasi (pembelian aset, dll.) di sistem ini.' },
         // Modal masuk (Pemasukan > Modal) is financing; pinjaman is not recorded in this system.
         financing: { capital: flow.financing.capital, note: 'Modal tercatat dari menu Pemasukan. Pinjaman belum dicatat di sistem ini.' },

@@ -80,8 +80,8 @@ export function outletPointTools(options: { outletId?: string | undefined; regio
   } });
   if (options.outletId) {
     void get<Sighting[]>('admin/outlets/' + options.outletId + '/sightings').then(({ data }) => {
-      if (!data.length) { mount(suggestions, h('small', { class: 'ce-hint' }, 'Belum Ada Lokasi Driver Saat Tiba Di Outlet Ini.')); return; }
-      mount(suggestions, h('small', { class: 'ce-hint' }, 'Saran Titik Dari Lokasi Driver Saat Tiba:'),
+      if (!data.length) { mount(suggestions, h('small', { class: 'ce-hint ce-keep' }, 'Belum Ada Lokasi Driver Saat Tiba Di Outlet Ini.')); return; }
+      mount(suggestions, h('small', { class: 'ce-hint ce-keep' }, 'Saran Titik Dari Lokasi Driver Saat Tiba:'),
         ...data.slice(0, 3).map((item) => button(item.latitude.toFixed(6) + ', ' + item.longitude.toFixed(6) + (item.accuracy_m ? ' (±' + Math.round(item.accuracy_m) + ' m)' : '') + ' · ' + new Date(item.at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
           { size: 'sm', variant: 'ghost', icon: 'pin', onClick: () => useDriverPoint(item) })));
     }, () => { toast('Saran Titik Driver Belum Bisa Dimuat.', 'info'); });

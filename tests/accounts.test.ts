@@ -2,9 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { setupCharges } from '../src/db/schema.js';
+import { companyAccounts, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
@@ -49,6 +50,16 @@ describe.skipIf(!databaseUrl)('Company accounts: Saldo (real cash) and Klaim TF 
     const rejected = await call('POST', '/admin/accounts', finance.token, { name: 'Rekening Kedua', type: 'SALDO', opening_balance: 0 }, idem());
     expect(rejected.statusCode).toBe(422);
     expect(rejected.json().error.code).toBe('SALDO_ACCOUNT_EXISTS');
+  });
+
+  it('refuses to reactivate an old Saldo account while another one is active', async () => {
+    const [old] = await db.insert(companyAccounts).values({ name: 'Saldo Lama', type: 'SALDO', status: 'INACTIVE' }).returning();
+    const reactivated = await call('PUT', '/admin/accounts/' + old!.id, finance.token, { status: 'ACTIVE' });
+    expect(reactivated.statusCode).toBe(422);
+    expect(reactivated.json().error.code).toBe('SALDO_ACCOUNT_EXISTS');
+    // Editing it while it stays inactive is still fine.
+    expect((await call('PUT', '/admin/accounts/' + old!.id, finance.token, { name: 'Saldo Lama 2025' })).statusCode).toBe(200);
+    await db.delete(companyAccounts).where(eq(companyAccounts.id, old!.id));
   });
 
   it('creates a pass-through account and auto-posts driver top-up approvals to the Saldo account', async () => {

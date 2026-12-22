@@ -35,7 +35,7 @@ export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initia
   function claimDialog(item: RewardItem, bank: { bank_name: string | null; bank_account_number: string | null }): void {
     const method = field({ name: 'method', label: 'Hadiah Diambil Sebagai', options: [{ value: 'SALDO', label: 'Tambah Ke Saldo' }, { value: 'TRANSFER', label: 'Transfer Ke Rekening' }], buttons: true, value: 'SALDO' });
     const bankBox = h('div', { class: 'ce-form' }, bank.bank_name && bank.bank_account_number
-      ? h('p', { class: 'ce-hint' }, 'Transfer Ke Rekening Terdaftar: ' + bank.bank_name + ' ' + bank.bank_account_number + '. Untuk Mengubah Rekening, Ajukan Lewat Profil.')
+      ? h('p', { class: 'ce-hint ce-keep' }, 'Transfer Ke Rekening Terdaftar: ' + bank.bank_name + ' ' + bank.bank_account_number + '. Untuk Mengubah Rekening, Ajukan Lewat Profil.')
       : h('p', { class: 'ce-field-error' }, 'Rekening Belum Terdaftar Di Profil. Lengkapi Dulu, Atau Pilih Tambah Ke Saldo.'));
     const sync = () => { bankBox.hidden = method.value() !== 'TRANSFER'; };
     method.root.addEventListener('click', () => window.setTimeout(sync, 0));
@@ -62,7 +62,7 @@ export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initia
           ...(item.claim_method ? [['Diambil Sebagai', item.claim_method === 'SALDO' ? 'Tambah Ke Saldo' : 'Transfer Ke Rekening'] as [string, string]] : []),
           ...(item.status === 'PENDING_CLAIM' ? [['Batas Klaim', dateTime(item.claim_expires_at)] as [string, string]] : []),
           ...(item.transfer_reference ? [['Bukti Transfer', item.transfer_reference] as [string, string]] : [])]),
-        item.reject_reason ? h('p', { class: 'ce-hint' }, 'Catatan Admin: ' + item.reject_reason) : null,
+        item.reject_reason ? h('p', { class: 'ce-hint ce-keep' }, 'Catatan Admin: ' + item.reject_reason) : null,
         item.status === 'PENDING_CLAIM' ? button('Klaim Hadiah', { variant: 'primary', icon: 'star', full: true, onClick: () => claimDialog(item, data.bank) }) : null));
     }));
   }
@@ -72,7 +72,7 @@ export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initia
     const picker = field({ name: 'month', label: 'Bulan', options: recentMonths(), value: month });
     picker.input.addEventListener('change', () => { month = picker.value(); void draw(); });
     mount(content, h('div', { class: 'ce-stack' }, picker.root,
-      h('p', { class: 'ce-hint' }, (data.is_current ? 'Peringkat sementara ' : 'Hasil akhir ') + data.month_label + '. Yang dihitung: order selesai dan ongkir bagian Anda. Driver Training dan driver Gacor tidak ikut klasemen.'),
+      h('p', { class: 'ce-hint ce-desc-hide' }, (data.is_current ? 'Peringkat sementara ' : 'Hasil akhir ') + data.month_label + '. Yang dihitung: order selesai dan ongkir bagian Anda. Driver Training dan driver Gacor tidak ikut klasemen.'),
       button('Pratinjau PDF', { icon: 'file', onClick: () => openKlasemenPreview(data) }),
       data.categories.map((category) => card(category.label + (category.prize > 0 ? ' · Hadiah ' + rupiah(category.prize) : ''), klasemenTable(category)))));
   }

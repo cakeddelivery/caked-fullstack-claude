@@ -1,5 +1,5 @@
 import { getCached } from '../ui/offline-cache.js';
-import { badge, button, card, keyValues, openDialog, toast, withBusy } from '../ui/components.js';
+import { backHead, badge, button, card, keyValues, openDialog, toast, withBusy } from '../ui/components.js';
 import { cameraField } from '../ui/camera-field.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
@@ -38,8 +38,8 @@ export function renderQueuedOrder(host: HTMLElement, ref: string, navigate: (pat
     const item = createItem();
     if (sent && !item) { unsubscribe(); navigate('/order/' + sent); return; }
     if (!item) {
-      mount(host, h('div', { class: 'ce-stack' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }),
-        card('Order Tidak Ditemukan', h('p', { class: 'ce-muted' }, 'Order Ini Sudah Dibuang Dari Antrian Offline.'))));
+      mount(host, h('div', { class: 'ce-stack' }, backHead('Order', () => navigate('/riwayat')),
+        card('Order Tidak Ditemukan', h('p', { class: 'ce-muted ce-keep' }, 'Order Ini Sudah Dibuang Dari Antrian Offline.'))));
       return;
     }
     const payload = item.body as Payload;
@@ -52,14 +52,13 @@ export function renderQueuedOrder(host: HTMLElement, ref: string, navigate: (pat
     // The nota and purchase popup of Ed Food/Shop/Send needs the order to exist on the server, so those orders wait for it at this step.
     const needsServer = next === 'PICKED_UP' && (family === 'MARKETPLACE' || serviceCode() === 'ED_SEND');
     const nextControl = next === null ? null
-      : needsServer ? h('small', { class: 'ce-hint' }, 'Langkah Ambil Pesanan Mengisi Nota Dan Pembelian Sehingga Perlu Sinyal. Setelah Order Terkirim, Lanjutkan Dari Detail Order.')
+      : needsServer ? h('small', { class: 'ce-hint ce-keep' }, 'Langkah Ambil Pesanan Mengisi Nota Dan Pembelian Sehingga Perlu Sinyal. Setelah Order Terkirim, Lanjutkan Dari Detail Order.')
       : button(nextActionLabel(next, family, serviceCode()), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
         if (next === 'COMPLETED' || (next === 'PICKED_UP' && family !== 'RIDE' && family !== 'TASK')) openStep(next); else void withBusy(target, () => queueStep(next));
       } });
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(item.status === 'conflict' ? 'Perlu Ditinjau' : 'Menunggu Sinkron', item.status === 'conflict' ? 'danger' : 'info', item.status === 'conflict' ? 'alert' : 'progress')),
-      h('h1', { class: 'ce-page-title' }, payload.customer_name ?? item.label),
-      h('p', { class: 'ce-muted' }, item.status === 'conflict' ? (item.error ?? 'Order Ditolak Server.') + ' Buka Antrian Offline Untuk Coba Lagi Atau Buang.'
+      backHead(payload.customer_name ?? item.label, () => navigate('/riwayat'), { sub: badge(item.status === 'conflict' ? 'Perlu Ditinjau' : 'Menunggu Sinkron', item.status === 'conflict' ? 'danger' : 'info', item.status === 'conflict' ? 'alert' : 'progress') }),
+      h('p', { class: 'ce-muted ce-keep' }, item.status === 'conflict' ? (item.error ?? 'Order Ditolak Server.') + ' Buka Antrian Offline Untuk Coba Lagi Atau Buang.'
         : 'Disimpan Di HP ' + dateTime(new Date(item.queuedAt).toISOString()) + '. Kode Order, Harga Dan Link Invoice Muncul Setelah Terkirim; Server Yang Menghitung Harga Dan Memeriksa Saldo.'),
       card('Order', keyValues([
         ['Alamat Ambil', payload.pickup?.outlet_name ? payload.pickup.outlet_name + ' — ' + (payload.pickup.address ?? '') : payload.pickup?.address ?? '—'],
@@ -70,10 +69,10 @@ export function renderQueuedOrder(host: HTMLElement, ref: string, navigate: (pat
       card('Progress Menunggu Sinkron', queued.length
         ? h('div', { class: 'ce-list' }, queued.map((step) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, nextActionLabel((step.body as { progress_type: string }).progress_type, family, serviceCode())), h('br', null, h('small', { class: 'ce-hint' }, dateTime(new Date(step.queuedAt).toISOString())))))))
         : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Langkah Yang Dicatat.')),
-      multi ? h('small', { class: 'ce-hint' }, 'Order Dengan Banyak Tempat: Progress Dilanjutkan Dari Detail Order Setelah Terkirim.') : null,
+      multi ? h('small', { class: 'ce-hint ce-keep' }, 'Order Dengan Banyak Tempat: Progress Dilanjutkan Dari Detail Order Setelah Terkirim.') : null,
       nextControl,
       button('Buang Order Ini', { variant: 'ghost', icon: 'x', full: true, onClick: () => {
-        const dialog = openDialog({ title: 'Buang Order Ini?', body: h('p', { class: 'ce-muted' }, 'Order Belum Terkirim Ke Server, Jadi Tidak Akan Pernah Dibuat. Langkah Progress Yang Sudah Dicatat Ikut Dibuang.'),
+        const dialog = openDialog({ title: 'Buang Order Ini?', body: h('p', { class: 'ce-muted ce-keep' }, 'Order Belum Terkirim Ke Server, Jadi Tidak Akan Pernah Dibuat. Langkah Progress Yang Sudah Dicatat Ikut Dibuang.'),
           footer: [button('Batal', { onClick: () => dialog.close() }), button('Ya, Buang', { variant: 'primary', onClick: () => { discard(item.id); dialog.close(); navigate('/riwayat'); } })] });
       } })));
   }
@@ -96,7 +95,7 @@ export function renderQueuedOrder(host: HTMLElement, ref: string, navigate: (pat
   function openStep(step: string): void {
     const evidence = cameraField({ label: step === 'COMPLETED' ? 'Foto Serah Terima (Opsional)' : 'Foto Bukti Pengambilan', hint: 'Ambil Foto Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
     const confirm = button(nextActionLabel(step, family, serviceCode()), { variant: 'primary', icon: 'check', full: true });
-    const dialog = openDialog({ title: nextActionLabel(step, family, serviceCode()), variant: 'sheet', onClose: evidence.stop, body: [h('p', { class: 'ce-muted' }, 'Dicatat Di HP, Terkirim Otomatis Saat Tersambung.'), evidence.root], footer: [evidence.shutter ?? null, confirm] });
+    const dialog = openDialog({ title: nextActionLabel(step, family, serviceCode()), variant: 'sheet', onClose: evidence.stop, body: [h('p', { class: 'ce-muted ce-keep' }, 'Dicatat Di HP, Terkirim Otomatis Saat Tersambung.'), evidence.root], footer: [evidence.shutter ?? null, confirm] });
     confirm.addEventListener('click', () => { void withBusy(confirm, async () => { await queueStep(step, evidence.value()); dialog.close(); }); });
   }
 

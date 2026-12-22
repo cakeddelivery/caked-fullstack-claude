@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverAttendance, driverDocuments, driverLocations, drivers, driverStatusEvents, driverVehicles, fileAssets, geofenceConfigs, orders, users } from '../../db/schema.js';
+import { areas, driverAttendance, driverDocuments, driverLocations, driverRefundRequests, drivers, driverStatusEvents, driverVehicles, fileAssets, geofenceConfigs, orders, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { flagReusedPhoto, gpsSignals, raiseFraudFlag } from '../fraud/service.js';
@@ -45,6 +45,9 @@ export async function assertCanGoOnBid(tx: Transaction | Database, driver: Drive
     .where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today), eq(driverAttendance.attendanceType, 'CHECK_IN')));
   if (!checkIn) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk hari ini diperlukan sebelum ON BID.');
   // Cak Ed, 29 Nov 2026: a driver who went OFF BID may go ON BID again the same day (the 4 Okt once-per-day limit and the driver's own BREAK are gone).
+  // Resign (Owner, 12 Okt 2026): while the request waits for Finance the driver stays OFF BID; cancelling it is the way back to work.
+  const [resigning] = await tx.select({ id: driverRefundRequests.id }).from(driverRefundRequests).where(and(eq(driverRefundRequests.driverId, driver.id), eq(driverRefundRequests.status, 'SUBMITTED'))).limit(1);
+  if (resigning) throw new AppError(422, 'REFUND_PENDING', 'Pengajuan resign masih diproses. Batalkan dulu pengajuannya di Saldo sebelum ON BID.');
   await assertBalanceAllowsWork(tx, driver.id);
 }
 

@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { get, post, put, type ApiError, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, hubHead, sectionHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { routeQuery } from '../ui/router.js';
 import { authImage } from '../ui/files.js';
@@ -141,7 +141,7 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Top-up Saldo', 'Top-up Driver Yang Menunggu Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
+  mount(host, hubHead('Top-up Driver Yang Menunggu Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
   openLinked<DepositRow>('admin/finance/deposits', (row) => openDeposit(row, canVerify, () => { void load(false); }));
@@ -200,7 +200,7 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
       // The customer's own transfer proof, one per order — this is what Finance checks against the mutasi bank
       // before paying; it was missing entirely until now (Owner, 11 Okt 2026).
       card('Bukti Transfer Pelanggan', h('div', { class: 'ce-doc-grid' }, row.items.map((item) =>
-        item.proof_asset_id ? authImage(item.proof_asset_id, 'Bukti Transfer ' + item.order_code) : h('p', { class: 'ce-muted' }, item.order_code + ': Bukti Transfer Tidak Ditemukan.')))),
+        item.proof_asset_id ? authImage(item.proof_asset_id, 'Bukti Transfer ' + item.order_code) : h('p', { class: 'ce-muted ce-keep' }, item.order_code + ': Bukti Transfer Tidak Ditemukan.')))),
       row.pay_proof_file_id ? card('Bukti Pembayaran Ke Driver', authImage(row.pay_proof_file_id, 'Bukti Pembayaran ' + row.claim_number)) : null,
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
       row.status === 'SUBMITTED' && canVerify ? card('Pembayaran', h('div', { class: 'ce-form' }, elevationNotice(() => openClaim(row, canVerify, onDecided)), account.root, proof.root, note.root, button('Tandai Sudah Dibayar', { variant: 'primary', icon: 'check', onClick: decide('PAY') }), button('Tolak Klaim', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
@@ -235,7 +235,7 @@ function claimsTab(host: HTMLElement, canVerify: boolean): void {
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Klaim Transfer', 'Pembayaran Pelanggan Lewat Transfer Yang Akan Diteruskan Ke Driver.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
+  mount(host, hubHead('Pembayaran Pelanggan Lewat Transfer Yang Akan Diteruskan Ke Driver.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
   openLinked<ClaimRow>('admin/finance/claims', (row) => openClaim(row, canVerify, () => { void load(false); }));
@@ -308,7 +308,7 @@ function refundsTab(host: HTMLElement, canVerify: boolean): void {
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Refund Resign Driver', 'Driver Yang Resign Mengajukan Pencairan Saldo. Menyetujui Langsung Menonaktifkan Akunnya.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
+  mount(host, hubHead('Driver Yang Resign Mengajukan Pencairan Saldo. Menyetujui Langsung Menonaktifkan Akunnya.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
   openLinked<RefundRow>('admin/finance/refund-requests', (row) => openRefund(row, canVerify, () => { void load(false); }));
@@ -324,7 +324,7 @@ function openLedger(row: BalanceRow, canAdjust: boolean, onChanged: () => void):
       const { data } = await get<LedgerPage>('admin/finance/drivers/' + row.id + '/ledger?limit=50');
       mount(body,
         card('Saldo Saat Ini', [h('strong', { class: 'ce-balance-value ce-balance-plain' }, rupiah(data.driver.balance)), canAdjust ? button('Penyesuaian Saldo', { icon: 'sliders', onClick: () => openAdjustment(row, () => { void load(); onChanged(); }) }) : null]),
-        canAdjust ? card('Status Driver', [h('p', { class: 'ce-muted' }, 'Driver Berhenti Atau Tidak Ada Kabar? Selesaikan Di Sini: Akun Dinonaktifkan, OFF BID, Potongan Berhenti.'), h('div', { class: 'ce-actions' }, button('Resign', { variant: 'secondary', icon: 'user', onClick: () => openCloseOut(row, 'RESIGN', () => { void load(); onChanged(); }) }), button('Tidak Ada Kabar / Kabur', { variant: 'danger', icon: 'alert', onClick: () => openCloseOut(row, 'ABSENT', () => { void load(); onChanged(); }) }))]) : null,
+        canAdjust ? card('Status Driver', [h('p', { class: 'ce-muted ce-desc-hide' }, 'Driver Berhenti Atau Tidak Ada Kabar? Selesaikan Di Sini: Akun Dinonaktifkan, OFF BID, Potongan Berhenti.'), h('div', { class: 'ce-actions' }, button('Resign', { variant: 'secondary', icon: 'user', onClick: () => openCloseOut(row, 'RESIGN', () => { void load(); onChanged(); }) }), button('Tidak Ada Kabar / Kabur', { variant: 'danger', icon: 'alert', onClick: () => openCloseOut(row, 'ABSENT', () => { void load(); onChanged(); }) }))]) : null,
         h('div', { class: 'ce-list' }, data.entries.length ? data.entries.map((entry) => entryRow(entry)) : emptyState('wallet', 'Belum Ada Mutasi', 'Belum Ada Transaksi Saldo.')));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.')); }
   };
@@ -401,7 +401,7 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
       kpiCard('orange', 'alert', 'Piutang Dari Driver (Saldo Minus)', rupiah(data.negative_total), data.negative_count + ' Driver, Harus Dilunasi'),
       kpiCard(data.matches ? 'mint' : 'skin', data.matches ? 'shield' : 'alert', data.matches ? 'Cocok Dengan Neraca' : 'Selisih Dengan Neraca', data.matches ? rupiah(data.list_net) : rupiah(Math.abs(data.difference)), data.matches ? 'Saldo Bersih Semua Driver = Utang Saldo Driver Di Jurnal' : 'Saldo Bersih Daftar ' + rupiah(data.list_net) + ', Jurnal ' + rupiah(data.journal_balance))]));
   }, () => { proof.hidden = true; });
-  mount(host, pageHead('Saldo Driver', 'Saldo Prabayar Tiap Driver. Saldo Minim Menahan Driver Dari ON BID.'), proof,
+  mount(host, hubHead('Saldo Prabayar Tiap Driver. Saldo Minim Menahan Driver Dari ON BID.'), proof,
     h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root), h('div', { class: 'ce-tabs ce-seg' }, toggle)), list, more.root);
   void load(false);
 }
@@ -439,7 +439,7 @@ function allEntriesTab(host: HTMLElement): void {
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Riwayat Saldo Driver', 'Setiap Transaksi Saldo Semua Driver Dalam Satu Tempat — Top-up, Komisi, Iuran, Denda, Reward, Penyesuaian, Dan Klaim Transfer.'),
+  mount(host, hubHead('Setiap Transaksi Saldo Semua Driver Dalam Satu Tempat — Top-up, Komisi, Iuran, Denda, Reward, Penyesuaian, Dan Klaim Transfer.'),
     h('div', { class: 'ce-toolbar ce-toolbar-tight' }, range.root), list, more.root);
   void load(false);
 }
@@ -513,8 +513,8 @@ function merchantBalancesTab(host: HTMLElement, canAdjust: boolean): void {
     })();
   } });
   mount(host,
-    pageHead('Saldo Merchant', 'Saldo Dan Tagihan Mingguan Tiap Merchant.', canAdjust ? runNow : null),
-    canAdjust ? card('Tagihan Mingguan', h('p', { class: 'ce-muted' }, 'Berjalan Otomatis Setiap Minggu (Senin Dini Hari), Menjumlahkan Penjualan Minggu Sebelumnya Dikurangi Biaya Admin, Lalu Menambah Saldo Merchant.')) : null,
+    hubHead('Saldo Dan Tagihan Mingguan Tiap Merchant.', canAdjust ? runNow : null),
+    canAdjust ? card('Tagihan Mingguan', h('p', { class: 'ce-muted' }, 'Berjalan Otomatis Setiap Minggu (Senin Dini Hari), Menjumlahkan Penjualan Minggu Sebelumnya Dikurangi Biaya Admin, Lalu Menambah Saldo Merchant.'), { className: 'ce-desc-hide' }) : null,
     h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more.root);
   void load(false);
 }
@@ -529,7 +529,7 @@ function openLevel(level: Level | null, onSaved: () => void): void {
   const status = statusField('status', level?.status ?? 'ACTIVE');
   drawerForm({
     title: level ? 'Ubah Level Reward' : 'Tambah Level Reward', fields: [name, orders, total, percent, status], submitLabel: 'Simpan', successMessage: 'Level Reward Disimpan.',
-    intro: 'Reward Masuk Otomatis Ke Saldo Driver Pukul 23:59 WIB Jika Targetnya Tercapai. Level Dengan Reward Tertinggi Yang Dipakai.',
+    about: 'Reward Masuk Otomatis Ke Saldo Driver Pukul 23:59 WIB Jika Targetnya Tercapai. Level Dengan Reward Tertinggi Yang Dipakai.',
     onSubmit: async () => {
       const body = { name: name.value(), min_orders: asNumber(orders), min_delivery_total: asNumber(total), reward_percent: Number(percent.value()), status: status.value() };
       if (level) await put('admin/finance/rules/reward-levels/' + level.id, body); else await post('admin/finance/rules/reward-levels', body);
@@ -599,7 +599,7 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
       const statusBadge = (value: string) => (value === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral'));
       mount(body,
         card('Potongan Harian (Pukul 23:59 WIB)', h('div', { class: 'ce-stack' },
-          h('p', { class: 'ce-muted' }, 'Dipotong Dari Saldo Hanya Untuk Driver Yang ON BID Hari Itu. Komisi Order Dipotong Saat Order Selesai Sesuai Persentase Tiap Layanan.'),
+          h('p', { class: 'ce-muted ce-desc-hide' }, 'Dipotong Dari Saldo Hanya Untuk Driver Yang ON BID Hari Itu. Komisi Order Dipotong Saat Order Selesai Sesuai Persentase Tiap Layanan.'),
           dataTable([{ label: 'Aturan', title: true }, { label: 'Nilai' }, { label: 'Status' }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])],
             FEE_ROWS.map((row) => {
               const fee = data.fees.find((item) => item.code === row.code)!;
@@ -685,8 +685,8 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
     })();
   } });
 
-  mount(host, pageHead('Tutup Hari', 'Setiap Pukul 23:59 WIB Sistem Memotong Iuran, Denda, Dan BPJSTK, Menambah Reward, Lalu Mengubah Driver ON BID Menjadi OFF BID.', canRun ? run : null), list,
-    pageHead('Denda Bolos Mingguan', 'Setiap Minggu Pukul 23:59 WIB: Driver Dapat 1x OFF BID Gratis Per Minggu (Senin-Sabtu Bebas Syarat, Minggu Boleh Asal Senin-Sabtu Lain ON BID + Minimal 1 Order Selesai). OFF BID Lebih Dari 1x Kena Denda Flat Per Minggu.', canRun ? runWeekly : null), weeklyList);
+  mount(host, hubHead('Setiap Pukul 23:59 WIB Sistem Memotong Iuran, Denda, Dan BPJSTK, Menambah Reward, Lalu Mengubah Driver ON BID Menjadi OFF BID.', canRun ? run : null), list,
+    sectionHead('Denda Bolos Mingguan', 'Setiap Minggu Pukul 23:59 WIB: Driver Dapat 1x OFF BID Gratis Per Minggu (Senin-Sabtu Bebas Syarat, Minggu Boleh Asal Senin-Sabtu Lain ON BID + Minimal 1 Order Selesai). OFF BID Lebih Dari 1x Kena Denda Flat Per Minggu.', canRun ? runWeekly : null), weeklyList);
   void loadWeekly();
   void load();
 }

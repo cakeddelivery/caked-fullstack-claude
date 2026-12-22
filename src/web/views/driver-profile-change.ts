@@ -32,7 +32,7 @@ export function openProfileChange(profile: ProfileForChange, onDone: () => void)
 
   formDialog({
     title: 'Ajukan Perubahan Data', fields, submitLabel: 'Kirim Ke Admin', successMessage: 'Permintaan Terkirim. Data Berubah Setelah Admin Memverifikasi.',
-    intro: 'Hanya Isian Yang Anda Ubah Yang Dikirim. Data Lama Tetap Berlaku Sampai Admin Menyetujui.',
+    about: 'Hanya Isian Yang Anda Ubah Yang Dikirim. Data Lama Tetap Berlaku Sampai Admin Menyetujui.',
     onSubmit: async () => {
       const body: Record<string, string | number> = {};
       const changed = (item: Field, current: string | null | undefined, name: string) => { if (item.value() && item.value() !== (current ?? '')) body[name] = item.value(); };

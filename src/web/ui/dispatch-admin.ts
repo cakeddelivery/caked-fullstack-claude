@@ -56,11 +56,11 @@ export function watchDispatchForAdmin(host: HTMLElement): void {
     const dialog = openDialog({
       title: 'Order ' + item.order_code + ' Belum Dapat Driver', guard: false,
       body: h('div', { class: 'ce-stack' },
-        h('p', { class: 'ce-muted' }, 'Sudah Ditawarkan Ke ' + item.offered_count + ' Driver (' + item.declined_count + ' Menolak, ' + item.ignored_count + ' Tidak Menjawab). Mohon Pilih Driver.'),
+        h('p', { class: 'ce-muted ce-keep' }, 'Sudah Ditawarkan Ke ' + item.offered_count + ' Driver (' + item.declined_count + ' Menolak, ' + item.ignored_count + ' Tidak Menjawab). Mohon Pilih Driver.'),
         keyValues([['Layanan', item.service_name], ['Pelanggan', item.customer_name], ...(item.outlet_name ? [['Outlet / Toko', item.outlet_name] as const] : []),
           ['Alamat Jemput', [item.pickup_address, item.pickup_region].filter(Boolean).join(' · ') || '-'], ['Alamat Tujuan', [item.destination_address, item.destination_region].filter(Boolean).join(' · ') || '-'], ['Ongkir', rupiah(item.delivery_fee)]]),
         h('strong', null, item.stay.length ? 'Driver ON BID: Antrean Stay Dan Yang Sedang Jalan' : 'Antrean Stay Kosong. Rekomendasi Driver ON BID Yang Sedang Jalan'),
-        candidates.length ? list : h('p', { class: 'ce-muted' }, 'Belum Ada Driver ON BID Di Area Ini. Order Tetap Menunggu Di Order Dan Invoice.')),
+        candidates.length ? list : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Driver ON BID Di Area Ini. Order Tetap Menunggu Di Order Dan Invoice.')),
       footer: h('div', { class: 'ce-sticky-action-row' }, later, submit),
       onClose: () => { if (openFor === item.order_id) { snoozed.add(item.order_id); openFor = null; } },
     });

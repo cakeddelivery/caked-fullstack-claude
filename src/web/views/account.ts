@@ -1,6 +1,6 @@
 import { ADMIN_ROLES, hasRole, type AppContext } from '../session.js';
 import { get, post, put, request, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, openDialog, emptyState, errorState, field, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
+import { backHead, badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
@@ -215,7 +215,7 @@ function selfStepUpForm(app: AppContext, hint: string, onVerified: () => void): 
     const forgot = h('div', { class: 'ce-stack' });
     const forgotBtn = button('Lupa PIN?', { variant: 'ghost', onClick: () => {
       forgotBtn.hidden = true;
-      mount(forgot, h('p', { class: 'ce-muted' }, 'Verifikasi Dulu Dengan Cara Lama, Lalu Buat PIN Baru.'), legacyStepUpForm(app, '', () => {
+      mount(forgot, h('p', { class: 'ce-muted ce-keep' }, 'Verifikasi Dulu Dengan Cara Lama, Lalu Buat PIN Baru.'), legacyStepUpForm(app, '', () => {
         void (async () => { await request('DELETE', 'auth/step-up-pin'); showCreate(); })().catch((error: Error) => toast(error.message, 'error'));
       }));
     } });
@@ -223,7 +223,7 @@ function selfStepUpForm(app: AppContext, hint: string, onVerified: () => void): 
     pin.input.focus();
   }
   function showCreate(): void {
-    mount(slot, h('p', { class: 'ce-muted' }, 'Buat PIN 6 Digit Untuk Verifikasi Tambahan. PIN Ini Yang Dipakai Berikutnya, Tidak Perlu Google Lagi.'), pinCreateForm(app, { withCurrent: false, onDone: onVerified }));
+    mount(slot, h('p', { class: 'ce-muted ce-keep' }, 'Buat PIN 6 Digit Untuk Verifikasi Tambahan. PIN Ini Yang Dipakai Berikutnya, Tidak Perlu Google Lagi.'), pinCreateForm(app, { withCurrent: false, onDone: onVerified }));
   }
   void get<PinStatus>('auth/step-up-pin').then(({ data }) => {
     if (data.has_pin) { showPin(); return; }
@@ -241,7 +241,7 @@ function pinSettingsPanel(app: AppContext): HTMLElement {
     mount(body, skeleton(1));
     void get<PinStatus>('auth/step-up-pin').then(({ data }) => {
       if (data.has_pin) {
-        mount(body, h('p', null, badge('PIN Sudah Diatur', 'success')), h('p', { class: 'ce-muted' }, 'PIN 6 Digit Dipakai Untuk Verifikasi Tambahan. Lupa PIN? Buka Verifikasi Tambahan Lalu Pilih Lupa PIN.'), pinCreateForm(app, { withCurrent: true, onDone: render }));
+        mount(body, h('p', null, badge('PIN Sudah Diatur', 'success')), h('p', { class: 'ce-muted ce-desc-hide' }, 'PIN 6 Digit Dipakai Untuk Verifikasi Tambahan. Lupa PIN? Buka Verifikasi Tambahan Lalu Pilih Lupa PIN.'), pinCreateForm(app, { withCurrent: true, onDone: render }));
       } else {
         mount(body, h('p', null, badge('Belum Diatur', 'warning')), selfStepUpForm(app, 'Buat PIN 6 Digit Untuk Verifikasi Tambahan.', render));
       }
@@ -293,7 +293,7 @@ function emailLoginPanel(app: AppContext): HTMLElement {
   function render(): void {
     mount(body);
     const current = app.identity.email;
-    body.append(h('p', { class: 'ce-muted' }, current ? 'Email Login Saat Ini: ' + current + '.' : 'Belum Ada Email Login. Wajib Diisi Supaya Bisa Masuk Lewat Kode Email.'));
+    body.append(h('p', { class: 'ce-muted ce-keep' }, current ? 'Email Login Saat Ini: ' + current + '.' : 'Belum Ada Email Login. Wajib Diisi Supaya Bisa Masuk Lewat Kode Email.'));
     if (!isElevated(app)) { body.append(selfStepUpForm(app, 'Diperlukan Sekali Lagi Untuk Mengubah Email Login. Berlaku Maksimal Lima Menit.', render)); return; }
     const emailField = field({ name: 'email', label: 'Email Login', type: 'email', required: true, autocomplete: 'email', maxlength: 200, value: current ?? '' });
     const form = h('form', { class: 'ce-form', novalidate: true }, emailField.root, button(current ? 'Simpan Perubahan' : 'Simpan Email', { variant: 'primary', type: 'submit' }));
@@ -338,7 +338,7 @@ function googleAccountPanel(app: AppContext): HTMLElement {
       mount(body, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void render(); }));
       return;
     }
-    const parts: (HTMLElement | null)[] = [h('p', { class: 'ce-muted' }, status.linked ? 'Terhubung Sebagai ' + status.email + '.' : 'Belum Terhubung.')];
+    const parts: (HTMLElement | null)[] = [h('p', { class: 'ce-muted ce-keep' }, status.linked ? 'Terhubung Sebagai ' + status.email + '.' : 'Belum Terhubung.')];
     if (!isElevated(app)) {
       parts.push(selfStepUpForm(app, 'Diperlukan Sekali Lagi Untuk Menghubungkan Atau Memutuskan Tautan Akun Google. Berlaku Maksimal Lima Menit.', () => { void render(); }));
     } else if (status.linked) {
@@ -363,7 +363,7 @@ function googleAccountPanel(app: AppContext): HTMLElement {
         },
       }));
     } else {
-      parts.push(h('p', { class: 'ce-muted' }, 'Login Google Belum Diaktifkan Di Server Ini.'));
+      parts.push(h('p', { class: 'ce-muted ce-keep' }, 'Login Google Belum Diaktifkan Di Server Ini.'));
     }
     mount(body, ...parts);
   }
@@ -388,9 +388,9 @@ function passwordPanel(app: AppContext): HTMLElement {
       mount(body, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void render(); }));
       return;
     }
-    if (!enabled) { mount(body, h('p', { class: 'ce-muted' }, 'Masuk Dengan Kata Sandi Tidak Diaktifkan Di Server Ini.')); return; }
+    if (!enabled) { mount(body, h('p', { class: 'ce-muted ce-keep' }, 'Masuk Dengan Kata Sandi Tidak Diaktifkan Di Server Ini.')); return; }
     const parts: (HTMLElement | null)[] = [
-      h('p', { class: 'ce-muted' }, 'Cadangan Bila Google Bermasalah. Masuk Dengan Email Terdaftar (' + (status.username ?? 'Belum Ada') + ')' + (status.nama_stay ? ', Nama Stay (' + status.nama_stay + ')' : '') + (status.whatsapp_number ? ', Atau Nomor WhatsApp (' + status.whatsapp_number + ')' : '') + '.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Cadangan Bila Google Bermasalah. Masuk Dengan Email Terdaftar (' + (status.username ?? 'Belum Ada') + ')' + (status.nama_stay ? ', Nama Stay (' + status.nama_stay + ')' : '') + (status.whatsapp_number ? ', Atau Nomor WhatsApp (' + status.whatsapp_number + ')' : '') + '.'),
       h('p', null, status.has_password ? badge('Kata Sandi Sudah Diatur', 'success') : badge('Belum Diatur', 'warning')),
     ];
     if (!status.username) { mount(body, ...parts); return; }
@@ -400,7 +400,7 @@ function passwordPanel(app: AppContext): HTMLElement {
       return;
     }
     const current = status.has_password ? field({ name: 'current_password', label: 'Kata Sandi Saat Ini', type: 'password', required: true, autocomplete: 'current-password', maxlength: 128 }) : null;
-    const next = field({ name: 'new_password', label: 'Kata Sandi Baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128, minlength: 8, hint: 'Minimal 8 Karakter, Berisi Huruf Dan Angka. Jangan Sama Dengan Email Atau Nomor WhatsApp.' });
+    const next = field({ name: 'new_password', label: 'Kata Sandi Baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128, minlength: 8, hint: 'Minimal 8 Karakter, Huruf Dan Angka. Jangan Pakai Email Atau Nomor WhatsApp.', hintKeep: true });
     const confirm = field({ name: 'confirm_password', label: 'Ulangi Kata Sandi Baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128 });
     const fields = [...(current ? [current] : []), next, confirm];
     const submit = button(status.has_password ? 'Ganti Kata Sandi' : 'Simpan Kata Sandi', { variant: 'primary', type: 'submit', full: true });
@@ -490,13 +490,13 @@ export function renderAccountSettings(host: HTMLElement, app: AppContext, onBack
 
   function drawSettingsDetail(label: string, detail: () => HTMLElement): void {
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => drawSettingsMenu() }), h('strong', null, label)),
+      backHead(label, () => drawSettingsMenu()),
       detail()));
   }
 
   function drawSettingsMenu(): void {
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: onBack }), h('strong', null, 'Pengaturan')),
+      backHead('Pengaturan', onBack),
       h('div', { class: 'ce-list' }, [...SETTINGS_MENU.map((item) => ({ label: item.label, icon: item.icon, detail: () => settingsDetail(item.key) })), ...extras].map((item) =>
         h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawSettingsDetail(item.label, item.detail) },
           h('div', { class: 'ce-row' }, icon(item.icon, { size: 18 }), h('strong', null, item.label)),

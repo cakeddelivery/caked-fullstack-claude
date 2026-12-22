@@ -74,8 +74,8 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
     try {
       const { data } = await get<TemplateItem[]>('admin/message-templates');
       templatesHost.replaceChildren(card('Template Pesan Ke Pelanggan', h('div', { class: 'ce-stack' },
-        h('p', { class: 'ce-muted' }, 'Teks Ini Dipakai Saat Pesan Otomatis Dikirim Ke Pelanggan.'),
-        ...data.map((item) => h('div', { class: 'ce-row-between' },
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Teks Ini Dipakai Saat Pesan Otomatis Dikirim Ke Pelanggan.'),
+        ...data.map((item) => h('div', { class: 'ce-row-between ce-row-fixed' },
           h('div', null, h('strong', null, item.label), h('small', { class: 'ce-hint ce-block' }, item.body.length > 120 ? item.body.slice(0, 120) + '…' : item.body)),
           button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => editTemplate(item) }))))));
     } catch {

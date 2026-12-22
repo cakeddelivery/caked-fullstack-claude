@@ -34,7 +34,7 @@ export function mergeOutlet(source: TidyOutlet, onDone: () => void, preset?: Tid
     try { const { data } = await get<TidyOutlet[]>('admin/outlets?status=ACTIVE&limit=8&q=' + encodeURIComponent(q)); draw(data); } catch (error) { toast(message(error), 'error'); }
   };
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(); }, 300); });
-  const dialog = openDialog({ title: 'Gabungkan ' + source.name, variant: 'sheet', body: [h('p', { class: 'ce-muted' }, 'Pilih Outlet Yang Dipertahankan. "' + source.name + '" Dihapus, Order Lamanya Pindah Ke Outlet Pilihan.'), search.root, list] });
+  const dialog = openDialog({ title: 'Gabungkan ' + source.name, variant: 'sheet', body: [h('p', { class: 'ce-muted ce-keep' }, 'Pilih Outlet Yang Dipertahankan. "' + source.name + '" Dihapus, Order Lamanya Pindah Ke Outlet Pilihan.'), search.root, list] });
   draw(preset ?? []);
   async function pick(target: TidyOutlet): Promise<void> {
     if (!await confirmDialog('Gabungkan Outlet?', source.name + ' Digabung Ke ' + target.name + '. Tindakan Ini Tidak Bisa Dibatalkan.', 'Gabungkan', true)) return;
@@ -62,12 +62,12 @@ export function openOutletTidy(onDone: () => void): void {
             item.claimed ? null : button('Hapus', { size: 'sm', variant: 'ghost', onClick: () => { void deleteOutlet(item, again); } }),
             !group && item.suggested_name && item.suggested_name !== item.name ? button('Pakai "' + item.suggested_name + '"', { size: 'sm', variant: 'secondary', onClick: () => { void (async () => { try { await patch('admin/outlets/' + item.id, { name: item.suggested_name }); toast('Nama Diperbaiki.', 'success'); again(); } catch (error) { toast(message(error), 'error'); } })(); } }) : null)));
       mount(body,
-        h('p', { class: 'ce-muted' }, 'Nama Yang Sama Brand Bisa Jadi Cabang. Bila Cabang, Ubah Nama Jadi "Brand - Desa/Cabang". Bila Dobel, Gabungkan.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Nama Yang Sama Brand Bisa Jadi Cabang. Bila Cabang, Ubah Nama Jadi "Brand - Desa/Cabang". Bila Dobel, Gabungkan.'),
         h('h3', { class: 'ce-section-title' }, 'Nama Mirip (' + data.groups.length + ' Kelompok)'),
         data.groups.length ? data.groups.map((group) => h('div', { class: 'ce-stack ce-card' }, group.map((item) => row(item, group)))) : emptyState('shop', 'Tidak Ada Yang Mirip', 'Semua Nama Outlet Sudah Berbeda.'),
         h('h3', { class: 'ce-section-title' }, 'Nama Berisi Nomor HP / Perintah (' + data.pasted.length + ')'),
         data.pasted.length ? data.pasted.map((item) => row(item)) : emptyState('shop', 'Bersih', 'Tidak Ada Nama Outlet Hasil Tempel Chat.'));
-    } catch (error) { mount(body, h('p', { class: 'ce-muted' }, message(error))); }
+    } catch (error) { mount(body, h('p', { class: 'ce-muted ce-keep' }, message(error))); }
   }
   void render();
   void dialog;

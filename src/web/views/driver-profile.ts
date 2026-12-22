@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
-import { button, card, errorState, keyValues, openDialog, skeleton } from '../ui/components.js';
+import { backHead, button, card, errorState, keyValues, openDialog, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage, avatarImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
@@ -27,7 +27,7 @@ type Change = { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categor
 function ratingBody(): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
   void get<Rating>('driver/rating').then(({ data }) => {
-    if (!data.active) { mount(body, h('p', { class: 'ce-muted' }, 'Penilaian Sedang Dinonaktifkan Oleh Admin.')); return; }
+    if (!data.active) { mount(body, h('p', { class: 'ce-muted ce-keep' }, 'Penilaian Sedang Dinonaktifkan Oleh Admin.')); return; }
     if (data.score === null) { mount(body, h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Rating. Rating Mulai Dihitung Setelah Anda Punya Riwayat ON BID, Order, Atau Absensi.')); return; }
     const row = (label: string, value: number, note: string, pill: string) => h('article', { class: 'ce-list-item ce-dw-row' },
       h('div', null, h('strong', null, label), h('small', null, note)),
@@ -37,7 +37,7 @@ function ratingBody(): HTMLElement {
       row('Penilaian Pelanggan', data.customer!, data.counts.rating_count ? data.counts.rating_count + ' penilaian' : 'Belum Ada Penilaian (Netral 3.0)', 'Pelanggan'),
       row('Performa', data.performance!, data.counts.on_bid_days + ' Hari ON BID · ' + data.counts.completed_orders + ' Order Selesai · ' + data.counts.reward_days + ' Hari Reward', 'Performa'),
       row('Profesionalitas', data.professional!, (data.counts.dresscode_measured_days >= 7 ? 'Jaket: ' + data.counts.dresscode_jacket_days + ' dari ' + data.counts.dresscode_measured_days + ' Hari Terakhir' : 'Jaket: Data Belum Cukup (' + data.counts.dresscode_measured_days + ' Dari 7 Hari Foto Absen)') + ', Absensi Lengkap, Dan Order Tidak Dibatalkan Driver (' + data.counts.driver_cancelled + ' dibatalkan)', 'Profesional'));
-  }, (error: unknown) => mount(body, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Rating Tidak Dapat Dimuat.')));
+  }, (error: unknown) => mount(body, h('p', { class: 'ce-muted ce-keep' }, error instanceof Error ? error.message : 'Rating Tidak Dapat Dimuat.')));
   return body;
 }
 
@@ -74,8 +74,8 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
     }, () => mount(pendingBanner, button('Ajukan Perubahan', { variant: 'primary', icon: 'sliders', full: true, onClick: () => openProfileChange(forChange(data), () => drawDataPage(data)) })));
 
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => drawMain(data) }), h('strong', null, 'Data Driver')),
-      card('Data Driver', keyValues([
+      backHead('Data Driver', () => drawMain(data)),
+      card('Akun', keyValues([
         ['Nama', app.identity.display_name ?? '—'], ['Jenis Akses', app.identity.user_type ?? '—'],
         ['Peran', app.identity.roles.map((grant) => grant.role).join(', ') || '—'], ['Status Akun', app.identity.status === 'ACTIVE' ? 'Aktif' : (app.identity.status ?? '—')],
         ['WhatsApp', data.whatsapp_number], ['Email', data.email ?? '—'], ['Wilayah', data.region_name ?? '—'], ['Alamat', data.address_text ?? '—'],
@@ -86,7 +86,7 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
       card('Dokumen', [
         keyValues(data.documents.filter((doc) => doc.expires_on).map((doc) => [(DOC_LABEL[doc.type] ?? doc.type) + ' Berlaku Sampai', dateOnly(doc.expires_on)] as const)),
         h('div', { class: 'ce-doc-grid' }, data.documents.map((doc) => authImage(doc.file_id, DOC_LABEL[doc.type] ?? doc.type))),
-        h('p', { class: 'ce-muted' }, icon('shield', { size: 14 }), ' Perubahan Data Dan Dokumen Diverifikasi Admin Cak Ed Sebelum Berlaku.'),
+        h('p', { class: 'ce-muted ce-desc-hide' }, icon('shield', { size: 14 }), ' Perubahan Data Dan Dokumen Diverifikasi Admin Cak Ed Sebelum Berlaku.'),
       ]),
       pendingBanner));
   }
@@ -100,24 +100,24 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
         h('div', { class: 'ce-dp-side' }, h('span', { class: 'ce-dp-status' }, data.status === 'ACTIVE' ? 'Aktif' : data.status === 'TRAINING' ? 'Training' : data.status),
           data.verification_status === 'VERIFIED' ? h('small', null, 'Terverifikasi') : h('small', null, data.verification_status))),
       h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => openRatingDialog() },
-        h('div', null, h('strong', null, 'Rating Saya'), h('small', null, 'Penilaian Pelanggan, Performa, Dan Profesionalitas')), icon('chevron', { size: 18 })),
+        h('div', null, h('strong', null, 'Rating Saya'), h('small', { class: 'ce-desc-hide' }, 'Penilaian Pelanggan, Performa, Dan Profesionalitas')), icon('chevron', { size: 18 })),
     );
     mount(dataTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawDataPage(data) },
-      h('div', null, h('strong', null, 'Data Driver'), h('small', null, 'Data Pribadi, Kendaraan, Dan Dokumen')),
+      h('div', null, h('strong', null, 'Data Driver'), h('small', { class: 'ce-desc-hide' }, 'Data Pribadi, Kendaraan, Dan Dokumen')),
       icon('chevron', { size: 18 })));
     mount(photoTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderProfilePhoto(host, { onBack: () => drawMain(data), onDone: () => drawMain(data) }) },
-      h('div', null, h('strong', null, 'Ganti Foto Profil'), h('small', null, 'Selfie Otomatis Berjaket Cak Ed')),
+      h('div', null, h('strong', null, 'Ganti Foto Profil'), h('small', { class: 'ce-desc-hide' }, 'Selfie Otomatis Berjaket Cak Ed')),
       icon('camera', { size: 18 })));
     // Izin (Cak Ed, 22 Nov 2026): acara keluarga, sakit, musibah; verified by HRD, Admin Finance or Owner.
     mount(leaveTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => { window.location.hash = '#/izin'; } },
-      h('div', null, h('strong', null, 'Izin'), h('small', null, 'Ajukan Izin Acara Keluarga, Sakit, Atau Musibah')),
+      h('div', null, h('strong', null, 'Izin'), h('small', { class: 'ce-desc-hide' }, 'Ajukan Izin Acara Keluarga, Sakit, Atau Musibah')),
       icon('chevron', { size: 18 })));
     // Panduan Dan FAQ (Cak Ed, 15 Nov 2026): step-by-step help with animated phone mockups.
     mount(guideTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => { window.location.hash = '#/panduan'; } },
-      h('div', null, h('strong', null, 'Panduan Dan FAQ'), h('small', null, 'Cara Memakai Aplikasi Dan Jawaban Pertanyaan')),
+      h('div', null, h('strong', null, 'Panduan Dan FAQ'), h('small', { class: 'ce-desc-hide' }, 'Cara Memakai Aplikasi Dan Jawaban Pertanyaan')),
       icon('chevron', { size: 18 })));
     mount(settingsTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain(data), [{ label: 'Izin Kamera Dan Lokasi', icon: 'camera', detail: devicePermissionCard }, { label: 'Resign Dan Refund Saldo', icon: 'wallet', detail: resignPanel }]) },
-      h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, Login, Sesi, Dan Perangkat')),
+      h('div', null, h('strong', null, 'Pengaturan'), h('small', { class: 'ce-desc-hide' }, 'Notifikasi, Login, Sesi, Dan Perangkat')),
       icon('chevron', { size: 18 })));
     // Keluar stays at the very bottom here too: this redraw replaces the first render (fixed 6 Okt 2026).
     mount(host, layout());

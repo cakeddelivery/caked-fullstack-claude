@@ -294,9 +294,9 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       const rows = await db.select({ id: merchants.id, name: merchants.name, balance_amount: merchants.balanceAmount }).from(merchants)
-        .where(and(isNull(merchants.deletedAt), term ? ilike(merchants.name, term) : undefined, cursor ? or(lt(merchants.name, cursor.id), and(eq(merchants.name, cursor.id), lt(merchants.id, cursor.id))) : undefined))
+        .where(and(isNull(merchants.deletedAt), term ? ilike(merchants.name, term) : undefined, cursor ? sql`(${merchants.name}, ${merchants.id}) < (select m.name, m.id from merchants m where m.id = ${cursor.id})` : undefined))
         .orderBy(desc(merchants.name), desc(merchants.id)).limit(query.limit + 1).offset(pageOffset(query));
-      return pageOf(rows, query.limit, (row) => ({ t: '', id: row.name }));
+      return pageOf(rows, query.limit, (row) => ({ t: new Date(0).toISOString(), id: row.id }));
     },
 
     async merchantSettlementHistory(principal: Principal, merchantId: string, query: Page) {

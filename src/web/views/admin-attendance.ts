@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { ApiError, get, getObjectUrl, post, type PageInfo } from '../ui/api.js';
+import { ApiError, get, getFileBlob, post, type PageInfo } from '../ui/api.js';
 import { badge, button, confirmDialog, dataTable, emptyState, errorState, field, friendlyError, pageHead, skeleton, toast, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage, purpleShare } from '../ui/files.js';
@@ -66,12 +66,9 @@ export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void
       for (const item of items) {
         progress.textContent = 'Mengukur ' + (done + failed + 1) + ' Dari ' + items.length + '…';
         try {
-          const url = await getObjectUrl('files/' + item.photo_file_id);
-          try {
-            const bytes = await (await fetch(url)).blob();
-            const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error('read')); reader.readAsDataURL(bytes); });
-            batch.push({ id: item.id, percent: await purpleShare(dataUrl) }); done += 1;
-          } finally { URL.revokeObjectURL(url); }
+          const bytes = await getFileBlob('files/' + item.photo_file_id);
+          const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error('read')); reader.readAsDataURL(bytes); });
+          batch.push({ id: item.id, percent: await purpleShare(dataUrl) }); done += 1;
         } catch { failed += 1; }
         if (batch.length >= 50) await flush();
       }

@@ -12,6 +12,8 @@
 .ce-qty-stepper { display: flex; align-items: center; gap: var(--space-2); flex: none; }
 .ce-qty-stepper strong { min-width: 1.5em; text-align: center; }
 .ce-inline-notice { margin-bottom: var(--space-3); padding: var(--space-3); color: var(--status-info); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--status-info-soft); font-size: var(--text-small); }
+.ce-inline-notice:has(> svg:first-child) { display: flex; align-items: flex-start; gap: var(--space-2); }
+.ce-inline-notice > svg:first-child { flex: none; margin-top: 1px; }
 .ce-inline-notice[hidden] { display: none; }
 /* Global correctness net: any author rule that sets `display` on an element beats the UA [hidden] rule at equal
    specificity (CSS cascade: author normal declarations always win over user-agent ones, regardless of source
@@ -38,8 +40,8 @@
 .ce-btn:hover { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
 .ce-btn:active { transform: translateY(1px); }
 .ce-btn:disabled { color: var(--text-disabled); border-color: var(--border-default); background: var(--surface-disabled); cursor: not-allowed; }
-.ce-btn-primary { color: var(--brand-on-primary); border-color: transparent; background: var(--brand-primary); }
-.ce-btn-primary:hover { background: var(--brand-primary-hover); border-color: transparent; }
+.ce-btn-primary { color: var(--brand-on-primary); border-color: transparent; background: var(--brand-fill); }
+.ce-btn-primary:hover { background: var(--brand-fill-hover); border-color: transparent; }
 .ce-btn-ghost { border-color: transparent; background: transparent; }
 .ce-btn-danger { color: var(--status-danger); border-color: var(--status-danger); background: var(--status-danger-soft); }
 .ce-btn-danger:hover { background: var(--status-danger-soft); border-color: var(--status-danger); }
@@ -69,13 +71,13 @@
 .ce-field { display: grid; gap: var(--space-2); min-width: 0; }
 .ce-field label { margin: 0; font-size: var(--text-small); font-weight: 700; }
 .ce-required { color: var(--text-tertiary); font-weight: 500; }
-.ce-field input, .ce-field select, .ce-field textarea { width: 100%; min-height: var(--control-height); padding: var(--space-3); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; }
+:is(.ce-field, .ce-chat-compose) :is(input, select, textarea), .ce-input { width: 100%; min-height: var(--control-height); padding: var(--space-3); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; }
 .ce-field textarea { resize: vertical; }
 /* input[type=date]'s native WebKit widget keeps its own intrinsic width for the day/month/year
    segments and can render narrower than width:100% would suggest; appearance:none makes it use
    the same box model as every other field above. */
 .ce-field input[type="date"] { -webkit-appearance: none; appearance: none; }
-.ce-field input:focus, .ce-field select:focus, .ce-field textarea:focus { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--brand-primary-soft); outline: 0; }
+:is(.ce-field, .ce-chat-compose) :is(input, select, textarea):focus, .ce-input:focus { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--brand-primary-soft); outline: 0; }
 .ce-field [aria-invalid='true'] { border-color: var(--status-danger); }
 .ce-hint { color: var(--text-tertiary); }
 .ce-hint-success { color: var(--status-success); font-weight: 600; }
@@ -94,10 +96,10 @@
 .ce-card-body { display: grid; gap: var(--space-3); padding: var(--space-4); }
 .ce-card-foot { padding: 0 var(--space-4) var(--space-4); }
 .ce-kv { display: grid; gap: var(--space-2); margin: 0; }
-.ce-kv > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-default); }
+.ce-kv > div { display: flex; justify-content: space-between; gap: var(--space-3); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-default); }
 .ce-kv > div:last-child { padding-bottom: 0; border-bottom: 0; }
-.ce-kv dt { color: var(--text-secondary); }
-.ce-kv dd { margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
+.ce-kv dt { flex: 0 0 auto; max-width: 55%; color: var(--text-secondary); }
+.ce-kv dd { flex: 0 1 auto; margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; }
 .ce-stat { display: grid; gap: var(--space-1); }
 .ce-stat-label { color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 .ce-stat-value { font-size: var(--heading-card); letter-spacing: -.02em; }
@@ -159,7 +161,7 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-field-consent label > input { flex: none; margin-top: 0; }
 .ce-consent-text { font-style: italic; }
 .ce-brand { display: inline-flex; align-items: center; gap: var(--space-2); }
-.ce-brand-mark { display: block; flex: none; width: 44px; height: 44px; color: transparent; font-size: 0; background: var(--brand-primary) url('/brand/logo-mark.png') center / cover no-repeat; border-radius: var(--radius-card); }
+.ce-brand-mark { display: block; flex: none; width: 44px; height: 44px; color: transparent; font-size: 0; background: var(--brand-fill) url('/brand/logo-mark.png') center / cover no-repeat; border-radius: var(--radius-card); }
 .ce-brand-name { display: grid; color: var(--brand-primary); font-size: 1.25rem; font-weight: 800; letter-spacing: -.04em; line-height: 1; }
 .ce-brand-name small { color: var(--text-tertiary); font-size: 10px; font-weight: 600; letter-spacing: .32em; }
 
@@ -251,7 +253,7 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-icon-action-icon.is-chat { color: var(--status-info); background: var(--status-info-soft); }
 .ce-icon-action-icon.is-whatsapp { color: #25d366; background: rgb(37 211 102 / 12%); }
 .ce-icon-action-label { max-width: 72px; color: var(--text-secondary); font-size: 11px; text-align: center; }
-.ce-avatar { display: grid; flex: none; place-items: center; width: 56px; height: 56px; overflow: hidden; color: var(--brand-on-primary); border-radius: 50%; background: var(--brand-primary); font-weight: 800; }
+.ce-avatar { display: grid; flex: none; place-items: center; width: 56px; height: 56px; overflow: hidden; color: var(--brand-on-primary); border-radius: 50%; background: var(--brand-fill); font-weight: 800; }
 .ce-avatar-photo { width: 100%; height: 100%; object-fit: cover; }
 .ce-avatar-large { width: 72px; height: 72px; font-size: var(--text-large); }
 .ce-rated-driver { flex-wrap: nowrap; }
@@ -300,7 +302,7 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-switch[aria-checked='true'] .ce-switch-knob { transform: translateX(20px); }
 .ce-switch:focus-visible { outline: 3px solid var(--text-inverse); outline-offset: 3px; }
 .ce-switch-light { background: var(--surface-section); border: 1px solid var(--border-default); }
-.ce-switch-light[aria-checked='true'] { background: var(--brand-primary); border-color: var(--brand-primary); }
+.ce-switch-light[aria-checked='true'] { background: var(--brand-fill); border-color: var(--brand-primary); }
 .ce-switch-light:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 3px; }
 .ce-switch-group { display: flex; flex-wrap: wrap; gap: var(--space-4); }
 .ce-switch-item { display: grid; justify-items: center; gap: var(--space-2); text-align: center; min-width: 84px; }
@@ -355,8 +357,8 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 /* Driver bottom navigation with centre action, order screens */
 .ce-bottom-nav-driver { grid-template-columns: 1fr 1fr 84px 1fr 1fr; }
 .ce-fab-slot { position: relative; display: grid; place-items: center; }
-.ce-fab { position: absolute; top: -22px; display: grid; place-items: center; width: 58px; height: 58px; color: var(--brand-on-primary); border: 4px solid var(--surface-card); border-radius: 50%; background: var(--brand-primary); box-shadow: var(--shadow-overlay); }
-.ce-fab:hover, .ce-fab.is-active { background: var(--brand-primary-hover); }
+.ce-fab { position: absolute; top: -22px; display: grid; place-items: center; width: 58px; height: 58px; color: var(--brand-on-primary); border: 4px solid var(--surface-card); border-radius: 50%; background: var(--brand-fill); box-shadow: var(--shadow-overlay); }
+.ce-fab:hover, .ce-fab.is-active { background: var(--brand-fill-hover); }
 .ce-fab:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
 .ce-money { font-size: var(--heading-card); letter-spacing: -.02em; }
 .ce-order-card .ce-row-between { align-items: flex-start; }
@@ -366,8 +368,6 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 .ce-switch-row p { margin: 2px 0 0; }
 .ce-row-actions { display: inline-flex; flex-wrap: nowrap; white-space: nowrap; gap: var(--space-2); justify-content: flex-end; }
 .ce-switch-row > .ce-btn { flex: none; }
-/* Pengaturan pages outside a hub (Log Audit, Monitoring, Pantau Rilis, Uji Staging) carry the same title size as the others. */
-.ce-shell-admin .ce-route-enter > .ce-page-head .ce-section-title, .ce-shell-admin .ce-page-head:has(+ :is(.ce-monitoring, .ce-release, .ce-stg-split)) .ce-section-title { margin: 0; font-size: 24px; letter-spacing: -.01em; }
 .ce-shell-admin .ce-card-head > .ce-btn { flex: none; white-space: nowrap; }
 /* Rows that open and close (Cak Ed, 22 Des 2026): one arrow at the right says the row can be opened, the count sits beside it, and
    what is inside is a flat list with thin lines, not cards inside a card. */
@@ -378,7 +378,6 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 .ce-fold-count.is-off { color: var(--status-warning); }
 .ce-fold-list { display: grid; gap: var(--space-2); }
 @media (max-width: 767px) {
-  .ce-shell-admin .ce-route-enter > .ce-page-head .ce-section-title, .ce-shell-admin .ce-page-head:has(+ :is(.ce-monitoring, .ce-release, .ce-stg-split)) .ce-section-title { font-size: 22px; }
   .ce-guide-text > :is(p, h3) { margin: 0; }
   .ce-shell-admin .ce-data.ce-data-compact td.ce-data-meta { justify-content: flex-start; text-align: left; }
   .ce-tabs.ce-tabs-even { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; overflow: visible; }
@@ -445,7 +444,7 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 .ce-banner-carousel { display: grid; gap: var(--space-2); }
 .ce-banner-dots { display: flex; justify-content: center; gap: 6px; }
 .ce-banner-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-default); }
-.ce-banner-dot.is-on { background: var(--brand-primary); }
+.ce-banner-dot.is-on { background: var(--brand-fill); }
 
 /* Beranda service grid (Owner decision, 27 Sep 2026: all Cak Ed services in one grid, ala Gojek). */
 .ce-service-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-3); padding: var(--space-2) 0; }
@@ -470,7 +469,7 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 .ce-store-logo { flex: none; width: 48px; height: 48px; border-radius: var(--radius-control); background: var(--surface-section); display: grid; place-items: center; overflow: hidden; }
 .ce-store-logo-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ce-store-logo-initials { font-weight: 700; color: var(--brand-primary); }
-.ce-btn-danger-solid { color: var(--brand-on-primary); border-color: transparent; background: var(--status-danger); }
+.ce-btn-danger-solid { color: var(--status-on-danger); border-color: transparent; background: var(--status-danger); }
 .ce-btn-danger-solid:hover { background: var(--status-danger); opacity: .92; }
 .ce-actions-row { flex-wrap: nowrap; }
 .ce-actions-row > .ce-btn { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
@@ -500,9 +499,9 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-phase::before { position: absolute; top: 6px; right: 50%; width: 100%; height: 3px; content: ''; background: var(--border-default); }
 .ce-phase:first-child::before { display: none; }
 .ce-phase-dot { position: relative; z-index: 1; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; background: var(--border-default); }
-.ce-phase.is-done::before { background: var(--brand-primary); }
-.ce-phase.is-done .ce-phase-dot { background: var(--brand-primary); }
-.ce-phase.is-current::before { background: var(--brand-primary); }
+.ce-phase.is-done::before { background: var(--brand-fill); }
+.ce-phase.is-done .ce-phase-dot { background: var(--brand-fill); }
+.ce-phase.is-current::before { background: var(--brand-fill); }
 .ce-phase.is-current .ce-phase-dot { border: 3px solid var(--brand-primary); background: var(--surface-card); }
 .ce-phase.is-current small { color: var(--brand-primary); font-weight: 800; }
 .ce-boncengan-note { color: var(--brand-primary); font-weight: 700; }
@@ -535,7 +534,7 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-msg-ticks.is-read { color: var(--status-info); }
 .ce-msg-ticks small { color: inherit; }
 .ce-chat-badge { position: relative; }
-.ce-chat-badge.has-unread::after { content: attr(data-count); position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 999px; background: var(--status-danger); color: #fff; font-size: 10px; font-weight: 800; line-height: 1; }
+.ce-chat-badge.has-unread::after { content: attr(data-count); position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 999px; background: var(--status-danger); color: var(--status-on-danger); font-size: 10px; font-weight: 800; line-height: 1; }
 .ce-chat-suggestions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-chat-suggestions .ce-btn { flex: 0 0 auto; width: fit-content; }
 /* Purchase per outlet: quantity, satuan, and total on one row (Owner, 6 Okt 2026). */
@@ -554,6 +553,8 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); cursor: pointer; list-style: none; }
 .ce-fold > summary::-webkit-details-marker { display: none; }
 .ce-fold-summary { display: flex; align-items: baseline; gap: var(--space-2); }
+.ce-card.ce-fold { padding: 0 var(--space-4); }
+.ce-card.ce-fold[open] { padding-bottom: var(--space-4); }
 /* Order form: the back row stays at the top while scrolling (Owner, 6 Okt 2026). */
 .ce-form-head { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 6; padding-block: var(--space-2); background: var(--surface-page); }
 /* The shutter inside the camera frame (Owner, 6 Okt 2026). */
@@ -572,7 +573,7 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-balance-plain { display: block; margin-bottom: var(--space-3); color: var(--text-primary); }
 .ce-amount-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-amount-chips .ce-btn { min-height: 36px; padding: 0 var(--space-3); font-size: var(--text-small); white-space: nowrap; }
-.ce-amount-chips .ce-btn:hover, .ce-amount-chips .ce-btn:focus-visible, .ce-amount-chips .ce-btn[aria-pressed="true"] { color: var(--brand-on-primary); border-color: var(--brand-primary); background: var(--brand-primary); }
+.ce-amount-chips .ce-btn:hover, .ce-amount-chips .ce-btn:focus-visible, .ce-amount-chips .ce-btn[aria-pressed="true"] { color: var(--brand-on-primary); border-color: var(--brand-primary); background: var(--brand-fill); }
 .ce-qris { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); text-align: center; }
 .ce-qris[hidden] { display: none; }
 .ce-qris-image { width: min(240px, 100%); height: auto; border-radius: var(--radius-control); }
@@ -648,7 +649,7 @@ a.ce-btn { text-decoration: none; }
 .ce-queue-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
 .ce-queue-list li.is-first { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
 .ce-queue-no { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-pill); background: var(--surface-section); font-weight: 800; }
-.is-first .ce-queue-no { color: var(--brand-on-primary); background: var(--brand-primary); }
+.is-first .ce-queue-no { color: var(--brand-on-primary); background: var(--brand-fill); }
 .ce-queue-list li.is-blocked { border-color: var(--status-danger); background: var(--status-danger-soft); color: var(--status-danger); }
 .is-blocked .ce-queue-no { color: var(--status-danger); background: transparent; border: 1px solid var(--status-danger); }
 .ce-queue-who { display: grid; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
@@ -761,7 +762,8 @@ a.ce-btn { text-decoration: none; }
 .ce-stack > *, .ce-card-body > *, .ce-form > * { min-width: 0; }
 .ce-summary-order > span:first-child { flex: 1 1 0; min-width: 0; }
 .ce-summary-order > .ce-badge { flex: none; }
-.ce-list-item > div:first-child, .ce-kv dd, .ce-kv dt { min-width: 0; overflow-wrap: anywhere; }
+.ce-list-item > div:first-child, .ce-kv dd { min-width: 0; overflow-wrap: anywhere; }
+.ce-kv dt { min-width: 0; overflow-wrap: break-word; }
 .ce-card h3, .ce-hero-name, .ce-page-title { overflow-wrap: anywhere; }
 .ce-form .ce-tabs:not(.ce-tabs-six) { flex-wrap: wrap; overflow: visible; }
 .ce-form .ce-tabs:not(.ce-tabs-six) .ce-tab { flex: 1 1 auto; white-space: normal; }
@@ -782,7 +784,7 @@ a.ce-btn { text-decoration: none; }
   .ce-shell-admin .ce-sidebar { top: 16px; height: calc(100vh - 32px); border: 0; border-radius: 28px 0 0 28px; background: var(--surface-lavender-soft); box-shadow: 0 10px 40px rgb(81 21 155 / 8%); }
   .ce-shell-admin .ce-admin-content { min-height: calc(100vh - 32px); border-radius: 0 28px 28px 0; background: var(--surface-card); box-shadow: 0 10px 40px rgb(81 21 155 / 8%); padding: var(--space-5) var(--space-6) var(--space-6); }
   .ce-sidebar-item { min-height: 44px; border-radius: 14px; }
-  .ce-sidebar-item.is-active { background: var(--surface-card); color: var(--brand-hero); box-shadow: 0 4px 14px rgb(81 21 155 / 12%); }
+  .ce-sidebar-item.is-active { background: var(--surface-card); color: var(--brand-ink); box-shadow: 0 4px 14px rgb(81 21 155 / 12%); }
   .ce-sidebar-item:hover:not(.is-active) { background: var(--tint-purple); }
 }
 @media (max-width: 767px) { .ce-user-text { display: none; } .ce-user-chip { padding: 0; background: transparent; } .ce-admin-top { justify-content: flex-end; } }
@@ -827,7 +829,7 @@ button.ce-kpi:hover { transform: translateY(-2px); border-color: var(--brand-her
 .ce-mini strong { font-size: 20px; }
 .ce-mini-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px; }
 .ce-mini-mint { background: var(--tint-mint); color: var(--ink-mint); }
-.ce-mini-purple { background: var(--tint-purple); color: var(--brand-hero); }
+.ce-mini-purple { background: var(--tint-purple); color: var(--brand-ink); }
 .ce-mini-red { background: var(--tint-red); color: var(--ink-red); }
 .ce-dash-map { height: 300px; }
 .ce-dash-plot[hidden] { display: none; }
@@ -840,13 +842,13 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-alert-text small { color: var(--text-secondary); font-size: var(--text-caption); }
 .ce-alert-warning { background: var(--tint-orange); } .ce-alert-warning .ce-alert-icon { color: var(--ink-orange); }
 .ce-alert-danger { background: var(--tint-red); } .ce-alert-danger .ce-alert-icon { color: var(--ink-red); }
-.ce-alert-info { background: var(--tint-purple); } .ce-alert-info .ce-alert-icon { color: var(--brand-hero); }
+.ce-alert-info { background: var(--tint-purple); } .ce-alert-info .ce-alert-icon { color: var(--brand-ink); }
 .ce-alert-success { background: var(--tint-mint); } .ce-alert-success .ce-alert-icon { color: var(--ink-mint); }
 
 .ce-dash-two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
 .ce-dash-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
 .ce-pills { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.ce-pill { min-height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: var(--surface-lavender-soft); color: var(--brand-hero); font: inherit; font-size: var(--text-small); font-weight: 600; cursor: pointer; }
+.ce-pill { min-height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-pill); background: var(--surface-lavender-soft); color: var(--brand-ink); font: inherit; font-size: var(--text-small); font-weight: 600; cursor: pointer; }
 .ce-pill[aria-pressed="true"] { background: var(--brand-hero); color: var(--brand-on-primary); }
 .ce-dash-orders { display: grid; gap: var(--space-2); }
 .ce-dash-order { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, .7fr) auto auto; align-items: center; gap: var(--space-3); width: 100%; padding: var(--space-3); border: 0; border-radius: 14px; background: var(--surface-lavender-soft); color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
@@ -885,7 +887,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-state small { color: var(--text-secondary); font-size: var(--text-caption); }
 .ce-state strong { font-size: 20px; }
 .ce-state-mint { background: var(--tint-mint); } .ce-state-mint strong { color: var(--ink-mint); }
-.ce-state-purple { background: var(--tint-purple); } .ce-state-purple strong { color: var(--brand-hero); }
+.ce-state-purple { background: var(--tint-purple); } .ce-state-purple strong { color: var(--brand-ink); }
 .ce-state-orange { background: var(--tint-orange); } .ce-state-orange strong { color: var(--ink-orange); }
 @media (max-width: 1279px) { .ce-dash-live, .ce-dash-two { grid-template-columns: minmax(0, 1fr); } .ce-dash-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
@@ -904,7 +906,8 @@ button.ce-alert:hover { filter: brightness(.97); }
 
 /* ---- Admin top bar tools: search, order manual, bell (Owner request, 28 Sep 2026) --------------------------- */
 .ce-admin-top { gap: var(--space-3); }
-.ce-admin-top .ce-breadcrumb { flex: 0 1 auto; min-width: 0; }
+.ce-admin-top .ce-breadcrumb { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+.ce-admin-top .ce-breadcrumb strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ce-topbar-tools { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
 .ce-user-chip { margin-left: 0; flex: none; }
 .ce-search { position: relative; display: flex; flex: 1 1 280px; align-items: center; gap: var(--space-2); max-width: 460px; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 14px; border-radius: 16px; background: var(--surface-lavender-soft); color: var(--text-secondary); }
@@ -921,7 +924,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-search-empty { margin: 0; padding: var(--space-3); color: var(--text-secondary); font-size: var(--text-small); }
 .ce-topbar-order { flex: none; min-height: 44px; border-radius: 14px; }
 .ce-bell-wrap { position: relative; flex: none; }
-.ce-bell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 16px; background: var(--surface-lavender-soft); color: var(--brand-hero); cursor: pointer; }
+.ce-bell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 16px; background: var(--surface-lavender-soft); color: var(--brand-ink); cursor: pointer; }
 .ce-bell:hover { background: var(--tint-purple); }
 .ce-bell-badge { position: absolute; top: -4px; right: -4px; display: grid; place-items: center; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 5px; border-radius: 10px; background: var(--brand-hero); color: var(--brand-on-primary); font-size: 11px; font-weight: 700; }
 .ce-bell-badge[hidden] { display: none; }
@@ -933,7 +936,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-bell-item.is-unread { background: var(--tint-purple); }
 .ce-bell-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px; }
 .ce-bell-driver { background: var(--tint-mint); color: var(--ink-mint); }
-.ce-bell-customer { background: var(--tint-purple); color: var(--brand-hero); }
+.ce-bell-customer { background: var(--tint-purple); color: var(--brand-ink); }
 .ce-bell-merchant { background: var(--tint-orange); color: var(--ink-orange); }
 .ce-bell-sistem { background: var(--tint-skin); color: var(--ink-skin); }
 .ce-bell-text { display: grid; min-width: 0; line-height: 1.35; }
@@ -967,7 +970,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-shell-admin .ce-card-head h3 { font-size: 18px; }
 .ce-shell-admin .ce-list-item { border: 0; border-radius: 14px; background: var(--surface-lavender-soft); }
 .ce-shell-admin .ce-tabs { gap: var(--space-2); padding: 0; background: transparent; }
-.ce-shell-admin .ce-tab { min-height: 36px; border-radius: var(--radius-pill); background: var(--surface-lavender-soft); color: var(--brand-hero); }
+.ce-shell-admin .ce-tab { min-height: 36px; border-radius: var(--radius-pill); background: var(--surface-lavender-soft); color: var(--brand-ink); }
 .ce-shell-admin .ce-tab[aria-pressed="true"] { background: var(--brand-hero); color: var(--brand-on-primary); }
 .ce-shell-admin .ce-btn { border-radius: 14px; }
 .ce-shell-admin .ce-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .ce-shell-admin .ce-field select, .ce-shell-admin .ce-field textarea { border-radius: 14px; background: var(--surface-lavender-soft); }
@@ -985,9 +988,6 @@ button.ce-alert:hover { filter: brightness(.97); }
 /* Pages that mount their parts straight into the route get the same rhythm as those wrapped in a stack. */
 .ce-shell-admin .ce-route-enter { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); }
 .ce-hub-head > p { flex: 1 1 320px; margin: 0; }
-/* A top-level page's heading matches the hub/dashboard titles; the smaller size stays for headings inside a hub panel. */
-.ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { margin: 0; font-size: 28px; letter-spacing: -.02em; }
-@media (max-width: 767px) { .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { font-size: 1.25rem; } }
 
 /* Admin list pages (pola pratinjau 4 Okt 2026): segmented status control at its natural width, search beside it,
    one record per table row with Aksi last, and forms opened in a drawer instead of sitting on the page */
@@ -1021,30 +1021,61 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-data .ce-total-cell { display: grid; justify-items: end; gap: 2px; }
 .ce-dialog-drawer .ce-form { display: flex; flex-direction: column; gap: var(--space-4); min-height: 100%; }
 .ce-dialog-drawer .ce-form > .ce-dialog-foot { margin-top: auto; }
-@media (max-width: 767px) {
+/* A table narrower than its columns need (a phone, the driver portal on any screen, a half-width card, a drawer) turns
+   each row into a card. The container decides, not the screen, so no table is cut off beside empty space (audit 22 Des 2026).
+   Owner, 28 Okt 2026: title and action share the first line. Cak Ed, 21 Des 2026: label left, value right. */
+.ce-data-box { container: ce-data / inline-size; min-width: 0; }
+.ce-data-meta, .ce-data-value { display: none; }
+@container ce-data (max-width: 639px) {
   .ce-data-wrap { overflow: visible; border: 0; background: transparent; background-image: none; }
   .ce-data { min-width: 0; }
   .ce-data thead { display: none; }
-  .ce-data, .ce-data tbody, .ce-data tr { display: block; width: 100%; }
-  /* Owner, 11 Okt 2026: a card per row. Owner, 28 Okt 2026: still too tall on a phone, so each row is now a slim card:
-     the title and the action button share the first line, and every other field is one line with its label left and
-     its value right, instead of a label stacked above each value. */
+  .ce-data, .ce-data tbody { display: block; width: 100%; }
   .ce-data tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-3); margin-bottom: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
-  .ce-data td { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: baseline; gap: var(--space-3); min-width: 0; padding: 2px 0; border: 0; text-align: left; }
-  .ce-data td::before { flex: 0 0 76px; content: attr(data-label); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
-  .ce-data .is-num { text-align: left; white-space: normal; }
-  .ce-data .ce-total-cell { justify-items: start; }
-  .ce-data td.is-title { display: block; grid-column: 1; padding: 0; font-size: var(--text-body); }
+  .ce-data tbody tr:last-child { margin-bottom: 0; }
+  .ce-data td { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: baseline; justify-content: flex-end; gap: var(--space-3); min-width: 0; padding: 2px 0; border: 0; text-align: right; }
+  .ce-data td::before { flex: 0 0 auto; margin-right: auto; content: attr(data-label); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
+  .ce-data .is-num { white-space: normal; }
+  .ce-data td.is-title { display: block; grid-column: 1; padding: 0; font-size: var(--text-body); text-align: left; }
   .ce-data td.is-title::before, .ce-data td.is-action::before { display: none; }
-  /* The desktop rule above sets `.is-action` to `width: 1%` (a table-cell auto-width trick) and `white-space: nowrap` —
-     both wrong for this grid item and, together with flex-end, pushed the button off the left edge (11 Okt 2026). */
-  .ce-data td.is-action { grid-column: 2; grid-row: 1; width: auto; display: flex; justify-content: flex-end; padding: 0; white-space: normal; }
+  /* The desktop rule sets `.is-action` to `width: 1%` and nowrap, both wrong for this grid item (11 Okt 2026). */
+  .ce-data td.is-action { grid-column: 2; grid-row: 1; width: auto; padding: 0; white-space: normal; }
   .ce-data td.is-action .ce-btn { min-height: 34px; padding: 0 var(--space-3); }
-  /* The desktop rule forces a single nowrap row of action buttons (right-aligned) — fine for 2-3 buttons, but a
-     row with 4 (e.g. Riwayat/Crosscheck/Ubah/Koreksi) overflowed the card edge on a phone (12 Okt 2026). */
   .ce-data .ce-actions { flex-wrap: wrap; }
-  .ce-toolbar-search { max-width: none; flex-basis: 100%; }
+  /* Three or more buttons get a line of their own, in equal columns, so none leaves the screen. */
+  .has-actions-below td.is-action { grid-column: 1 / -1; grid-row: auto; justify-content: stretch; margin-top: 6px; }
+  .has-actions-below td.is-action :is(.ce-actions, .ce-row) { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  .has-actions-below td.is-action .ce-actions .ce-actions { display: contents; }
+  .has-actions-below td.is-action .ce-btn { flex: 1 1 76px; width: auto; min-width: 0; min-height: 36px; padding: 0 6px; font-size: 13px; white-space: nowrap; }
+  .has-actions-below td.is-action .ce-btn svg { display: none; }
+  /* Four buttons stand two by two, so a label is never wider than its button. */
+  .has-actions-below td.is-action .ce-actions:has(> .ce-btn:nth-of-type(4)) > .ce-btn, .has-actions-below td.is-action .ce-actions:has(> .ce-actions > .ce-btn + .ce-btn) .ce-btn { flex-basis: calc(50% - 3px); }
+
+  /* Compact row (Cak Ed, 22 Des 2026): title + action, then badge, details, and the row's figure at the right in full. */
+  .ce-data-compact tbody tr { row-gap: 3px; padding: 8px var(--space-3); }
+  .ce-data-compact td:not(.is-title, .is-action, .is-lead, .ce-data-meta, .ce-data-value) { display: none; }
+  .ce-data-compact td.is-title { display: -webkit-box; grid-row: 1; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
+  .ce-data-compact td.is-title :is(small, .ce-hint), .ce-data-compact td.is-title > div .ce-badge { display: none; }
+  .ce-data-compact td.is-title .ce-phone-only .ce-badge { display: inline-flex; }
+  .ce-data-compact:not(.has-actions-below) td.is-action .ce-actions { flex-wrap: nowrap; }
+  .ce-data-compact td.ce-data-meta { display: flex; flex-wrap: nowrap; grid-column: 1; grid-row: 2; align-items: center; justify-content: flex-start; gap: 6px; padding: 0; color: var(--text-secondary); font-size: var(--text-caption); text-align: left; }
+  .ce-data-compact td.ce-data-meta .ce-badge { flex: none; padding: 1px 8px; }
+  .ce-data-compact td.ce-data-meta .ce-badge svg { display: none; }
+  .ce-data-compact tr:not(:has(> .ce-data-value)) > td.ce-data-meta { grid-column: 1 / -1; }
+  .ce-data-compact td.ce-data-value { display: block; grid-column: 2; grid-row: 2; padding: 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ce-data-compact td:is(.ce-data-meta, .ce-data-value)::before { display: none; }
+  .ce-data-compact:is(.is-plain, .has-actions-below) td.ce-data-value { grid-row: 1; }
+  .ce-data-compact:is(.is-plain, .has-actions-below) td.ce-data-meta { grid-column: 1 / -1; }
+  .ce-data-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A ranking number in front of the name, over both lines. */
+  .ce-data-compact.has-lead tbody tr { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ce-data-compact.has-lead td.is-lead { display: grid; grid-column: 1; grid-row: 1 / 3; place-items: center; min-width: 28px; padding: 0; font-weight: 700; }
+  .ce-data-compact.has-lead td.is-lead::before { display: none; }
+  .ce-data-compact.has-lead td.is-title { grid-column: 2; }
+  .ce-data-compact.has-lead td.ce-data-meta { grid-column: 2 / -1; }
+  .ce-data-compact.has-lead td:is(.is-action, .ce-data-value) { grid-column: 3; }
 }
+@media (max-width: 767px) { .ce-toolbar-search { max-width: none; flex-basis: 100%; } }
 .ce-shell-admin .ce-stat-grid > .ce-stat { padding: var(--space-3) var(--space-4); }
 
 /* Admin hub: grouped section list beside the active section (wrapping pills on a phone) */
@@ -1116,7 +1147,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .rbac-form label { display: block; margin-top: var(--space-2); font-size: var(--text-caption); color: var(--text-secondary); }
 .rbac-form input, .rbac-form select, .rbac-form textarea { width: 100%; min-height: var(--control-height); margin-top: 2px; padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; }
 .rbac .button { min-height: var(--control-height); margin-top: var(--space-2); padding: 0 var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); color: var(--brand-primary); font-weight: 700; }
-.rbac .button.primary { border-color: var(--brand-primary); background: var(--brand-primary); color: var(--brand-on-primary); }
+.rbac .button.primary { border-color: var(--brand-primary); background: var(--brand-fill); color: var(--brand-on-primary); }
 .rbac .button.danger { border-color: var(--status-danger); color: var(--status-danger); }
 .rbac .notice { margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--surface-section); }
 .rbac .notice.error { color: var(--status-danger); background: var(--status-danger-soft); }
@@ -1167,6 +1198,27 @@ button.ce-alert:hover { filter: brightness(.97); }
 button.ce-list-item.ce-account-row { align-items: center; flex-wrap: nowrap; }
 button.ce-list-item.ce-account-row > .ce-acct-amount { flex: none; font-weight: 700; text-align: right; }
 @media (max-width: 767px) { .ce-desc-hide, .ce-amt-note { display: none; } }
+/* The driver and merchant portals (both carry this class) look the same on a computer as on a phone, so their descriptions are left out there too. */
+html.is-driver-portal .ce-desc-hide { display: none; }
+/* Top of a sub page: arrow, title, and one thing at the right (backHead). */
+.ce-back-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ce-back-head > .ce-back { flex: none; width: 44px; height: 44px; min-height: 44px; margin-left: -10px; padding: 0; }
+.ce-back-title { display: grid; flex: 1 1 auto; gap: 4px; min-width: 0; }
+.ce-back-head .ce-page-title::before { display: none; }
+.ce-back-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); color: var(--text-secondary); font-size: var(--text-small); }
+.ce-back-head > :not(.ce-back, .ce-back-title) { flex: none; }
+/* Field explanations on a phone: behind the "i" beside the label (Cak Ed, 22 Des 2026). */
+.ce-field.has-tip { position: relative; }
+.ce-field.has-tip > label { padding-right: 40px; }
+.ce-field.has-tip:not(.is-tip-open) > .ce-hint { display: none; }
+.ce-tip { position: absolute; top: -10px; right: -6px; display: grid; place-items: center; width: 44px; height: 38px; padding: 0; border: 0; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.ce-tip > span { display: grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid currentcolor; border-radius: 50%; font-family: Georgia, serif; font-size: 12px; font-style: italic; font-weight: 700; line-height: 1; }
+.ce-tip[aria-expanded='true'] { color: var(--brand-primary); }
+@media (min-width: 768px) {
+  html:not(.is-driver-portal) .ce-tip { display: none; }
+  html:not(.is-driver-portal) .ce-field.has-tip > label { padding-right: 0; }
+  html:not(.is-driver-portal) .ce-field.has-tip:not(.is-tip-open) > .ce-hint { display: block; }
+}
 
 
 /* Driver portal: inputs at 16px so iOS does not zoom in on focus; touch-action stops double-tap zoom. */
@@ -1200,7 +1252,7 @@ button.ce-list-item.ce-account-row > .ce-acct-amount { flex: none; font-weight: 
 .ce-bid-popup { justify-items: center; text-align: center; }
 .ce-bid-toggle { display: flex; justify-content: center; }
 .ce-bid-toggle .ce-switch { width: 76px; height: 42px; background: var(--border-default); }
-.ce-bid-toggle .ce-switch[aria-checked='true'] { background: var(--brand-primary); }
+.ce-bid-toggle .ce-switch[aria-checked='true'] { background: var(--brand-fill); }
 .ce-bid-toggle .ce-switch-knob { top: 3px; left: 3px; width: 36px; height: 36px; }
 .ce-bid-toggle .ce-switch[aria-checked='true'] .ce-switch-knob { transform: translateX(34px); }
 
@@ -1216,7 +1268,7 @@ button.ce-list-item.ce-account-row > .ce-acct-amount { flex: none; font-weight: 
 
 /* Live map pin: photo, driver name and queue number in one tag. */
 .ce-map-pin { display: flex; align-items: center; gap: 6px; max-width: 220px; padding: 3px 8px 3px 3px; border-radius: 999px; background: var(--surface-card); box-shadow: var(--shadow-overlay); font-size: 12px; font-weight: 700; color: var(--text-primary); cursor: pointer; }
-.ce-map-pin-photo { display: grid; place-items: center; flex: none; width: 30px; height: 30px; overflow: hidden; border-radius: 50%; background: var(--brand-primary); color: var(--brand-on-primary); font-size: 11px; }
+.ce-map-pin-photo { display: grid; place-items: center; flex: none; width: 30px; height: 30px; overflow: hidden; border-radius: 50%; background: var(--brand-fill); color: var(--brand-on-primary); font-size: 11px; }
 .ce-map-pin-photo img { width: 100%; height: 100%; object-fit: cover; }
 .ce-map-pin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* --brand-on-accent (not --text-inverse/white) is the token this brand-accent background was designed to pair
@@ -1293,7 +1345,7 @@ button.ce-list-item.ce-account-row > .ce-acct-amount { flex: none; font-weight: 
 .ce-tab-input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: center; font: inherit; color: inherit; }
 
 /* Chat header: a coloured bar pinned to the top of the page while the chat scrolls underneath. */
-.ce-chat-head { position: sticky; top: 0; z-index: 5; margin: calc(var(--space-4) * -1) calc(var(--space-4) * -1) 0; padding: var(--space-3) var(--space-4); background: var(--brand-primary); color: var(--brand-on-primary); box-shadow: var(--shadow-overlay); }
+.ce-chat-head { position: sticky; top: 0; z-index: 5; margin: calc(var(--space-4) * -1) calc(var(--space-4) * -1) 0; padding: var(--space-3) var(--space-4); background: var(--brand-fill); color: var(--brand-on-primary); box-shadow: var(--shadow-overlay); }
 .ce-chat-head .ce-btn, .ce-chat-head .ce-btn .ce-icon, .ce-chat-head small, .ce-chat-head strong { color: var(--brand-on-primary); }
 
 /* Driver hero: balance in the top-right corner, icon and amount only. */
@@ -1308,7 +1360,7 @@ button.ce-list-item.ce-account-row > .ce-acct-amount { flex: none; font-weight: 
 /* Antrian Stay on the driver home: up to five rows, the caller's row highlighted. */
 .ce-queue-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
 .ce-queue-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--surface-section); }
-.ce-queue-row.is-me { background: var(--brand-primary); color: var(--brand-on-primary); }
+.ce-queue-row.is-me { background: var(--brand-fill); color: var(--brand-on-primary); }
 .ce-queue-pos { min-width: 28px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .ce-queue-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ce-queue-you { flex: none; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--brand-accent); color: var(--brand-on-accent); font-size: var(--text-caption); font-weight: 700; }
@@ -1348,7 +1400,7 @@ button.ce-list-item.ce-account-row > .ce-acct-amount { flex: none; font-weight: 
 .ce-store-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ce-store-cover-fallback { width: 100%; height: 100%; background: linear-gradient(135deg, var(--brand-primary), var(--brand-accent)); }
 .ce-store-id { display: flex; align-items: flex-end; gap: var(--space-3); margin-top: calc(var(--space-6) * -1); padding: 0 var(--space-3); min-width: 0; }
-.ce-store-avatar { flex: none; width: 88px; height: 88px; border-radius: 50%; border: 4px solid var(--surface-card); background: var(--brand-primary); color: var(--brand-on-primary); display: grid; place-items: center; overflow: hidden; font-weight: 700; font-size: var(--text-large); }
+.ce-store-avatar { flex: none; width: 88px; height: 88px; border-radius: 50%; border: 4px solid var(--surface-card); background: var(--brand-fill); color: var(--brand-on-primary); display: grid; place-items: center; overflow: hidden; font-weight: 700; font-size: var(--text-large); }
 .ce-store-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .ce-store-name { display: grid; min-width: 0; padding-bottom: var(--space-1); }
 .ce-store-name h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1520,7 +1572,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp .ce-section-title + a, .ce-mp .ce-row-between > a { color: var(--brand-primary); font-size: var(--text-small); font-weight: 600; text-decoration: none; }
 .ce-mp .ce-qty-box { overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-card); }
 .ce-mp .ce-qty-box .ce-btn { width: 36px; min-height: 40px; height: 40px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text-secondary); }
-.ce-mp .ce-qty-box .ce-btn-primary { color: #fff; background: var(--brand-primary); }
+.ce-mp .ce-qty-box .ce-btn-primary { color: #fff; background: var(--brand-fill); }
 .ce-mp .ce-qty-box strong { min-width: 22px; }
 .ce-mp .ce-product-action .ce-btn-primary { min-height: 40px; border-radius: var(--radius-card); }
 .ce-mp .ce-cart-float { left: 0; right: 0; bottom: 0; max-width: 480px; margin: 0 auto; padding: var(--space-3) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border-default); border-radius: 0; box-shadow: none; }
@@ -1607,13 +1659,14 @@ body.is-chat-open .ce-portal-head { display: none; }
    Purple header band with the same soft 4-petal ornament as the Marketplace, cards on a light page, five-item nav.
    The band's title replaces each view's own .ce-page-title. */
 .ce-mh { background: var(--surface-page); }
-.ce-mh-hero { position: relative; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0; padding: var(--space-5) var(--space-5) var(--space-4); color: #fff; border-radius: 0 0 24px 24px; background-color: var(--brand-primary); background-image: var(--mp-flower-light); background-repeat: no-repeat; background-size: 88px 88px; background-position: right -20px top -14px; }
+.ce-mh-hero { position: relative; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0; padding: var(--space-5) var(--space-5) var(--space-4); color: #fff; border-radius: 0 0 24px 24px; background-color: var(--brand-fill); background-image: var(--mp-flower-light); background-repeat: no-repeat; background-size: 88px 88px; background-position: right -20px top -14px; }
 .ce-mh-bar { display: flex; align-items: center; gap: var(--space-2); }
 .ce-mh-bar[hidden] { display: none; }
 .ce-mh-bar-title { margin: 0; font-size: 1.375rem; font-weight: 700; letter-spacing: -.01em; }
 .ce-mh-back { display: grid; place-items: center; width: 36px; height: 36px; margin-left: calc(-1 * var(--space-2)); color: #fff; border: 0; border-radius: 50%; background: transparent; }
 .ce-mh-back[hidden] { display: none; }
-.ce-mh-body .ce-page-title { display: none; }
+.ce-mh-body .ce-page-title, .ce-mh-body .ce-back { display: none; }
+.ce-mh-body article.ce-guide .ce-page-title { display: block; }
 .ce-mh-body > div { display: grid; gap: var(--space-4); }
 .ce-mh .ce-card, .ce-mh .ce-list-item { background: var(--surface-card); }
 .ce-mh-segment { background: var(--surface-section); }
@@ -1681,7 +1734,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 /* ---- Admin, tampilan baru (Owner, 22 Okt 2026): desain "Admin" desktop + "Admin HP" -------------------------------
    Flat white sidebar on the grey page (no floating frame), grouped menu with a rail for sub-menus, 14px cards, pill
    filters, 40px controls. Presentation only: the same menus, pages and permissions as before. */
-.ce-shell-admin .ce-page-title, .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { font-size: 24px; letter-spacing: -.01em; }
+.ce-shell-admin .ce-page-title { font-size: 24px; letter-spacing: -.01em; }
 .ce-shell-admin .ce-card, .ce-shell-admin .ce-fold-card, .ce-shell-admin .ce-kpi { border-radius: 14px; }
 .ce-shell-admin .ce-btn, .ce-shell-admin .ce-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .ce-shell-admin .ce-field select, .ce-shell-admin .ce-field textarea { border-radius: 10px; }
 .ce-shell-admin .ce-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .ce-shell-admin .ce-field select, .ce-shell-admin .ce-field textarea { background: var(--surface-card); }
@@ -1719,13 +1772,13 @@ body.is-chat-open .ce-portal-head { display: none; }
   .ce-bottom-nav-admin .ce-nav-item:active .ce-icon { background: var(--surface-section); }
   .ce-bottom-nav-admin .ce-nav-item.is-active { color: var(--brand-primary); font-weight: 700; }
   .ce-bottom-nav-admin .ce-nav-item.is-active .ce-icon { background: var(--brand-primary-soft); }
-  .ce-bottom-nav-admin .ce-nav-item.is-active::before { background: var(--brand-primary); }
+  .ce-bottom-nav-admin .ce-nav-item.is-active::before { background: var(--brand-fill); }
   .ce-bottom-nav-admin .ce-nav-item span { overflow: visible; text-overflow: clip; }
-  .ce-bottom-nav-admin .ce-nav-item-hot .ce-icon { background: var(--brand-primary); color: var(--brand-on-primary); }
-  .ce-bottom-nav-admin .ce-nav-item-hot.is-active .ce-icon { background: var(--brand-primary); }
+  .ce-bottom-nav-admin .ce-nav-item-hot .ce-icon { background: var(--brand-fill); color: var(--brand-on-primary); }
+  .ce-bottom-nav-admin .ce-nav-item-hot.is-active .ce-icon { background: var(--brand-fill); }
   .ce-bottom-nav-admin .ce-nav-mark { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 10px; height: 10px; padding: 0; border: 2px solid var(--surface-card); border-radius: 999px; background: var(--status-danger); box-sizing: content-box; font-style: normal; }
-  .ce-bottom-nav-admin .ce-nav-mark.has-count { min-width: 16px; height: 16px; padding: 0 3px; display: grid; place-items: center; font-size: 10px; font-weight: 800; line-height: 1; color: #fff; }
-  .ce-shell-admin .ce-page-title, .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { font-size: 22px; }
+  .ce-bottom-nav-admin .ce-nav-mark.has-count { min-width: 16px; height: 16px; padding: 0 3px; display: grid; place-items: center; font-size: 10px; font-weight: 800; line-height: 1; color: var(--status-on-danger); }
+  .ce-shell-admin .ce-page-title { font-size: 22px; }
 }
 .ce-adm-menu-head { display: grid; gap: 2px; }
 .ce-adm-menu-head > span { color: var(--text-tertiary); font-size: var(--text-caption); }
@@ -1788,7 +1841,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 
 /* Driver redesign (Owner, 25 Okt 2026) */
 .ce-bottom-nav-driver .ce-nav-item { position: relative; }
-.ce-bottom-nav-driver .ce-nav-item.is-active::before { content: ''; position: absolute; top: 0; left: 20%; right: 20%; height: 3px; border-radius: 0 0 3px 3px; background: var(--brand-primary); }
+.ce-bottom-nav-driver .ce-nav-item.is-active::before { content: ''; position: absolute; top: 0; left: 20%; right: 20%; height: 3px; border-radius: 0 0 3px 3px; background: var(--brand-fill); }
 .ce-bottom-nav-driver .ce-nav-item:hover { background: var(--brand-primary-soft); }
 .ce-bottom-nav-driver .ce-nav-item.is-active { background: var(--brand-primary-soft); }
 .ce-bottom-nav-driver .ce-nav-item:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
@@ -1945,10 +1998,10 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-dp-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ce-dp-hero > div { display: grid; gap: 2px; min-width: 0; }
 .ce-dp-hero small { opacity: .85; font-size: 13px; }
-.ce-dp-hero strong { font-size: 20px; letter-spacing: -.02em; white-space: nowrap; }
+.ce-dp-hero strong { overflow: hidden; font-size: 16px; letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
 .ce-dp-main { flex: 1 1 auto; }
 .ce-dp-side { justify-items: end; text-align: right; }
-.ce-dp-status { padding: 8px 18px; color: #512584; border-radius: 12px; background: #fff; font-size: 14px; font-weight: 700; }
+.ce-dp-status { padding: 6px 12px; color: #512584; border-radius: 12px; background: #fff; font-size: 14px; font-weight: 700; }
 .ce-shell-driver .ce-ledger-line { padding: 14px 16px; border: 1px solid #e7e3ed; border-radius: 14px; background: #fff; }
 
 
@@ -1996,7 +2049,7 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-route-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .ce-route-stop { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: var(--space-3); position: relative; padding-bottom: var(--space-3); }
 .ce-route-stop:not(.is-last)::before { content: ""; position: absolute; left: 11px; top: 24px; bottom: 0; width: 2px; background: var(--brand-primary-soft); }
-.ce-route-dot { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--brand-primary); color: #fff; position: relative; z-index: 1; }
+.ce-route-dot { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--brand-fill); color: #fff; position: relative; z-index: 1; }
 .ce-route-dot.is-start { background: var(--text-primary); }
 .ce-route-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ce-route-head { display: flex; align-items: center; gap: 6px; }
@@ -2091,7 +2144,7 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-mp-join-card { text-align: center; }
 .ce-mp-join-card > strong { padding: 10px 12px 0; font-size: var(--text-body); line-height: 1.25; }
 .ce-mp-join-card > small { padding: 2px 12px 0; color: var(--text-secondary); line-height: 1.3; }
-.ce-mp-join-cta { display: block; margin: 10px 12px 12px; padding: 8px 10px; color: #fff; background: var(--brand-primary); border-radius: var(--radius-control, 10px); text-align: center; font-size: var(--text-small); font-weight: 700; }
+.ce-mp-join-cta { display: block; margin: 10px 8px 10px; padding: 8px 4px; white-space: nowrap; color: #fff; background: var(--brand-fill); border-radius: var(--radius-control, 10px); text-align: center; font-size: var(--text-small); font-weight: 700; }
 .ce-mp-about { justify-self: center; padding: 8px 0; color: var(--text-secondary); font-size: var(--text-small); text-decoration: none; opacity: .75; }
 .ce-mp-promo-card { display: block; width: 100%; padding: 0; overflow: hidden; text-align: left; border: 1px solid var(--border-default); border-radius: 18px; background: var(--surface-card); cursor: pointer; }
 .ce-mp-promo-card img { display: block; width: 100%; height: 150px; object-fit: cover; }
@@ -2143,10 +2196,10 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-step:last-child::after { display: none; }
 .ce-step.is-done .ce-step-dot svg { animation: ce-pop 360ms cubic-bezier(.2, 1.4, .4, 1) both; }
 .ce-step.is-current .ce-step-dot, .ce-phase.is-current .ce-phase-dot { position: relative; }
-.ce-step.is-current .ce-step-dot::after, .ce-phase.is-current .ce-phase-dot::after { position: absolute; inset: -3px; content: ''; border-radius: 50%; background: var(--brand-primary); opacity: 0; pointer-events: none; animation: ce-pulse 1.8s ease-out infinite; }
+.ce-step.is-current .ce-step-dot::after, .ce-phase.is-current .ce-phase-dot::after { position: absolute; inset: -3px; content: ''; border-radius: 50%; background: var(--brand-fill); opacity: 0; pointer-events: none; animation: ce-pulse 1.8s ease-out infinite; }
 .ce-step.is-current .ce-step-dot { box-shadow: none; border-color: var(--brand-primary); }
 .ce-phase.is-done::before { background: var(--border-default); }
-.ce-phase.is-done::after, .ce-phase.is-current::after { position: absolute; top: 6px; right: 50%; width: 100%; height: 3px; content: ''; background: var(--brand-primary); transform-origin: left; animation: ce-line-grow-x 420ms ease-out both; }
+.ce-phase.is-done::after, .ce-phase.is-current::after { position: absolute; top: 6px; right: 50%; width: 100%; height: 3px; content: ''; background: var(--brand-fill); transform-origin: left; animation: ce-line-grow-x 420ms ease-out both; }
 .ce-phase:first-child::after { display: none; }
 .ce-phase.is-current::before { background: var(--border-default); }
 .ce-phase.is-done .ce-phase-dot { animation: ce-pop 360ms cubic-bezier(.2, 1.4, .4, 1) both; }
@@ -2214,7 +2267,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 
 /* Penawaran order (dispatch): memenuhi layar HP driver sampai dijawab atau waktunya habis. */
 .ce-offer { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; background: var(--surface-page); color: var(--text-primary); padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); animation: ce-offer-in var(--motion-fast) ease-out; }
-.ce-offer-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); background: var(--brand-primary); color: var(--brand-on-primary); }
+.ce-offer-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); background: var(--brand-fill); color: var(--brand-on-primary); }
 .ce-offer-title { font-size: 1.35rem; font-weight: 800; }
 .ce-offer-timer { display: inline-flex; align-items: baseline; gap: 4px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.18); font-size: var(--text-small); animation: ce-offer-pulse 1s ease-in-out infinite; }
 .ce-offer-seconds { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
@@ -2448,7 +2501,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-gm-step span:last-child { display: grid; gap: 2px; }
 .ce-gm-step small { color: var(--text-secondary); font-size: var(--text-small); }
 .ce-gm-n { width: 26px; height: 26px; border-radius: 50%; background: var(--brand-primary-soft); color: var(--brand-primary); display: grid; place-items: center; font-weight: 800; font-size: var(--text-small); }
-.ce-gm-steps li.is-on .ce-gm-n { background: var(--brand-primary); color: #fff; }
+.ce-gm-steps li.is-on .ce-gm-n { background: var(--brand-fill); color: #fff; }
 .ce-gm-steps li.is-done .ce-gm-n { background: var(--status-success); color: #fff; }
 /* Dua kolom (layar dan daftar langkah) ditentukan oleh lebar kartu, bukan lebar jendela: kolom portal Driver di desktop sama sempitnya dengan HP, jadi tetap tersusun ke bawah. */
 @container (min-width: 640px) { .ce-gm-body { grid-template-columns: 300px minmax(0, 1fr); align-items: start; } }
@@ -2481,7 +2534,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 /* Numbered pagination (Cak Ed, 22 Nov 2026, poin 11). */
 .ce-pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-1); padding: var(--space-3) 0; }
 .ce-pager button { min-width: 40px; min-height: 40px; padding: 0 var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); color: inherit; font-weight: 600; cursor: pointer; }
-.ce-pager button[aria-current='page'] { background: var(--brand-primary); border-color: var(--brand-primary); color: var(--text-inverse); }
+.ce-pager button[aria-current='page'] { background: var(--brand-fill); border-color: var(--brand-primary); color: var(--text-inverse); }
 .ce-pager button:disabled { opacity: 0.4; cursor: default; }
 .ce-pager-gap { min-width: 24px; text-align: center; color: var(--text-secondary); }
 .ce-list-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-2); align-items: end; }
@@ -2539,7 +2592,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 /* Rombak menu (Cak Ed, 29 Nov 2026): small headings inside a group (Pengaturan, Driver, Mitra) and on the phone Menu lists. */
 .ce-sidebar-subhead, .ce-adm-menu-subhead { display: inline-block; margin: var(--space-3) 0 var(--space-1); padding: 3px 10px; border-radius: 7px; background: #e9e9ef; color: #4b4b57; font-size: var(--text-caption); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
 /* Cak Ed, 29 Nov 2026: the active menu item is purple and the subheading is gray, so the two never look alike. */
-.ce-shell-admin .ce-sidebar-item.is-active { background: var(--brand-primary); color: #ffffff; box-shadow: none; }
+.ce-shell-admin .ce-sidebar-item.is-active { background: var(--brand-fill); color: #ffffff; box-shadow: none; }
 .ce-shell-admin .ce-sidebar-item.is-active * { color: inherit; }
 /* Cak Ed, 29 Nov 2026: group titles bold, subheadings highlighted. */
 .ce-shell-admin .ce-sidebar-label.ce-sidebar-group-toggle, .ce-shell-admin .ce-sidebar-group-toggle { color: var(--text-primary); font-weight: 800; letter-spacing: 0; text-transform: none; }
@@ -2607,7 +2660,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-mp2-card.is-off { opacity: .6; }
 .ce-mp2-photo { position: relative; width: 84px; height: 84px; }
 .ce-mp2-photo .ce-product-photo { width: 84px; height: 84px; aspect-ratio: auto; border-radius: 12px; }
-.ce-mp2-badge { position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; color: #fff; border-radius: var(--radius-pill); background: var(--brand-primary); font-size: var(--text-caption); font-weight: 700; }
+.ce-mp2-badge { position: absolute; top: -6px; right: -6px; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; color: #fff; border-radius: var(--radius-pill); background: var(--brand-fill); font-size: var(--text-caption); font-weight: 700; }
 .ce-mp2-text { gap: 3px; }
 .ce-mp2-text > strong:first-child { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ce-mp2-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text-secondary); white-space: normal; }
@@ -2628,7 +2681,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-mp2-row[aria-checked='true'] { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
 .ce-mp2-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; color: #fff; border: 1.5px solid var(--border-default); border-radius: 6px; background: var(--surface-card); }
 .ce-mp2-mark.is-radio { border-radius: 50%; }
-.ce-mp2-row[aria-checked='true'] .ce-mp2-mark { border-color: var(--brand-primary); background: var(--brand-primary); }
+.ce-mp2-row[aria-checked='true'] .ce-mp2-mark { border-color: var(--brand-primary); background: var(--brand-fill); }
 .ce-mp2-rowname { flex: 1; min-width: 0; font-weight: 600; }
 .ce-mp2-rowprice { color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
 /* Redesain form Order Baru driver dan popup (30 Nov 2026): empat langkah bernomor, popup dengan satu tindakan utama. */
@@ -2735,7 +2788,7 @@ html.is-driver-portal .ce-toasts.is-over-dialog { inset: var(--space-4) max(var(
 /* Cek Ongkir map points as chips (Cak Ed, 8 Des 2026): one wrapping row instead of one line per place. */
 .ce-route-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-route-chip { display: inline-flex; align-items: center; border: 1px solid var(--border-default); border-radius: 999px; background: var(--surface-card); }
-.ce-route-chip.is-active { border-color: var(--brand-primary); background: var(--brand-primary); }
+.ce-route-chip.is-active { border-color: var(--brand-primary); background: var(--brand-fill); }
 .ce-route-chip-btn, .ce-route-chip-x { min-height: 36px; padding: 0 var(--space-3); color: var(--brand-primary); border: 0; border-radius: 999px; background: transparent; font: inherit; font-size: var(--text-small); font-weight: 700; cursor: pointer; }
 .ce-route-chip-x { padding: 0 var(--space-3) 0 0; font-size: var(--text-body); line-height: 1; }
 .ce-route-chip.is-active .ce-route-chip-btn, .ce-route-chip.is-active .ce-route-chip-x { color: #ffffff; }
@@ -2746,7 +2799,7 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-num-pill:focus-within { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--brand-primary-soft); }
 .ce-num-btn { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--brand-primary); border: 1.5px solid var(--brand-primary); border-radius: 50%; background: transparent; cursor: pointer; }
 .ce-num-btn:hover:not(:disabled) { background: var(--brand-primary-soft); }
-.ce-num-btn:active:not(:disabled) { color: #fff; background: var(--brand-primary); }
+.ce-num-btn:active:not(:disabled) { color: #fff; background: var(--brand-fill); }
 .ce-num-btn:disabled { opacity: 0.35; cursor: default; }
 .ce-num-btn:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
 .ce-num-pill > input.ce-num-input { flex: 1 1 auto; width: 100%; min-width: 0; min-height: 0; height: 34px; padding: 0 4px; text-align: center; font-variant-numeric: tabular-nums; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
@@ -2902,7 +2955,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-shell-admin .ce-kpi-icon { display: none; }
 .ce-shell-admin .ce-kpi-in { display: block; }
 .ce-shell-admin .ce-kpi-label { display: block; font-size: var(--text-caption); font-weight: 600; }
-.ce-shell-admin .ce-kpi-value { margin-top: 2px; font-size: clamp(20px, calc(100cqi / (var(--kpi-chars, 4) * .62)), 28px); }
+.ce-shell-admin .ce-kpi-value { margin-top: 2px; font-size: clamp(14px, min(calc(100cqi / (var(--kpi-chars, 4) * .52)), max(20px, calc(100cqi / (var(--kpi-chars, 4) * .62)))), 28px); }
 .ce-shell-admin .ce-kpi-text small { display: block; }
 @container (max-width: 479px) {
   .ce-shell-admin .ce-kpi-grid { grid-template-columns: 1fr 1fr; }
@@ -3019,7 +3072,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-rel-details h4 { margin: 0; font-size: 14px; }
 .ce-rel-list, .ce-rel-time { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 14px; }
 .ce-rel-list li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: center; }
-.ce-rel-list li b { color: var(--brand-hero); }
+.ce-rel-list li b { color: var(--brand-ink); }
 .ce-rel-list li .ce-badge { grid-column: 2; justify-self: start; }
 .ce-rel-time li { display: flex; gap: 8px; align-items: baseline; }
 .ce-rel-time time { color: var(--text-tertiary); font-size: 12.5px; min-width: 44px; }
@@ -3058,7 +3111,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
   .ce-rail-item:hover { background: var(--surface-section); color: var(--text-primary); }
   .ce-rail-item.is-open { background: var(--surface-section); color: var(--text-primary); }
   .ce-rail-item.is-active { background: var(--brand-primary-soft); color: var(--brand-primary); }
-  .ce-rail-item.is-active::before { content: ''; position: absolute; left: -8px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand-primary); }
+  .ce-rail-item.is-active::before { content: ''; position: absolute; left: -8px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand-fill); }
   .ce-shell-admin.has-rail .ce-sidebar { min-width: 0; overflow: hidden auto; padding: 20px 14px; }
   .ce-shell-admin.has-rail.is-nav-solo .ce-sidebar { padding: 0; border-right: 0; }
   .ce-shell-admin.has-rail .ce-sidebar-head, .ce-shell-admin.has-rail .ce-sidebar-direct { display: none; }
@@ -3107,7 +3160,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-stg-box.is-full .ce-stg-close { display: inline-flex; }
 .ce-stg-locked { overflow: hidden; }
 .ce-stg-group { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-default); }
-.ce-stg-group > b { font-size: 13.5px; color: var(--brand-hero); }
+.ce-stg-group > b { font-size: 13.5px; color: var(--brand-ink); }
 .ce-stg-item { display: flex; gap: var(--space-2); justify-content: space-between; align-items: flex-start; font-size: 13.5px; }
 .ce-stg-text small { display: block; color: var(--text-tertiary); margin-top: 2px; }
 .ce-stg-item.is-ok .ce-stg-text { color: var(--status-success); }
@@ -3124,7 +3177,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-sound-btn.is-muted { background: var(--surface-section); color: var(--text-secondary); }
 
 /* Dashboard Ringkasan: Order Terbaru di kiri, Perlu Perhatian + Operasional Langsung di kanan (seperti artefak). */
-.ce-dash-main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--space-4); align-items: start; }
+.ce-dash-main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--space-4); align-items: stretch; }
 .ce-dash-side { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 @media (max-width: 1099px) { .ce-dash-main { grid-template-columns: minmax(0, 1fr); } }
 .ce-dash-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
@@ -3153,6 +3206,7 @@ button.ce-heat-cell:focus-visible { outline: 3px solid var(--brand-accent); outl
 .ce-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: var(--space-4); align-items: start; }
 .ce-cols > * { min-width: 0; }
 @media (min-width: 1360px) { .ce-cols-21 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.ce-ctr { --kpi-align: center; }
 .ce-ctr .ce-kpi { text-align: center; }
 .ce-ctr .ce-kpi-in { justify-content: center; }
 .ce-ctr .ce-kpi-text { flex: 0 1 auto; }
@@ -3178,7 +3232,7 @@ button.ce-svr-row { min-height: 44px; cursor: pointer; }
 .ce-cm-bot { align-self: flex-start; }
 .ce-cm-bot > .ce-cm-text { flex: 1 1 auto; min-width: 0; border-top-left-radius: 4px; background: var(--surface-section); }
 .ce-cm-me { align-self: flex-end; }
-.ce-cm-me > .ce-cm-text { border-top-right-radius: 4px; background: var(--brand-primary); color: #fff; }
+.ce-cm-me > .ce-cm-text { border-top-right-radius: 4px; background: var(--brand-fill); color: #fff; }
 .ce-cm-av { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--brand-primary-soft); color: var(--brand-primary); font-size: 11px; font-weight: 800; }
 .ce-chat-compose { display: flex; align-items: flex-end; gap: var(--space-2); }
 .ce-chat-compose > textarea { flex: 1 1 auto; min-width: 0; resize: none; }
@@ -3202,7 +3256,7 @@ button.ce-svr-row { min-height: 44px; cursor: pointer; }
 .ce-periodbar { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border-default); border-radius: 14px; background: var(--surface-card); }
 .ce-pqs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .ce-pqs-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ce-pq { min-height: 38px; padding: 0 4px; border: 0; border-radius: var(--radius-pill); background: var(--surface-lavender-soft); color: var(--brand-hero); font: inherit; font-size: var(--text-small); font-weight: 700; white-space: nowrap; cursor: pointer; }
+.ce-pq { min-height: 38px; padding: 0 4px; border: 0; border-radius: var(--radius-pill); background: var(--surface-lavender-soft); color: var(--brand-ink); font: inherit; font-size: var(--text-small); font-weight: 700; white-space: nowrap; cursor: pointer; }
 .ce-pq[aria-pressed="true"] { background: var(--brand-hero); color: var(--brand-on-primary); }
 .ce-pq:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
 @media (max-width: 359px) { .ce-pq, .ce-tabs.ce-tabs-four .ce-tab { font-size: 11px; } }
@@ -3234,7 +3288,7 @@ button.ce-dayrow:focus-visible { outline: 3px solid var(--brand-accent); outline
 .ce-cal-day:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: -2px; }
 .ce-cal-day.is-today { font-weight: 800; box-shadow: inset 0 0 0 1px var(--brand-primary); border-radius: 10px; }
 .ce-cal-day.is-in { background: var(--brand-primary-soft); color: var(--brand-primary); border-radius: 0; box-shadow: none; }
-.ce-cal-day.is-start, .ce-cal-day.is-end { background: var(--brand-primary); color: var(--brand-on-primary); font-weight: 800; border-radius: 10px; }
+.ce-cal-day.is-start, .ce-cal-day.is-end { background: var(--brand-fill); color: var(--brand-on-primary); font-weight: 800; border-radius: 10px; }
 .ce-cal-day.is-start.has-range { border-radius: 10px 0 0 10px; }
 .ce-cal-day.is-end:not(.is-start) { border-radius: 0 10px 10px 0; }
 .ce-cal-summary { margin: 0; color: var(--text-secondary); font-size: var(--text-small); text-align: center; }
@@ -3275,7 +3329,7 @@ button.ce-lrow .ce-lrow-name { color: var(--brand-primary); font-weight: 700; }
 .ce-sbar { display: flex; gap: 2px; height: 12px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-section); }
 .ce-sbar-part { min-width: 6px; }
 .ce-sbar-part.is-stay, .ce-sbar-dot.is-stay { background: #15803d; }
-.ce-sbar-part.is-prog, .ce-sbar-dot.is-prog { background: var(--brand-primary); }
+.ce-sbar-part.is-prog, .ce-sbar-dot.is-prog { background: var(--brand-fill); }
 .ce-sbar-part.is-break, .ce-sbar-dot.is-break { background: #a16207; }
 .ce-sbar-part.is-off, .ce-sbar-dot.is-off { background: #9aa1ad; }
 .ce-sbar-leg { display: flex; flex-wrap: wrap; gap: 4px var(--space-3); font-size: var(--text-caption); color: var(--text-secondary); }
@@ -3287,24 +3341,14 @@ button.ce-lrow .ce-lrow-name { color: var(--brand-primary); font-weight: 700; }
    Subjudul di bawah judul, penjelasan di dalam kartu, catatan kecil di kartu angka, dan keterangan tiap baris disembunyikan
    di HP semua peran. Yang tetap tampil: judul, angka, tombol, status kosong/gagal (kelas ce-keep atau ce-empty). Baris tabel:
    nama kolom di kiri, nilainya (angka, jumlah, status) di kanan, supaya angka berjajar rapi di satu sisi. */
+html.is-driver-portal .ce-shell-driver :is(.ce-page-head p.ce-muted, .ce-card p.ce-muted, .ce-card p.ce-hint, .ce-hub-panel p.ce-muted, .ce-hub-panel p.ce-hint, .ce-card .ce-hint.ce-block, .ce-hub-panel .ce-hint.ce-block, .ce-kpi-text small, .ce-ms-note, .ce-stat small, .ce-fold-card .ce-hint):not(.ce-keep) { display: none; }
 @media (max-width: 767px) {
-  :is(.ce-shell-admin, .ce-shell-driver) :is(.ce-page-head p.ce-muted, .ce-card p.ce-muted:not(.ce-keep), .ce-card p.ce-hint:not(.ce-keep), .ce-hub-panel p.ce-muted:not(.ce-keep), .ce-hub-panel p.ce-hint:not(.ce-keep), .ce-card .ce-hint.ce-block, .ce-hub-panel .ce-hint.ce-block, .ce-kpi-text small, .ce-ms-note, .ce-stat small, .ce-fold-card .ce-hint:not(.ce-keep)) { display: none; }
-  .ce-data td { justify-content: flex-end; text-align: right; }
-  .ce-data td::before { flex: 0 0 auto; margin-right: auto; text-align: left; }
-  .ce-data .is-num { text-align: right; }
-  .ce-data .ce-total-cell { justify-items: end; }
-  .ce-data td.is-title { justify-content: flex-start; text-align: left; }
+  .ce-shell-admin :is(.ce-page-head p.ce-muted, .ce-card p.ce-muted, .ce-card p.ce-hint, .ce-hub-panel p.ce-muted, .ce-hub-panel p.ce-hint, .ce-card .ce-hint.ce-block, .ce-hub-panel .ce-hint.ce-block, .ce-kpi-text small, .ce-ms-note, .ce-stat small, .ce-fold-card .ce-hint):not(.ce-keep) { display: none; }
   .ce-ms-tile strong { font-size: 15px; }
 }
 .ce-phone-only { display: none; }
 @media (max-width: 767px) {
   .ce-phone-only { display: inline; }
-  /* Rekening di HP: satu kartu ramping per rekening — nama, bank dan nomor, saldo, lalu empat tombol sebaris. */
-  .ce-acct .ce-data td[data-label="Status"] { display: none; }
-  .ce-acct .ce-data td.is-action { grid-column: 1 / -1; grid-row: auto; justify-content: stretch; margin-top: 4px; }
-  .ce-acct .ce-data td.is-action .ce-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; width: 100%; }
-  .ce-acct .ce-data td.is-action .ce-btn { min-width: 0; min-height: 36px; padding: 0 4px; font-size: 13px; }
-  .ce-acct .ce-data td.is-action .ce-btn svg { display: none; }
 }
 
 .ce-cols-fill { align-items: stretch; }
@@ -3356,7 +3400,6 @@ button.ce-lrow .ce-lrow-name { color: var(--brand-primary); font-weight: 700; }
 .ce-fbar-tabs { min-width: 0; max-width: 100%; }
 .ce-fbar.is-nosearch > .ce-toolbar-search { display: none; }
 .ce-fbar-open.is-set { color: var(--brand-primary); background: var(--brand-primary-soft); }
-.ce-data-meta { display: none; }
 .ce-ofilter { display: grid; gap: var(--space-2); min-width: 0; }
 .ce-ofilter-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .ce-ofilter-row > .ce-range { flex: 0 1 320px; width: auto; min-width: 0; }
@@ -3388,18 +3431,6 @@ button.ce-lrow .ce-lrow-name { color: var(--brand-primary); font-weight: 700; }
   .ce-ofilter-row > .ce-range { flex: 1 1 0; }
   .ce-ofilter-panel { padding: var(--space-2); }
   .ce-ofilter-panel .ce-list-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-
-  /* A data row is at most two lines: title + action, then a status badge with the first values on one line. */
-  .ce-data-compact tbody tr { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; padding: 8px var(--space-3); }
-  .ce-data-compact td:not(.is-title):not(.is-action):not(.ce-data-meta) { display: none; }
-  .ce-data-compact td.is-title { grid-column: 1; grid-row: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ce-data-compact td.is-title small, .ce-data-compact td.is-title .ce-hint { display: none; }
-  .ce-data-compact td.is-action { grid-column: 2; grid-row: 1; }
-  .ce-data-compact td.is-action .ce-actions { flex-wrap: nowrap; }
-  .ce-data-compact td.ce-data-meta { display: flex; flex-wrap: nowrap; grid-column: 1 / -1; grid-row: 2; align-items: center; gap: 6px; min-width: 0; padding: 0; color: var(--text-secondary); font-size: var(--text-caption); }
-  .ce-data-compact td.ce-data-meta::before { display: none; }
-  .ce-data-compact .ce-data-meta .ce-badge { flex: none; padding: 1px 8px; }
-  .ce-data-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* Order Terbaru on the dashboard: code and customer on the left, total and status on the right, two lines. */
   .ce-dash-order { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 2px var(--space-3); padding: 8px var(--space-3); }
@@ -3434,7 +3465,7 @@ button.ce-lrow .ce-lrow-name { color: var(--brand-primary); font-weight: 700; }
 .ce-theme-label { flex: 1 1 auto; min-width: 0; }
 .ce-switch { position: relative; flex: none; width: 40px; height: 24px; border-radius: 999px; background: var(--border-default); transition: background-color var(--motion-fast) ease; }
 .ce-switch-knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform var(--motion-fast) cubic-bezier(.2, .8, .2, 1); }
-.ce-theme-switch[aria-checked='true'] .ce-switch { background: var(--brand-primary); }
+.ce-theme-switch[aria-checked='true'] .ce-switch { background: var(--brand-fill); }
 .ce-theme-switch[aria-checked='true'] .ce-switch-knob { transform: translateX(16px); }
 .ce-theme-switch:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
 html.is-theme-switching, html.is-theme-switching *, html.is-theme-switching *::before, html.is-theme-switching *::after { transition: background-color .28s ease, color .28s ease, border-color .28s ease, fill .28s ease, stroke .28s ease !important; }
@@ -3468,6 +3499,100 @@ html.is-theme-switching, html.is-theme-switching *, html.is-theme-switching *::b
 @keyframes ce-acc-in { from { opacity: 0; transform: translateY(-6px) scaleY(.92); } to { opacity: 1; transform: none; } }
 @keyframes ce-acc-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-6px) scaleY(.92); } }
 @media (prefers-reduced-motion: reduce) { .ce-content-in { animation: none; } }
+
+/* Audit tampilan (Cak Ed, 22 Des 2026): perbaikan per halaman untuk HP dan desktop. */
+::file-selector-button { min-height: 32px; margin-right: var(--space-2); padding: 0 12px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--brand-primary-soft); color: var(--brand-primary); font: inherit; font-weight: 700; cursor: pointer; }
+.ce-row-fixed { flex-wrap: nowrap; }
+.ce-row-fixed > :first-child { flex: 1 1 0; min-width: 0; }
+.ce-row-fixed > .ce-btn { flex: none; width: auto; }
+/* Kartu angka: jumlah kolom mengikuti jumlah kartu, jadi tidak ada petak kosong abu-abu di baris terakhir. */
+.ce-shell-admin .ce-kpi-grid[data-count='1'] { grid-template-columns: minmax(0, 1fr); }
+.ce-shell-admin .ce-kpi-grid:is([data-count='2'], [data-count='4']) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container (min-width: 560px) { .ce-shell-admin .ce-kpi-grid:is([data-count='3'], [data-count='6']) { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ce-shell-admin .ce-kpi-grid:is([data-count='3'], [data-count='6']) > .ce-kpi:last-child:nth-child(odd) { grid-column: auto; text-align: var(--kpi-align, start); } }
+@container (min-width: 760px) {
+  .ce-shell-admin .ce-kpi-grid:is([data-count='4'], [data-count='8']) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ce-shell-admin .ce-kpi-grid[data-count='5'] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .ce-shell-admin .ce-kpi-grid[data-count='5'] > .ce-kpi:last-child { grid-column: auto; text-align: var(--kpi-align, start); }
+}
+.ce-ms-tile { container-type: inline-size; }
+.ce-ms-tile strong.is-figure { font-size: clamp(11px, calc(100cqi / (var(--ms-chars, 8) * .58)), 20px); white-space: nowrap; }
+.ce-import-item > summary::after { flex: none; width: 9px; height: 9px; content: ''; border-right: 2px solid var(--brand-primary); border-bottom: 2px solid var(--brand-primary); transform: translateY(-2px) rotate(45deg); transition: transform var(--motion-fast); }
+.ce-import-item[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+.ce-heat-head b { font-weight: inherit; }
+.ce-pager { flex-wrap: nowrap; }
+@media (max-width: 767px) {
+  .ce-ms-tile strong.is-figure { font-size: clamp(11px, calc(100cqi / (var(--ms-chars, 8) * .58)), 16px); }
+  /* Kode order di Dashboard tetap satu baris. */
+  .ce-dash-order-main strong { font-size: var(--text-small); white-space: nowrap; }
+  /* Kepadatan: jam awal saja, tidak terpotong. */
+  .ce-heat-head [data-hour] > b { display: none; }
+  .ce-heat-head [data-hour]::before { content: attr(data-hour); }
+  /* Outlet: nama penuh, status klaim di baris kedua bersama alamat. */
+  .ce-shell-admin .ce-outlet-body { grid-template-columns: auto minmax(0, 1fr); }
+  .ce-shell-admin .ce-outlet-name { grid-column: 1 / -1; }
+  .ce-shell-admin .ce-outlet-body > .ce-badges { grid-column: 1; grid-row: 2; }
+  .ce-shell-admin .ce-outlet-body > .ce-outlet-meta.ce-clamp-2 { grid-column: 2; grid-row: 2; }
+  .ce-pager button { min-width: 38px; padding: 0 4px; }
+  .ce-pager-gap { min-width: 14px; }
+  .ce-pajak-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ce-pajak-bar > * { width: 100%; }
+  .ce-pajak-bar > .ce-pstep { justify-content: space-between; }
+  .ce-pajak-bar > .ce-pstep, .ce-pajak-bar > .ce-btn:last-child { grid-column: 1 / -1; }
+  .ce-pajak-bar > .ce-row, .ce-pajak-bar > .ce-export-bar { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ce-pajak-scheme > * { flex: 1 1 100%; width: 100%; }
+  .ce-steps:not(.ce-steps-keep) { font-size: var(--text-small); }
+}
+
+/* Kode order, kode driver, dan nomor telepon tetap satu baris; kolom Aksi yang hanya satu tombol selalu terlihat saat tabel digeser. */
+.ce-data td.is-code { white-space: nowrap; }
+@container ce-data (min-width: 640px) {
+  .ce-data:not(:has(td.is-action .ce-actions)) .is-action { position: sticky; right: 0; z-index: 1; background: var(--surface-card); box-shadow: -8px 0 8px -8px rgb(0 0 0 / 14%); }
+  .ce-data:not(:has(td.is-action .ce-actions)) th.is-action, .ce-data:not(:has(td.is-action .ce-actions)) tbody tr:hover td.is-action { background: var(--surface-section); }
+  /* Banyak tombol dalam satu baris: tombol boleh turun, supaya tabel muat tanpa digeser. */
+  .ce-data.has-actions-below :is(td, th) { padding-right: var(--space-2); padding-left: var(--space-2); }
+  .ce-data.has-actions-below :is(td, th):first-child { padding-left: var(--space-4); }
+  .ce-data.has-actions-below td.is-num > div { white-space: normal; }
+  .ce-data.has-actions-below th.is-num { white-space: normal; }
+  .ce-data.has-actions-below td.is-action { width: 216px; min-width: 216px; white-space: normal; }
+  .ce-data.has-actions-below td.is-action .ce-btn { padding: 0 10px; }
+  .ce-data.has-actions-below td.is-action .ce-btn svg { display: none; }
+  .ce-data.has-actions-below td.is-action .ce-actions { flex-wrap: wrap; gap: 6px; }
+  .ce-data.has-actions-below td.is-action .ce-actions .ce-actions { display: contents; }
+}
+/* Laptop: the money columns marked `wide` move under the total, so the total and the action are on screen without scrolling. */
+.ce-wide-note { display: none; }
+@container ce-data (min-width: 640px) and (max-width: 1179px) {
+  .ce-data .is-wide { display: none; }
+  .ce-data .ce-wide-note { display: block; color: var(--text-tertiary); font-size: var(--text-caption); }
+  .ce-data .ce-wide-note::after { content: attr(data-text); }
+  .ce-data:has(th.is-wide) .ce-cell-clip { max-width: 150px; }
+  .ce-data:has(th.is-wide) :is(.ce-badge, .is-action .ce-btn) svg { display: none; }
+  .ce-data:has(th.is-wide) :is(td, th) { padding-right: 10px; padding-left: 10px; }
+}
+@container ce-data (min-width: 640px) and (max-width: 940px) {
+  .ce-data:has(th.is-wide) :is(td, th) { padding-right: 7px; padding-left: 7px; }
+  .ce-data:has(th.is-wide) .ce-cell-clip { max-width: 100px; }
+}
+@container ce-data (min-width: 640px) and (max-width: 1000px) { .ce-data:not(:has(th.is-wide)) :is(td, th) { padding-right: 10px; padding-left: 10px; } }
+.ce-pay-basis { min-width: 176px; }
+.ce-nowrap { white-space: nowrap; }
+/* Tombol di samping tombol lain: teks satu baris; ikon mengalah di layar sempit. */
+@media (max-width: 400px) {
+  .ce-sticky-action-row .ce-btn-primary svg, .ce-two > .ce-btn svg { display: none; }
+  .ce-sticky-action-row .ce-btn, .ce-two > .ce-btn { padding-right: 10px; padding-left: 10px; white-space: nowrap; }
+}
+/* Tombol ikon di kepala kartu tidak mengambil satu baris penuh, jadi judulnya tetap satu baris. */
+.ce-card-head > .ce-import-actions { flex: none; width: auto; }
+.ce-card-head > .ce-import-actions .ce-btn { flex: none; }
+@media (max-width: 479px) { .ce-periodrow:not(:has(.ce-range.is-set)) { flex-wrap: nowrap; } .ce-periodrow:not(:has(.ce-range.is-set)) .ce-pills { flex: none; flex-wrap: nowrap; } }
+/* Pemberitahuan dengan satu tombol: teks di kiri, tombol di kanan; turun bila tidak muat. */
+.ce-notice-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); }
+.ce-notice-action > p { flex: 1 1 100%; margin: 0; }
+/* Riwayat pelanggan: tiap order satu kartu. */
+.ce-portal > .ce-list > .ce-list-item.ce-tappable-row { padding: var(--space-3); border: 1px solid var(--border-default); background: var(--surface-card); }
+/* Merchant: status verifikasi di bawah nama toko, jadi nama tidak terpotong. */
+.ce-mh-hero-id strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.25; }
+:is(.ce-mh-hero-id, .ce-mh-profile) > div .ce-badge { justify-self: start; margin-top: 4px; }
 
 /* Mode gelap: warna tetap di portal Driver dan Admin yang tidak lewat token (dibuat dari aturan terang yang sama). */
 html[data-theme='dark'] .ce-auth { background: var(--surface-page); }
@@ -3519,3 +3644,19 @@ html[data-theme='dark'] :is(.ce-dialog, .ce-shell-driver .ce-form) .ce-tabs:not(
 html[data-theme='dark'] .ce-sidebar-subhead, html[data-theme='dark'] .ce-adm-menu-subhead { color: var(--text-secondary); background: var(--surface-section); }
 html[data-theme='dark'] .ce-data-wrap { background-image: none; }
 html[data-theme='dark'] .ce-skeleton-line { background-color: var(--surface-section); }
+html[data-theme='dark'] .ce-bottom-nav-driver { border-top-color: var(--border-default); }
+html[data-theme='dark'] .ce-bottom-nav-driver .ce-nav-item { color: var(--text-tertiary); }
+html[data-theme='dark'] .ce-bottom-nav-driver .ce-nav-item.is-active { color: var(--brand-primary); }
+html[data-theme='dark'] .ce-oc-main small { color: var(--text-tertiary); }
+html[data-theme='dark'] .ce-order-form > .ce-card:not(.ce-ostep) > .ce-card-head h3 { color: var(--text-secondary); }
+html[data-theme='dark'] :is(.ce-dh-chip.is-low strong, .ce-dh-chip.is-low svg, .ce-dh-saldo strong.is-low) { color: var(--status-danger); }
+html[data-theme='dark'] .ce-dh-chip.is-low { border-color: var(--status-danger); }
+/* Login di mode gelap: tombol dan tautan memakai ungu terang, logo di atas pelat putih supaya tetap terbaca. */
+html[data-theme='dark'] .ce-auth-hero { --brand-primary: #ab82f0; --brand-primary-hover: #c0a0f6; --brand-primary-soft: #2b2142; }
+html[data-theme='dark'] .ce-auth-logo { box-sizing: border-box; padding: 8px 12px; border-radius: 14px; background: #ffffff; }
+html[data-theme='dark'] .ce-queue-group.is-gacor .ce-queue-group-title { color: var(--status-warning); }
+html[data-theme='dark'] .ce-warnc { border-color: var(--border-default); background: var(--status-warning-soft); }
+html[data-theme='dark'] :is(.ce-bid-icon, .ce-similar-score) { color: var(--brand-primary); background: var(--brand-primary-soft); }
+html[data-theme='dark'] .ce-similar-choice { border-color: var(--border-default); background: var(--surface-card); }
+html[data-theme='dark'] .ce-similar-choice:active { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
+.ce-shell-admin .ce-stat-label { font-size: 11px; letter-spacing: 0; }

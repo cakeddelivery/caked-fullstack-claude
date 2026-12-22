@@ -23,7 +23,8 @@ const ITEMS: NavItem[] = [
  * larger hero), the page body, and a five-item bottom navigation. */
 export function mountMerchantShell(root: HTMLElement, app: AppContext): () => void {
   const title = h('h1', { class: 'ce-mh-bar-title' });
-  const back = h('button', { type: 'button', class: 'ce-mh-back', 'aria-label': 'Kembali Ke Saya', onClick: () => router.navigate('/saya') }, icon('back', { size: 20 }));
+  const back = h('button', { type: 'button', class: 'ce-mh-back', 'aria-label': 'Kembali Ke Saya', onClick: () => router.navigate(backTo) }, icon('back', { size: 20 }));
+  let backTo = '/saya';
   const bar = h('header', { class: 'ce-mh-hero ce-mh-bar' }, back, title);
   const body = h('div', { class: 'ce-mh-body' });
   const content = h('div', { class: 'ce-driver-content ce-mh', id: 'main', tabindex: -1 }, bar, body);
@@ -31,7 +32,9 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
   const buttons = new Map<string, HTMLButtonElement>();
 
   /** `tab` is the bottom-nav item to highlight; `heading` null means the page draws its own hero (Beranda). */
-  function page(host: HTMLElement, tab: string, heading: string | null, sub = false): HTMLElement {
+  function page(host: HTMLElement, tab: string, heading: string | null, sub = false, parent = '/saya'): HTMLElement {
+    backTo = parent;
+    back.setAttribute('aria-label', parent === '/saya' ? 'Kembali Ke Saya' : 'Kembali Ke Daftar Bab');
     for (const item of ITEMS) {
       const node = buttons.get(item.path)!;
       const active = item.path === tab;
@@ -63,7 +66,7 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
       '/ringkasan': (_route, host) => { renderMerchantSales(page(host, '/saya', 'Ringkasan Penjualan', true)); },
       '/tagihan': (_route, host) => { renderMerchantBills(page(host, '/saya', 'Tagihan Mingguan', true)); },
       '/panduan': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideList(host, router.navigate, route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
-      '/panduan/:bab': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideChapter(host, route.params.bab ?? '', router.navigate); }); },
+      '/panduan/:bab': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true, '/panduan'); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideChapter(host, route.params.bab ?? '', router.navigate); }); },
     },
     '/beranda',
   );

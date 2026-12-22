@@ -45,7 +45,7 @@ async function play(row: VideoRow): Promise<void> {
     mount(switcher, row.available.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(mode === value), onClick: () => { mode = value; paintSwitch(); void load(); } }, MODE_LABEL[value])));
   }
   paintSwitch();
-  openDialog({ title: row.title, variant: 'modal', body: h('div', { class: 'ce-stack' }, row.available.length > 1 ? switcher : null, stage, h('p', { class: 'ce-muted' }, row.summary)), guard: false, onClose: () => { stage.querySelector('video')?.pause(); } });
+  openDialog({ title: row.title, variant: 'modal', body: h('div', { class: 'ce-stack' }, row.available.length > 1 ? switcher : null, stage, h('p', { class: 'ce-muted ce-desc-hide' }, row.summary)), guard: false, onClose: () => { stage.querySelector('video')?.pause(); } });
   await load();
 }
 
@@ -60,7 +60,7 @@ function uploader(onDone: () => void, uploaded: number): HTMLElement {
     let done = 0;
     const paint = (current: string | null): void => mount(status,
       h('p', null, 'Terunggah: ' + done + ' dari ' + matched.filter((item) => item.match).length + (current ? '. Sedang mengunggah ' + current + '…' : '.')),
-      unknown.length ? h('p', { class: 'ce-muted' }, 'Nama berkas tidak dikenali dan dilewati: ' + unknown.join(', ')) : null, lines);
+      unknown.length ? h('p', { class: 'ce-muted ce-keep' }, 'Nama berkas tidak dikenali dan dilewati: ' + unknown.join(', ')) : null, lines);
     paint(null);
     for (const { file, match } of matched) {
       if (!match) continue;
@@ -80,8 +80,8 @@ function uploader(onDone: () => void, uploaded: number): HTMLElement {
   input.addEventListener('change', () => { if (input.files?.length) void run(Array.from(input.files)); });
   return h('section', { class: 'ce-video-upload' },
     h('strong', null, 'Unggah Video Tutorial'),
-    h('p', { class: 'ce-muted' }, uploaded + ' dari ' + TUTORIAL_VIDEOS.filter((item) => !item.hold).reduce((sum, item) => sum + item.modes.length, 0) + ' berkas video sudah terunggah. Video tampil di dalam bab Panduan yang sesuai.'),
-    h('p', { class: 'ce-muted' }, 'Pilih banyak berkas MP4 sekaligus. Nama berkas harus memuat kode video, misalnya T01-merchant-daftar.mp4 atau A01-admin-dashboard-desktop.mp4. Unggahan baru menggantikan video lama.'),
+    h('p', { class: 'ce-muted ce-keep' }, uploaded + ' dari ' + TUTORIAL_VIDEOS.filter((item) => !item.hold).reduce((sum, item) => sum + item.modes.length, 0) + ' berkas video sudah terunggah. Video tampil di dalam bab Panduan yang sesuai.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Pilih banyak berkas MP4 sekaligus. Nama berkas harus memuat kode video, misalnya T01-merchant-daftar.mp4 atau A01-admin-dashboard-desktop.mp4. Unggahan baru menggantikan video lama.'),
     button('Pilih Berkas Video', { icon: 'upload', variant: 'secondary', onClick: () => input.click() }), input, status);
 }
 
@@ -185,7 +185,7 @@ export function renderAppVideos(): HTMLElement {
     });
     if (!sections.length) return;
     host.hidden = false;
-    mount(host, h('h2', null, 'Video Untuk Driver Dan Merchant'), h('p', { class: 'ce-muted' }, 'Admin bisa melihat semua video yang dipakai Driver dan Merchant.'), sections);
+    mount(host, h('h2', null, 'Video Untuk Driver Dan Merchant'), h('p', { class: 'ce-muted ce-desc-hide' }, 'Admin bisa melihat semua video yang dipakai Driver dan Merchant.'), sections);
   }).catch(() => undefined);
   return host;
 }

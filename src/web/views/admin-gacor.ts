@@ -27,7 +27,7 @@ export function renderAdminGacor(host: HTMLElement, app: AppContext): void {
   let data: Board | null = null;
   const pills = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Bagian Gacor' });
   const content = h('div', { class: 'ce-stack' });
-  const note = h('p', { class: 'ce-muted' });
+  const note = h('p', { class: 'ce-muted ce-desc-hide' });
 
   async function change(run: () => Promise<unknown>, success: string): Promise<boolean> {
     try { await run(); toast(success, 'success'); await load(); return true; } catch (error) { toast(error instanceof Error ? error.message : 'Gagal Menyimpan.', 'error'); return false; }
@@ -68,7 +68,7 @@ export function renderAdminGacor(host: HTMLElement, app: AppContext): void {
   }
 
   function drawRekomendasi(board: Board): HTMLElement {
-    const wrap = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Driver reguler yang masuk ' + board.suggest_top + ' besar jumlah order atau omset ongkir dalam ' + board.window_days + ' hari terakhir. Admin boleh mengabaikan atau menerima.'));
+    const wrap = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted ce-desc-hide' }, 'Driver reguler yang masuk ' + board.suggest_top + ' besar jumlah order atau omset ongkir dalam ' + board.window_days + ' hari terakhir. Admin boleh mengabaikan atau menerima.'));
     if (!board.suggestions.length) { wrap.append(emptyState('check', 'Belum Ada Rekomendasi', 'Belum Ada Driver Reguler Dengan Order Selesai Bulan Ini, Atau Semua Rekomendasi Sudah Diabaikan.')); return wrap; }
     wrap.append(dataTable([{ label: 'Driver', title: true }, { label: 'Alasan' }, { label: 'Order ' + board.window_days + ' Hari', num: true }, { label: 'Omset Ongkir', num: true }, { label: 'Rating' }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])],
       board.suggestions.map((row) => [nameCell(row), h('div', { class: 'ce-badges' }, row.reasons.map((reason) => badge(reason, 'info'))), String(row.completed_30d), rupiah(row.fee_30d), ratingText(row),
@@ -82,7 +82,7 @@ export function renderAdminGacor(host: HTMLElement, app: AppContext): void {
     if (!board.performance.length) return emptyState('star', 'Belum Ada Driver Gacor', 'Performa Muncul Setelah Ada Driver Gacor.');
     const tone = (verdict: 'BAIK' | 'EVALUASI'): Tone => (verdict === 'BAIK' ? 'success' : 'warning');
     return h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Gacor yang kurang baik bisa diturunkan menjadi reguler, dan driver reguler yang unggul bisa naik lewat tab Rekomendasi. Penurunan selalu keputusan admin.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Gacor yang kurang baik bisa diturunkan menjadi reguler, dan driver reguler yang unggul bisa naik lewat tab Rekomendasi. Penurunan selalu keputusan admin.'),
       dataTable([{ label: 'Driver', title: true }, { label: 'Penilaian' }, { label: 'Catatan' }, { label: 'Order ' + board.window_days + ' Hari', num: true }, { label: 'Rating' }, { label: 'Batal', num: true }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])],
         board.performance.map((row) => [nameCell(row), badge(row.verdict === 'BAIK' ? 'Baik' : 'Perlu Evaluasi', tone(row.verdict)),
           row.flags.length ? h('div', { class: 'ce-badges' }, row.flags.map((flag) => badge(flag.label, 'warning'))) : h('span', { class: 'ce-muted' }, 'Tidak Ada'),

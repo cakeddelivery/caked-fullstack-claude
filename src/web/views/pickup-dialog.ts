@@ -73,7 +73,7 @@ function parkingPicker(initial = 0): { root: HTMLElement; amount: () => number }
 
 /** A plain on/off switch in the same style as the order form's charge switches. Exported for the charge card on the order detail. */
 export function switchRow(label: string, on = false): { root: HTMLElement; on: () => boolean; button: HTMLButtonElement } {
-  const btn = h('button', { type: 'button', role: 'switch', class: 'ce-switch ce-switch-light', 'aria-checked': String(on) }, h('span', { class: 'ce-switch-knob' })) as HTMLButtonElement;
+  const btn = h('button', { type: 'button', role: 'switch', class: 'ce-switch ce-switch-light', 'aria-checked': String(on), 'aria-label': label }, h('span', { class: 'ce-switch-knob' })) as HTMLButtonElement;
   btn.addEventListener('click', () => btn.setAttribute('aria-checked', String(btn.getAttribute('aria-checked') !== 'true')));
   return { root: h('div', { class: 'ce-switch-item' }, h('span', { class: 'ce-switch-item-label' }, label), btn), on: () => btn.getAttribute('aria-checked') === 'true', button: btn };
 }
@@ -132,7 +132,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   type SendPay = { index: number; name: string; amount: HTMLInputElement };
   const sendPays: SendPay[] = [];
   const payField = (input: HTMLInputElement): HTMLElement => h('div', { class: 'ce-field' }, h('label', null, 'Total Pembayaran'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), numberStepper(input, { money: true })),
-    h('small', { class: 'ce-hint' }, 'Isi Bila Anda Membayar Dulu Ke Pengirim; Penerima Yang Menggantinya. Kosongkan Bila Tidak Ada.'));
+    h('small', { class: 'ce-hint ce-desc-hide' }, 'Isi Bila Anda Membayar Dulu Ke Pengirim; Penerima Yang Menggantinya. Kosongkan Bila Tidak Ada.'));
 
   // Validasi Barang for Ed Send: the same camera check the form used to show, now done at pickup.
   let check: ItemCheck | null = null;
@@ -218,10 +218,10 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     return h('div', { class: 'ce-purchase-block' },
       h('strong', { class: 'ce-purchase-outlet' }, place.label + (mixedServices ? ' · ' + (SERVICE_NAME[place.service] ?? place.service) : '')),
       fixedHere ? h('div', { class: 'ce-stack' },
-        h('small', { class: 'ce-hint' }, 'Pesanan Pelanggan (Tetap, Tidak Perlu Diisi Ulang)'),
+        h('small', { class: 'ce-hint ce-keep' }, 'Pesanan Pelanggan (Tetap, Tidak Perlu Diisi Ulang)'),
         ...fixedItems.map((item) => h('div', { class: 'ce-row-between' }, h('span', null, item.name + ' × ' + item.quantity), h('span', null, rupiah(item.amount)))),
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Subtotal Pesanan'), h('strong', null, rupiah(fixedTotal))),
-        h('small', { class: 'ce-hint' }, 'Isi Baris Di Bawah Hanya Bila Pelanggan Menambah Pesanan Di Tempat Ini.')) : null,
+        h('small', { class: 'ce-hint ce-desc-hide' }, 'Isi Baris Di Bawah Hanya Bila Pelanggan Menambah Pesanan Di Tempat Ini.')) : null,
       h('div', { class: 'ce-purchase-line' },
         h('div', { class: 'ce-field' }, h('label', null, countLabel), numberStepper(qty)),
         h('div', { class: 'ce-field' }, h('label', null, 'Satuan'), unit),

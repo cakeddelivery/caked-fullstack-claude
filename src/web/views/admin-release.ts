@@ -98,13 +98,13 @@ function road(data: Snapshot): HTMLElement {
 }
 
 function details(data: Snapshot): HTMLElement {
-  const queue = data.queue.length ? h('ul', { class: 'ce-rel-list' }, data.queue.map((item) => { const [text, tone] = QUEUE_LABEL[item.state]; return h('li', null, h('b', null, '#' + item.number), h('span', null, item.title), badge(text, tone)); })) : h('p', { class: 'ce-muted' }, 'Tidak ada perubahan yang antre.');
+  const queue = data.queue.length ? h('ul', { class: 'ce-rel-list' }, data.queue.map((item) => { const [text, tone] = QUEUE_LABEL[item.state]; return h('li', null, h('b', null, '#' + item.number), h('span', null, item.title), badge(text, tone)); })) : h('p', { class: 'ce-muted ce-keep' }, 'Tidak ada perubahan yang antre.');
   const events = data.events.length ? h('ul', { class: 'ce-rel-time' }, data.events.map((item) => h('li', null, h('i', { class: 'ce-rel-dot is-' + item.tone }), h('time', null, clock(item.at)), h('span', null, item.text)))) : h('p', { class: 'ce-muted ce-keep' }, 'Belum ada kejadian.');
   const runner = data.runner.known ? (data.runner.online === false ? badge('Mati', 'danger') : data.runner.busy ? badge('Sibuk', 'warning') : badge('Menganggur', 'success')) : badge(data.working ? 'Sibuk' : 'Menganggur', data.working ? 'warning' : 'success');
   return h('details', { class: 'ce-card ce-rel-details' }, h('summary', null, 'Lihat rincian: antrean perubahan, kejadian, arti istilah'),
     h('div', { class: 'ce-card-body' }, h('div', { class: 'ce-stack' },
       h('h4', null, 'Antrean Perubahan (' + data.queue.length + ')'), queue,
-      h('small', { class: 'ce-muted' }, '“Menunggu giliran” = masih draf atau belum dites.'),
+      h('small', { class: 'ce-muted ce-desc-hide' }, '“Menunggu giliran” = masih draf atau belum dites.'),
       h('h4', null, 'Kejadian Terbaru'), events,
       h('h4', null, 'Arti Istilah'),
       h('dl', { class: 'ce-kv' },
@@ -115,14 +115,14 @@ function details(data: Snapshot): HTMLElement {
 }
 
 function notReady(message: string): HTMLElement {
-  return card('Pantau Rilis Belum Aktif', h('div', { class: 'ce-stack' }, h('p', null, message), h('p', { class: 'ce-muted' }, 'Setelah token dipasang dan aplikasi dijalankan ulang, halaman ini terisi otomatis.')));
+  return card('Pantau Rilis Belum Aktif', h('div', { class: 'ce-stack' }, h('p', null, message), h('p', { class: 'ce-muted ce-desc-hide' }, 'Setelah token dipasang dan aplikasi dijalankan ulang, halaman ini terisi otomatis.')));
 }
 
 export function renderAdminRelease(host: HTMLElement, _app: AppContext): void {
   const body = h('div', { class: 'ce-stack ce-release' }, skeleton(4));
   const stamp = h('small', { class: 'ce-muted' }, 'Memuat...');
   const tickers: (() => void)[] = [];
-  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, 'Pantau Rilis'), h('p', { class: 'ce-muted' }, 'Kondisi perubahan aplikasi, dan keputusan yang menunggu Cak Ed. Terbarui otomatis.')), stamp), body));
+  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, 'Pantau Rilis'), h('p', { class: 'ce-muted ce-desc-hide' }, 'Kondisi perubahan aplikasi, dan keputusan yang menunggu Cak Ed. Terbarui otomatis.')), stamp), body));
   let loadedAt = 0;
   const load = async (): Promise<void> => {
     try {

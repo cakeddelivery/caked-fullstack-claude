@@ -79,8 +79,8 @@ describe.skipIf(!databaseUrl)('Boncengan: two drivers on one order, ongkir 2,5x 
     const gross = detail.delivery_fee + detail.additional_charge;
     const partnerGross = Math.round(gross * 0.4);
     const mainView = (await call('GET', '/driver/orders/' + order.id, main.token)).json().data as { boncengan_split: { main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } };
-    expect(mainView.boncengan_split.main).toEqual({ gross: gross - partnerGross, commission: detail.commission_amount - partnerShare, net: gross - partnerGross - (detail.commission_amount - partnerShare) });
-    expect(mainView.boncengan_split.partner).toEqual({ gross: partnerGross, commission: partnerShare, net: partnerGross - partnerShare });
+    expect(mainView.boncengan_split.main).toEqual({ gross: gross - partnerGross, commission: detail.commission_amount - partnerShare, net: gross - partnerGross - (detail.commission_amount - partnerShare), promo: 0 });
+    expect(mainView.boncengan_split.partner).toEqual({ gross: partnerGross, commission: partnerShare, net: partnerGross - partnerShare, promo: 0 });
     const partnerView = (await call('GET', '/driver/orders/' + order.id, partner.token)).json().data as { boncengan_split: { partner: { gross: number } } };
     expect(partnerView.boncengan_split.partner.gross).toBe(partnerGross);
     const mainWallet = (await call('GET', '/driver/wallet', main.token)).json().data as { today: { omset: number; completed_orders: number } };
@@ -150,6 +150,11 @@ describe.skipIf(!databaseUrl)('Boncengan: two drivers on one order, ongkir 2,5x 
     const view = (await call('GET', '/driver/orders/' + order.id, partner.token)).json().data as { my_role: string; customer_whatsapp: string; boncengan_driver: { code: string } | null; partner_share: { percent: number; delivery_fee: number; commission_amount: number } };
     expect(view.my_role).toBe('BONCENGAN');
     expect(view.customer_whatsapp).toBe('');
+    // No phone number of the customer, the sender or a recipient reaches the second driver, in the detail or in the list.
+    const phones = /\+62\d{8,}/;
+    expect(JSON.stringify(view)).not.toMatch(phones);
+    expect(JSON.stringify(list.find((row) => row.id === order.id))).not.toMatch(phones);
+    expect(JSON.stringify(mainList.find((row) => row.id === order.id))).toMatch(phones);
     expect(view.partner_share.percent).toBe(40);
     const full = (await call('GET', '/driver/orders/' + order.id, main.token)).json().data as { delivery_fee: number; commission_amount: number };
     expect(view.partner_share.delivery_fee).toBe(full.delivery_fee - Math.round(full.delivery_fee * 0.6));

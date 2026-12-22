@@ -1,4 +1,4 @@
-import { compactRows } from '../ui/layout-rows.js';
+import { compactRows, miniTiles } from '../ui/layout-rows.js';
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
@@ -31,7 +31,7 @@ function openRateDialog(staff: Staff, onSaved: () => void): void {
   const share = field({ name: 'bpjstk_company_percent', label: 'Ditanggung Perusahaan (%)', type: 'number', required: true, min: 0, max: 100, value: String(staff.bpjstk_company_bps / 100), hint: 'Sisanya Dipotong Dari Gaji.' });
   formDialog({
     title: (staff.is_hrd ? 'Atur Gaji HRD — ' : 'Ubah Gaji Per Hari — ') + staff.display_name, fields: staff.is_hrd ? [base, percent, bpjstk, share] : [rate, bpjstk, share], submitLabel: 'Simpan', successMessage: 'Pengaturan Gaji Diperbarui.',
-    intro: staff.is_hrd ? 'Gaji HRD = Gaji Pokok + Insentif (Persen Dari Total Komisi Driver Dikurangi Reward Driver Bulan Itu) . BPJSTK Sebagian Ditanggung Perusahaan, Sisanya Dipotong Dari Gaji.' : 'Dipakai Untuk Menghitung Slip Gaji Bulanan: Jumlah Hari Kehadiran X Gaji Per Hari. BPJSTK Sebagian Ditanggung Perusahaan, Sisanya Dipotong Dari Gaji.',
+    about: staff.is_hrd ? 'Gaji HRD = Gaji Pokok + Insentif (Persen Dari Total Komisi Driver Dikurangi Reward Driver Bulan Itu) . BPJSTK Sebagian Ditanggung Perusahaan, Sisanya Dipotong Dari Gaji.' : 'Dipakai Untuk Menghitung Slip Gaji Bulanan: Jumlah Hari Kehadiran X Gaji Per Hari. BPJSTK Sebagian Ditanggung Perusahaan, Sisanya Dipotong Dari Gaji.',
     onSubmit: async () => {
       if (staff.is_hrd) await put('admin/staff/' + staff.user_id + '/compensation', { base_salary: Number(base.value()) || 0, incentive_bps: Math.round((Number(percent.value()) || 0) * 100), bpjstk_monthly: Number(bpjstk.value()) || 0, bpjstk_company_bps: Math.round((Number(share.value()) || 0) * 100) });
       else { await put('admin/staff/' + staff.user_id + '/rate', { daily_rate: Number(rate.value()) || 0 }); await put('admin/staff/' + staff.user_id + '/compensation', { bpjstk_monthly: Number(bpjstk.value()) || 0, bpjstk_company_bps: Math.round((Number(share.value()) || 0) * 100) }); }
@@ -46,7 +46,7 @@ function openBpjstkDialog(row: RecapRow, onSaved: () => void): void {
   const share = field({ name: 'bpjstk_company_percent', label: 'Ditanggung Perusahaan (%)', type: 'number', required: true, min: 0, max: 100, value: String(row.bpjstk_company_bps / 100), hint: 'Sisanya Dipotong Dari Gaji.' });
   formDialog({
     title: 'Atur BPJSTK — ' + row.display_name, fields: isOwner ? [bpjstk] : [bpjstk, share], submitLabel: 'Simpan', successMessage: 'Pengaturan BPJSTK Diperbarui.',
-    intro: isOwner ? 'BPJSTK Owner Ditanggung Penuh Oleh Perusahaan.' : 'Perusahaan Menanggung Persen Ini Dari Total Iuran; Sisanya Dipotong Dari Gaji Bulan Itu.',
+    about: isOwner ? 'BPJSTK Owner Ditanggung Penuh Oleh Perusahaan.' : 'Perusahaan Menanggung Persen Ini Dari Total Iuran; Sisanya Dipotong Dari Gaji Bulan Itu.',
     onSubmit: async () => { await put('admin/staff/' + row.user_id + '/compensation', { bpjstk_monthly: Number(bpjstk.value()) || 0, ...(isOwner ? {} : { bpjstk_company_bps: Math.round((Number(share.value()) || 0) * 100) }) }); onSaved(); },
   });
 }
@@ -58,10 +58,9 @@ async function staffTab(host: HTMLElement, canManageRate: boolean): Promise<void
     if (!data.length) { mount(host, emptyState('users', 'Belum Ada Admin Ops Atau HRD', 'Akun Admin Ops Dan HRD Dibuat Lewat Data Pengguna.')); return; }
     const active = data.filter((staff) => staff.status === 'ACTIVE').length;
     const hrd = data.filter((staff) => staff.is_hrd).length;
-    const tile = (label: string, value: string): HTMLElement => h('div', { class: 'ce-ms-tile' }, h('small', null, label), h('strong', null, value));
     // Satu baris pendek per karyawan (nama + peran + status, gaji dan BPJSTK di bawahnya), bukan tabel enam kolom yang di HP menjadi kartu tinggi.
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-ms' }, tile('Karyawan', String(data.length)), tile('Aktif', String(active)), tile('Admin Ops / HRD', (data.length - hrd) + ' / ' + hrd)),
+      miniTiles([{ label: 'Karyawan', value: String(data.length) }, { label: 'Aktif', value: String(active) }, { label: 'Admin Ops / HRD', value: (data.length - hrd) + ' / ' + hrd }]),
       compactRows(data.map((staff) => ({
         name: [h('strong', null, staff.display_name), ' ', h('span', { class: 'ce-muted' }, staff.is_hrd ? 'HRD' : 'Admin Ops'), ' ', staff.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral')],
         sub: (staff.is_hrd ? rupiah(staff.base_salary) + ' + ' + staff.incentive_bps / 100 + '% Komisi' : rupiah(staff.daily_rate) + ' / Hari') + ' · BPJSTK ' + rupiah(staff.bpjstk_monthly),
@@ -110,7 +109,7 @@ function openGenerateDialog(staffList: Staff[], onGenerated: () => void): void {
   const note = field({ name: 'note', label: 'Catatan (Opsional)', multiline: true, maxlength: 300 });
   formDialog({
     title: 'Buat Slip Gaji', fields: [staffField, period, incentive, note], submitLabel: 'Buat / Perbarui Draf', successMessage: 'Draf Slip Gaji Dibuat. Hari Kehadiran Dan Gaji Dihitung Otomatis.',
-    intro: 'Jumlah Hari Kehadiran Dan Gaji Pokok Dihitung Otomatis Dari Absensi Bulan Ini X Gaji Per Hari. Membuat Ulang Untuk Periode Yang Sama (Sebelum Dibayar) Akan Memperbarui Draf, Bukan Menduplikasi.',
+    about: 'Jumlah Hari Kehadiran Dan Gaji Pokok Dihitung Otomatis Dari Absensi Bulan Ini X Gaji Per Hari. Membuat Ulang Untuk Periode Yang Sama (Sebelum Dibayar) Akan Memperbarui Draf, Bukan Menduplikasi.',
     onSubmit: async () => { await post('admin/payroll/slips', { user_id: staffField.value(), period_month: period.value(), incentive_amount: Number(incentive.value()) || 0, note: note.value() || undefined }); onGenerated(); },
   });
 }
@@ -139,7 +138,7 @@ function openQuotaDialog(row: RecapRow, onSaved: () => void): void {
   const quota = field({ name: 'monthly_quota', label: 'Kuota Gaji Per Bulan (Rp)', type: 'number', required: true, min: 0, value: String(row.quota ?? 0) });
   formDialog({
     title: 'Atur Kuota Gaji — ' + row.display_name, fields: [quota], submitLabel: 'Simpan', successMessage: 'Kuota Gaji Diperbarui.',
-    intro: 'Kuota Bisa Diambil Bertahap Dalam Sebulan. Sisa Kuota Yang Tidak Diambil Tidak Dibawa Ke Bulan Depan Dan Harus Dibayarkan.',
+    about: 'Kuota Bisa Diambil Bertahap Dalam Sebulan. Sisa Kuota Yang Tidak Diambil Tidak Dibawa Ke Bulan Depan Dan Harus Dibayarkan.',
     onSubmit: async () => { await put('admin/staff/' + row.user_id + '/quota', { monthly_quota: Number(quota.value()) || 0 }); onSaved(); },
   });
 }
@@ -199,6 +198,18 @@ function voidBpjstk(row: RecapRow, onDone: () => void): void {
   })();
 }
 
+/** How the salary of one person comes about: the base in one line, then each part on its own line, so the column stays narrow. */
+function salaryBasis(row: RecapRow): HTMLElement {
+  const slip = row.kind === 'QUOTA' ? null : row.slip_status ? 'Slip ' + (SLIP_STATUS[row.slip_status]?.label ?? row.slip_status) : 'Perkiraan, Slip Belum Dibuat';
+  const base = row.kind === 'QUOTA' ? 'Kuota ' + rupiah(row.quota ?? 0)
+    : row.kind === 'FIXED' ? 'Gaji Pokok ' + rupiah(row.base_salary ?? 0)
+      : (row.attendance_days ?? 0) + ' Hari × ' + rupiah(row.daily_rate ?? 0);
+  const incentive = row.kind === 'FIXED' ? 'Insentif ' + (row.incentive_bps ?? 0) / 100 + '% × ' + rupiah(row.commission_base ?? 0) + ' = ' + rupiah(row.incentive_amount ?? 0)
+    : row.kind === 'ATTENDANCE' && row.incentive_amount ? 'Insentif ' + rupiah(row.incentive_amount) : null;
+  const parts = [incentive, row.kind === 'QUOTA' ? 'Diambil ' + rupiah(row.taken ?? 0) + ' · Sisa ' + rupiah(row.remaining ?? 0) : null, row.bpjstk_deduction ? 'Potong BPJSTK ' + rupiah(row.bpjstk_deduction) : null, slip];
+  return h('div', { class: 'ce-pay-basis' }, h('span', null, base), parts.map((part) => (part ? h('small', { class: 'ce-hint ce-block' }, part) : null)));
+}
+
 /** Everyone's pay for one month in one place, up to payday (the 2nd of the next month — Owner, 25 Okt 2026). */
 async function recapTab(host: HTMLElement, canManageQuota: boolean, period = thisMonth()): Promise<void> {
   mount(host, skeleton(3));
@@ -218,25 +229,21 @@ async function recapTab(host: HTMLElement, canManageQuota: boolean, period = thi
       data.rows.length ? dataTable([{ label: 'Nama', title: true }, { label: 'Dasar Gaji' }, { label: 'Total', num: true }, { label: 'Sudah Dibayar', num: true }, { label: 'Harus Dibayar', num: true }, { label: 'BPJSTK Perusahaan', num: true }, { label: 'Aksi', action: true }],
         data.rows.map((row) => [
           h('div', null, h('strong', null, row.display_name), h('small', { class: 'ce-hint ce-block' }, row.role)),
-          row.kind === 'QUOTA'
-            ? 'Kuota ' + rupiah(row.quota ?? 0) + (row.bpjstk_deduction ? ' − BPJSTK ' + rupiah(row.bpjstk_deduction) : '') + ' · Diambil ' + rupiah(row.taken ?? 0) + ' · Sisa ' + rupiah(row.remaining ?? 0)
-            : row.kind === 'FIXED'
-              ? 'Gaji Pokok ' + rupiah(row.base_salary ?? 0) + ' + Insentif ' + (row.incentive_bps ?? 0) / 100 + '% × (Komisi − Reward Driver) ' + rupiah(row.commission_base ?? 0) + ' = ' + rupiah(row.incentive_amount ?? 0) + (row.bpjstk_deduction ? ' − BPJSTK ' + rupiah(row.bpjstk_deduction) : '') + (row.slip_status ? ' · Slip ' + (SLIP_STATUS[row.slip_status]?.label ?? row.slip_status) : ' · Perkiraan, Slip Belum Dibuat')
-              : (row.attendance_days ?? 0) + ' Hari × ' + rupiah(row.daily_rate ?? 0) + (row.incentive_amount ? ' + Insentif ' + rupiah(row.incentive_amount) : '') + (row.bpjstk_deduction ? ' − BPJSTK ' + rupiah(row.bpjstk_deduction) : '') + (row.slip_status ? ' · Slip ' + (SLIP_STATUS[row.slip_status]?.label ?? row.slip_status) : ' · Perkiraan, Slip Belum Dibuat'),
+          salaryBasis(row),
           rupiah(row.total), rupiah(row.paid), h('strong', null, rupiah(row.due)),
           row.bpjstk_monthly > 0 ? h('div', null, rupiah(row.bpjstk_monthly) + (row.bpjstk_paid ? ' · Sudah Dibayar' : ' · Belum Dibayar'),
-            h('small', { class: 'ce-hint ce-block' }, 'Perusahaan ' + rupiah(row.bpjstk_company_share) + (row.bpjstk_employee_share ? ' · Potong Gaji ' + rupiah(row.bpjstk_employee_share) : ' (Penuh)'))) : h('span', { class: 'ce-muted' }, 'Belum Diatur'),
+            h('small', { class: 'ce-hint ce-block' }, 'Perusahaan ' + rupiah(row.bpjstk_company_share) + (row.bpjstk_employee_share ? '' : ' (Penuh)'))) : h('span', { class: 'ce-muted' }, 'Belum Diatur'),
           h('div', { class: 'ce-actions' },
             row.kind === 'QUOTA' ? h('div', { class: 'ce-actions' },
             (row.remaining ?? 0) > 0 ? button('Catat Pengambilan', { size: 'sm', variant: 'primary', icon: 'plus', onClick: () => openWithdrawDialog(row, data.period_month, refresh) }) : null,
             button('Riwayat', { size: 'sm', icon: 'history', onClick: () => { void openWithdrawalHistory(row, data.period_month, refresh); } }),
             canManageQuota ? button('Atur Kuota', { size: 'sm', icon: 'sliders', onClick: () => openQuotaDialog(row, refresh) }) : null)
-              : h('span', { class: 'ce-muted' }, 'Lewat Tab Slip Gaji'),
+              : h('span', { class: 'ce-muted ce-desc-hide' }, 'Lewat Tab Slip Gaji'),
             row.bpjstk_monthly > 0 && !row.bpjstk_paid ? button('Bayar BPJSTK', { size: 'sm', variant: 'primary', icon: 'check', onClick: () => payBpjstk(row, data.period_month, refresh) }) : null,
             row.bpjstk_paid && row.bpjstk_payment_id ? button('Batalkan BPJSTK', { size: 'sm', variant: 'danger', icon: 'cross', onClick: () => voidBpjstk(row, refresh) }) : null,
             canManageQuota ? button('Atur BPJSTK', { size: 'sm', icon: 'sliders', onClick: () => openBpjstkDialog(row, refresh) }) : null),
-        ])) : emptyState('users', 'Belum Ada Karyawan', 'Akun Admin Ops, HRD, Admin Finance, Dan Owner Akan Muncul Di Sini.'),
-      h('p', { class: 'ce-muted' }, 'Admin Ops Dihitung Dari Hari Absen × Gaji Per Hari Ditambah Insentif Di Slip. HRD = Gaji Pokok + Insentif Persen Dari Total Komisi Driver Dikurangi Reward Driver Bulan Itu (Dihitung Otomatis). BPJSTK Admin Ops, HRD, Dan Admin Finance Ditanggung Perusahaan Sesuai Persen (Standar 60%), Sisanya Dipotong Dari Gaji; BPJSTK Owner Ditanggung Penuh. Admin Finance Dan Owner Memakai Kuota Bulanan Yang Bisa Diambil Bertahap; Sisa Kuota Tidak Dibawa Ke Bulan Depan Dan Harus Dibayarkan.')));
+        ]), { actionsBelow: true }) : emptyState('users', 'Belum Ada Karyawan', 'Akun Admin Ops, HRD, Admin Finance, Dan Owner Akan Muncul Di Sini.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Admin Ops: Hari Absen × Gaji Per Hari + Insentif. HRD: Gaji Pokok + Insentif Persen × (Komisi − Reward Driver). Admin Finance Dan Owner: Kuota Bulanan, Sisanya Dibayarkan Dan Tidak Dibawa Ke Bulan Depan. BPJSTK Ditanggung Perusahaan Sesuai Persen (Owner Penuh), Sisanya Dipotong Dari Gaji.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Rekap Gaji Tidak Dapat Dimuat.', () => { void recapTab(host, canManageQuota, period); })); }
 }
 
@@ -276,7 +283,7 @@ export function staffSectionLinks(app: AppContext): { id: string; label: string;
 export function renderAdminStaff(host: HTMLElement, app: AppContext, initial?: string): void {
   const can = (permission: string) => app.identity.permissions.includes(permission);
   const sections: HubSection[] = [
-    { id: 'staff', label: 'Karyawan', group: 'Absensi & Gaji', icon: 'users', render: (panel) => { void staffTab(panel, can('payroll.rates.manage')); } },
+    { id: 'staff', label: 'Karyawan', heading: 'Data Karyawan', group: 'Absensi & Gaji', icon: 'users', render: (panel) => { void staffTab(panel, can('payroll.rates.manage')); } },
     { id: 'shift-reports', label: 'Laporan Shift', group: 'Absensi & Gaji', icon: 'file', render: (panel) => { void shiftReportsTab(panel); } },
     ...(can('payroll.manage') ? [{ id: 'recap', label: 'Rekap Gaji', group: 'Absensi & Gaji', icon: 'wallet' as const, render: (panel: HTMLElement) => { void recapTab(panel, can('payroll.rates.manage')); } }] : []),
     ...(can('payroll.manage') ? [{ id: 'payroll', label: 'Slip Gaji', group: 'Absensi & Gaji', icon: 'wallet' as const, render: (panel: HTMLElement) => { void payrollTab(panel); } }] : []),
@@ -287,5 +294,5 @@ export function renderAdminStaff(host: HTMLElement, app: AppContext, initial?: s
     const openComplaints = data.reduce((sum, report) => sum + report.complaints.filter((c) => c.status === 'PROSES').length, 0);
     return kpiGrid([kpiCard('orange', 'alert', 'Komplain Diproses', String(openComplaints), openComplaints > 0 ? 'Perlu Ditindaklanjuti' : 'Tidak Ada Komplain Terbuka', () => hub?.select('shift-reports'))]);
   };
-  hub = renderHub(host, { title: 'Absensi & Gaji', subtitle: 'Absensi Admin Ops, Laporan Akhir Shift, Dan Slip Gaji Bulanan.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['recap', 'payroll'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Absensi & Gaji', titleFollowsSection: true, subtitle: 'Absensi Admin Ops, Laporan Akhir Shift, Dan Slip Gaji Bulanan.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['recap', 'payroll'], phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
 }

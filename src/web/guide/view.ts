@@ -1,4 +1,5 @@
 import { h, mount } from '../ui/dom.js';
+import { backHead } from '../ui/components.js';
 import { icon } from '../ui/icons.js';
 import { dateOnly } from '../ui/format.js';
 import { renderDemo, type DemoSpec } from './mockup.js';
@@ -38,24 +39,23 @@ export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navig
       const rows = guide.chapters.flatMap((chapter, index) => matches(chapter.title, chapter.summary, ...chapter.features, ...chapter.faq.flatMap((item) => [item.q, item.a]))
         ? [h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-guide-chapter', onClick: () => navigate('/panduan/' + chapter.id) },
           h('span', { class: 'ce-guide-num', 'aria-hidden': 'true' }, String(index + 1)),
-          h('div', null, h('strong', null, chapter.title), h('small', null, chapter.summary)),
+          h('div', null, h('strong', null, chapter.title), h('small', { class: 'ce-desc-hide' }, chapter.summary)),
           icon('chevron', { size: 18 }))]
         : []);
-      mount(results, rows.length ? h('div', { class: 'ce-list' }, rows) : h('p', { class: 'ce-muted' }, 'Tidak Ada Bab Yang Cocok. Coba Kata Lain, Atau Lihat Tab FAQ.'));
+      mount(results, rows.length ? h('div', { class: 'ce-list' }, rows) : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Bab Yang Cocok. Coba Kata Lain, Atau Lihat Tab FAQ.'));
       return;
     }
     const groups = guide.chapters.flatMap((chapter) => {
       const items = chapter.faq.filter((item) => matches(item.q, item.a));
       return items.length ? [h('section', { class: 'ce-guide-faqgroup' }, h('h3', null, chapter.title), h('div', { class: 'ce-guide-faqlist' }, items.map((item) => faqItem(item.q, item.a, Boolean(query) && items.length === 1))), h('button', { type: 'button', class: 'ce-guide-more', onClick: () => navigate('/panduan/' + chapter.id) }, 'Buka Bab ' + chapter.title))] : [];
     });
-    mount(results, groups.length ? groups : h('p', { class: 'ce-muted' }, 'Tidak Ada Pertanyaan Yang Cocok. Coba Kata Lain.'));
+    mount(results, groups.length ? groups : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Pertanyaan Yang Cocok. Coba Kata Lain.'));
   }
   search.addEventListener('input', () => { query = norm(search.value.trim()); paint(); });
 
   mount(host, h('div', { class: 'ce-stack ce-guide' },
-    h('div', { class: 'ce-row-between' }, h('button', { type: 'button', class: 'ce-btn ce-btn-ghost', onClick: () => navigate(back) }, icon('back', { size: 18 }), 'Kembali')),
-    h('h1', { class: 'ce-page-title' }, guide.title),
-    h('p', { class: 'ce-muted' }, guide.intro),
+    backHead(guide.title, () => navigate(back)),
+    h('p', { class: 'ce-muted ce-desc-hide' }, guide.intro),
     search, tabs, results, extras));
   paint();
 }
@@ -68,13 +68,12 @@ export function renderGuideChapter(host: HTMLElement, guide: Guide, chapterId: s
   const previous = guide.chapters[index - 1];
   const next = guide.chapters[index + 1];
   mount(host, h('article', { class: 'ce-stack ce-guide' },
-    h('div', { class: 'ce-row-between' }, h('button', { type: 'button', class: 'ce-btn ce-btn-ghost', onClick: () => navigate('/panduan') }, icon('back', { size: 18 }), 'Daftar Bab'), h('small', { class: 'ce-muted' }, 'Bab ' + (index + 1) + ' Dari ' + guide.chapters.length)),
-    h('h1', { class: 'ce-page-title' }, chapter.title),
-    h('p', { class: 'ce-muted' }, chapter.summary),
+    backHead(chapter.title, () => navigate('/panduan'), { sub: 'Bab ' + (index + 1) + ' Dari ' + guide.chapters.length }),
+    h('p', { class: 'ce-muted ce-desc-hide' }, chapter.summary),
     renderChapterVideos(guide.role, chapter.id),
     chapter.blocks.map((block) => blockNode(block, demos)),
     chapter.faq.length ? h('section', { class: 'ce-guide-faqgroup' }, h('h2', null, 'Pertanyaan Yang Sering Muncul'), h('div', { class: 'ce-guide-faqlist' }, chapter.faq.map((item) => faqItem(item.q, item.a)))) : null,
-    h('p', { class: 'ce-hint' }, 'Terakhir Dicek: ' + dateOnly(chapter.checked + 'T00:00:00+07:00')),
+    h('p', { class: 'ce-hint ce-desc-hide' }, 'Terakhir Dicek: ' + dateOnly(chapter.checked + 'T00:00:00+07:00')),
     h('div', { class: 'ce-guide-pager' },
       previous ? h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', title: previous.title, onClick: () => navigate('/panduan/' + previous.id) }, '‹ ' + previous.title) : null,
       next ? h('button', { type: 'button', class: 'ce-btn ce-btn-primary ce-guide-next', title: next.title, onClick: () => navigate('/panduan/' + next.id) }, next.title + ' ›') : null)));

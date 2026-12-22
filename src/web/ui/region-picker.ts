@@ -32,7 +32,7 @@ export function regionPicker(regionName: () => string): { root: HTMLElement; val
   let map: MapApi | null = null;
   let ready: Promise<MapApi | null> | null = null;
 
-  const status = h('p', { class: 'ce-hint', role: 'status' }, 'Opsional. Cari Otomatis Dari Data Publik Atau Gambar Manual. Bila Dikosongkan, Region Muncul Di Peta Region > Belum Dipetakan.');
+  const status = h('p', { class: 'ce-hint ce-desc-hide', role: 'status' }, 'Opsional. Cari Otomatis Dari Data Publik Atau Gambar Manual. Bila Dikosongkan, Region Muncul Di Peta Region > Belum Dipetakan.');
   const list = h('div', { class: 'ce-stack' });
   const drawBar = h('div', { class: 'ce-actions', hidden: true });
   const canvas = h('div', { class: 'ce-region-map ce-region-map-small', role: 'application', 'aria-label': 'Peta Region Baru', hidden: true });
@@ -52,7 +52,7 @@ export function regionPicker(regionName: () => string): { root: HTMLElement; val
       canvas.hidden = false;
       try {
         const config = (await get<MapConfig | null>('public/map-config')).data;
-        if (!config) { mount(canvas, h('p', { class: 'ce-hint' }, 'Server Peta Belum Diatur.')); return null; }
+        if (!config) { mount(canvas, h('p', { class: 'ce-hint ce-keep' }, 'Server Peta Belum Diatur.')); return null; }
         const lib = await loadLibrary();
         const instance = new lib.Map({ container: canvas, style: config.style_url, center: CENTER, zoom: 10, attributionControl: { compact: true }, cooperativeGestures: true }) as unknown as MapApi;
         await new Promise<void>((resolve) => instance.on('load', () => resolve()));
@@ -65,7 +65,7 @@ export function regionPicker(regionName: () => string): { root: HTMLElement; val
         instance.on('click', (event) => { if (!drawing) return; drawing.push([event.lngLat.lng, event.lngLat.lat]); renderDrawBar(); paint(); });
         map = instance;
         return instance;
-      } catch { mount(canvas, h('p', { class: 'ce-hint' }, 'Peta Tidak Bisa Dimuat. Region Tetap Bisa Disimpan Tanpa Peta.')); return null; }
+      } catch { mount(canvas, h('p', { class: 'ce-hint ce-keep' }, 'Peta Tidak Bisa Dimuat. Region Tetap Bisa Disimpan Tanpa Peta.')); return null; }
     })();
     return ready;
   }

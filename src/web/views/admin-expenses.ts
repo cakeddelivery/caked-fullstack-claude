@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post, put } from '../ui/api.js';
-import { badge, button, confirmDialog, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton } from '../ui/components.js';
+import { badge, button, confirmDialog, dataTable, emptyState, errorState, field, formDialog, hubHead, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 
@@ -96,7 +96,7 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
 
   mount(host, h('div', { class: 'ce-stack' },
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Pengeluaran'),
-    pageHead('Pengeluaran', 'Catat Manual Pengeluaran Perusahaan (Gaji, Sewa, Listrik, Dll.), Dipakai Untuk Laporan Laba Rugi, Arus Kas, Dan Neraca.', button('Catat Pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense })),
+    hubHead('Catat Manual Pengeluaran Perusahaan (Gaji, Sewa, Listrik, Dll.), Dipakai Untuk Laporan Laba Rugi, Arus Kas, Dan Neraca.', button('Catat Pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense })),
     lockLine,
     list));
   void loadLock();

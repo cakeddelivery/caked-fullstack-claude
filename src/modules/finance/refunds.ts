@@ -134,13 +134,15 @@ export function createRefundService(db: Database, storage: FileStorage) {
           const saldo = await findActiveSaldoAccount(tx);
           if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount: payout, source: 'DRIVER_REFUND', referenceId: row.id, businessDate: businessDate(), description: 'Refund saldo resign driver ' + row.requestNumber, createdBy: actor.user.id });
         }
-        await tx.update(drivers).set({ status: 'INACTIVE', updatedAt: now }).where(eq(drivers.id, driver.id));
+        // A blacklisted driver stays blacklisted: INACTIVE would free the NIK and WhatsApp number for a new registration.
+        const driverStatus = driver.status === 'BLACKLISTED' ? 'BLACKLISTED' : 'INACTIVE';
+        await tx.update(drivers).set({ status: driverStatus, updatedAt: now }).where(eq(drivers.id, driver.id));
         if (driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'ADMIN', actorId: actor.user.id, requestId, reason: 'Resign disetujui: ' + row.requestNumber });
         const [updated] = await tx.update(driverRefundRequests).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, payProofAssetId: proofId, paidAmount: payout }).where(eq(driverRefundRequests.id, row.id)).returning();
         emit('finance', [keys.staff, keys.driver(row.driverId)]);
         await queueDriverNotice(tx, { driverId: row.driverId, template: 'REFUND_APPROVED', dedupeKey: 'refund:' + row.id, entityType: 'driver_refund_request', entityId: row.id,
           values: { nomor: row.requestNumber, nominal: idr(payout) } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.approved', entityType: 'driver_refund_request', entityId: row.id, before: { status: 'SUBMITTED' }, after: { status: 'APPROVED', paid_amount: payout, driver_status: 'INACTIVE' } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.approved', entityType: 'driver_refund_request', entityId: row.id, before: { status: 'SUBMITTED' }, after: { status: 'APPROVED', paid_amount: payout, driver_status: driverStatus } });
         return view(updated!);
       });
     },

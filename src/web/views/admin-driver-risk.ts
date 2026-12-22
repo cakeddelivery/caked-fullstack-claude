@@ -25,7 +25,7 @@ export function renderAdminDriverRisk(host: HTMLElement, _app: AppContext, navig
   const kpis = h('div', null);
   const pills = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Tingkat Risiko' });
   const list = h('div', { class: 'ce-stack' });
-  const stamp = h('p', { class: 'ce-muted' });
+  const stamp = h('p', { class: 'ce-muted ce-keep' });
 
   function draw(): void {
     if (!board) return;
@@ -51,7 +51,7 @@ export function renderAdminDriverRisk(host: HTMLElement, _app: AppContext, navig
           button('Buka Driver', { size: 'sm', icon: 'eye', onClick: () => navigate('/driver?q=' + encodeURIComponent(row.driver_code)) }),
         ]))
       : emptyState('check', 'Tidak Ada Driver Di Sini', needle ? 'Coba Kata Kunci Lain.' : 'Tidak Ada Driver Pada Tingkat Risiko Ini.'));
-    stamp.textContent = 'Diperbarui ' + clock(data.generated_at) + '. Dihitung dari saldo, denda, order dibatalkan driver, ulasan, absen 14 hari, dan keluhan pelanggan ' + data.window_days + ' Hari Terakhir. Penandaan Ini Hanya Penanda, Tidak Mengubah Status Atau Saldo Driver.';
+    mount(stamp, 'Diperbarui ' + clock(data.generated_at) + '.', h('span', { class: 'ce-desc-hide' }, ' Dihitung dari saldo, denda, order dibatalkan driver, ulasan, absen 14 hari, dan keluhan pelanggan ' + data.window_days + ' Hari Terakhir. Penandaan Ini Hanya Penanda, Tidak Mengubah Status Atau Saldo Driver.'));
   }
 
   async function load(): Promise<void> {

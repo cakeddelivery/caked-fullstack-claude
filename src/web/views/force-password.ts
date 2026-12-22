@@ -9,7 +9,7 @@ import { brandHeader } from './login.js';
  */
 export function renderForcePasswordChange(root: HTMLElement, options: { onDone: () => void; onLogout: () => void }): void {
   const current = field({ name: 'current_password', label: 'Kata Sandi Awal', type: 'password', required: true, autocomplete: 'current-password', maxlength: 128, hint: 'Kata Sandi Awal Dari Pesan WhatsApp Persetujuan.' });
-  const next = field({ name: 'new_password', label: 'Kata Sandi Baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128, minlength: 8, hint: 'Minimal 8 Karakter, Berisi Huruf Dan Angka. Jangan Sama Dengan Email Atau Nomor WhatsApp.' });
+  const next = field({ name: 'new_password', label: 'Kata Sandi Baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128, minlength: 8, hint: 'Minimal 8 Karakter, Huruf Dan Angka. Jangan Pakai Email Atau Nomor WhatsApp.', hintKeep: true });
   const confirm = field({ name: 'confirm_password', label: 'Ulangi Kata Sandi Baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128 });
   const fields = [current, next, confirm];
   const submit = button('Simpan Kata Sandi Baru', { variant: 'primary', type: 'submit', full: true });
@@ -31,7 +31,7 @@ export function renderForcePasswordChange(root: HTMLElement, options: { onDone: 
   mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
     brandHeader('GANTI KATA SANDI', 'Wajib Dilakukan Sebelum Memakai Aplikasi.'),
     h('div', { class: 'ce-auth-body' },
-      h('p', { class: 'ce-muted' }, 'Demi Keamanan Data, Kata Sandi Awal Harus Diganti Sekarang. Jangan Bagikan Kata Sandi Ke Siapa Pun.'),
+      h('p', { class: 'ce-muted ce-keep' }, 'Demi Keamanan Data, Kata Sandi Awal Harus Diganti Sekarang. Jangan Bagikan Kata Sandi Ke Siapa Pun.'),
       form,
       button('Keluar', { onClick: options.onLogout })))));
 }

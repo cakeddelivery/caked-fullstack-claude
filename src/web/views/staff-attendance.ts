@@ -171,7 +171,7 @@ function cancelBuilder(): { root: HTMLElement; started: () => boolean; collect: 
   paint();
   return {
     started: () => rows.size > 0,
-    root: h('div', { class: 'ce-field' }, h('label', null, 'Cancel (Opsional)'), list, picker, h('small', { class: 'ce-hint' }, 'Pilih Alasan Cancel Lalu Isi Jumlahnya. Alasan Yang Sudah Dipilih Tidak Muncul Lagi.')),
+    root: h('div', { class: 'ce-field' }, h('label', null, 'Cancel (Opsional)'), list, picker, h('small', { class: 'ce-hint ce-desc-hide' }, 'Pilih Alasan Cancel Lalu Isi Jumlahnya. Alasan Yang Sudah Dipilih Tidak Muncul Lagi.')),
     collect: () => [...rows.entries()].map(([reason, input]) => ({ reason, count: Math.floor(Number(input.value)) })).filter((item) => item.count > 0),
   };
 }
@@ -207,11 +207,11 @@ function openCheckOutDialog(onDone: () => void): void {
       const box = h('textarea', { class: 'ce-input', rows: 12, readonly: true }) as HTMLTextAreaElement;
       box.value = text;
       dialog.close();
-      const result = openDialog({ title: 'Laporan Akhir Shift', variant: 'modal', body: h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Absen Pulang Tercatat. Salin Laporan Ini Lalu Kirim Ke Grup WhatsApp.'), box,
+      const result = openDialog({ title: 'Laporan Akhir Shift', variant: 'modal', body: h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted ce-keep' }, 'Absen Pulang Tercatat. Salin Laporan Ini Lalu Kirim Ke Grup WhatsApp.'), box,
         button('Salin Laporan WhatsApp', { variant: 'primary', icon: 'check', onClick: () => { void copyText(text); } }), button('Selesai', { variant: 'ghost', onClick: () => result.close() })), onClose: onDone });
       result.root.classList.add('ce-dialog-report');
     });
-  } }, h('p', { class: 'ce-muted' }, 'Hanya Save Contact Yang Wajib Diisi. Data Website Terisi Otomatis, Sisanya Isi Jika Ada.'),
+  } }, h('p', { class: 'ce-muted ce-desc-hide' }, 'Hanya Save Contact Yang Wajib Diisi. Data Website Terisi Otomatis, Sisanya Isi Jika Ada.'),
     summaryHost, savedContacts.root, pending.root, rejected.root, cancels.root, h('h3', { class: 'ce-section-title' }, 'Komplain (Jika Ada)'), complaints.root, h('div', { class: 'ce-dialog-foot' }, submit));
   const dialogBody = h('div', null, form);
   // A popup with an X (Cak Ed, 15 Nov 2026): closing it with anything typed asks first; the saved report moves to its own result popup.

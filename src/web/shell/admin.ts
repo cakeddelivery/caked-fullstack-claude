@@ -223,7 +223,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     panel.toggle.setAttribute('aria-expanded', String(open));
   };
   const menuSearch = h('input', { type: 'search', class: 'ce-sidebar-search', placeholder: 'Cari Menu…', 'aria-label': 'Cari Menu' }) as HTMLInputElement;
-  const noMenu = h('p', { class: 'ce-muted ce-sidebar-empty', hidden: true }, 'Menu Tidak Ditemukan.');
+  const noMenu = h('p', { class: 'ce-muted ce-sidebar-empty ce-keep', hidden: true }, 'Menu Tidak Ditemukan.');
   const matches = (item: NavItem, query: string): boolean => !query || (item.label + ' ' + (item.hint ?? '')).toLowerCase().includes(query);
   function filterSidebar(): void {
     const query = menuSearch.value.trim().toLowerCase();
@@ -428,7 +428,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
         return;
       }
       const hits = menuGroups.flatMap((group) => group.items.filter((item) => can(item.permission) && matches(item, needle)));
-      mount(list, hits.length ? hits.map((item) => menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path))) : h('p', { class: 'ce-muted' }, 'Menu Tidak Ditemukan.'));
+      mount(list, hits.length ? hits.map((item) => menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path))) : h('p', { class: 'ce-muted ce-keep' }, 'Menu Tidak Ditemukan.'));
     };
     const search = h('input', { type: 'search', class: 'ce-sidebar-search ce-adm-menu-search', placeholder: 'Cari Menu…', 'aria-label': 'Cari Menu' }) as HTMLInputElement;
     search.addEventListener('input', () => { query = search.value; paint(); });
@@ -603,7 +603,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/order': guarded('/order', 'orders.read.all', (host) => renderAdminOrders(host, app)),
       '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),
-      '/pendaftaran-staf': guarded('/pendaftaran-staf', 'staff.applications.review', (host) => { const inner = h('section', { class: 'ce-stack' }); mount(host, inner); renderOwnerStaffInvites(inner, app); }),
+      '/pendaftaran-staf': guarded('/pendaftaran-staf', 'staff.applications.review', (host) => { const inner = h('section', { class: 'ce-stack' }); mount(host, h('div', { class: 'ce-stack' }, pageHead('Pendaftaran Staf', 'Satu Link Untuk Calon Staf, Lalu Verifikasi Datanya Di Sini.'), inner)); renderOwnerStaffInvites(inner, app); }),
       '/interview': guarded('/interview', 'drivers.applications.review', (host) => renderDriverApplications(host, app, { initial: 'INTERVIEW', title: 'Jadwal Interview Pelamar Driver' })),
       '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', (host) => renderDriverChanges(host, app)),
       '/driver/anomali': guarded('/driver/anomali', 'drivers.read.all', (host) => renderAdminAnomalies(host, app, (path) => router.navigate(path))),

@@ -43,7 +43,7 @@ const STEPS: Record<Platform, { intro: string; steps: string[] }> = {
 export function openInstallGuide(): void {
   const guide = STEPS[detectPlatform()];
   openDialog({ title: 'Pasang ' + appName(), body: h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-muted' }, guide.intro + ' Setelah terpasang, aplikasi dibuka dari layar utama seperti aplikasi biasa.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, guide.intro + ' Setelah terpasang, aplikasi dibuka dari layar utama seperti aplikasi biasa.'),
     h('ol', { class: 'ce-install-steps' }, guide.steps.map((step) => h('li', null, step)))) });
 }
 
@@ -71,7 +71,7 @@ export function installLoginButton(): HTMLElement | null {
 export function installTile(): HTMLElement | null {
   if (isInstalledApp()) return null;
   const tile = h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => { void installApp(); } },
-    h('div', null, h('strong', null, 'Pasang Aplikasi ' + appName()), h('small', null, 'Tambahkan Ke Layar Utama Agar Mudah Dibuka Seperti Aplikasi Biasa')),
+    h('div', null, h('strong', null, 'Pasang Aplikasi ' + appName()), h('small', { class: 'ce-desc-hide' }, 'Buka Dari Layar Utama Seperti Aplikasi Biasa')),
     icon('download', { size: 18 }));
   const sync = (): void => { tile.hidden = isInstalledApp(); };
   listeners.add(sync);

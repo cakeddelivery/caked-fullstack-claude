@@ -136,7 +136,7 @@ function openProduct(product: Product | null, onSaved: () => void): void {
   const status = withValue(field({ name: 'status', label: 'Status', options: STATUS_OPTIONS }), product?.status ?? 'ACTIVE');
   drawerForm({
     title: product ? 'Ubah Produk' : 'Tambah Produk', fields: [name, type, category, sku, unit, price, description, order, status], submitLabel: 'Simpan', successMessage: 'Produk Disimpan.',
-    intro: 'Perubahan Harga Tidak Mengubah Order Yang Sudah Dibuat.',
+    about: 'Perubahan Harga Tidak Mengubah Order Yang Sudah Dibuat.',
     onSubmit: async () => {
       const body = {
         name: name.value(), product_type: type.value(), unit: unit.value(), price: Number(price.value()), sort_order: Number(order.value() || 0), status: status.value(),

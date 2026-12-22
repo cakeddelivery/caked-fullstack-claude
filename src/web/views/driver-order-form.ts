@@ -8,7 +8,7 @@ import type { CustomerRole, DeliveryFeePayer } from '../../modules/orders/partie
 import { detectOrderService, filterServiceDraft, marketplaceServiceFromOutlets } from '../ui/order-service-schema.js';
 import { draftWhatsapp } from '../ui/whatsapp.js';
 import { ApiError, get, post } from '../ui/api.js';
-import { badge, button, capitalizeWords, card, errorState, field, openDialog, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
+import { backHead, badge, button, capitalizeWords, card, errorState, field, type Field, openDialog, showIssues, skeleton, toast, withBusy } from '../ui/components.js';
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
 import { h, mount } from '../ui/dom.js';
 import { cameraField } from '../ui/camera-field.js';
@@ -155,7 +155,7 @@ function askSimilarOutlet(typed: string, candidates: SimilarOutlet[]): Promise<S
       h('span', { class: 'ce-similar-score' }, Math.round(row.similarity * 100) + '% Mirip')));
     const dialog = openDialog({
       title: 'Outlet Yang Sama?', variant: 'sheet', onClose: () => answer(null),
-      body: [h('p', { class: 'ce-muted' }, 'Nama "' + typed + '" Mirip Dengan Outlet Di Master Data. Ketuk Outlet Yang Dimaksud:'), h('div', { class: 'ce-stack' }, ...choices)],
+      body: [h('p', { class: 'ce-muted ce-keep' }, 'Nama "' + typed + '" Mirip Dengan Outlet Di Master Data. Ketuk Outlet Yang Dimaksud:'), h('div', { class: 'ce-stack' }, ...choices)],
       footer: button('Bukan, Simpan Sebagai Cabang Baru', { variant: 'secondary', icon: 'plus', full: true, onClick: () => answer('NEW') }),
     });
   });
@@ -233,7 +233,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const dialog = openDialog({ title: 'ON BID Diperlukan', variant: 'sheet', body: h('div', { class: 'ce-stack ce-bid-popup' },
         h('span', { class: 'ce-bid-icon' }, icon('radar', { size: 28 })),
         h('p', { class: 'ce-bid-lead' }, 'Aktifkan ON BID Dulu Sebelum Membuat Order'),
-        h('p', { class: 'ce-muted' }, 'Saldo Minimal Dan Absen Masuk Diperiksa Otomatis Saat Anda Menekan Tombol Di Bawah.')),
+        h('p', { class: 'ce-muted ce-desc-hide' }, 'Saldo Minimal Dan Absen Masuk Diperiksa Otomatis Saat Anda Menekan Tombol Di Bawah.')),
       footer: [turnOn, button('Nanti Saja', { variant: 'ghost', full: true, onClick: () => dialog.close() })],
       onClose: () => { if (!finished) navigate('/beranda'); } });
       return;
@@ -326,7 +326,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const active = new Set(form.charges.map((item) => item.code));
     const switchAmount = new Map<string, HTMLElement>();
     function makeSwitch(code: string, flagName: string, label: string, checked = false): HTMLElement {
-      const btn = h('button', { type: 'button', role: 'switch', class: 'ce-switch ce-switch-light', 'aria-checked': String(checked) }, h('span', { class: 'ce-switch-knob' })) as HTMLButtonElement;
+      const btn = h('button', { type: 'button', role: 'switch', class: 'ce-switch ce-switch-light', 'aria-checked': String(checked), 'aria-label': label }, h('span', { class: 'ce-switch-knob' })) as HTMLButtonElement;
       flagInputs.set(flagName, btn);
       const amount = h('small', { class: 'ce-switch-item-amount' }, '—');
       switchAmount.set(code, amount);
@@ -460,9 +460,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const outletMode = field({ name: 'outlet_mode', label: 'Outlet / Toko', buttons: true, options: [{ value: 'SET', label: 'Sudah Ditentukan' }, { value: 'ANY', label: 'Terserah' }], value: 'SET' });
     outletMode.root.hidden = true;
     const outletAny = (): boolean => !outletMode.root.hidden && outletMode.value() === 'ANY';
-    const anyHint = h('small', { class: 'ce-hint', hidden: true }, 'Pelanggan Menyerahkan Pilihan Outlet Ke Anda. Isi Region Tempat Anda Mulai Mencari. Setelah Order Diproses, Tekan Mulai Mencari Outlet, Lalu Tetapkan Outlet Saat Sudah Ketemu. Ongkir Sementara Dihitung Dari Region Ini.');
+    const anyHint = h('small', { class: 'ce-hint ce-desc-hide', hidden: true }, 'Pelanggan Menyerahkan Pilihan Outlet Ke Anda. Isi Region Tempat Anda Mulai Mencari. Setelah Order Diproses, Tekan Mulai Mencari Outlet, Lalu Tetapkan Outlet Saat Sudah Ketemu. Ongkir Sementara Dihitung Dari Region Ini.');
     const pickupCard = h('section', { class: 'ce-card' }, h('header', { class: 'ce-card-head' }, pickupCardTitle), h('div', { class: 'ce-card-body' }, outletMode.root, anyHint, stopsHost, addStopButton));
-    const purchaseCard = card('Pembelian', h('div', { class: 'ce-stack' }, purchaseList, purchaseTotalRow, h('small', { class: 'ce-hint' }, 'Total Pembelian Semua Outlet Ditagihkan Ke Pelanggan. Setoran Tetap Dari Ongkos Kirim.')));
+    const purchaseCard = card('Pembelian', h('div', { class: 'ce-stack' }, purchaseList, purchaseTotalRow, h('small', { class: 'ce-hint ce-desc-hide' }, 'Total Pembelian Semua Outlet Ditagihkan Ke Pelanggan. Setoran Tetap Dari Ongkos Kirim.')));
 
     function paintStops(): void {
       const family = familyNow();
@@ -1213,7 +1213,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     function drawQueued(customerName: string, localRef: string): void {
       mount(host, h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-success' }, icon('history', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order Disimpan, Menunggu Koneksi'),
-          h('p', { class: 'ce-muted' }, 'Order Untuk ' + customerName + ' Akan Dikirim Otomatis Begitu Perangkat Tersambung Internet Kembali. Kode Order Dan Link Invoice Baru Tersedia Setelah Terkirim — Pantau Lewat Lencana "Antrian Offline".')),
+          h('p', { class: 'ce-muted ce-keep' }, 'Order Untuk ' + customerName + ' Akan Dikirim Otomatis Begitu Perangkat Tersambung Internet Kembali. Kode Order Dan Link Invoice Baru Tersedia Setelah Terkirim — Pantau Lewat Lencana "Antrian Offline".')),
         button('Buka Order', { variant: 'primary', full: true, icon: 'route', onClick: () => navigate('/order/' + LOCAL_ORDER_PREFIX + localRef) }),
         button('Ke Beranda', { full: true, icon: 'home', onClick: () => navigate('/beranda') }),
         button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) })));
@@ -1224,7 +1224,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const message = order.portal_message;
       const family = familyNow();
       mount(host, h('div', { class: 'ce-stack' },
-        h('div', { class: 'ce-success' }, icon('check', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order Dibuat'), h('p', { class: 'ce-muted' }, order.order_code + ' · Invoice ' + order.invoice.number + ' · ' + rupiah(order.total_amount))),
+        h('div', { class: 'ce-success' }, icon('check', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order Dibuat'), h('p', { class: 'ce-muted ce-keep' }, order.order_code + ' · Invoice ' + order.invoice.number + ' · ' + rupiah(order.total_amount))),
         card('Kirim Invoice Ke Pelanggan', shareLinkRow(link, message, order.customer_whatsapp, 'Link Berlaku Sampai ' + new Date(order.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.')),
         button('Buka Order', { variant: 'primary', full: true, icon: 'route', onClick: () => navigate('/order/' + order.id) }),
         button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) }),
@@ -1238,7 +1238,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const page = h('div', { class: 'ce-stack ce-has-sticky' },
       // The bottom nav is hidden on this page (its raised FAB collides with the sticky action bar below), so this
       // is the only way back; the draft is already auto-saved, so leaving loses nothing.
-      h('div', { class: 'ce-row-between ce-form-head' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/beranda') }), h('h1', { class: 'ce-page-title' }, 'Order Baru')),
+      h('div', { class: 'ce-form-head' }, backHead('Order Baru', () => navigate('/beranda'))),
       formNode, actionBar);
     mount(host, page);
     // The space under the form follows the real height of the sticky bar, so there is neither a gap to scroll through

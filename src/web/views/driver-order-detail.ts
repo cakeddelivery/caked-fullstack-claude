@@ -5,7 +5,7 @@ import { ApiError, get, getObjectUrl, post } from '../ui/api.js';
 import { cachedUnder, getCached } from '../ui/offline-cache.js';
 import { effectiveNext } from '../ui/offline-logic.js';
 import { cameraField } from '../ui/camera-field.js';
-import { badge, button, capitalizeWords, card, confirmDialog, errorState, field, quickChips, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
+import { backHead, badge, button, capitalizeWords, card, confirmDialog, errorState, field, keyValues, openDialog, quickChips, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { celebrate } from '../ui/motion.js';
 import { authImage } from '../ui/files.js';
@@ -44,7 +44,7 @@ type Detail = {
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; from_status?: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number; has_merchant?: boolean; unread_merchant_messages?: number;
   boncengan?: { driver_id: string; main_percent: number } | null; boncengan_driver?: { name: string; code: string } | null;
-  boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } | null;
+  boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number; promo?: number }; partner: { gross: number; commission: number; net: number; promo?: number } } | null;
   route_plan?: RoutePlanView | null;
   my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
   purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
@@ -214,7 +214,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     };
     const done = saved[target]?.result === 'SESUAI';
     const go = button('Validasi Region ' + wordOf(target), { icon: 'pin', variant: done ? 'secondary' : 'primary', full: true, onClick: () => { void withBusy(go, () => validateNow(order, target)); } });
-    return card('Validasi Region', [row('ASAL'), ...(randomPlace ? [] : [row('TUJUAN')]), h('small', { class: 'ce-hint' }, 'Tekan Saat Sudah Di Lokasi ' + wordOf(target) + '. Bila Lupa, Region Ikut Divalidasi Saat Menekan Progress. Region Berbeda Perlu Konfirmasi Anda.'), go]);
+    return card('Validasi Region', [row('ASAL'), ...(randomPlace ? [] : [row('TUJUAN')]), h('small', { class: 'ce-hint ce-desc-hide' }, 'Tekan Saat Sudah Di Lokasi ' + wordOf(target) + '. Bila Lupa, Region Ikut Divalidasi Saat Menekan Progress. Region Berbeda Perlu Konfirmasi Anda.'), go]);
   }
 
   async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails, regionChoice = '', regionPoint?: { latitude: number; longitude: number }): Promise<void> {
@@ -289,11 +289,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       const row = stored.find((item) => item.name === word + ' ' + (index + 1) + ' — ' + placeName);
       return h('div', { class: 'ce-purchase-block' }, h('strong', null, word + ' ' + (index + 1) + ' — ' + placeName),
         row ? h('div', { class: 'ce-purchase-line-read' }, h('span', null, row.service_code === 'ED_SEND' ? 'Total Pembayaran' : row.quantity + ' ' + (row.unit ?? '—')), h('strong', null, rupiah(row.amount)))
-          : (order.fixed_items?.length ? null : h('small', { class: 'ce-hint' }, 'Belum Diisi.')), parkingOf(index) > 0 ? h('small', { class: 'ce-hint' }, 'Parkir ' + rupiah(parkingOf(index))) : null);
+          : (order.fixed_items?.length ? null : h('small', { class: 'ce-hint ce-keep' }, 'Belum Diisi.')), parkingOf(index) > 0 ? h('small', { class: 'ce-hint' }, 'Parkir ' + rupiah(parkingOf(index))) : null);
     });
     const total = stored.reduce((sum, row) => sum + row.amount, 0);
     return card('Pembelian', [
-      showPlaces ? h('div', { class: 'ce-stack' }, rows, h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), h('strong', null, rupiah(total)))) : null,
+      // Nothing noted at the shop yet and the customer already chose the products: those rows below say it all, a "Total Rp0" would contradict them.
+      showPlaces ? h('div', { class: 'ce-stack' }, rows, !stored.length && otherProducts.length ? null : h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), h('strong', null, rupiah(total)))) : null,
       order.pickup.goods_size?.length ? h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Ukuran & Berat Barang Dari Merchant (Tidak Perlu Validasi Barang)'),
         order.pickup.goods_total ? keyValues([['Total Berat', String(order.pickup.goods_total.weight_kg).replace('.', ',') + ' kg'], ['Total Volumetrik', String(order.pickup.goods_total.volumetric_kg).replace('.', ',') + ' kg'], ['Sisi Terpanjang', order.pickup.goods_total.longest_side_cm + ' cm']] as const) : null,
         order.pickup.goods_total?.incomplete ? h('small', { class: 'ce-hint' }, 'Sebagian Produk Belum Diisi Ukurannya, Total Hanya Dari Produk Yang Terisi.') : null,
@@ -384,7 +385,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       const finish = (value: boolean) => { if (!done) { done = true; resolve(value); } };
       const photo = cameraField({ label: 'Foto Kondisi Cuaca', hint: 'Ambil Foto Kondisi Cuaca Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
       const send = button(turnOn ? 'Nyalakan Charge Hujan' : 'Matikan Charge Hujan', { variant: 'primary', icon: 'check', full: true });
-      const dialog = openDialog({ title: 'Charge Hujan', variant: 'sheet', onClose: () => { photo.stop(); finish(false); }, body: [h('p', { class: 'ce-muted' }, 'Foto Ini Disimpan Di Order Sebagai Bukti Dan Dicek HRD, Admin OPS, Dan Owner.'), photo.root], footer: [photo.shutter ?? null, send] });
+      const dialog = openDialog({ title: 'Charge Hujan', variant: 'sheet', onClose: () => { photo.stop(); finish(false); }, body: [h('p', { class: 'ce-muted ce-desc-hide' }, 'Foto Ini Disimpan Di Order Sebagai Bukti Dan Dicek HRD, Admin OPS, Dan Owner.'), photo.root], footer: [photo.shutter ?? null, send] });
       send.addEventListener('click', () => {
         void withBusy(send, async () => {
           const value = photo.value();
@@ -405,7 +406,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const roundTrip = switchRow('Pulang-pergi (PP)', flags.round_trip);
     const save = (details: PickupDetails) => { saveCharges(order, details).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Rincian Belum Tersimpan.', 'error')); };
     const found = order.rain_identified;
-    const identifiedHint = found ? h('small', { class: 'ce-hint' }, 'Identifikasi Cuaca Saat Order Diproses (' + dateTime(found.at) + '): ' + (found.available ? (found.raining ? 'Hujan' : 'Tidak Hujan') + ' — ' + mmText(found.mm) + ' mm Dalam 15 Menit (Sekitar ' + mmText(found.mm_per_hour) + ' mm/Jam).' : 'Data Cuaca Tidak Tersedia.')) : null;
+    const identifiedHint = found?.available ? h('small', { class: 'ce-hint ce-keep' }, 'Cuaca Saat Order Diproses: ' + (found.raining ? 'Hujan' : 'Tidak Hujan') + ' (' + mmText(found.mm_per_hour) + ' mm/Jam)') : null;
     rain.button.disabled = !editable;
     roundTrip.button.disabled = !editable;
     // Any change of the rain charge, on or off, asks for confirmation and a camera photo (Cak Ed, 23 Nov 2026).
@@ -416,11 +417,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
     const rainTools = editable && !flags.rain ? rainBlock(order) : null;
     return card('Rincian Charge Dan Biaya Tambahan', [
-      keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const] : [])]),
+      keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const, ...(order.boncengan_driver ? [] : [['Diganti Ke Saldo Anda', '+ ' + rupiah(order.reward_discount)] as const])] : [])]),
       h('div', { class: 'ce-two' }, rain.root, roundTrip.root),
       identifiedHint,
       rainTools,
-      editable ? h('small', { class: 'ce-hint' }, 'Mengubah Charge Hujan Wajib Konfirmasi Dan Foto Kamera, Lalu Dilaporkan Ke HRD, Admin OPS, Dan Owner.') : h('small', { class: 'ce-hint' }, 'Charge Hujan Dan PP Bisa Diubah Setelah Pesanan Diambil.'),
+      editable ? h('small', { class: 'ce-hint ce-desc-hide' }, 'Mengubah Charge Hujan Wajib Konfirmasi Dan Foto Kamera, Lalu Dilaporkan Ke HRD, Admin OPS, Dan Owner.') : ['COMPLETED', 'CANCELLED'].includes(order.status) ? null : h('small', { class: 'ce-hint ce-keep' }, 'Charge Hujan Dan PP Bisa Diubah Setelah Pesanan Diambil.'),
     ]);
   }
 
@@ -456,7 +457,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // Owner, 8 Nov 2026: a place within 25 m of the origin/pickup has no charge. Cak Ed, 22 Nov 2026: the charge is on by default;
     // the driver switches it off only for a place within 25 m.
     const far = switchRow('Charge Tambah Tempat', true);
-    const farHint = h('small', { class: 'ce-hint' }, 'Aktif: Charge Tempat Berlaku Seperti Biasa. Matikan Hanya Jika Tempat Ini Tidak Lebih Dari 25 Meter Dari Tempat Awal, Asal, Pembelian, Atau Penjemputan (Charge Rp0).');
+    const farHint = h('small', { class: 'ce-hint ce-desc-hide' }, 'Aktif: Charge Tempat Berlaku Seperti Biasa. Matikan Hanya Jika Tempat Ini Tidak Lebih Dari 25 Meter Dari Tempat Awal, Asal, Pembelian, Atau Penjemputan (Charge Rp0).');
     const save = button('Tambah ' + word.toLowerCase(), { variant: 'primary', icon: 'plus', full: true });
     const dialog = openDialog({ title: 'Tambah ' + word.toLowerCase(), variant: 'sheet', body: [service.root, name.root, address.root, region.root, far.root, farHint], footer: save });
     save.addEventListener('click', () => {
@@ -524,7 +525,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const dialog = openDialog({
       title: stepLabel(order, next), variant: 'sheet', onClose: evidence.stop,
       body: [
-        h('p', { class: 'ce-muted' }, isTask ? 'Foto Hasil Pekerjaan Wajib Sebagai Bukti Untuk Pelanggan Dan Admin. Lewat 30 Menit Sejak Mulai Mengerjakan, Berlaku Biaya Tambahan Durasi.' : next === 'COMPLETED' ? 'Pastikan Pesanan Sudah Diterima Pelanggan Dan Pembayaran Sudah Sesuai.' : 'Progress Diubah Manual Oleh Anda. GPS Hanya Menjadi Data Pendukung.'),
+        h('p', { class: 'ce-muted ce-keep' }, isTask ? 'Foto Hasil Pekerjaan Wajib Sebagai Bukti Untuk Pelanggan Dan Admin. Lewat 30 Menit Sejak Mulai Mengerjakan, Berlaku Biaya Tambahan Durasi.' : next === 'COMPLETED' ? 'Pastikan Pesanan Sudah Diterima Pelanggan Dan Pembayaran Sudah Sesuai.' : 'Progress Diubah Manual Oleh Anda. GPS Hanya Menjadi Data Pendukung.'),
         evidence.root,
       ],
       // The shutter sits in the pinned footer right above the confirm button, so it never scrolls out of reach.
@@ -548,7 +549,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const payer = field({ name: 'delivery_fee_payer', label: 'Pembayaran Ongkir', required: true, buttons: true,
       options: [{ value: 'SENDER', label: 'Pengirim' }, { value: 'RECIPIENT', label: 'Penerima' }], value: order.delivery_fee_payer });
     const save = button('Simpan Pembayar Ongkir', { variant: 'primary', full: true });
-    const dialog = openDialog({ title: 'Ubah Pembayar Ongkir', variant: 'sheet', body: [payer.root, h('small', { class: 'ce-hint' }, 'Hanya Bisa Diubah Sebelum Pembayaran Dikonfirmasi. Setiap Perubahan Dicatat.')], footer: save });
+    const dialog = openDialog({ title: 'Ubah Pembayar Ongkir', variant: 'sheet', body: [payer.root, h('small', { class: 'ce-hint ce-desc-hide' }, 'Hanya Bisa Diubah Sebelum Pembayaran Dikonfirmasi. Setiap Perubahan Dicatat.')], footer: save });
     save.addEventListener('click', () => {
       if (payer.value() === order.delivery_fee_payer) { dialog.close(); return; }
       void withBusy(save, async () => {
@@ -573,7 +574,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const save = button('Simpan Pembayaran', { variant: 'primary', icon: 'check', full: true });
     const dialog = openDialog({
       title: 'Ubah Pembayaran', variant: 'sheet', onClose: proof.stop,
-      body: [h('p', { class: 'ce-muted' }, 'Perubahan Dicatat. Admin Keuangan Tetap Memverifikasi Transfer Sebelum Pembayaran Dianggap Lunas.'), method.root, proof.root],
+      body: [h('p', { class: 'ce-muted ce-desc-hide' }, 'Perubahan Dicatat. Admin Keuangan Tetap Memverifikasi Transfer Sebelum Pembayaran Dianggap Lunas.'), method.root, proof.root],
       footer: save,
     });
     save.addEventListener('click', () => {
@@ -996,27 +997,33 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     if (!split || order.status !== 'COMPLETED') return null;
     const mine = order.my_role === 'BONCENGAN' ? 'partner' : 'main';
     const otherName = order.boncengan_driver ? order.boncengan_driver.name : 'Driver Lain';
-    const line = (title: string, part: { gross: number; commission: number; net: number }, percent: number) => [
+    const line = (title: string, part: { gross: number; commission: number; net: number; promo?: number }, percent: number) => [
       [title + ' (' + percent + '%)', rupiah(part.gross)] as const,
       ['Setoran ' + title.toLowerCase(), '− ' + rupiah(part.commission)] as const,
       ['Bersih ' + title.toLowerCase(), rupiah(part.net)] as const,
+      // A discounted order brings less cash: this part of the share is already in the saldo, so it is not split again between the drivers.
+      ...(part.promo ? [['Lewat Saldo ' + title.toLowerCase(), rupiah(part.promo)] as const] : []),
     ];
     const mainTitle = mine === 'main' ? 'Anda' : otherName;
     const partnerTitle = mine === 'partner' ? 'Anda' : otherName;
     return card('Pembagian Boncengan', [
       keyValues([...line(mainTitle, split.main, split.main_percent), ...line(partnerTitle, split.partner, 100 - split.main_percent)]),
-      h('small', { class: 'ce-hint' }, 'Ongkir Dan Charge Dibagi ' + split.main_percent + ':' + (100 - split.main_percent) + ' Sebelum Setoran. Omset Masing-masing Driver Mengikuti Bagiannya. Pembagian Uang Tunai Dilakukan Antar Driver.')]);
+      h('small', { class: 'ce-hint ce-desc-hide' }, 'Ongkir Dan Charge Dibagi ' + split.main_percent + ':' + (100 - split.main_percent) + ' Sebelum Setoran. Omset Masing-masing Driver Mengikuti Bagiannya. Pembagian Uang Tunai Dilakukan Antar Driver.')]);
+  }
+
+  /** Code, status and service of the order beside the back arrow. */
+  function orderHead(order: Detail, service: string): HTMLElement {
+    return backHead(order.order_code, () => navigate('/riwayat'), { sub: [badge(statusLabel(order.status, order.service_family, order.service_code), statusTone(order.status), STATUS_ICON[order.status] ?? 'package'), h('span', null, service)] });
   }
 
   /** Read-only view for the second driver of a Boncengan order (Owner, 21 Okt 2026): progress, route and their own share, nothing to press. */
   function drawPartner(order: Detail): void {
     const share = order.partner_share;
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family, order.service_code), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
-      h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.order_code), badge('Boncengan', 'info', 'user')),
+      orderHead(order, 'Boncengan'),
       card('Boncengan', [
         keyValues([['Driver Utama', order.boncengan_driver ? order.boncengan_driver.name + ' (' + order.boncengan_driver.code + ')' : '—'], ['Bagian Anda', share ? share.percent + '% Dari Ongkir Dan Charge = ' + rupiah(share.delivery_fee) : '—'], ['Setoran Anda', rupiah(share?.commission_amount ?? 0)]]),
-        h('small', { class: 'ce-hint' }, 'Anda Ikut Membonceng. Driver Utama Yang Memperbarui Progress Dan Menyelesaikan Order; Pembagian Tunai Dilakukan Antar Driver.')]),
+        h('small', { class: 'ce-hint ce-keep' }, 'Anda Ikut Membonceng. Driver Utama Yang Memperbarui Progress Dan Menyelesaikan Order; Pembagian Tunai Dilakukan Antar Driver.')]),
       boncenganSplitCard(order),
       progressCard(order),
       card('Alamat', [keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ...(order.service_code === 'ED_RANDOM' ? [] : [['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')] as const, ...extraDestinationRows(order.destination)]), [goodsWord(order), goodsText(order)]])]),
@@ -1066,10 +1073,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-sticky-action-row' }, cancelBtn, nextControl));
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family, order.service_code), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
-      h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.order_code), h('span', { class: 'ce-hint' }, SERVICE_LABEL[order.service_code ?? ''] ?? order.service_code ?? '')),
+      orderHead(order, (SERVICE_LABEL[order.service_code ?? ''] ?? order.service_code ?? '').replace(/^Layanan /, '')),
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya Pembatalan', rupiah(order.cancellation_fee)]])) : null,
-      shownFromCache ? h('small', { class: 'ce-hint' }, 'Tidak Ada Sinyal. Ini Data Order Terakhir Yang Tersimpan Di HP; Perubahan Anda Disimpan Dan Terkirim Otomatis.') : null,
+      shownFromCache ? h('small', { class: 'ce-hint ce-keep' }, 'Tidak Ada Sinyal. Ini Data Order Terakhir Yang Tersimpan Di HP; Perubahan Anda Disimpan Dan Terkirim Otomatis.') : null,
       waitingAll.length ? card('Menunggu Sinkron', h('div', { class: 'ce-list' }, waitingAll.map((item) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, item.label), h('br', null), h('small', { class: item.status === 'conflict' ? 'ce-hint-danger' : 'ce-hint' }, item.status === 'conflict' ? item.error ?? 'Gagal Disinkronkan.' : 'Disimpan ' + dateTime(new Date(item.queuedAt).toISOString()) + ' · Menunggu Koneksi')))))) : null,
       order.correction && !order.correction.confirmed_at ? card('Order Dikoreksi Admin', h('div', { class: 'ce-stack' },
         h('p', null, 'Total Pelanggan Berubah Dari ' + rupiah(order.correction.before?.total_amount ?? 0) + ' Menjadi ' + rupiah(order.correction.after?.total_amount ?? 0) + (order.correction.reason ? ' (' + order.correction.reason + ')' : '') + '. Selisihnya Diselesaikan Langsung Dengan Pelanggan; Setoran Di Saldo Anda Sudah Disesuaikan.'),
@@ -1084,7 +1090,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           order.has_merchant ? merchantChatButton(order) : null,
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute Ke Pelanggan') : null),
-        order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi Dibagikan Pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
+        order.customer_location ? h('small', { class: 'ce-hint ce-keep' }, 'Lokasi Dibagikan Pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       // Poin 4 (Cak Ed, 22 Nov 2026): one numbered row per place with its own Ganti Outlet / Ganti Alamat button.
       card('Alamat', [placesBlock(order), keyValues([[goodsWord(order), goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']]), canEditAddress(order) && !order.pickup.outlet_pending ? button('Ubah Alamat Pembelian', { icon: 'edit', size: 'sm', variant: 'ghost', onClick: () => openEditAddress(order) }) : null]),
       validationCard(order),
@@ -1111,17 +1117,17 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           : null,
       ]),
       order.status === 'COMPLETED' && order.customer_rating !== undefined ? card('Rating Dari Pelanggan', order.customer_rating
-        ? [h('div', { class: 'ce-row-between' }, h('strong', null, '★'.repeat(order.customer_rating.score) + '☆'.repeat(5 - order.customer_rating.score)), h('small', { class: 'ce-muted' }, order.customer_rating.score + ' Dari 5')), order.customer_rating.review ? h('p', null, '“' + order.customer_rating.review + '”') : h('p', { class: 'ce-muted' }, 'Tanpa Ulasan Tertulis.')]
-        : [h('p', { class: 'ce-muted' }, 'Pelanggan Belum Memberi Rating.')]) : null,
+        ? [h('div', { class: 'ce-row-between' }, h('strong', null, '★'.repeat(order.customer_rating.score) + '☆'.repeat(5 - order.customer_rating.score)), h('small', { class: 'ce-muted' }, order.customer_rating.score + ' Dari 5')), order.customer_rating.review ? h('p', null, '“' + order.customer_rating.review + '”') : h('p', { class: 'ce-muted ce-keep' }, 'Tanpa Ulasan Tertulis.')]
+        : [h('p', { class: 'ce-muted ce-keep' }, 'Pelanggan Belum Memberi Rating.')]) : null,
       card('Pembayaran', [
         keyValues([['Metode', PAYMENT_LABEL[order.payment_method] ?? order.payment_method], ['Status', PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status], ...(order.delivery_fee_payer ? [['Pembayar Ongkir', order.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'] as const] : []), ['Invoice', order.invoice ? order.invoice.number + ' (' + order.invoice.status + ')' : '—']]),
         order.payment?.proof_file_id ? authImage(order.payment.proof_file_id, 'Bukti Transfer') : null,
         canChangePayment(order) ? button('Ubah Pembayaran', { variant: 'secondary', full: true, onClick: () => openPaymentDialog(order) }) : null,
         order.delivery_fee_payer && canChangePayment(order) ? button('Ubah Pembayar Ongkir', { variant: 'secondary', full: true, onClick: () => openFeePayerDialog(order) }) : null,
       ]),
-      card('Link Invoice Pelanggan', [h('p', { class: 'ce-muted' }, 'Pelanggan Membuka Invoice Dan Progress Lewat Link Ini Tanpa Login.'),
-        h('div', { class: 'ce-actions-row' }, copyBtn, waBtn),
-        order.status === 'COMPLETED' && order.invoice ? button('Unduh Invoice', { icon: 'download', onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null]),
+      card('Link Invoice Pelanggan', [h('p', { class: 'ce-muted ce-desc-hide' }, 'Pelanggan Membuka Invoice Dan Progress Lewat Link Ini Tanpa Login.'),
+        h('div', { class: 'ce-two' }, copyBtn, waBtn),
+        order.status === 'COMPLETED' && order.invoice ? button('Unduh Invoice', { icon: 'download', full: true, onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null]),
       order.status === 'COMPLETED' ? button('Kembali Ke Beranda', { variant: 'primary', full: true, onClick: () => navigate('/beranda') }) : null,
       actionBar));
   }

@@ -68,13 +68,13 @@ export function mountVariantsEditor(body: HTMLElement, product: Product, onSaved
       const parsed = groupFields.map((row) => ({ name: row.name.value().trim(), options: row.options.value().split(',').map((option) => option.trim()).filter(Boolean) }))
         .filter((row) => row.name || row.options.length);
       const valid = parsed.filter((row) => row.name && row.options.length);
-      if (!valid.length) { mount(matrixHost, h('p', { class: 'ce-muted' }, 'Isi Nama Grup Dan Opsinya Untuk Membuat Kombinasi.')); return; }
+      if (!valid.length) { mount(matrixHost, h('p', { class: 'ce-muted ce-keep' }, 'Isi Nama Grup Dan Opsinya Untuk Membuat Kombinasi.')); return; }
       const names = valid.map((row) => row.options);
       const count = names.reduce((total, options) => total * options.length, 1);
       if (count > MAX_COMBINATIONS) { mount(matrixHost, h('p', { class: 'ce-inline-notice ce-inline-notice-danger' }, 'Kombinasinya ' + count + ', Terlalu Banyak (Maksimal ' + MAX_COMBINATIONS + '). Kurangi Opsi.')); return; }
       const rows = combos(names);
       mount(matrixHost, h('div', { class: 'ce-stack' },
-        h('p', { class: 'ce-muted' }, rows.length + ' Kombinasi. Isi Harga Setiap Kombinasi. Yang Tidak Dijual Cukup Diset Nonaktif.'),
+        h('p', { class: 'ce-muted ce-keep' }, rows.length + ' Kombinasi. Isi Harga Setiap Kombinasi. Yang Tidak Dijual Cukup Diset Nonaktif.'),
         rows.map((combo) => {
           const key = combo.join('|');
           const price = h('input', { type: 'number', inputmode: 'numeric', min: '0', step: '500', 'aria-label': 'Harga ' + combo.join(' · '), class: 'ce-tab-input' }) as HTMLInputElement;
@@ -110,7 +110,7 @@ export function mountVariantsEditor(body: HTMLElement, product: Product, onSaved
     }
 
     mount(body, h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Maksimal ' + MAX_GROUPS + ' Grup Variasi. Nama Dan Opsi Dipakai Untuk Membuat Kombinasi.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Maksimal ' + MAX_GROUPS + ' Grup Variasi. Nama Dan Opsi Dipakai Untuk Membuat Kombinasi.'),
       groupsHost, addGroup, matrixHost));
     buildMatrix();
   }

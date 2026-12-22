@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { accountTransactions, driverBalanceEntries, drivers, setupCharges } from '../src/db/schema.js';
+import { accountTransactions, driverAttendance, driverBalanceEntries, drivers, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { findActiveSaldoAccount } from '../src/modules/finance/accounts.js';
+import { businessDate } from '../src/shared/time.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -86,6 +87,29 @@ describe.skipIf(!databaseUrl)('Driver refund requests (resign)', () => {
     expect(second.statusCode).toBe(201);
     const own = (await call('GET', '/driver/refund-requests', driver.token)).json().data;
     expect(own.map((row: { status: string }) => row.status).sort()).toEqual(['CANCELLED', 'SUBMITTED']);
+  });
+
+  it('keeps a driver OFF BID while the resign request is still waiting, until it is cancelled', async () => {
+    const driver = await createDriver(resources.db, areaId, { balanceAmount: 90000 });
+    await resources.db.insert(driverAttendance).values({ driverId: driver.driverId, attendanceType: 'CHECK_IN', businessDate: businessDate(), geofenceStatus: 'DISABLED' });
+    const request = (await call('POST', '/driver/refund-requests', driver.token, {}, idem())).json().data;
+
+    const blocked = await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID' });
+    expect(blocked.statusCode).toBe(422);
+    expect(blocked.json().error.code).toBe('REFUND_PENDING');
+    expect((await driverRow(driver.driverId)).bidStatus).toBe('OFF_BID');
+
+    await call('POST', '/driver/refund-requests/' + request.id + '/cancel', driver.token);
+    expect((await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID' })).statusCode).toBe(200);
+  });
+
+  it('keeps a blacklisted driver blacklisted when the remaining balance is refunded', async () => {
+    const driver = await createDriver(resources.db, areaId, { balanceAmount: 40000 });
+    const request = (await call('POST', '/driver/refund-requests', driver.token, {}, idem())).json().data;
+    await resources.db.update(drivers).set({ status: 'BLACKLISTED' }).where(eq(drivers.id, driver.driverId));
+    const approved = await call('POST', '/admin/finance/refund-requests/' + request.id + '/review', finance.token, { decision: 'APPROVE', proof: tinyJpeg(4) });
+    expect(approved.statusCode).toBe(200);
+    expect(await driverRow(driver.driverId)).toMatchObject({ status: 'BLACKLISTED', balanceAmount: 0 });
   });
 
   it('rejects with a reason, leaving the driver active and the balance untouched', async () => {

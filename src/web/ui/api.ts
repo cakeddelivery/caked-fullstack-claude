@@ -179,15 +179,28 @@ export const put = <T>(path: string, body: unknown = {}, options: Options = {}) 
 export const del = <T>(path: string, options: Options = {}) => request<T>('DELETE', path, options);
 
 /** Authenticated binary download (private documents); the caller owns the returned object URL. */
-export async function getObjectUrl(path: string): Promise<string> {
+/** The bytes of a private file. Read them here, never from a blob: URL again: the page's CSP (connect-src 'self') refuses that request. */
+export async function getFileBlob(path: string): Promise<Blob> {
   if (!token) throw new ApiError('Sesi diperlukan.', 401, 'UNAUTHENTICATED');
   const fetchFile = () => fetch('/api/v1/' + path, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
   let response = await fetchFile();
   if (response.status === 401 && (await refreshSession()) === 'ok') response = await fetchFile();
   if (response.status === 401) onExpired?.();
   if (!response.ok) throw new ApiError('Berkas tidak dapat dimuat.', response.status, 'FILE_UNAVAILABLE');
-  return URL.createObjectURL(await response.blob());
+  return response.blob();
 }
+
+const objectTypes = new Map<string, string>();
+
+export async function getObjectUrl(path: string): Promise<string> {
+  const blob = await getFileBlob(path);
+  const url = URL.createObjectURL(blob);
+  objectTypes.set(url, blob.type);
+  return url;
+}
+
+/** The media type of a URL made by getObjectUrl; empty for any other address. */
+export const objectType = (url: string): string => objectTypes.get(url) ?? '';
 
 /** Saves an authenticated file (Excel, CSV, JPG) under the given name; the bearer token is sent like any other call. */
 export async function downloadFile(path: string, filename: string): Promise<void> {

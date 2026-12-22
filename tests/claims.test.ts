@@ -48,6 +48,21 @@ describe.skipIf(!databaseUrl)('Transfer claims (Klaim TF)', () => {
     rmSync(storageDir, { recursive: true, force: true });
   });
 
+  it('refuses to pay a claim from an account that does not exist or is no longer active', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const transfer = await order(driver.token, 'BANK_TRANSFER');
+    await finish(driver.token, transfer.id);
+    const claim = (await call('POST', '/driver/claims', driver.token, { order_ids: [transfer.id] }, idem())).json().data;
+    const [inactive] = await resources.db.insert(companyAccounts).values({ name: 'Rekening Tutup', type: 'PASS_THROUGH', status: 'INACTIVE' }).returning();
+    for (const bad of ['00000000-0000-4000-8000-000000000000', inactive!.id]) {
+      const refused = await call('POST', '/admin/finance/claims/' + claim.id + '/review', finance.token, { decision: 'PAY', proof: tinyJpeg(5), account_id: bad });
+      expect(refused.statusCode).toBe(422);
+      expect(refused.json().error.code).toBe('ACCOUNT_INVALID');
+    }
+    expect(await claimOf(transfer.id)).toBe('SUBMITTED');
+    expect((await call('POST', '/admin/finance/claims/' + claim.id + '/review', finance.token, { decision: 'PAY', proof: tinyJpeg(5), account_id: accountId })).statusCode).toBe(200);
+  });
+
   it('lets a driver claim finished transfer orders in one batch and Finance pay it out with proof', async () => {
     const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const transferA = await order(driver.token, 'BANK_TRANSFER');

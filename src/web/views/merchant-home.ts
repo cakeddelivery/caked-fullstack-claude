@@ -71,13 +71,13 @@ export function renderMerchantHome(host: HTMLElement, _app: AppContext): void {
       h('header', { class: 'ce-mh-hero is-home' },
         h('div', { class: 'ce-mh-hero-id' },
           h('div', { class: 'ce-store-logo ce-store-logo-lg' }, logo),
-          h('div', null, h('strong', null, profile.name), h('small', null, subtitle)),
-          badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
+          h('div', null, h('strong', null, profile.name), h('small', null, subtitle),
+            badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status]))),
         storeStatus(branches, () => { void load(); })),
       h('div', { class: 'ce-mh-home-body' },
-        profile.cover_url === null ? h('section', { class: 'ce-inline-notice', role: 'alert' },
+        profile.cover_url === null ? h('section', { class: 'ce-inline-notice ce-notice-action', role: 'alert' },
           h('strong', null, 'Foto Tampak Depan Outlet Wajib Diisi'),
-          h('p', null, 'Unggah Dari Menu Saya Supaya Toko Tampil Lengkap Di Marketplace.'),
+          h('p', { class: 'ce-desc-hide' }, 'Unggah Dari Menu Saya Supaya Toko Tampil Lengkap Di Marketplace.'),
           h('button', { type: 'button', class: 'ce-mh-link', onClick: () => go('/saya') }, 'Buka Menu Saya')) : null,
         h('section', { class: 'ce-mh-counts', 'aria-label': 'Order Aktif' },
           [['NEW', 'Order Baru'], ['PREPARING', 'Diproses'], ['READY', 'Siap Diambil']].map(([status, label]) => h('button', { type: 'button', onClick: () => go('/order') },
@@ -95,7 +95,7 @@ export function renderMerchantHome(host: HTMLElement, _app: AppContext): void {
           ? h('div', { class: 'ce-list' }, latest.map((order) => h('button', { type: 'button', class: 'ce-mh-order', onClick: () => go('/order') },
             h('div', null, h('strong', null, order.order_code + ' · ' + order.items.reduce((sum, item) => sum + item.quantity, 0) + ' item'), h('small', null, order.customer_name + ' · ' + dateTime(order.created_at))),
             order.merchant_prep_status ? badge(PREP_LABEL[order.merchant_prep_status], PREP_TONE[order.merchant_prep_status], 'package') : null)))
-          : h('p', { class: 'ce-muted' }, orders ? 'Belum Ada Order Aktif.' : 'Order Tidak Dapat Dimuat.'),
+          : h('p', { class: 'ce-muted ce-keep' }, orders ? 'Belum Ada Order Aktif.' : 'Order Tidak Dapat Dimuat.'),
       ),
     ));
   }

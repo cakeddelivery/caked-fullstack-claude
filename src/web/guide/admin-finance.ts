@@ -165,10 +165,11 @@ export const adminFinanceChapters: readonly Chapter[] = [
   },
   {
     id: 'akuntansi', title: 'Akuntansi: Laba Rugi, Arus Kas, Neraca, Jurnal, Pajak', summary: 'Laporan keuangan dari semua transaksi aplikasi, jurnal berimbang, dan estimasi pajak.', routes: [], checked: '2026-11-16', permission: 'settlements.read.all',
-    features: ['Laba Rugi (pendapatan driver, marketplace, biaya reward, biaya operasional per kategori)', 'Arus Kas (kas masuk, kas keluar, kas awal dan akhir)', 'Neraca (aset, kewajiban, ekuitas, selisih)', 'Jurnal Dan Buku Besar (neraca saldo, jurnal umum, status seimbang)', 'Pajak PPh Final UMKM (profil wajib pajak, unduh CSV Coretax)'],
+    features: ['Laba Rugi (pendapatan driver, marketplace, reward dan promo, biaya operasional per kategori)', 'Arus Kas (kas masuk, kas keluar, kas awal dan akhir)', 'Neraca (aset, kewajiban, ekuitas, selisih)', 'Jurnal Dan Buku Besar (neraca saldo, jurnal umum, status seimbang)', 'Pajak PPh Final UMKM (profil wajib pajak, unduh CSV Coretax)'],
     blocks: [
       { kind: 'list', title: 'Laba Rugi', items: [
-        'Pendapatan Driver (komisi + iuran + denda), Pendapatan Marketplace (biaya admin merchant), Biaya Reward, Biaya Operasional per kategori, dan Laba Bersih.',
+        'Pendapatan Driver (komisi + iuran + denda), Pendapatan Marketplace (biaya admin merchant), Reward Dan Promo, Biaya Operasional per kategori, dan Laba Bersih.',
+        'Promosi ongkir: potongan voucher, hadiah game, dan Gratis Ongkir ditambahkan ke saldo driver saat order selesai, lalu tercatat sebagai Beban Promosi Ongkir perusahaan.',
         'Ketuk satu baris Rincian Per Komponen (Lihat Transaksi) untuk melihat transaksi di baliknya.',
       ] },
       { kind: 'list', title: 'Arus Kas', items: [

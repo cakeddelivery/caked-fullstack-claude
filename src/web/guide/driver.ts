@@ -283,7 +283,7 @@ export const driverGuide: Guide = {
           'Klaim TF: klaim untuk order yang dibayar transfer.',
           'Simulasi: perkiraan reward dan potongan penutupan hari pukul 23:59 WIB, berubah mengikuti order Anda hari ini.',
         ] },
-        { kind: 'list', title: 'Jenis mutasi yang bisa muncul', items: ['Setoran Order', 'Iuran Operasional', 'Denda Target', 'BPJS Ketenagakerjaan', 'Reward Harian', 'Hadiah Bulanan', 'Denda Bolos', 'Top-up Saldo', 'Penyesuaian', 'Refund Saldo (Resign)', 'Fee Collector Data Outlet'] },
+        { kind: 'list', title: 'Jenis mutasi yang bisa muncul', items: ['Setoran Order', 'Iuran Operasional', 'Denda Target', 'BPJS Ketenagakerjaan', 'Reward Harian', 'Hadiah Bulanan', 'Denda Bolos', 'Top-up Saldo', 'Penyesuaian', 'Refund Saldo (Resign)', 'Fee Collector Data Outlet', 'Ganti Potongan Ongkir'] },
         { kind: 'list', title: 'Aturan Potongan Saldo (ketuk kartunya di Saldo)', items: [
           'Hari ON BID: Iuran Operasional, BPJS bila Anda peserta, dan Denda Target bila target order dan omset sama-sama tidak tercapai sampai 23:59.',
           'Hari OFF penuh (seharian tidak ON BID): OFF pertama tiap minggu (Senin sampai Minggu) gratis. OFF kedua dan seterusnya per hari dikenai Denda Bolos, Iuran Operasional, dan BPJS. Tidak ada Denda Target di hari OFF.',
@@ -302,6 +302,7 @@ export const driverGuide: Guide = {
       ],
       faq: [
         { q: 'Kenapa saldo saya terpotong?', a: 'Saldo berubah karena potongan harian (Iuran Operasional, BPJS, Denda Target) atau potongan hari OFF (Denda Bolos). Lihat tab Mutasi untuk nama potongan dan tanggalnya, dan kartu Aturan Potongan Saldo untuk aturannya.' },
+        { q: 'Pelanggan memakai voucher atau Gratis Ongkir, apakah saya rugi?', a: 'Tidak. Anda menagih sesuai Total Tagihan. Potongannya ditambahkan ke saldo Anda saat order selesai dan tercatat di Mutasi sebagai Ganti Potongan Ongkir.' },
         { q: 'Berapa lama top-up diverifikasi?', a: 'Tergantung Admin Keuangan. Saldo bertambah setelah status berubah menjadi Terverifikasi. Pantau di tab Top-up.' },
         { q: 'Top-up ditolak, apa langkahnya?', a: 'Baca catatan penolakan di tab Top-up. Kirim ulang top-up dengan nominal dan bukti transfer yang benar.' },
         { q: 'Saldo minus, apa akibatnya?', a: 'Anda tidak bisa ON BID. Saldo minus menjadi tunggakan yang wajib dilunasi lewat top-up terverifikasi, juga sebelum resign atau aktif kembali.' },

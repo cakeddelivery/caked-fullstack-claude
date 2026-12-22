@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { get } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, skeleton, stat } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, hubHead, skeleton, stat } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { clock } from '../ui/format.js';
 import { gacorBadge } from '../ui/gacor-badge.js';
@@ -194,7 +194,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
       rows.length
         ? h('ol', { class: 'ce-queue-list' }, rows.map((driver) => h('li', { class: driver.group_position === 1 ? 'is-first' : '' },
           h('span', { class: 'ce-queue-no' }, String(driver.group_position ?? driver.queue_position)), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + minutes(driver.stay_minutes))), driver.group_position === 1 ? badge('Berikutnya', 'brand') : null)))
-        : h('p', { class: 'ce-muted ce-queue-group-empty' }, gacor ? 'Tidak Ada Driver Gacor Yang STAY.' : 'Tidak Ada Driver Reguler Yang STAY.'));
+        : h('p', { class: 'ce-muted ce-queue-group-empty ce-keep' }, gacor ? 'Tidak Ada Driver Gacor Yang STAY.' : 'Tidak Ada Driver Reguler Yang STAY.'));
     const queueView = (): HTMLElement | string => queue.length || blocked.length
       ? h('div', { class: 'ce-stack' }, queue.length ? [groupView('Antrean Gacor', queue.filter((driver) => driver.gacor), true), groupView('Antrean Reguler', queue.filter((driver) => !driver.gacor), false)] : null, blocked.length ? h('ol', { class: 'ce-queue-list' }, blockedRows()) : null)
       : emptyState('stay', 'Tidak Ada Driver STAY', 'Driver Yang ON BID Dan Tidak Sedang Mengantar Muncul Di Sini; Yang Paling Lama Menunggu Di Urutan Pertama.');
@@ -249,8 +249,8 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
   }
 
   mount(root,
-    h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, 'Live Tracking Driver'), h('div', { class: 'ce-import-actions' }, stamp, button('Muat Ulang', { icon: 'refresh', onClick: () => { void load(); } }))),
-    h('p', { class: 'ce-inline-notice' }, 'Posisi Hanya Tampil Untuk Driver Yang ON BID, Saat Aplikasi Driver Terbuka Dan Izin Lokasi Diberikan. Tidak Ada Riwayat Perjalanan Yang Disimpan; Posisi Dihapus Saat Driver OFF BID.'),
+    hubHead('Posisi Muncul Saat Driver ON BID, Aplikasinya Terbuka, Dan Izin Lokasi Aktif. Dihapus Saat OFF BID.',
+      h('div', { class: 'ce-import-actions' }, stamp, button('Muat Ulang', { icon: 'refresh', onClick: () => { void load(); } }))),
     h('div', { class: 'ce-filters' }, area.root, search.root), statsHost, h('div', { class: 'ce-split' }, mapCard, queueHost), restHost);
   area.input.addEventListener('change', () => { areaId = area.value(); void load(); });
   let typing = 0;

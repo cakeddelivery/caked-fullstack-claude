@@ -80,7 +80,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
         rows.push(['Belum Terisi', data.missing_fields.join(', ') || '—']);
         rows.push(['Perlu Dicek', data.warnings.join(' ') || '—']);
         rows.push(['Asumsi', data.assumptions.join(' ') || '—']);
-        mount(draftReport, h('div', { class: 'ce-stack' }, h('strong', null, 'Draf Dari Chat — Belum Menjadi Order'), keyValues(rows), h('small', { class: 'ce-hint' }, 'Periksa Isian Terhadap Chat Di Atas, Lalu Tekan Buat Order. Chat Tidak Disimpan.')));
+        mount(draftReport, h('div', { class: 'ce-stack' }, h('strong', null, 'Draf Dari Chat — Belum Menjadi Order'), keyValues(rows), h('small', { class: 'ce-hint ce-desc-hide' }, 'Periksa Isian Terhadap Chat Di Atas, Lalu Tekan Buat Order. Chat Tidak Disimpan.')));
         draftReport.hidden = false;
         toast('Form Terisi Dari Chat. Periksa Sebelum Membuat Order.', 'success');
       }, (error) => { mount(draftReport, error.message); draftReport.hidden = false; });
@@ -173,8 +173,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       const message = data.portal_message;
       dialog.close();
       const done = openDialog({ title: 'Order Dibuat', variant: 'drawer', body: h('div', { class: 'ce-stack' },
-        h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), payload.driver_id ? badge('Ditugaskan', 'success', 'check') : badge('Menunggu Admin', 'info', 'stay')),
-        h('p', { class: 'ce-muted' }, payload.driver_id ? 'Order Sudah Ditugaskan Ke Driver. Kirim Invoice Ke Pelanggan:' : 'Tugaskan Driver Dari Daftar Order. Kirim Invoice Ke Pelanggan:'),
+        h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted ce-keep' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), payload.driver_id ? badge('Ditugaskan', 'success', 'check') : badge('Menunggu Admin', 'info', 'stay')),
+        h('p', { class: 'ce-muted ce-keep' }, payload.driver_id ? 'Order Sudah Ditugaskan Ke Driver. Kirim Invoice Ke Pelanggan:' : 'Tugaskan Driver Dari Daftar Order. Kirim Invoice Ke Pelanggan:'),
         shareLinkRow(link, message, data.customer_whatsapp, 'Link Berlaku Sampai ' + new Date(data.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.'),
         button('Buka Di Daftar Order', { variant: 'primary', icon: 'package', onClick: () => { done.close(); navigate('/order?q=' + data.order_code); } }),
         button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => { done.close(); openAdminOrderDialog(navigate, onCreated); } })) });

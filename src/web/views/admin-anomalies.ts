@@ -19,7 +19,7 @@ const TYPES: { key: Type; label: string; hint: string }[] = [
 export function renderAdminAnomalies(host: HTMLElement, _app: AppContext, navigate: (path: string) => void): void {
   const kpis = h('div', null);
   const list = h('div', { class: 'ce-stack' });
-  const stamp = h('p', { class: 'ce-muted' });
+  const stamp = h('p', { class: 'ce-muted ce-keep' });
   let filter: Type | 'ALL' = 'ALL';
   let data: Data | null = null;
 
@@ -38,7 +38,7 @@ export function renderAdminAnomalies(host: HTMLElement, _app: AppContext, naviga
           button('Buka Driver', { size: 'sm', icon: 'eye', onClick: () => navigate('/driver?q=' + encodeURIComponent(item.driver_code)) }),
         ]))
       : emptyState('check', 'Tidak Ada Peringatan', 'Belum Ada Pola Yang Perlu Diperiksa Pada Periode Ini.'));
-    stamp.textContent = 'Diperbarui ' + clock(current.generated_at) + '. Aturan Sederhana: Bukti TF Dengan Isi File Sama (90 Hari), Tiga Order Atau Lebih Selesai Di Bawah 3 Menit (14 Hari), Lima Order Atau Lebih Ke Pelanggan Yang Sama (7 Hari). Hanya Penanda, Bukan Bukti Kecurangan.';
+    mount(stamp, 'Diperbarui ' + clock(current.generated_at) + '.', h('span', { class: 'ce-desc-hide' }, ' Aturan Sederhana: Bukti TF Dengan Isi File Sama (90 Hari), Tiga Order Atau Lebih Selesai Di Bawah 3 Menit (14 Hari), Lima Order Atau Lebih Ke Pelanggan Yang Sama (7 Hari). Hanya Penanda, Bukan Bukti Kecurangan.'));
   }
 
   async function load(): Promise<void> {

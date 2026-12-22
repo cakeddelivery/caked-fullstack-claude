@@ -128,10 +128,10 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
         scores = result.data;
         if (!scores.length) { mount(list, emptyState('star', 'Belum Ada Driver', 'Skor Muncul Setelah Ada Driver Terverifikasi.')); }
         else {
-          mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Skor', num: true }, { label: 'Pelanggan / Performa / Profesional' }, { label: 'Ulasan', num: true }, { label: 'Order Selesai', num: true }],
+          mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Skor', num: true, phone: 'value' }, { label: 'Pelanggan / Performa / Profesional' }, { label: 'Ulasan', num: true }, { label: 'Order Selesai', num: true }],
             scores.map((row) => [
               h('strong', null, row.full_name),
-              row.driver_code + ' · Periode ' + row.period_days + ' hari',
+              h('span', { class: 'ce-nowrap' }, row.driver_code),
               row.score === null ? h('span', { class: 'ce-muted' }, 'Belum Ada Rating') : h('span', { 'aria-label': 'Skor ' + row.score.toFixed(1) + ' Dari 5' }, h('strong', null, row.score.toFixed(1)), ' ' + stars(row.score)),
               row.score === null ? '—' : row.customer!.toFixed(1) + ' / ' + row.performance!.toFixed(1) + ' / ' + row.professional!.toFixed(1),
               String(row.counts.rating_count),
