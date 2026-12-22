@@ -24,6 +24,22 @@ import bantuanD from './bantuan.desktop.json';
 import bantuanH from './bantuan.hp.json';
 import aturD from './pengaturan.desktop.json';
 import aturH from './pengaturan.hp.json';
+import interviewD from './interview.desktop.json';
+import interviewH from './interview.hp.json';
+import stafD from './staf-baru.desktop.json';
+import stafH from './staf-baru.hp.json';
+import absenD from './absensi.desktop.json';
+import absenH from './absensi.hp.json';
+import gajiD from './gaji.desktop.json';
+import gajiH from './gaji.hp.json';
+import transD from './transaksi.desktop.json';
+import transH from './transaksi.hp.json';
+import saldoD from './saldo-aturan.desktop.json';
+import saldoH from './saldo-aturan.hp.json';
+import bukuD from './pembukuan.desktop.json';
+import bukuH from './pembukuan.hp.json';
+import pajakD from './pajak.desktop.json';
+import pajakH from './pajak.hp.json';
 
 export type Mode = 'desktop' | 'hp';
 /** `act`: tap = diketuk, look = disorot, done = berhasil, none = tanpa sorotan. Kotaknya diambil dari hasil rekam tiap ukuran layar. */
@@ -225,6 +241,134 @@ export const adminScripts: AdminScript[] = [
     ],
     recap: ['Cek angka sebelum menyimpan.', 'Beri akses seperlunya saja.', 'Pantau perubahan di Log Audit.'],
     outro: ['Ingat, ya.', 'Cek angkanya sebelum menyimpan.', 'Beri akses seperlunya saja.', 'Dan pantau perubahannya di Log Audit.', 'Pakai dengan teliti, ya. Semangat memimpin tim!'],
+  },
+  {
+    id: 'hrd-interview', flow: 'interview', boxes: { desktop: interviewD, hp: interviewH },
+    title: 'Jadwal Interview Pelamar Driver', subtitle: 'Atur jadwal dan catat siapa yang datang.',
+    intro: 'Halo, tim HRD Cak Ed! Yuk, belajar mengatur interview pelamar driver.',
+    steps: [
+      { shot: 'menu', act: 'tap', title: 'Buka Interview', caption: 'Di HP ada di menu bawah. Di laptop, buka menu Driver, Jadwal Interview.', say: 'Buka Jadwal Interview. Kalau di laptop, menunya ada di bagian Driver.' },
+      { shot: 'jawaban', act: 'look', title: 'Cek jawaban pelamar', caption: 'Hadir, Tidak Bisa Hadir, Minta Jadwal Lain, atau Menunggu Konfirmasi.', say: 'Di sini terlihat jawaban tiap pelamar. Yang ini minta jadwal lain.' },
+      { shot: 'buka', act: 'tap', title: 'Ketuk Tinjau', caption: 'Catatan dari pelamar ikut tampil di dalamnya.', say: 'Ketuk Tinjau untuk membaca catatannya.' },
+      { shot: 'ubah', act: 'tap', title: 'Ubah jadwalnya', caption: 'Ketuk Ubah Jadwal Atau Kirim Ulang Undangan.', say: 'Lalu ketuk Ubah Jadwal Atau Kirim Ulang Undangan.' },
+      { shot: 'kirim', act: 'tap', title: 'Kirim Ulang Undangan', caption: 'Isi tanggal, jam, dan lokasi dulu. Undangan terkirim lewat WhatsApp.', say: 'Isi tanggal, jam, dan lokasinya, lalu kirim ulang. Undangannya sampai lewat WhatsApp.' },
+      { shot: 'datang', act: 'tap', title: 'Catat kehadirannya', caption: 'Setelah interview, ketuk Tandai Datang atau Tandai Tidak Datang.', say: 'Setelah hari interview, ketuk Tandai Datang, atau Tandai Tidak Datang.' },
+      { shot: 'keputusan', act: 'look', title: 'Putuskan hasilnya', caption: 'Lolos? Isi Nama Stay, lalu setujui. Kalau tidak, tolak dan tulis alasannya.', say: 'Pelamarnya lolos? Isi Nama Stay, lalu setujui. Kalau tidak, tolak dengan alasan yang jelas.' },
+    ],
+    recap: ['Cek jawaban pelamar.', 'Kirim ulang kalau jadwal berubah.', 'Catat siapa yang datang.'],
+    outro: ['Ingat, ya.', 'Cek jawaban pelamar.', 'Kirim ulang kalau jadwalnya berubah.', 'Dan catat siapa yang datang.', closing],
+  },
+  {
+    id: 'hrd-staf-baru', flow: 'staf-baru', boxes: { desktop: stafD, hp: stafH },
+    title: 'Menerima Staf Baru', subtitle: 'Dari link pendaftaran sampai akunnya jadi.',
+    intro: 'Halo, tim HRD Cak Ed! Yuk, belajar menerima staf baru, dari pendaftaran sampai akunnya jadi.',
+    steps: [
+      { shot: 'menu', act: 'tap', title: 'Buka Pendaftaran Staf', caption: 'Menunya ada di bagian Driver.', say: 'Di menu Driver, buka Pendaftaran Staf.' },
+      { shot: 'salin', act: 'tap', title: 'Salin Link', caption: 'Satu link untuk semua posisi. Kirim ke calon staf.', say: 'Ketuk Salin Link, lalu kirim ke calon staf. Link ini sama untuk semua posisi.' },
+      { shot: 'pelamar', act: 'tap', title: 'Ketuk Verifikasi', caption: 'Pelamar yang sudah mengisi data tampil di Menunggu Verifikasi.', say: 'Setelah calon staf mengisi datanya, namanya muncul di sini. Ketuk Verifikasi.' },
+      { shot: 'sim', act: 'look', title: 'Periksa data dan SIM', caption: 'Cocokkan nama, dan pastikan masa berlaku SIM belum habis.', say: 'Periksa datanya. Cocokkan nama, dan pastikan SIM-nya masih berlaku.' },
+      { shot: 'setujui', act: 'tap', title: 'Ketuk Setujui', caption: 'Posisi HRD dan Admin Keuangan hanya bisa ditetapkan Owner.', say: 'Kalau posisinya sudah benar, ketuk Setujui. Untuk HRD dan Admin Keuangan, hanya Owner yang bisa menetapkan.' },
+      { shot: 'akun', act: 'look', title: 'Akun langsung jadi', caption: 'Data masuk dikirim lewat WhatsApp. Kata sandi awal hanya tampil sekali.', say: 'Akunnya jadi! Data masuknya dikirim lewat WhatsApp. Kata sandi awal hanya tampil sekali di sini.' },
+      { shot: 'ubah-posisi', act: 'look', title: 'Mau mengubah posisi?', caption: 'Buka Sudah Diterima, lalu ketuk Ubah Posisi.', say: 'Kalau nanti posisinya berubah, buka Sudah Diterima, lalu ketuk Ubah Posisi.' },
+    ],
+    recap: ['Periksa data dan foto SIM.', 'Pilih posisi yang benar.', 'Staf wajib ganti kata sandi.'],
+    outro: ['Ingat, ya.', 'Periksa data dan foto SIM.', 'Pilih posisi yang benar.', 'Dan minta staf mengganti kata sandi saat pertama masuk.', closing],
+  },
+  {
+    id: 'hrd-absensi', flow: 'absensi', boxes: { desktop: absenD, hp: absenH },
+    title: 'Absensi dan Laporan Shift', subtitle: 'Untuk HRD dan Admin Operasional.',
+    intro: 'Halo, tim HRD dan Admin Cak Ed! Yuk, belajar absen dan membuat laporan akhir shift.',
+    steps: [
+      { shot: 'menu', act: 'tap', title: 'Buka Absensi Saya', caption: 'Menunya ada di bagian Tim.', say: 'Buka menu Tim, lalu masuk ke Absensi Saya.' },
+      { shot: 'masuk', act: 'tap', title: 'Ketuk Absen Masuk', caption: 'Lakukan saat shift kamu mulai. Jamnya tercatat otomatis.', say: 'Saat shift dimulai, ketuk Absen Masuk. Jamnya tercatat otomatis.' },
+      { shot: 'pulang', act: 'tap', title: 'Selesai? Absen Pulang', caption: 'Form Laporan Akhir Shift akan terbuka.', say: 'Saat shift selesai, ketuk Absen Pulang. Form Laporan Akhir Shift akan terbuka.' },
+      { shot: 'kontak', act: 'look', title: 'Isi Save Contact', caption: 'Wajib diisi. Tulis 0 kalau tidak ada.', say: 'Isi jumlah kontak pelanggan yang kamu simpan. Ini wajib. Tulis nol kalau tidak ada.' },
+      { shot: 'komplain', act: 'look', title: 'Ada cancel atau komplain?', caption: 'Pilih alasan cancel. Untuk komplain, sertakan alasan dan foto bukti.', say: 'Kalau ada cancel, pilih alasannya. Ada komplain? Tambahkan, lengkap dengan foto buktinya.' },
+      { shot: 'simpan', act: 'tap', title: 'Ketuk Absen Pulang', caption: 'Data order selesai dan batal sudah terisi dari sistem.', say: 'Sudah lengkap? Ketuk Absen Pulang di bagian bawah.' },
+      { shot: 'laporan', act: 'tap', title: 'Salin Laporan WhatsApp', caption: 'Tempel di grup, dan tugas kamu selesai.', say: 'Terakhir, ketuk Salin Laporan WhatsApp, lalu tempel di grup.' },
+    ],
+    recap: ['Absen saat shift dimulai.', 'Save Contact wajib diisi.', 'Kirim laporannya ke grup.'],
+    outro: ['Ingat, ya.', 'Absen saat shift dimulai.', 'Save Contact wajib diisi.', 'Dan kirim laporannya ke grup.', closing],
+  },
+  {
+    id: 'keuangan-gaji', flow: 'gaji', boxes: { desktop: gajiD, hp: gajiH },
+    title: 'Slip Gaji Karyawan', subtitle: 'Hitung, bayar, dan simpan buktinya.',
+    intro: 'Halo, tim Keuangan Cak Ed! Yuk, belajar membuat dan membayar slip gaji.',
+    steps: [
+      { shot: 'rekap', act: 'look', title: 'Lihat Rekap Gaji', caption: 'Di menu Tim, Rekap Gaji: total gaji, yang sudah dibayar, dan sisanya.', say: 'Di menu Tim, buka Rekap Gaji. Kelihatan berapa total gaji bulan ini, dan berapa yang belum dibayar.' },
+      { shot: 'bpjstk', act: 'look', title: 'BPJS Ketenagakerjaan staf', caption: 'Ketuk Bayar BPJSTK setelah iurannya disetor.', say: 'Iuran BPJS Ketenagakerjaan staf juga dicatat di sini, lewat tombol ini.' },
+      { shot: 'buat', act: 'tap', title: 'Buat Slip Gaji', caption: 'Pindah ke Slip Gaji, lalu ketuk Buat Slip Gaji.', say: 'Sekarang pindah ke Slip Gaji, lalu ketuk Buat Slip Gaji.' },
+      { shot: 'isi', act: 'look', title: 'Pilih orang dan bulannya', caption: 'Insentif diisi manual untuk Admin Ops. Untuk HRD dihitung otomatis.', say: 'Pilih karyawan dan bulannya. Insentif Admin Ops diisi manual, sedangkan HRD dihitung otomatis.' },
+      { shot: 'draf', act: 'tap', title: 'Buat / Perbarui Draf', caption: 'Hari hadir dan gajinya dihitung dari absensi.', say: 'Ketuk Buat atau Perbarui Draf. Gajinya dihitung otomatis dari absensi.' },
+      { shot: 'bayar', act: 'tap', title: 'Ketuk Bayar', caption: 'Cek angkanya, lalu transfer gajinya lewat bank.', say: 'Cek angkanya, transfer gajinya lewat bank, lalu ketuk Bayar.' },
+      { shot: 'dibayar', act: 'tap', title: 'Tandai Dibayar', caption: 'Unggah bukti transfer dulu. Biaya gaji langsung tercatat.', say: 'Unggah bukti transfernya, lalu ketuk Tandai Dibayar. Biaya gajinya langsung tercatat.' },
+    ],
+    recap: ['Pastikan absensi sudah benar.', 'Transfer dulu, baru tandai.', 'Simpan bukti transfernya.'],
+    outro: ['Ingat, ya.', 'Pastikan absensinya sudah benar.', 'Transfer dulu, baru tandai dibayar.', 'Dan simpan bukti transfernya.', closing],
+  },
+  {
+    id: 'keuangan-transaksi', flow: 'transaksi', boxes: { desktop: transD, hp: transH },
+    title: 'Transaksi dan Rekening', subtitle: 'Catat uang keluar masuk, lalu cocokkan dengan bank.',
+    intro: 'Halo, tim Keuangan Cak Ed! Yuk, belajar mencatat pengeluaran dan mencocokkan saldo bank.',
+    steps: [
+      { shot: 'menu', act: 'tap', title: 'Buka Transaksi', caption: 'Menunya ada di bagian Keuangan.', say: 'Di menu Keuangan, buka Transaksi.' },
+      { shot: 'catat', act: 'tap', title: 'Catat Pengeluaran', caption: 'Untuk sewa, listrik, internet, dan biaya lain.', say: 'Ada biaya kantor? Ketuk Catat Pengeluaran.' },
+      { shot: 'isi', act: 'look', title: 'Isi kategori dan nominal', caption: 'Pastikan tanggalnya sesuai dengan bukti pembayaran.', say: 'Pilih kategorinya, isi nominalnya, dan pastikan tanggalnya sesuai bukti.' },
+      { shot: 'simpan', act: 'tap', title: 'Simpan Pengeluaran', caption: 'Saldo rekening dan laporan ikut berubah.', say: 'Lalu ketuk Simpan Pengeluaran. Saldo rekening dan laporannya ikut berubah.' },
+      { shot: 'pemasukan', act: 'tap', title: 'Uang masuk dicatat di sini', caption: 'Modal, bunga bank, pendapatan lain, atau iklan banner.', say: 'Untuk uang masuk di luar order, seperti modal atau bunga bank, pindah ke Pemasukan.' },
+      { shot: 'rekening', act: 'tap', title: 'Cocokkan dengan bank', caption: 'Buka Rekening, lalu ketuk Catat Saldo Riil Bank.', say: 'Sekarang cocokkan dengan bank. Buka Rekening, lalu ketuk Catat Saldo Riil Bank.' },
+      { shot: 'crosscheck', act: 'tap', title: 'Simpan Crosscheck', caption: 'Isi saldo dari aplikasi bank. Kalau ada selisih, tulis penjelasannya.', say: 'Isi saldo dari aplikasi bank, lalu simpan. Kalau ada selisih, tulis penjelasannya.' },
+    ],
+    recap: ['Catat biaya di hari yang sama.', 'Cocokkan saldo bank rutin.', 'Selisih harus dijelaskan.'],
+    outro: ['Ingat, ya.', 'Catat biaya di hari yang sama.', 'Cocokkan saldo bank secara rutin.', 'Dan jelaskan setiap selisih.', closing],
+  },
+  {
+    id: 'keuangan-saldo-aturan', flow: 'saldo-aturan', boxes: { desktop: saldoD, hp: saldoH },
+    title: 'Penyesuaian Saldo dan Aturan Iuran', subtitle: 'Betulkan salah potong dan atur iuran harian.',
+    intro: 'Halo, tim Keuangan Cak Ed! Yuk, belajar membetulkan saldo driver dan mengatur iuran.',
+    steps: [
+      { shot: 'tombol', act: 'tap', title: 'Penyesuaian Saldo', caption: 'Dari Saldo Driver, ketuk Mutasi pada nama driver.', say: 'Di Saldo Driver, ketuk Mutasi pada nama driver, lalu pilih Penyesuaian Saldo.' },
+      { shot: 'jenis', act: 'look', title: 'Pilih jenisnya', caption: 'Koreksi potongan, denda, bonus, atau salah catat.', say: 'Pilih jenisnya dengan benar, karena ini memengaruhi laporan laba rugi.' },
+      { shot: 'nominal', act: 'look', title: 'Isi nominalnya', caption: 'Angka positif menambah saldo, angka negatif mengurangi.', say: 'Isi nominalnya. Angka positif menambah saldo, angka negatif mengurangi.' },
+      { shot: 'simpan', act: 'tap', title: 'Simpan Penyesuaian', caption: 'Tulis alasannya. Catatan ini tidak bisa dihapus.', say: 'Tulis alasannya, lalu simpan. Catatan ini tidak bisa dihapus, jadi cek dulu, ya.' },
+      { shot: 'status', act: 'look', title: 'Driver berhenti?', caption: 'Pilih Resign, atau Tidak Ada Kabar / Kabur.', say: 'Kalau driver berhenti atau tidak ada kabar, selesaikan lewat Status Driver di sini.' },
+      { shot: 'aturan', act: 'look', title: 'Aturan potongan harian', caption: 'Di menu Pengaturan, buka Aturan Iuran Dan Reward, lalu ketuk Ubah.', say: 'Mau mengubah iuran atau denda? Buka Aturan Iuran Dan Reward, lalu ketuk Ubah.' },
+      { shot: 'reward', act: 'look', title: 'Level reward harian', caption: 'Tambah level, atau ubah target dan persennya.', say: 'Di bawahnya ada Level Reward Harian. Targetnya bisa kamu atur di sini.' },
+    ],
+    recap: ['Pilih jenis penyesuaian yang benar.', 'Tulis alasan yang jelas.', 'Kabari driver kalau aturan berubah.'],
+    outro: ['Ingat, ya.', 'Pilih jenis penyesuaian yang benar.', 'Tulis alasan yang jelas.', 'Dan kabari driver kalau aturannya berubah.', closing],
+  },
+  {
+    id: 'keuangan-pembukuan', flow: 'pembukuan', boxes: { desktop: { ...bukuD, kunci: { x: 380, y: 447, w: 864, h: 48 } }, hp: { ...bukuH, kunci: { x: 16, y: 380, w: 358, h: 66 } } },
+    title: 'Membaca Pembukuan', subtitle: 'Laba rugi, arus kas, neraca, dan jurnal.',
+    intro: 'Halo, tim Keuangan Cak Ed! Yuk, belajar membaca pembukuan di aplikasi.',
+    steps: [
+      { shot: 'menu', act: 'tap', title: 'Buka Laba Rugi', caption: 'Semua pembukuan ada di menu Laporan.', say: 'Semua pembukuan ada di menu Laporan. Kita mulai dari Laba Rugi.' },
+      { shot: 'laba', act: 'look', title: 'Laba Rugi', caption: 'Pendapatan dikurangi reward dan biaya operasional.', say: 'Laba Rugi menunjukkan pendapatan, dikurangi reward dan biaya operasional.' },
+      { shot: 'arus', act: 'look', title: 'Arus Kas', caption: 'Uang yang benar-benar masuk dan keluar rekening.', say: 'Arus Kas menunjukkan uang yang benar-benar masuk dan keluar rekening.' },
+      { shot: 'neraca', act: 'look', title: 'Neraca', caption: 'Aset, kewajiban, dan modal. Selisihnya harus nol.', say: 'Neraca berisi aset, kewajiban, dan modal. Selisihnya harus nol.' },
+      { shot: 'jurnal', act: 'look', title: 'Jurnal Dan Buku Besar', caption: 'Dibuat otomatis. Ketuk satu akun untuk melihat rinciannya.', say: 'Jurnal dibuat otomatis dari semua transaksi. Ketuk satu akun untuk melihat rinciannya.' },
+      { shot: 'unduh', act: 'tap', title: 'Unduh laporannya', caption: 'Tersedia Excel dan JPG. Pilih periodenya dulu.', say: 'Butuh berkasnya? Pilih periodenya, lalu ketuk Unduh Excel.' },
+      { shot: 'kunci', act: 'look', title: 'Tutup buku', caption: 'Setelah laporan sebulan dicek, minta Owner menutup buku.', say: 'Kalau laporan sebulan sudah dicek, minta Owner menutup buku, supaya angkanya tidak berubah lagi.' },
+    ],
+    recap: ['Pilih periode yang benar.', 'Selisih neraca harus nol.', 'Tutup buku setelah dicek.'],
+    outro: ['Ingat, ya.', 'Pilih periode yang benar.', 'Selisih neraca harus nol.', 'Dan tutup buku setelah semuanya dicek.', closing],
+  },
+  {
+    id: 'keuangan-pajak', flow: 'pajak', boxes: { desktop: pajakD, hp: pajakH },
+    title: 'Rekap dan Setoran Pajak', subtitle: 'Cek yang harus disetor, lalu catat buktinya.',
+    intro: 'Halo, tim Keuangan Cak Ed! Yuk, belajar membaca rekap pajak dan mencatat setorannya.',
+    steps: [
+      { shot: 'menu', act: 'tap', title: 'Buka Pajak', caption: 'Menunya ada di bagian Laporan.', say: 'Di menu Laporan, buka Pajak.' },
+      { shot: 'profil', act: 'look', title: 'Profil Wajib Pajak', caption: 'Isi nama dan NPWP, lalu ketuk Simpan Profil.', say: 'Isi nama dan NPWP perusahaan, lalu simpan profilnya.' },
+      { shot: 'skema', act: 'look', title: 'Cek Skema Pajak', caption: 'Tanya KPP atau konsultan pajak sebelum mengubahnya.', say: 'Cek juga Skema Pajak. Sebelum mengubahnya, tanyakan dulu ke kantor pajak atau konsultan.' },
+      { shot: 'rekap', act: 'tap', title: 'Lihat yang harus disetor', caption: 'Bayar lewat Coretax dulu, lalu ketuk Catat Setoran.', say: 'Di rekap ini terlihat pajak tiap bulan. Bayar dulu lewat Coretax, lalu ketuk Catat Setoran.' },
+      { shot: 'ntpn', act: 'look', title: 'Isi NTPN', caption: 'Nomornya ada di bukti penerimaan negara.', say: 'Isi nomor NTPN dari bukti pembayarannya.' },
+      { shot: 'simpan', act: 'tap', title: 'Simpan Setoran', caption: 'Cek masa pajak, nominal, dan tanggal setornya.', say: 'Cek masa pajak dan nominalnya, lalu ketuk Simpan Setoran.' },
+      { shot: 'unduh', act: 'tap', title: 'Unduh rekap setahun', caption: 'Dipakai sebagai dasar SPT Tahunan.', say: 'Di akhir tahun, unduh rekapnya sebagai dasar laporan pajak tahunan.' },
+    ],
+    recap: ['Setor paling lambat tanggal 15.', 'Bayar dulu, baru catat.', 'Simpan bukti dan NTPN-nya.'],
+    outro: ['Ingat, ya.', 'Setor paling lambat tanggal lima belas.', 'Bayar dulu, baru catat.', 'Dan simpan bukti pembayarannya.', closing],
   },
 ];
 

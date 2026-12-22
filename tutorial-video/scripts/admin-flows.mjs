@@ -200,4 +200,97 @@ export const flows = {
     console.info('peran:', (await m.page.locator('.ce-admin-body').innerText()).replace(/\s*\n+\s*/g, ' | ').slice(0, 1500)); await m.shot('peran', m.page.locator('.ce-admin-body form:visible, .ce-admin-body fieldset:visible').first());
     await m.go('/log-audit'); await m.shot('audit', m.page.locator('tbody tr:visible, .ce-list-item:visible').first());
   } },
+  interview: { as: 'maya', async run(m) {
+    if (m.hp) { const tab = m.page.locator('nav a:visible, nav button:visible', { hasText: 'Interview' }).last(); await m.shot('menu', tab, { scroll: false }); await tab.click(); await m.calm(); } else await m.menu('menu', 'Driver', 'Jadwal Interview');
+    const open = async (name, shot) => { const target = m.row(name).getByRole('button', { name: 'Tinjau' }); if (shot) await m.shot(shot, target); await target.click(); await m.dialog.waitFor(); await m.calm(1200); };
+    await m.shot('jawaban', m.page.getByText('Minta Jadwal Lain').filter({ visible: true }).first());
+    await open('Wahyu Firmansyah', 'buka');
+    const change = m.inDialog('Ubah Jadwal Atau Kirim Ulang Undangan'); await m.shot('ubah', change); await change.click(); await m.page.waitForTimeout(400);
+    await m.field('interview_time').fill('13:00');
+    await m.shot('jadwal', m.field('interview_time'));
+    const send = m.inDialog('Kirim Ulang Undangan'); await m.shot('kirim', send); await send.click(); await m.page.waitForTimeout(700);
+    await m.dialog.getByRole('button', { name: 'Kirim Ulang', exact: true }).last().click(); await m.page.waitForTimeout(1300); await m.shot('terkirim'); await m.noToast();
+    await open('Ilham Saputra'); const came = m.inDialog('Tandai Datang'); await m.shot('datang', came); await came.click(); await m.page.waitForTimeout(1200); await m.shot('tercatat'); await m.noToast();
+    await open('Ilham Saputra'); await m.shot('keputusan', m.inDialog('Setujui Dan Buat Akun Driver'));
+  } },
+  'staf-baru': { as: 'maya', async run(m) {
+    await m.menu('menu', 'Driver', 'Pendaftaran Staf');
+    await m.shot('salin', m.button('Salin Link'));
+    const look = m.row('Nadia Putri').getByRole('button', { name: 'Verifikasi' }); await m.shot('pelamar', look); await look.click(); await m.dialog.waitFor(); await m.calm(1200);
+    await m.shot('sim', card(m, 'Masa Berlaku'));
+    console.info('staf:', (await m.dialog.innerText()).replace(/\s*\n+\s*/g, ' | ').slice(0, 900));
+    await m.shot('posisi', m.dialog.locator('.ce-field:visible').first());
+    const ok = m.inDialog('Setujui'); await m.shot('setujui', ok); await ok.click(); await m.dialog.getByText('Kata Sandi Awal Hanya').waitFor(); await m.page.waitForTimeout(500); await m.noToast();
+    await m.page.evaluate(() => { for (const cell of document.querySelectorAll('dialog[open] dd, dialog[open] strong, dialog[open] span')) if (!cell.children.length && /^Ed\w{9}$/.test(cell.textContent.trim())) cell.textContent = 'ContohSandi1'; });
+    await m.shot('akun', m.inDialog('Salin Data Masuk')); await m.inDialog('Selesai').click(); await m.page.waitForTimeout(400);
+    const done = m.button('Sudah Diterima'); await done.click(); await m.calm(); await m.shot('ubah-posisi', m.row('Bella Oktavia').getByRole('button', { name: 'Ubah Posisi' }));
+  } },
+  absensi: { as: 'maya', async run(m) {
+    // Untuk HRD grup Tim hanya berisi Absensi Saya, jadi di desktop ikonnya langsung membuka halaman itu.
+    if (m.hp) await m.menu('menu', 'Tim', 'Absensi Saya'); else { const team = m.page.locator('.ce-rail-item[aria-label="Tim"]'); await m.shot('menu', team, { scroll: false }); await team.click(); await m.calm(); }
+    const come = m.button('Absen Masuk'); await m.shot('masuk', come); await come.click(); await m.page.waitForTimeout(1300); await m.shot('tercatat'); await m.noToast();
+    const leave = m.button('Absen Pulang'); await m.shot('pulang', leave); await leave.click(); await m.dialog.waitFor(); await m.calm(900);
+    await m.field('saved_contact_count').fill('6'); await m.shot('kontak', m.field('saved_contact_count').locator('xpath=ancestor::*[contains(@class,"ce-field")][1]'));
+    await m.dialog.getByRole('button', { name: '+ Customer Batal' }).click(); await m.dialog.getByRole('spinbutton', { name: 'Jumlah Cancel Customer Batal' }).fill('1');
+    await m.shot('cancel', m.dialog.locator('.ce-cancel-row').first());
+    await m.shot('komplain', m.inDialog('+ Tambah Komplain'));
+    const save = m.dialog.locator('button[type=submit]').last(); await m.shot('simpan', save); await save.click(); await m.inDialog('Salin Laporan WhatsApp').waitFor(); await m.noToast();
+    await m.shot('laporan', m.inDialog('Salin Laporan WhatsApp'));
+  } },
+  gaji: { as: 'dewi', async run(m) {
+    await m.menu('menu', 'Tim', 'Rekap Gaji');
+    await m.shot('rekap', m.page.locator('[class*="kpi"]:visible').first());
+    await m.shot('bpjstk', m.button('Bayar BPJSTK'));
+    await m.go('/absensi-gaji?tab=payroll'); const make = m.button('Buat Slip Gaji'); await m.shot('buat', make); await make.click(); await m.dialog.waitFor(); await m.calm(500);
+    await m.field('user_id').selectOption({ label: 'Rina Admin' }); const past = new Date(); past.setUTCDate(1); past.setUTCMonth(past.getUTCMonth() - 1); await m.field('period_month').fill(past.toISOString().slice(0, 7)); await m.field('incentive_amount').fill('100000');
+    await m.shot('isi', m.field('incentive_amount').locator('xpath=ancestor::*[contains(@class,"ce-field")][1]'));
+    const draft = m.dialog.locator('button[type=submit]').last(); await m.shot('draf', draft); await draft.click(); await m.page.waitForTimeout(1300); await m.noToast();
+    const pay = m.button('Bayar'); await m.shot('bayar', pay); await pay.click(); await m.dialog.waitFor(); await m.calm(600);
+    await m.dialog.locator('input[type=file]').first().setInputFiles(slip('Gaji', 'RINA ADMIN')); await m.page.waitForTimeout(1200);
+    const paid = m.inDialog('Tandai Dibayar'); await m.shot('dibayar', paid); await paid.click(); await m.page.waitForTimeout(1300); await m.shot('selesai');
+  } },
+  transaksi: { as: 'dewi', async run(m) {
+    await m.menu('menu', 'Keuangan', 'Transaksi');
+    const add = m.button('Catat Pengeluaran'); await m.shot('catat', add); await add.click(); await m.dialog.waitFor(); await m.calm(500);
+    await m.field('category').selectOption({ label: 'Internet' }).catch(() => m.dialog.getByText('Internet', { exact: true }).click()); await m.field('amount').fill('350000'); await m.field('description').fill('Internet kantor bulan ini');
+    await m.shot('isi', m.field('amount').locator('xpath=ancestor::*[contains(@class,"ce-field")][1]'));
+    const save = m.dialog.locator('button[type=submit]').last(); await m.shot('simpan', save); await save.click(); await m.page.waitForTimeout(1300); await m.shot('tersimpan'); await m.noToast();
+    const income = m.page.locator('.ce-tab:visible', { hasText: 'Pemasukan' }).first(); await m.page.evaluate(() => scrollTo(0, 0)); await m.shot('pemasukan', income);
+    await m.go('/keuangan?tab=accounts'); const check = m.button('Crosscheck').or(m.button('Catat Saldo Riil Bank')).first(); await m.shot('rekening', check); await check.click(); await m.dialog.waitFor(); await m.calm(600);
+    const balance = (await m.dialog.locator('.ce-money').first().innerText()).replace(/\D/g, ''); await m.field('actual_balance').fill(balance);
+    await m.shot('riil', m.field('actual_balance').locator('xpath=ancestor::*[contains(@class,"ce-field")][1]'));
+    await m.shot('crosscheck', m.inDialog('Simpan Crosscheck'));
+  } },
+  'saldo-aturan': { as: 'dewi', async run(m) {
+    await m.menu('menu', 'Keuangan', 'Saldo Driver');
+    const open = async (name) => { await m.row(name).getByRole('button', { name: 'Mutasi' }).click(); await m.dialog.waitFor(); await m.calm(900); };
+    await open('Budi Santoso'); const fix = m.inDialog('Penyesuaian Saldo'); await m.shot('tombol', fix); await fix.click(); await m.calm(600);
+    await m.field('kind').selectOption('KOREKSI_POTONGAN').catch(() => undefined); await m.field('amount').fill('5000'); await m.field('reason').fill('Iuran terpotong dua kali');
+    await m.shot('jenis', m.field('kind').locator('xpath=ancestor::*[contains(@class,"ce-field")][1]'));
+    await m.shot('nominal', m.field('amount').locator('xpath=ancestor::*[contains(@class,"ce-field")][1]'));
+    const save = m.dialog.locator('button[type=submit]').last(); await m.shot('simpan', save); await save.click(); await m.page.waitForTimeout(1300); await m.shot('tercatat'); await m.noToast();
+    await m.go('/keuangan?tab=balances'); await open('Budi Santoso'); await m.shot('status', card(m, 'Status Driver'));
+    await m.go('/keuangan?tab=rules'); await m.shot('aturan', card(m, 'Potongan Harian').getByRole('button', { name: 'Ubah' }).first());
+    await m.shot('reward', m.button('Tambah Level'));
+  } },
+  pembukuan: { as: 'dewi', async run(m) {
+    await m.menu('menu', 'Laporan', 'Laba Rugi');
+    await m.shot('laba', m.page.locator('.ce-admin-body [class*="kpi"]:visible, .ce-admin-body .ce-card:visible').first());
+    await m.shot('unduh', m.button('Unduh Excel'));
+    await m.go('/laporan?tab=arus-kas'); await m.shot('arus', m.page.locator('.ce-admin-body .ce-card:visible').first());
+    await m.go('/laporan?tab=neraca'); console.info('neraca:', (await m.page.locator('.ce-admin-body').innerText()).replace(/\s*\n+\s*/g, ' | ').slice(0, 900)); await m.shot('neraca', m.page.locator('.ce-admin-body .ce-card:visible').first());
+    await m.go('/laporan?tab=jurnal'); console.info('jurnal:', (await m.page.locator('.ce-admin-body').innerText()).replace(/\s*\n+\s*/g, ' | ').slice(0, 900)); await m.shot('jurnal', m.page.locator('.ce-admin-body tbody tr:visible, .ce-admin-body .ce-list-item:visible').first());
+    await m.go('/keuangan?tab=transactions'); await m.shot('kunci', m.page.locator('.ce-admin-body').getByText(/Tutup Buku/).first());
+  } },
+  pajak: { as: 'dewi', async run(m) {
+    await m.menu('menu', 'Laporan', 'Pajak');
+    const profile = card(m, 'Profil Wajib Pajak'); await profile.locator('input').nth(1).fill('00.000.000.0-000.000'); await m.shot('profil', profile);
+    await m.shot('skema', card(m, 'Skema Pajak'));
+    console.info('pajak:', (await m.page.locator('.ce-admin-body').innerText()).replace(/\s*\n+\s*/g, ' | ').slice(0, 2600));
+    const rows = card(m, 'Rekap Per Masa Pajak'); const record = rows.getByRole('button', { name: 'Catat Setoran' }).first(); await m.shot('rekap', record);
+    await record.click(); await m.dialog.waitFor(); await m.calm(600);
+    await m.field('tax_ntpn').fill('CONTOH1234567890'); await m.shot('ntpn', m.field('tax_ntpn').locator('xpath=ancestor::*[contains(@class,"ce-field")][1]'));
+    const save = m.dialog.locator('button[type=submit]').last(); await m.shot('simpan', save); await save.click(); await m.page.waitForTimeout(1300); await m.shot('tersimpan'); await m.noToast();
+    await m.page.evaluate(() => scrollTo(0, 0)); await m.shot('unduh', m.button('Unduh Excel'));
+  } },
 };

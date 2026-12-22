@@ -49,7 +49,8 @@ const ago = (minutes) => new Date(Date.now() - minutes * 60_000);
 const owner = await createActor(db, 'OWNER', 'Owner Contoh', { type: 'GLOBAL' }, { elevated: true });
 const ops = await createActor(db, 'OPS_ADMIN', 'Rina Admin', { type: 'GLOBAL' }, { elevated: true });
 const finance = await createActor(db, 'FINANCE_ADMIN', 'Dewi Keuangan', { type: 'GLOBAL' }, { elevated: true });
-for (const [actor, email] of [[owner, 'owner@contoh.id'], [ops, 'rina@contoh.id'], [finance, 'dewi@contoh.id']]) {
+const hrd = await createActor(db, 'HRD', 'Maya HRD', { type: 'GLOBAL' }, { elevated: true });
+for (const [actor, email] of [[hrd, 'maya@contoh.id'], [owner, 'owner@contoh.id'], [ops, 'rina@contoh.id'], [finance, 'dewi@contoh.id']]) {
   await db.update(t.users).set({ email }).where(eq(t.users.id, actor.userId));
   await db.insert(t.userStepUpPins).values({ userId: actor.userId, pinHash: await hashSecret('123456') });
 }
@@ -123,8 +124,49 @@ await optional('pendaftar', async () => {
   const at = new Date(Date.now() + 26 * 3_600_000); at.setUTCHours(3, 0, 0, 0);
   await call('POST', '/admin/driver-applications/' + invited.id + '/interview', ops.token, { scheduled_at: at.toISOString(), location: 'Kantor Cak Ed Delivery, Jl. Sunan Giri Gang Beringin Indah No 3, Lamongan' });
 });
+// HRD: jawaban interview, pelamar staf, absensi, dan slip gaji.
+await optional('interview', async () => {
+  const at = new Date(); at.setUTCHours(3, 0, 0, 0);
+  for (const [name, vehicle] of [['Wahyu Firmansyah', 'Yamaha Mio'], ['Ilham Saputra', 'Honda Vario 125']]) { const row = await apply(name, { vehicle_brand_model: vehicle }); await call('POST', '/admin/driver-applications/' + row.id + '/interview', hrd.token, { scheduled_at: new Date(Date.now() + 26 * 3_600_000).toISOString(), location: 'Kantor Cak Ed Delivery, Jl. Sunan Giri Gang Beringin Indah No 3, Lamongan' }); }
+  await db.update(t.driverApplications).set({ interviewAt: at, interviewResponse: 'ATTENDING', interviewRespondedAt: ago(300) }).where(eq(t.driverApplications.fullName, 'Ilham Saputra'));
+  await db.update(t.driverApplications).set({ interviewResponse: 'RESCHEDULE', interviewResponseNote: 'Mohon diganti jam 1 siang', interviewRespondedAt: ago(120) }).where(eq(t.driverApplications.fullName, 'Wahyu Firmansyah'));
+});
+await optional('pelamar staf', async () => {
+  const invite = await call('GET', '/owner/staff-invite', hrd.token);
+  const send = (display_name, nickname, birth_date) => call('POST', '/public/staff-invites/' + invite.token + '/applications', undefined, { role_code: 'OPS_ADMIN', display_name, nickname, whatsapp_number: uniquePhone(), email: nickname.toLowerCase() + '.staf@contoh.id', address_text: 'Jl. Merdeka 21, Lamongan', birth_place: 'Lamongan', birth_date, nik: uniqueNik(), sim_photo: card('SURAT IZIN MENGEMUDI', display_name, '#dfe9d8'), sim_expires_on: '2030-01-01', consent: true });
+  const accepted = await send('Bella Oktavia', 'Bella', '2000-10-02');
+  await call('POST', '/owner/staff-applications/' + accepted.id + '/approve', hrd.token, { role_code: 'OPS_ADMIN' });
+  await send('Nadia Putri', 'Nadia', '2001-05-14');
+});
+await optional('absensi staf', async () => {
+  const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+  await call('PUT', '/admin/staff/' + ops.userId + '/rate', owner.token, { daily_rate: 60_000 });
+  await call('PUT', '/admin/staff/' + finance.userId + '/quota', owner.token, { monthly_quota: 1_500_000 });
+  for (const [actor, days] of [[ops, 42], [hrd, 12]]) for (let back = 1; back <= days; back++) {
+    if (back % 7 === 0) continue;
+    const start = new Date(day(back) + 'T00:0' + (back % 9) + ':00Z'); const end = new Date(day(back) + 'T07:3' + (back % 9) + ':00Z');
+    await db.insert(t.staffAttendance).values([{ userId: actor.userId, attendanceType: 'CHECK_IN', businessDate: day(back), occurredAt: start }, { userId: actor.userId, attendanceType: 'CHECK_OUT', businessDate: day(back), occurredAt: end }]);
+    await db.insert(t.staffShiftReports).values({ userId: actor.userId, businessDate: day(back), rejectedOrderCount: back % 3, pendingOrderCount: 0, savedContactCount: 4 + back % 5, cancelItems: back % 4 ? [] : [{ reason: 'CUSTOMER_BATAL', count: 1 }], shiftStartedAt: start, submittedAt: end });
+  }
+});
+// Order bulan lalu, supaya rekap pajak dan pembukuan punya masa yang sudah berakhir.
+await optional('order bulan lalu', async () => {
+  const now = new Date();
+  for (let n = 0; n < 8; n++) {
+    const driver = crew[working[n % 7]]; const row = await order(driver, clients[n], n); await advance(driver, row, 6);
+    const at = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 4 + n * 3, 5));
+    await db.update(t.orders).set({ completedAt: at, createdAt: new Date(at - 35 * 60_000) }).where(eq(t.orders.id, row.id));
+    await db.update(t.driverBalanceEntries).set({ createdAt: at, businessDate: at.toISOString().slice(0, 10) }).where(eq(t.driverBalanceEntries.orderId, row.id));
+  }
+  for (const [username, , , , state, stay] of people.map((p) => [p[1], p[0], p[2], p[3], p[4], p[5]])) if (state === 'STAY') await db.update(t.drivers).set({ staySince: ago(stay), currentOperationalState: 'STAY', currentActiveOrderCount: 0 }).where(eq(t.drivers.id, crew[username].driverId));
+});
 await optional('perubahan data', () => call('POST', '/driver/profile-changes', crew.budi.token, { address_text: 'Jl. Panglima Sudirman 44, Lamongan', bank_name: 'BCA', bank_account_number: '1112223334' }));
 await optional('izin', () => call('POST', '/driver/leaves', crew.hendra.token, { reason: 'SAKIT', start_date: businessDate(), days: 2, note: 'Demam sejak semalam', photos: [card('SURAT KETERANGAN SAKIT', 'Hendra Kurnia', '#fdfcf7')] }));
+
+await optional('pemasukan', async () => {
+  const last = new Date(); last.setUTCDate(18); last.setUTCMonth(last.getUTCMonth() - 1);
+  for (const [amount, income_date, description] of [[12_000_000, last.toISOString().slice(0, 10), 'Kerja sama antar barang bulan lalu'], [9_500_000, businessDate(), 'Kerja sama antar barang']]) await call('POST', '/admin/incomes', finance.token, { kind: 'LAIN', amount, income_date, description });
+});
 
 // Uang.
 for (const [who, amount] of [['andi', 50_000], ['joko', 100_000], ['yusuf', 30_000]]) await optional('top up ' + who, () => call('POST', '/driver/deposits', crew[who].token, { amount, proof: slip('Rp ' + amount.toLocaleString('id-ID'), 'CAK ED DELIVERY') }));
