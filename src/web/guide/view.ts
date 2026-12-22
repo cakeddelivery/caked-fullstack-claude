@@ -3,7 +3,7 @@ import { icon } from '../ui/icons.js';
 import { dateOnly } from '../ui/format.js';
 import { renderDemo, type DemoSpec } from './mockup.js';
 import type { Block, Chapter, Guide } from './types.js';
-import { renderVideoTab } from './video-view.js';
+import { renderAppVideos, renderChapterVideos, renderVideoUploader } from './video-view.js';
 
 type Navigate = (path: string) => void;
 
@@ -21,25 +21,19 @@ const faqItem = (question: string, answer: string, open = false): HTMLElement =>
 
 const norm = (text: string): string => text.toLowerCase();
 
-/** Guide list: Panduan (chapters), FAQ (every question of every chapter) with one search box, and Video (tutorial videos the account may watch; the server decides which). */
-export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navigate, back: string, tab: 'panduan' | 'faq' | 'video' = 'panduan'): void {
+/** Guide list: Panduan (chapters) and FAQ (every question of every chapter) with one search box. Tutorial videos sit inside the chapters they explain; the Owner also gets the bulk uploader under the chapter list. */
+export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navigate, back: string, tab: 'panduan' | 'faq' = 'panduan'): void {
   let current = tab;
   let query = '';
   const results = h('div', { class: 'ce-guide-results' });
-  const videoHost = h('div', { class: 'ce-guide-videos' });
-  let videoLoaded = false;
+  const extras = h('div', { class: 'ce-stack' }, guide.role === 'admin' ? renderAppVideos() : null, renderVideoUploader());
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Panduan Atau FAQ' });
   const search = h('input', { type: 'search', class: 'ce-guide-search', placeholder: 'Cari Panduan Atau Pertanyaan…', 'aria-label': 'Cari Panduan Atau Pertanyaan' }) as HTMLInputElement;
   const matches = (...parts: readonly string[]): boolean => !query || parts.some((part) => norm(part).includes(query));
 
   function paint(): void {
-    mount(tabs, (['panduan', 'faq', 'video'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current === value), onClick: () => { current = value; paint(); } }, value === 'panduan' ? 'Panduan' : value === 'faq' ? 'FAQ' : 'Video')));
-    search.hidden = current === 'video';
-    if (current === 'video') {
-      if (!videoLoaded) { videoLoaded = true; renderVideoTab(videoHost); }
-      mount(results, videoHost);
-      return;
-    }
+    extras.hidden = current !== 'panduan';
+    mount(tabs, (['panduan', 'faq'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current === value), onClick: () => { current = value; paint(); } }, value === 'panduan' ? 'Panduan' : 'FAQ')));
     if (current === 'panduan') {
       const rows = guide.chapters.flatMap((chapter, index) => matches(chapter.title, chapter.summary, ...chapter.features, ...chapter.faq.flatMap((item) => [item.q, item.a]))
         ? [h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-guide-chapter', onClick: () => navigate('/panduan/' + chapter.id) },
@@ -62,7 +56,7 @@ export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navig
     h('div', { class: 'ce-row-between' }, h('button', { type: 'button', class: 'ce-btn ce-btn-ghost', onClick: () => navigate(back) }, icon('back', { size: 18 }), 'Kembali')),
     h('h1', { class: 'ce-page-title' }, guide.title),
     h('p', { class: 'ce-muted' }, guide.intro),
-    search, tabs, results));
+    search, tabs, results, extras));
   paint();
 }
 
@@ -77,6 +71,7 @@ export function renderGuideChapter(host: HTMLElement, guide: Guide, chapterId: s
     h('div', { class: 'ce-row-between' }, h('button', { type: 'button', class: 'ce-btn ce-btn-ghost', onClick: () => navigate('/panduan') }, icon('back', { size: 18 }), 'Daftar Bab'), h('small', { class: 'ce-muted' }, 'Bab ' + (index + 1) + ' Dari ' + guide.chapters.length)),
     h('h1', { class: 'ce-page-title' }, chapter.title),
     h('p', { class: 'ce-muted' }, chapter.summary),
+    renderChapterVideos(guide.role, chapter.id),
     chapter.blocks.map((block) => blockNode(block, demos)),
     chapter.faq.length ? h('section', { class: 'ce-guide-faqgroup' }, h('h2', null, 'Pertanyaan Yang Sering Muncul'), h('div', { class: 'ce-guide-faqlist' }, chapter.faq.map((item) => faqItem(item.q, item.a)))) : null,
     h('p', { class: 'ce-hint' }, 'Terakhir Dicek: ' + dateOnly(chapter.checked + 'T00:00:00+07:00')),

@@ -7,8 +7,35 @@ import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCom
 import { Readable } from 'node:stream';
 import { createObjectVideoStorage } from '../src/adapters/video-storage.js';
 import { createDatabase } from '../src/db/client.js';
-import { TUTORIAL_VIDEOS, matchUploadName, visibleGroups } from '../src/shared/tutorial-videos.js';
+import { TUTORIAL_VIDEOS, VIDEO_CHAPTERS, guideGroups, matchUploadName, videosForChapter, visibleGroups } from '../src/shared/tutorial-videos.js';
+import { adminGuide } from '../src/web/guide/admin.js';
+import { driverGuide } from '../src/web/guide/driver.js';
+import { merchantGuide } from '../src/web/guide/merchant.js';
 import { authHeader, createActor, createArea, createDriver, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+describe('Tutorial videos inside Panduan chapters', () => {
+  const guides = [driverGuide, merchantGuide, adminGuide];
+
+  it('places every video in chapters that exist in the guide of its app', () => {
+    expect(Object.keys(VIDEO_CHAPTERS).sort()).toEqual(TUTORIAL_VIDEOS.map((video) => video.id).sort());
+    for (const video of TUTORIAL_VIDEOS) {
+      const guide = guides.find((item) => guideGroups(item.role).includes(video.group));
+      expect(guide, video.id).toBeDefined();
+      const chapterIds = new Set(guide!.chapters.map((chapter) => chapter.id));
+      const placed = VIDEO_CHAPTERS[video.id] ?? [];
+      expect(placed.length, video.id).toBeGreaterThan(0);
+      for (const chapterId of placed) expect(chapterIds.has(chapterId), video.id + ' -> ' + chapterId).toBe(true);
+    }
+  });
+
+  it('shows several videos in one chapter and the money videos to Operasional too', () => {
+    expect(videosForChapter('driver', 'kerjakan-order').map((video) => video.id)).toEqual(['kerjakan', 'proses-shop', 'proses-send', 'proses-bike', 'proses-car', 'proses-random']);
+    expect(videosForChapter('driver', 'saldo').map((video) => video.id)).toEqual(['topup', 'klaim-tf', 'potongan']);
+    expect(videosForChapter('admin', 'dashboard').map((video) => video.id)).toContain('admin-uang');
+    expect(videosForChapter('admin', 'verifikasi-uang').map((video) => video.id)).toContain('admin-uang');
+    expect(videosForChapter('merchant', 'dashboard')).toEqual([]);
+  });
+});
 
 describe('Tutorial video catalog', () => {
   it('has unique ids and sensible modes', () => {
