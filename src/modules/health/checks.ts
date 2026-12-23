@@ -2,6 +2,7 @@ import { statfsSync } from 'node:fs';
 import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { dailyCloseRuns, notificationOutbox } from '../../db/schema.js';
+import { within } from '../../shared/within.js';
 import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';
 
 export type HealthCheck = { status: 'ok' | 'fail'; detail?: unknown };
@@ -14,6 +15,8 @@ const OUTBOX_FAILED_WINDOW_MS = 24 * 60 * 60_000;
 const OUTBOX_STUCK_PENDING_THRESHOLD = 20;
 const OUTBOX_STUCK_AGE_MS = 10 * 60_000;
 const DISK_FREE_RATIO_MIN = 0.1;
+/** A pool with no free connection never answers and never fails, so waiting has an end here (staging, 23 Des 2026). */
+const DATABASE_ANSWER_MS = 5_000;
 /** Early warning: below this the Owner gets one WhatsApp per day, long before the 10% emergency line (audit kesiapan rilis, 8 Nov 2026). */
 export const DISK_FREE_RATIO_WARN = 0.2;
 
@@ -31,7 +34,21 @@ function onStagingHost(): boolean {
 }
 
 /** The checks behind /health/ready, shared with the alert scheduler so the page and the WhatsApp alert never disagree. */
-export async function runHealthChecks(db: Database): Promise<HealthChecks> {
+export async function runHealthChecks(db: Database, answerWithinMs = DATABASE_ANSWER_MS): Promise<HealthChecks> {
+  const checks: HealthChecks = {};
+  const databaseChecks = readDatabaseChecks(db);
+  const late: HealthChecks = { db: { status: 'fail', detail: { reason: 'TIMEOUT' } } };
+  Object.assign(checks, await within(answerWithinMs, databaseChecks, late));
+  try {
+    const free = statfsSync('/');
+    const freeRatio = Number(free.bavail) / Number(free.blocks);
+    checks.disk = { status: freeRatio < DISK_FREE_RATIO_MIN ? 'fail' : 'ok', detail: { free_ratio: Math.round(freeRatio * 100) / 100 } };
+  } catch { /* statfsSync unsupported on this platform (e.g. local Windows dev) — skip rather than report a false failure */ }
+  return checks;
+}
+
+/** Never throws: each check catches its own failure. */
+async function readDatabaseChecks(db: Database): Promise<HealthChecks> {
   const checks: HealthChecks = {};
   try {
     await db.execute(sql`select id from users limit 0`);
@@ -49,11 +66,6 @@ export async function runHealthChecks(db: Database): Promise<HealthChecks> {
     const failedCount = failed?.count ?? 0; const stuckCount = stuck?.count ?? 0;
     checks.outbox = { status: !onStagingHost() && (failedCount > OUTBOX_FAILED_THRESHOLD || stuckCount > OUTBOX_STUCK_PENDING_THRESHOLD) ? 'fail' : 'ok', detail: { failed: failedCount, stuck_pending: stuckCount } };
   } catch { checks.outbox = { status: 'fail' }; }
-  try {
-    const free = statfsSync('/');
-    const freeRatio = Number(free.bavail) / Number(free.blocks);
-    checks.disk = { status: freeRatio < DISK_FREE_RATIO_MIN ? 'fail' : 'ok', detail: { free_ratio: Math.round(freeRatio * 100) / 100 } };
-  } catch { /* statfsSync unsupported on this platform (e.g. local Windows dev) — skip rather than report a false failure */ }
   try {
     const [hour] = jakartaHourMinute();
     if (hour >= 1) {
