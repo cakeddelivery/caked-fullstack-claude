@@ -263,12 +263,12 @@ export type Field = { root: HTMLElement; input: HTMLInputElement | HTMLTextAreaE
 /** Owner, 2 Nov 2026: password boxes get an eye button to check what was typed (not for write-only tokens, which opt out with autocomplete="off"). */
 function withRevealToggle(input: Field['input'], options: FieldOptions): HTMLElement {
   if (options.type !== 'password' || options.autocomplete === 'off' || !(input instanceof HTMLInputElement)) return input;
-  const toggle = h('button', { type: 'button', class: 'ce-password-toggle', 'aria-label': 'Tampilkan Kata Sandi', 'aria-pressed': 'false' }, icon('eye', { size: 20 }));
+  const toggle = h('button', { type: 'button', class: 'ce-password-toggle', 'aria-label': 'Tampilkan ' + options.label, 'aria-pressed': 'false' }, icon('eye', { size: 20 }));
   toggle.addEventListener('click', () => {
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
     toggle.setAttribute('aria-pressed', String(show));
-    toggle.setAttribute('aria-label', show ? 'Sembunyikan Kata Sandi' : 'Tampilkan Kata Sandi');
+    toggle.setAttribute('aria-label', (show ? 'Sembunyikan ' : 'Tampilkan ') + options.label);
     toggle.replaceChildren(icon(show ? 'eye-off' : 'eye', { size: 20 }));
   });
   return h('div', { class: 'ce-password-wrap' }, input, toggle);

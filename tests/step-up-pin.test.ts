@@ -68,6 +68,17 @@ describe.skipIf(!databaseUrl)('Verifikasi tambahan dengan PIN 6 digit (PostgreSQ
     expect((Date.parse(data.account_change_until) - Date.now()) / 60_000).toBeCloseTo(10, 0);
   });
 
+  // 23 Des 2026: the portals read every 401 as an ended session. A wrong PIN was sent a second time (two tries gone at once) and signed the person out.
+  it('answers a wrong PIN as a mistake in the field, never as an ended session', async () => {
+    const actor = await createActor(resources.db, 'HRD', 'HRD Salah PIN', { type: 'GLOBAL' }, { elevated: true });
+    expect((await setPin(actor.token, '482913')).statusCode).toBe(200);
+    for (const wrong of [await verify(actor.token, '111222'), await setPin(actor.token, '735192', '111222')]) {
+      expect(wrong.statusCode).toBe(422);
+      expect(wrong.json().error).toMatchObject({ code: 'PIN_INVALID', message: 'PIN salah.' });
+    }
+    expect((await inject({ url: '/api/v1/auth/me', headers: authHeader(actor.token) })).statusCode).toBe(200);
+  });
+
   it('needs the current PIN to change it and locks after five wrong tries', async () => {
     const actor = await createActor(resources.db, 'OPS_ADMIN', 'Admin PIN', { type: 'GLOBAL' }, { elevated: true });
     expect((await setPin(actor.token, '482913')).statusCode).toBe(200);
@@ -75,9 +86,8 @@ describe.skipIf(!databaseUrl)('Verifikasi tambahan dengan PIN 6 digit (PostgreSQ
     expect((await setPin(actor.token, '735192', '000111')).json().error.code).toBe('PIN_INVALID');
     expect((await setPin(actor.token, '735192', '482913')).statusCode).toBe(200);
     const plain = await issueSession(resources.db, actor.userId);
-    expect((await verify(plain, '482913')).statusCode).toBe(401);
-    for (let i = 0; i < 3; i++) expect((await verify(plain, '999000')).statusCode).toBe(401);
-    expect((await verify(plain, '999000')).statusCode).toBe(401);
+    expect((await verify(plain, '482913')).statusCode).toBe(422);
+    for (let i = 0; i < 4; i++) expect((await verify(plain, '999000')).statusCode).toBe(422);
     expect((await verify(plain, '735192')).statusCode).toBe(429);
     // Audit 7 Nov 2026 (N6): the locked account's owner is told by WhatsApp.
     const notices = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.kind, 'STEP_UP_PIN_LOCKED'));

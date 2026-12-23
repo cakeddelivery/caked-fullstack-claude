@@ -19,7 +19,8 @@ const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DRIVER', 'ME
 const DECOY = 'aa'.repeat(16) + ':' + 'bb'.repeat(64);
 
 type AuthService = ReturnType<typeof createAuthService>;
-const wrongPin = () => new AppError(401, 'PIN_INVALID', 'PIN salah.');
+// Not a 401: the portals read that as an ended session, repeat the request (a second try gone) and sign the person out.
+const wrongPin = () => new AppError(422, 'PIN_INVALID', 'PIN salah.');
 const locked = () => new AppError(429, 'RATE_LIMITED', 'Terlalu banyak PIN salah. Coba lagi dalam 15 menit.');
 
 /** PINs like 000000, 123456 or 654321 are refused: they are the first guesses anyone makes. */

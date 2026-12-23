@@ -20,6 +20,8 @@ const PORTAL_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DRIVER', 'M
 
 type AuthService = ReturnType<typeof createAuthService>;
 const invalidCredentials = () => new AppError(401, 'INVALID_CREDENTIALS', 'Email, username, atau kata sandi salah.');
+/** The same mistake by someone already signed in. Not a 401: the portals read that as an ended session, repeat the request (a second try gone) and sign the person out. */
+const wrongPassword = () => new AppError(422, 'INVALID_CREDENTIALS', 'Kata sandi salah.');
 const locked = () => new AppError(429, 'RATE_LIMITED', 'Terlalu banyak percobaan. Coba lagi dalam 15 menit atau masuk dengan Google.');
 // A fixed, valid-format hash so an unknown email costs the same as a wrong password.
 const DECOY = 'aa'.repeat(16) + ':' + 'bb'.repeat(64);
@@ -34,8 +36,8 @@ export const passwordEnabled = (config: Config): boolean => config.passwordLogin
 export function createPasswordAuthService(db: Database, config: Config, authService: AuthService) {
   const requireEnabled = () => { if (!passwordEnabled(config)) throw new AppError(503, 'PASSWORD_LOGIN_DISABLED', 'Masuk dengan kata sandi tidak diaktifkan di server ini.'); };
 
-  /** Checks a password for an account with lockout bookkeeping; throws the shared invalid/locked errors. */
-  async function check(userId: string, password: string, requestId: string): Promise<void> {
+  /** Checks a password for an account with lockout bookkeeping; throws `wrong` or the shared locked error. */
+  async function check(userId: string, password: string, requestId: string, wrong = wrongPassword): Promise<void> {
     const [row] = await db.select().from(userPasswords).where(eq(userPasswords.userId, userId));
     if (row?.lockedUntil && row.lockedUntil > new Date()) throw locked();
     const valid = await verifySecret(password, row?.passwordHash ?? DECOY);
@@ -49,7 +51,7 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
       await db.update(userPasswords).set({ failedAttempts: lock ? 0 : attempts, lockedUntil: lock ? new Date(Date.now() + LOCK_MS) : null }).where(eq(userPasswords.userId, userId));
       await writeAudit(db, { correlationId: requestId, actorId: userId, action: lock ? 'auth.password.locked' : 'auth.password.failed', entityType: 'user', entityId: userId });
     }
-    throw invalidCredentials();
+    throw wrong();
   }
 
   async function requirePortalAccount(p: Principal) {
@@ -73,7 +75,7 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
       requireEnabled();
       const userId = await authService.findRegisteredUserByIdentifier(identifier);
       if (!userId) { await verifySecret(password, DECOY); throw invalidCredentials(); }
-      await check(userId, password, requestId);
+      await check(userId, password, requestId, invalidCredentials);
       const result = await authService.loginAsUser(userId, device, requestId, allowedRoles);
       await writeAudit(db, { correlationId: requestId, actorId: userId, action: 'auth.password.login', entityType: 'user', entityId: userId });
       return result;

@@ -1,6 +1,6 @@
 import { ADMIN_ROLES, hasRole, isElevated, mayChangeAccount, type AppContext } from '../session.js';
 import { get, post, put, request, type PageInfo } from '../ui/api.js';
-import { backHead, badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
+import { backHead, badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, untilClock } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
@@ -119,7 +119,7 @@ function stepUpControls(app: AppContext, otpUi: HTMLElement, options: { forgotPi
     if (data.password_login) {
       try {
         const { data: status } = await get<PasswordStatus>('auth/password');
-        if (status.has_password) parts.push(h('p', { class: 'ce-muted' }, 'Atau, Bila Google Bermasalah:'), passwordStepUpForm(app, options.onVerified));
+        if (status.has_password) parts.push(h('p', { class: 'ce-muted' }, 'Atau Dengan Kata Sandi:'), passwordStepUpForm(app, options.onVerified));
       } catch { /* the password option simply stays hidden */ }
     }
     mount(slot, parts);
@@ -164,21 +164,12 @@ export function resumeStepUp(app: AppContext, forgotPin: boolean): void {
   popup.root.classList.add('ce-step-up-popup');
 }
 
-/** A 6-digit numeric field with an eye button so the PIN can be checked while typing (Owner, 2 Nov 2026). */
-function pinField(name: string, label: string, autocomplete: string): { root: HTMLElement; input: HTMLInputElement; value: () => string; setError: (message: string | null) => void } {
-  const f = field({ name, label, type: 'password', required: true, inputmode: 'numeric', autocomplete, maxlength: 6, minlength: 6, pattern: '[0-9]{6}' });
-  const input = f.input as HTMLInputElement;
-  const eye = h('button', { type: 'button', class: 'ce-btn ce-btn-ghost', 'aria-label': 'Tampilkan PIN', 'aria-pressed': 'false', onClick: () => {
-    const show = input.type === 'password';
-    input.type = show ? 'text' : 'password';
-    eye.setAttribute('aria-pressed', String(show));
-    eye.setAttribute('aria-label', show ? 'Sembunyikan PIN' : 'Tampilkan PIN');
-  } }, icon('eye', { size: 18 }));
-  input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); });
-  const row = h('div', { class: 'ce-pin-row' });
-  input.replaceWith(row);
-  row.append(input, eye);
-  return { root: f.root, input, value: () => input.value, setError: f.setError };
+/** A box for a 6-digit PIN: numbers only, spaced so they can be counted. Like every password box it comes with an eye button to check what was typed. */
+function pinField(name: string, label: string, autocomplete: string): Field {
+  const pin = field({ name, label, type: 'password', required: true, inputmode: 'numeric', autocomplete, maxlength: 6, minlength: 6, pattern: '[0-9]{6}' });
+  pin.input.classList.add('ce-pin-input');
+  pin.input.addEventListener('input', () => { pin.input.value = pin.input.value.replace(/\D/g, '').slice(0, 6); });
+  return pin;
 }
 
 const PIN = /^\d{6}$/;
@@ -218,7 +209,7 @@ function newPinForm(app: AppContext, options: { forgotPin: boolean; checked?: bo
   const slot = h('div', { class: 'ce-stack' });
   const note = (text: string) => h('p', { class: 'ce-muted ce-keep' }, text);
   const create = (): void => mount(slot, note('PIN Ini Yang Dipakai Untuk Verifikasi Berikutnya, Tidak Perlu Google Lagi.'), pinForm(app, { mode: options.forgotPin ? 'forgot' : 'first', onDone: options.onDone, onExpired: check }));
-  const check = (): void => mount(slot, note(options.forgotPin ? 'Verifikasi Dulu Dengan Cara Lama, Lalu Buat PIN Baru.' : 'Belum Ada PIN. Verifikasi Sekali Dengan Cara Lama, Lalu Buat PIN 6 Digit.'), legacyStepUpForm(app, { forgotPin: options.forgotPin, onVerified: create }));
+  const check = (): void => mount(slot, note(options.forgotPin ? 'Pastikan Dulu Ini Anda, Lalu Buat PIN Baru.' : 'Belum Ada PIN. Pastikan Dulu Ini Anda, Lalu Buat PIN 6 Digit.'), legacyStepUpForm(app, { forgotPin: options.forgotPin, onVerified: create }));
   if (options.checked || mayChangeAccount(app.identity)) create(); else check();
   return slot;
 }
