@@ -35,8 +35,9 @@ const count = (words: readonly string[], lexicon: ReadonlySet<string>): number =
 const named = (text: string, brands: readonly string[]): boolean => brands.some((brand) => { const at = text.indexOf(brand); return at >= 0 && !/[a-z0-9]/.test(text[at - 1] ?? '') && !/[a-z0-9]/.test(text[at + brand.length] ?? ''); });
 
 const PEOPLE_WORDS = '(?:saya|sy|aku|kami|kita|kulo|anak\\w*|ibu\\w*|bapak\\w*|ayah\\w*|istri\\w*|suami\\w*|adik\\w*|adek\\w*|kakak\\w*|ponakan\\w*|nenek\\w*|mbah\\w*|orang|tamu\\w*|teman\\w*|temen\\w*|mertua\\w*|penumpang)';
+const TITIP = /\b(?:nitip|titip)\b(?!\s+(?:ke|di|nang|sama|ambek|satpam|salam))/;
 const BUY = /\b(?:di|mem|me|nge|n)?(?:beli|bli|pesan|pesen|psn|psen|order|ordr|belanja|blanja)(?:kan|kn|ken|in|no|ne|kno|kne|aken|o|nya)?\b|\b(?:t|n|nu)uko?(?:kno|kne|no|kan|o|k?no)?\b|\btukok\w*\b|\btumbas\w*\b|\b(?:cari|golek)(?:kan|in|no)\b/;
-const DELIVER = /\b(?:di|nge?|meng?|n)?(?:antar|anter|ater|kirim|krim|krm)(?:kan|kn|ken|in|no|ne|en|aken|kno|o|nya)?\b|\bterno\w*\b|\bditern\w*\b|\bditeraken\b|\bdelivery\b|\bdrop\s?off\b/;
+const DELIVER = /\bng(?:irim|ater|eterno)\w*\b|\b(?:di|nge?|meng?|n)?(?:antar|anter|ater|kirim|krim|krm)(?:kan|kn|ken|in|no|ne|en|aken|kno|o|nya)?\b|\bterno\w*\b|\bditern\w*\b|\bditeraken\b|\bdelivery\b|\bdrop\s?off\b/;
 const PICK = /\b(?:di|nge?|meng?|n)?(?:ambil|ambl|jupuk)(?:kan|kn|ken|in|no|kno|en|ne|nya|aken|o)?\b|\bpick\s?up\b|\btake\b/;
 const FETCH = /\b(?:di|nge?|men?)?(?:jemput|jmput|papak|papag|pethuk)(?:kan|kn|ken|in|no|kno|en|ne|nya|o)?\b|\bmapak\b|\bmethuk\b/;
 const TO = /\b(?:ke|nang|menuju|tujuan\w*|ten|teng|menyang|k)\b/;
@@ -47,16 +48,22 @@ const BIKE = /\b(?:ojek|gojek|motor|motoran|sepeda\s?motor|bike|boncengan)\b/;
 const CAR = /\b(?:mobil|car|taksi|taxi|avanza|innova|xenia|ertiga|travel|rental)\b/;
 const RIDE_FOR = new RegExp('\\b(?:antar|anter|nganter|ngantar|jemput|nganterin|anterin|antarin|antarkan|terno|papak|papakno|mapak|nggowo|bawa)(?:in|kan|no)?\\s+(?:' + PEOPLE_WORDS + ')\\b(?!\\s+(?:punya|pesan|beli))|\\b(?:antar|anter)\\s*(?:-|\\s)?\\s*jemput\\b|\\bantar\\s+pulang\\b');
 const PASSENGERS = /\b(\d{1,2}|dua|tiga|empat|lima|enam)\s*(?:orang|org|orng|penumpang|pnp|pax|wong)\b|\bber(?:dua|tiga|empat|lima|enam)\b/;
-const HELP = /\b(?:ng)?antri\w*|\bantre\w*|\b(?:di|ng)?angkat(?:in|kan|no|i)?\b|\bangkut\w*|\bpindah(?:an|kan|in|no)?\b|\bpindahan\b|\bbersih(?:kan|in|no|-?\s?bersih)\b|\bberes(?:in|kan)\b|\b(?:di)?pasang(?:in|kan|no)?\b|\brakit\w*|\bjaga(?:in|kan|no)\b|\btemen(?:in|ani)\b|\btemani\b|\bcuci(?:in|kan|no)\b|\bsetrika\w*|\bnyapu\b|\bngepel\b|\bbantu\s?-?\s?bantu\b|\bgotong\b|\bservis(?:in|kan)\b|\bbenerin\b|\bdaftarin\b|\burus(?:in|kan)\b/;
+export const HELP = /\b(?:ng)?antri\w*|\bantre\w*|\b(?:di|ng)?angkat(?:in|kan|no|i)?\b|\bangkut\w*|\bpindah(?:an|kan|in|no)?\b|\bpindahan\b|\bbersih(?:kan|in|no|-?\s?bersih)\b|\bberes(?:in|kan)\b|\b(?:di)?pasang(?:in|kan|no)?\b|\brakit\w*|\bjaga(?:in|kan|no)\b|\btemen(?:in|ani)\b|\btemani\b|\bcuci(?:in|kan|no)\b|\bsetrika\w*|\bnyapu\b|\bngepel\b|\bbantu\s?-?\s?bantu\b|\bgotong\b|\bservis(?:in|kan)\b|\bbenerin\b|\bbayar(?:in|kan|no)?\s+(?:tagihan|pdam|listrik|pln|bpjs|cicilan|pajak|spp)\b|\bdaftarin\b|\burus(?:in|kan)\b/;
 const FOOD_PLACE = /\b(?:warung|wr|depot|rm|resto|restoran|cafe|kafe|kedai|lesehan|angkringan|catering|katering|kantin|rumah\s?makan|bakery|food\s?court|pujasera|food|makanan|minuman)\b/;
 const SHOP_PLACE = /\b(?:apotek|apotik|indomaret|indomart|alfamart|alfamidi|minimarket|swalayan|supermarket|pasar|tb|toko|konter|counter|superindo|grosir|agen|shop|belanja\w*|blanja\w*|sembako)\b/;
 const FOOD_UNIT = /\d\s*(?:porsi|prsi|prs|bungkus|bks|bgks|cup|gelas|mangkok|mangkuk|piring|tusuk|tsk|loyang)\b/;
 const SHOP_UNIT = /\d\s*(?:sak|strip|kg|kilo|ons|liter|ltr|lt|pack|pak|lusin|rim|meter|roll|tablet|sachet|saset|renteng|tabung|galon|ikat|slop)\b/;
 
+const NEAR_SHOP = /\b(?:depan|dpn|dekat|dkt|deket|sebelah|samping|belakang|seberang|sebrang|ngarep|mburi|timur|barat|utara|selatan|lor|kidul|wetan|kulon)\s+(?:toko\s+|pasar\s+)?[a-z0-9]+/g;
+/** Barang pertama sesudah kata beli: "pesen rujak cingur ... pasar baru" tetap makanan. */
+const FIRST_BOUGHT = new RegExp('(?:' + BUY.source + '|' + TITIP.source + ')\\s*:?\\s*(?:(?:\\d+|ya|kak|mas|obat)\\s+)?([a-z]+)');
 /** Ed Food atau Ed Shop dari kata pesanan dan tempatnya; null bila sama kuat atau sama-sama tidak dikenal. */
-function foodOrShop(value: string, words: readonly string[]): 'ED_FOOD' | 'ED_SHOP' | null {
-  const food = 2 * Math.min(3, count(words, FOOD_WORDS)) + (FOOD_PLACE.test(value) ? 3 : 0) + (FOOD_UNIT.test(value) ? 2 : 0) + (named(value, FOOD_BRANDS) ? 4 : 0);
-  const shop = 2 * Math.min(3, count(words, GOODS_WORDS)) + (SHOP_PLACE.test(value) ? 3 : 0) + (SHOP_UNIT.test(value) ? 2 : 0) + (named(value, SHOP_BRANDS) ? 4 : 0);
+function foodOrShop(source: string, words: readonly string[]): 'ED_FOOD' | 'ED_SHOP' | null {
+  // Patokan ("depan indomaret", "sebelah apotek") bukan tempat belinya.
+  const value = source.replace(NEAR_SHOP, ' ');
+  const first = FIRST_BOUGHT.exec(value)?.[1] ?? '';
+  const food = 2 * Math.min(3, count(words, FOOD_WORDS)) + (FOOD_PLACE.test(value) ? 3 : 0) + (FOOD_UNIT.test(value) ? 2 : 0) + (named(value, FOOD_BRANDS) ? 4 : 0) + (FOOD_WORDS.has(first) ? 3 : 0);
+  const shop = 2 * Math.min(3, count(words, GOODS_WORDS)) + (SHOP_PLACE.test(value) ? 3 : 0) + (SHOP_UNIT.test(value) ? 2 : 0) + (named(value, SHOP_BRANDS) ? 4 : 0) + (GOODS_WORDS.has(first) ? 3 : 0);
   if (Math.abs(food - shop) < 2) return null;
   return food > shop ? 'ED_FOOD' : 'ED_SHOP';
 }
@@ -68,12 +75,17 @@ function fromSentences(value: string, words: readonly string[]): ServiceGuess {
   const parcels = words.filter((word) => PARCEL_WORDS.has(word));
   // "Pesanan", "makanan", atau "kue" saja belum berarti kiriman: "Pesanan: nasi kuning 25, diantar besok" tetap Ed Food.
   const parcel = parcels.some((word) => !/^(?:pesanan|orderan|makanan|kue|obat|uang|box|dus)$/.test(word)) || (parcels.length > 0 && (PICK.test(value) || (FROM.test(value) && !BUY.test(value))));
-  const buy = BUY.test(value); const deliver = DELIVER.test(value); const pick = PICK.test(value); const fetch = FETCH.test(value);
+  const buy = BUY.test(value) || TITIP.test(value); const deliver = DELIVER.test(value); const pick = PICK.test(value); const fetch = FETCH.test(value);
   const goods = foodOrShop(value, words);
   const people = PASSENGERS.exec(value);
   const rideFor = RIDE_FOR.test(value);
   const market = buy && (goods !== null || count(words, FOOD_WORDS) + count(words, GOODS_WORDS) > 0);
   const send = /\b(?:kurir|kiriman|send|pengirim|penerima)\b/.test(value) || (parcel && (deliver || pick || fetch)) || (pick && deliver) || (parcel && FROM.test(value) && TO.test(value));
+
+  const quantities = (value.match(/\b\d{1,3}\s*(?:[a-z]+\s*)?/g) ?? []).length;
+  // Daftar makanan berjumlah dengan nama warungnya tetap Ed Food walau ditulis "ambil di" atau "penerima teller Dian".
+  const strong = parcels.some((word) => !/^(?:pesanan|orderan|makanan|kue|obat|uang|box|dus)$/.test(word));
+  if (goods && !buy && !strong && !HELP.test(value) && !car && !bike && !fetch && !people && !FROM.test(value) && !/\b(?:kurir|kiriman|send|pengirim|ongkir)\b/.test(value) && quantities >= 2 && (pick ? count(words, FOOD_WORDS) >= 3 : (FOOD_PLACE.test(value) || SHOP_PLACE.test(value)))) return { code: goods, conflict: false };
 
   const hands = HELP.test(value) && !market;
   if (hands && !(deliver && FROM.test(value) && TO.test(value))) return { code: 'ED_RANDOM', conflict: false };
@@ -96,9 +108,14 @@ function fromSentences(value: string, words: readonly string[]): ServiceGuess {
 
 export const CHAT_SERVICES: readonly ChatService[] = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR', 'ED_RANDOM'];
 
+export const SHORT_TITLE = /^\W*(?:(?:order|orderan|layanan|jasa|pesan)\s+)?(food|bike|send|shop|car|random)\W*$/i;
+
 export function guessService(text: string, available: readonly string[] = CHAT_SERVICES): ServiceGuess {
-  const value = text.slice(0, 4000).toLowerCase().replace(/[_*-]/g, ' ').replace(/\s+/g, ' ');
+  // "ke Babat" adalah kecamatan, bukan soto babat.
+  const value = text.slice(0, 4000).toLowerCase().replace(/[_*-]/g, ' ').replace(/\s+/g, ' ').replace(/\b(ke|dari|ds|desa|kec|kecamatan|pasar|stasiun|terminal|daerah|arah)\s+babat\b/g, '$1');
   const declared = [...new Set([...value.matchAll(/\bed\s?(food|bike|send|shop|car|random)\b/g)].map((match) => 'ED_' + match[1]!.toUpperCase()))];
+  // Judul singkat di baris sendiri: "Order send", "Food".
+  if (!declared.length) for (const line of text.slice(0, 4000).split(/\r?\n/)) { const match = SHORT_TITLE.exec(line); if (match) declared.push('ED_' + match[1]!.toUpperCase()); }
   if (declared.length > 1) return { code: null, conflict: true };
   const supported = (guess: ServiceGuess): ServiceGuess => ({ ...guess, code: guess.code && available.includes(guess.code) ? guess.code : null });
   if (declared[0]) return supported({ code: declared[0], conflict: false });

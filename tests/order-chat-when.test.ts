@@ -71,6 +71,17 @@ describe('Waktu di chat menjadi jadwal WIB', () => {
     expect(at('jemput besok jam 5 pagi. 4 orang')).toBe('2026-12-23T05:00');
     expect(at('besok jam 9.30. terima kasih')).toBe('2026-12-23T09:30');
   });
+  it('nomor RT, rumah, atau blok di depan kata pagi bukan jamnya', () => {
+    expect(at('jemput di desa Balongwangi rt 2 pagi jam 7 besok')).toBe('2026-12-23T07:00');
+    expect(at('jl mawar no 5 sore jam 4')).toBe('2026-12-22T16:00');
+  });
+  it('"senin depan" yang harinya sudah lewat minggu ini berarti senin terdekat', () => {
+    expect(at('senin depan jam 9 pagi')).toBe('2026-12-28T09:00');
+    expect(at('kamis depan jam 9 pagi')).toBe('2026-12-31T09:00');
+  });
+  it('"minggu pagi jam 8" adalah hari Minggu', () => {
+    expect(at('bersih rumah minggu pagi jam 8')).toBe('2026-12-27T08:00');
+  });
   it('waktu relatif dihitung dari sekarang', () => {
     expect(at('30 menit lagi ya')).toBe('2026-12-22T10:30');
     expect(at('jemput 1 jam lagi')).toBe('2026-12-22T11:00');

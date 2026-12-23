@@ -1,8 +1,8 @@
 import type { ChatCase } from './order-chats.js';
 
 /**
- * Kumpulan kedua: ditulis sebelum parser diperbaiki dan tidak dipakai saat menyusun aturannya, supaya angka ketepatannya jujur
- * (parser yang hanya hafal contoh pertama akan jatuh di sini). Aturan penulisan `expect` sama dengan order-chats.ts.
+ * Kumpulan kedua: ditulis sebelum parser diperbaiki dan baru dibuka sesudah pembaca baru diukur dengannya (parser lama 33%, pembaca baru 85% pada
+ * percobaan pertama). Sejak itu ikut menjadi tes regresi. Aturan penulisan `expect` sama dengan order-chats.ts.
  */
 export const HOLDOUT_CHATS: ChatCase[] = [
   // ---------------------------------------------------------------- Ed Food

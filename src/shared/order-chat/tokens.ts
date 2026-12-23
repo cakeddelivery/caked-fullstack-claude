@@ -1,4 +1,5 @@
 import { factAt } from './facts.js';
+import { FILLERS } from './words.js';
 
 /** Satu kata chat beserta letaknya, supaya isi kolom selalu dipotong dari tulisan asli pelanggan dan tidak pernah disusun ulang. */
 export type Token = {
@@ -19,7 +20,7 @@ export type Token = {
   capital: boolean;
 };
 
-const SHORT = new Set('jl jln no nmr nomor ds dsn dr drs dra kec kab kel gg rt rw blk blok lt bpk sdr sdri hj h a.n a/n an ir prof rm km hp telp tlp wa kav perum prm pt cv ud tb mr mrs ny tn jend letjen mayjen kh komp ket cp st gd'.split(' '));
+const SHORT = new Set('jl jln no nmr nomor bag wr ds dsn dr drs dra kec kab kel gg rt rw blk blok lt bpk sdr sdri hj h a.n a/n an ir prof rm km hp telp tlp wa kav perum prm pt cv ud tb mr mrs ny tn jend letjen mayjen kh komp ket cp st gd'.split(' '));
 const LETTER = /\p{L}/u; const DIGIT = /\d/;
 
 export function tokenize(line: string): Token[] {
@@ -28,7 +29,9 @@ export function tokenize(line: string): Token[] {
   const pause = (strength: 1 | 2): void => { if (strength > sep) sep = strength; };
   const push = (start: number, end: number, fact = -1): void => {
     const raw = line.slice(start, end);
-    const word = raw.toLowerCase().replace(/^['"./-]+|['"./-]+$/g, '').replace(/([a-z])\1{2,}/g, '$1');
+    let word = raw.toLowerCase().replace(/^['"./-]+|['"./-]+$/g, '').replace(/([a-z])\1{2,}/g, '$1');
+    // "pagii", "kakk": sapaan yang dipanjangkan.
+    if (/([a-z])\1$/.test(word) && !FILLERS.has(word) && FILLERS.has(word.slice(0, -1))) word = word.slice(0, -1);
     if (fact < 0 && !word && raw !== '=') return;
     tokens.push({ start, end, word: word || raw, sep: tokens.length ? sep : 0, colon, paren, open, close: -1, fact, capital: /^\p{Lu}/u.test(raw) });
     sep = 0; colon = false; open = -1;

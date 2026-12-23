@@ -33,6 +33,7 @@ const DAY = new RegExp('\\b(?:(' + AFTER_TOMORROW + ')|(' + TOMORROW + ')|(' + N
 const CLOCK = new RegExp('\\b(?:jam|jm|pukul|pkl|pk)\\.?\\s*(?:(setengah|stengah|stgh)\\s+(\\d{1,2})|(\\d{1,2})(?:\\s?[.:]\\s?(\\d{2}))?)(?:\\s*-?an\\b)?(?:\\s*(?:-|sampai|sampe|s/d)\\s*(?:jam\\s*)?\\d{1,2}(?:[.:]\\d{2})?)?(?!\\d|[.:]\\d)(?:\\s*(?:wib))?(?:\\s*(' + PART + '))?(?:\\s*wib)?', 'gi');
 /** Jam tanpa kata "jam": "06.30", "7 pagi", "setengah 8 malam". Hanya dipakai bila bersebelahan dengan hari atau bagian hari. */
 const BARE_CLOCK = new RegExp('(?:\\b(setengah|stengah|stgh)\\s+(\\d{1,2})|(^|[^\\d.,:/a-z-])(\\d{1,2})(?:[.:](\\d{2}))?)(?!\\d|[.,:/]\\d)(?:\\s*wib)?(?:\\s*(' + PART + ')\\b)?', 'gi');
+const HOUSE_NUMBER = /\b(?:rt|rw|no|nomor|nomer|blok|blk|gg|gang|lt|lantai|kamar|km|sd|sdn|smp|smpn|sma|sman|smk|smkn|kav|level|lvl)\.?\s*(?:[a-z]\s?)?$/i;
 const PART_ALONE = new RegExp('\\b(' + PART + ')\\b', 'gi');
 const RELATIVE = /\b(?:(setengah|stengah)|(\d{1,3}))\s*(menit|mnt|jam)(?:an)?\s+(?:lagi|maneh)\b/i;
 const GLUE = /^[\s,]*(?:(?:hari|ya|kak|sekitar|kira-?kira|pas|nya|ini|juga|wib|untuk|buat|di)[\s,]*)*$/i;
@@ -89,6 +90,8 @@ function clocks(text: string, day: readonly Day[], label: boolean): Clock[] {
     const beside = day.some((item) => (item.end <= start && GLUE.test(text.slice(item.end, start))) || (item.start >= end && GLUE.test(text.slice(end, item.start))));
     const inside = day.some((item) => start < item.end && end > item.start);
     const whole = label && !text.slice(0, start).trim();
+    // "rt 2 pagi jam 7": angka RT, nomor rumah, atau blok bukan jam.
+    if (HOUSE_NUMBER.test(text.slice(0, start))) continue;
     if (inside || !(match[6] || ((match[5] || half) && beside) || (whole && (match[5] || half)))) continue;
     const hour = half ? (Number(match[2]) + 11) % 12 : Number(match[4]);
     push(start, end, half && hour === 0 ? 12 : hour, half ? 30 : Number(match[5] ?? 0), match[6] ?? null, !half && (/^0\d/.test(match[4]!) || Number(match[4]) > 12));
@@ -127,7 +130,12 @@ export function findWhen(text: string, now: Date, options: { label?: boolean } =
   const allDays = days(text);
   const allClocks = clocks(text, allDays, options.label ?? false);
   const clock = allClocks[0] ?? null;
-  const gapTo = (item: Piece): number => (clock ? Math.max(0, item.start - clock.end, clock.start - item.end) : item.start);
+  // "minggu pagi jam 8": bagian hari di antaranya bukan jarak.
+  const gapTo = (item: Piece): number => {
+    if (!clock) return item.start;
+    const between = text.slice(Math.min(item.end, clock.end), Math.max(item.start, clock.start));
+    return new RegExp('^[\\s,]*(?:' + PART + ')?[\\s,]*$', 'i').test(between) ? 0 : Math.max(0, item.start - clock.end, clock.start - item.end);
+  };
   const usable = allDays.filter((item) => item.strong || (clock && gapTo(item) <= 3)).filter((item) => !clock || !(item.start < clock.end && item.end > clock.start));
   // Hari yang menempel pada jam menang atas hari yang disebut di tempat lain.
   const ordered = [...usable].sort((a, b) => gapTo(a) - gapTo(b) || a.start - b.start);
@@ -139,8 +147,10 @@ export function findWhen(text: string, now: Date, options: { label?: boolean } =
     if (day.offset !== undefined) date = midnight + day.offset * DAY_MS;
     else if (day.weekday !== undefined) {
       const ahead = (day.weekday - local.getUTCDay() + 7) % 7;
-      date = midnight + ahead * DAY_MS + (day.next ? 7 * DAY_MS : 0);
-      dateSure = !day.next;
+      // Selasa ini, "senin depan" adalah senin terdekat (sudah masuk minggu berikutnya); "kamis depan" kamis minggu berikutnya.
+      const thisWeek = ahead <= 6 - ((local.getUTCDay() + 6) % 7);
+      date = midnight + ahead * DAY_MS + (day.next && thisWeek ? 7 * DAY_MS : 0);
+      dateSure = !day.next || !thisWeek;
       if (day.vague) date = null;
     } else if (day.date) {
       const { day: number, month, year } = day.date;

@@ -14,7 +14,7 @@ const NUMBER = /^\d{1,4}(?:[.,/]\d{1,2})?$/;
 const PRICE = /^(?:rp)?\d{1,3}(?:[.,]\d{1,3})*(?:rb|ribu|rbu|k|jt)$/;
 const JOIN = new Set(['sama', 'dan', 'plus', 'karo', 'ambek', 'ambe', 'mbek', 'kalih', 'lan', 'trus', 'terus', 'serta', 'ditambah', 'tambah', 'tambahin', 'tambahan', 'sekalian', 'jg', 'juga', 'ro', '&']);
 /** Kata umum yang tidak berguna bila rincian barangnya disebut sesudahnya: "beli obat di apotek: paracetamol 1". */
-const GENERIC = new Set(['obat', 'makanan', 'minuman', 'barang', 'belanjaan', 'belanja', 'sembako', 'keperluan', 'kebutuhan', 'jajan', 'makan', 'pesanan', 'berikut', 'ini', 'sayur', 'sayuran']);
+const GENERIC = new Set(['obat', 'makanan', 'minuman', 'barang', 'belanjaan', 'belanja', 'sembako', 'keperluan', 'kebutuhan', 'jajan', 'makan', 'pesanan', 'berikut', 'ini', 'orderan', 'pesenan', 'sayur', 'sayuran']);
 
 const isNumber = (word: string): boolean => NUMBER.test(word) || word in NUMBER_WORDS;
 export const isGoods = (word: string): boolean => FOOD_WORDS.has(word) || GOODS_WORDS.has(word) || PARCEL_WORDS.has(word);
@@ -22,7 +22,7 @@ export const isGoods = (word: string): boolean => FOOD_WORDS.has(word) || GOODS_
 /** Akhir jumlah yang dimulai di kata ke-i, atau 0 bila di situ bukan jumlah. "level 3" dan "no 5" bukan jumlah. */
 export function quantityEnd(tokens: readonly Token[], i: number): number {
   const word = tokens[i]?.word; const before = tokens[i - 1]?.word ?? '';
-  if (word === undefined || /^(?:level|lvl|lv|no|nomor|nomer|ukuran|size|uk|seri|tipe|type|rasa)$/.test(before)) return 0;
+  if (word === undefined || /^(?:sd|sdn|smp|smpn|sma|sman|smk|smkn|mts|mtsn|man|gg|gang|km|rt|rw|blok|blk|kav|lt|lantai|loket|kamar|yang|yg|sing|seng|level|lvl|lv|no|nomor|nomer|ukuran|size|uk|seri|tipe|type|rasa)$/.test(before)) return 0;
   if (word === 'x' && NUMBER.test(tokens[i + 1]?.word ?? '')) return i + 2;
   if (COUNTED.test(word) || MEASURED.test(word)) return MEASURED.test(word) && isNumber(tokens[i + 1]?.word ?? '') && !UNIT.test(tokens[i + 2]?.word ?? '') ? i + 2 : i + 1;
   if (!isNumber(word)) return 0;
@@ -36,6 +36,7 @@ function describes(tokens: readonly Token[]): boolean {
   if (tokens[0]!.paren && tokens.every((token) => token.paren === tokens[0]!.paren)) return true;
   if (isNumber(first) || COUNTED.test(first)) {
     // "2 bungkus" menerangkan, "2 nasi goreng" barang baru.
+    if (/^(?:jam|menit|hari)$/.test(tokens[1]?.word ?? '')) return true;
     const rest = tokens.slice(quantityEnd(tokens, 0) || 1);
     return !rest.length || MODIFIERS.has(rest[0]!.word) || (UNIT.test(tokens[1]?.word ?? '') && !isGoods(rest[0]!.word));
   }
@@ -67,7 +68,9 @@ function cutPoints(tokens: readonly Token[]): { at: number; skip: number }[] {
 }
 
 const EDGE = new Set([...FILLERS].filter((word) => !['es', 'an', 'bisa', 'pagi', 'siang', 'sore', 'malam', 'teh'].includes(word)));
-const LEAD = new Set([...EDGE, 'bisa', 'minta', 'mnta', 'boleh', 'beliin', 'belikan', 'pesankan', 'berupa', 'yaitu']);
+const LEAD = new Set([...EDGE, 'bisa', 'minta', 'mnta', 'boleh', 'beliin', 'belikan', 'pesankan', 'berupa', 'yaitu', 'bantuan', 'nitip', 'titip', 'buat', 'untuk']);
+/** "Total 2 bungkus" hanya menjumlah, dan "makan siang buat anak kantor" hanya menamai isi daftar sesudahnya. */
+const isGeneric = (tokens: readonly Token[]): boolean => tokens[0]!.word === 'total' || (GENERIC.has(tokens[0]!.word) && tokens.length <= 5 && !hasQuantity(tokens) && tokens.slice(1).every((token) => GENERIC.has(token.word) || !isGoods(token.word)) && (tokens.length <= 2 ? tokens.every((token) => GENERIC.has(token.word)) : tokens.some((token) => /^(?:buat|untuk|siang|malam|pagi|sore)$/.test(token.word))));
 const trimEdges = (tokens: readonly Token[]): Token[] => {
   let from = 0; let to = tokens.length;
   while (from < to && !tokens[from]!.paren && (LEAD.has(tokens[from]!.word) || JOIN.has(tokens[from]!.word) || tokens[from]!.word === '=')) from++;
@@ -89,7 +92,7 @@ export function splitItems(pieces: readonly ItemPiece[]): string[] {
         // Keterangan di baris yang sama dipotong sekaligus dengan barangnya, jadi tanda bacanya tetap seperti yang ditulis pelanggan.
         if (before && before.line === piece.line && /^[\s,:;=+&()-]*$/.test(piece.line.slice(before.tokens[before.tokens.length - 1]!.end, tokens[0]!.start))) before.tokens.push(...tokens);
         else if (joins) last.parts.push({ line: piece.line, tokens });
-        else items.push({ parts: [{ line: piece.line, tokens }], generic: tokens.length <= 2 && tokens.every((token) => GENERIC.has(token.word)) });
+        else items.push({ parts: [{ line: piece.line, tokens }], generic: isGeneric(tokens) });
       }
       from = cut.at + cut.skip; gap = 'none';
     }

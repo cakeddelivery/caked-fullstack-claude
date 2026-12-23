@@ -39,6 +39,7 @@ function labelWords(raw: string): string[] {
 export function readLabel(raw: string): Label | null {
   const all = labelWords(raw);
   if (!all.length || all.length > 9) return null;
+  if (all.length === 1 && /^(?:untuk|buat|kepada)$/.test(all[0]!)) return { key: 'destination', side: null };
   const words = all.filter((word) => !NOISE.has(word));
   const has = (...options: string[]): boolean => one(all, ...options);
   const only = (...options: string[]): boolean => words.length > 0 && words.every((word) => options.includes(word));
@@ -83,7 +84,7 @@ const WORD = /\([^()]*\)|[^\s()]+/g;
 /** Label yang cukup khas untuk dikenali tanpa titik dua di awal baris. */
 const BARE: ReadonlySet<LabelKey> = new Set(['name', 'phone', 'side', 'address', 'notes', 'when', 'outlet', 'outletAddress', 'payer', 'hint', 'region', 'origin', 'items', 'people']);
 /** Kata pertama yang boleh memulai label tanpa titik dua; kata kerja ("pesan", "antar", "jemput") dibaca sebagai kalimat, bukan label. */
-const BARE_START = new Set(['nama', 'nomor', 'wa', 'hp', 'telepon', 'cp', 'kontak', 'alamat', 'lokasi', 'pengirim', 'penerima', 'pelanggan', 'pemesan', 'penumpang', 'catatan', 'keterangan', 'request', 'jam', 'jadwal', 'waktu', 'tanggal', 'pesanan', 'barang', 'isi', 'menu', 'tempat', 'patokan', 'region', 'pembayaran', 'detail', 'belanjaan', 'jumlah', 'an', 'atas']);
+const BARE_START = new Set(['nama', 'nomor', 'wa', 'hp', 'telepon', 'cp', 'kontak', 'alamat', 'lokasi', 'pengirim', 'penerima', 'pelanggan', 'pemesan', 'penumpang', 'catatan', 'keterangan', 'request', 'jam', 'jadwal', 'waktu', 'tanggal', 'pesanan', 'barang', 'isi', 'menu', 'makanan', 'minuman', 'tempat', 'patokan', 'region', 'pembayaran', 'detail', 'belanjaan', 'jumlah', 'an', 'atas']);
 
 /**
  * Memecah satu baris menurut label di dalamnya. Teks sebelum label pertama keluar dengan `label: null`; label tanpa isi keluar dengan teks kosong.
@@ -103,7 +104,7 @@ export function splitLabels(line: string): LabelledPart[] {
     if (dash && (parts.length > 0 || label !== null)) continue;
     for (let count = Math.min(words.length, 9); count > 0; count--) {
       const first = words[words.length - count]!;
-      if (dash && count !== words.length) continue;
+      if ((dash && count !== words.length) || first[0].startsWith('(')) continue;
       const phrase = line.slice(from + first.index, at);
       const found = readLabel(phrase);
       if (!found) continue;
@@ -135,7 +136,7 @@ function bareLabel(text: string): LabelledPart | null {
     if (!label || !BARE.has(label.key)) continue;
     const value = text.slice(phrase.length).replace(/^[\s.,-]+/, '');
     // "nama anaknya Rafa" bukan nama pelanggan, "wa aja" bukan nomor, dan "jam dinding" bukan jadwal.
-    if (label.key === 'name' && /^(?:anak|adik|toko|warung|barang|produk)/i.test(value)) return null;
+    if (label.key === 'name' && /^(?:anak|adik|toko|warung|barang|produk|(?:kakak|teman|temen|istri|suami|ibu|bapak|tante|om|saudara|pacar|orang)(?:nya|ku)?\s+saya\b|(?:teman|temen|istri|suami|kakak)(?:nya|ku)\b)/i.test(value)) return null;
     if (label.key === 'phone' && value && !/\d{3}/.test(value.slice(0, 12))) continue;
     if (label.key === 'when' && count === 1 && !/^\d/.test(value)) continue;
     return { label, text: value, raw: phrase };
