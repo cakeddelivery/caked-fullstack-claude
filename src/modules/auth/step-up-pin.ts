@@ -69,6 +69,9 @@ export function createStepUpPinService(db: Database, config: Config, authService
   }
 
   return {
+    /** Checks someone's PIN away from their own session (HP Cak Ed), with the same lock after five wrong tries. */
+    checkPin: check,
+
     async status(p: Principal) {
       const context = await account(p);
       const [row] = await db.select({ userId: userStepUpPins.userId }).from(userStepUpPins).where(eq(userStepUpPins.userId, context.user.id));

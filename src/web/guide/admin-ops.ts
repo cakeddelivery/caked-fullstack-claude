@@ -476,25 +476,40 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'absensi-staf', title: 'Absensi Staf Dan Laporan Akhir Shift', summary: 'Absen masuk dan pulang Anda sendiri, dan laporan akhir shift.', routes: ['/absensi'], checked: '2026-11-16', permission: 'staff.attendance.submit.own',
-    features: ['Jam Kerja dan Absen Masuk', 'Absen Pulang dengan laporan akhir shift', 'Data website otomatis (order selesai, batal)', 'Save Contact, Cancel dengan alasan, Order Ditolak, Order Pending', 'Komplain dengan bukti dan Tandai Selesai', 'Salin Laporan WhatsApp', 'Riwayat Absensi'],
+    id: 'absensi-staf', title: 'Absensi Staf Dan Laporan Akhir Shift', summary: 'Absen masuk dan pulang Anda sendiri, dan laporan akhir shift.', routes: ['/absensi'], checked: '2026-12-23', permission: 'staff.attendance.submit.own',
+    features: ['Jam Kerja dan Absen Masuk', 'Memulai tugas di HP Cak Ed dengan PIN pribadi', 'Verifikasi top-up driver di HP Cak Ed', 'Laporan akhir shift di HP Cak Ed, lalu Absen Pulang', 'Data website otomatis (order selesai, batal)', 'Save Contact, Cancel dengan alasan, Order Ditolak, Order Pending', 'Komplain dengan bukti dan Tandai Selesai', 'Salin Laporan WhatsApp', 'Riwayat Absensi'],
     blocks: [
       { kind: 'demo', id: 'absen-staf' },
       { kind: 'steps', title: 'Absen masuk', items: [
         'Buka Absensi di bilah bawah, lalu ketuk Absen Masuk.',
         'Jam masuk tampil dan tombol berganti menjadi Absen Pulang.',
       ] },
-      { kind: 'steps', title: 'Absen pulang dan laporan shift', items: [
-        'Ketuk Absen Pulang. Form Laporan Akhir Shift muncul; data order selesai dan batal dari website terisi otomatis.',
+      { kind: 'steps', title: 'Mulai bertugas di HP Cak Ed', items: [
+        'Setelah Absen Masuk di akun pribadi, buka aplikasi di HP Cak Ed. Nama Anda muncul di "Siapa Yang Bertugas?".',
+        'Ketuk nama Anda, masukkan PIN pribadi 6 digit (sama dengan PIN Verifikasi Tambahan di akun Anda), lalu ketuk Mulai Bertugas. Cukup sekali per shift.',
+        'Belum punya PIN? Buat dulu di Profil Saya pada akun pribadi.',
+        'Nama petugas tampil di atas. Bila yang bertugas berganti, ketuk Ganti dan petugas berikutnya memasukkan PIN-nya sendiri.',
+      ] },
+      { kind: 'steps', title: 'Memverifikasi top-up driver di HP Cak Ed', items: [
+        'Buka tab Top-up, atau ketuk tautan pada pesan WhatsApp top-up. Ketuk Tinjau.',
+        'Cocokkan nominal dan foto Bukti Transfer dengan mutasi bank, lalu ketuk Verifikasi Top-up. Bila tidak cocok, isi Catatan lalu ketuk Tolak.',
+        'Nama Anda tercatat sebagai "Diverifikasi Oleh" atau "Ditolak Oleh" dan terlihat oleh Finance dan Owner. Klaim transfer dan refund tetap dikerjakan Finance atau Owner.',
+      ] },
+      { kind: 'steps', title: 'Laporan shift dan absen pulang', items: [
+        'Di HP Cak Ed buka tab Laporan Shift, lalu ketuk Isi Laporan Akhir Shift. Data order selesai dan batal dari website terisi otomatis.',
         'Isi jumlah Save Contact (isi 0 bila tidak ada), Order Ditolak, dan Order Pending bila ada.',
         'Pilih alasan Cancel (misalnya Tiba-Tiba, Customer Batal, Driver Tidak Ada, Lainnya) lalu isi jumlahnya. Alasan yang sudah dipilih tidak muncul lagi.',
         'Tambahkan Komplain bila ada: isi alasan, pelanggan atau driver (opsional), dan unggah foto atau tangkapan layar bukti. Setiap komplain wajib punya alasan dan bukti.',
-        'Ketuk Absen Pulang untuk menyimpan. Muncul "Absen Pulang Tercatat." Ketuk Salin Laporan WhatsApp untuk menyalin laporan, lalu tempel di grup.',
+        'Ketuk Kirim Laporan, lalu Salin Laporan WhatsApp dan tempel di grup. Tugas Anda di HP Cak Ed selesai dan petugas berikutnya bisa masuk.',
+        'Buka Absensi di akun pribadi. Laporan Shift bertanda "Sudah Dikirim"; ketuk Absen Pulang.',
       ] },
-      { kind: 'note', tone: 'info', title: 'Jam kerja', text: 'Shift 1 pukul 07.00–14.30 dan Shift 2 pukul 14.30–22.00; Jumat ada Break Jum\'at. Popup laporan akhir shift muncul saat absen pulang.' },
+      { kind: 'note', tone: 'info', title: 'Jam kerja', text: 'Shift 1 pukul 07.00–14.30 dan Shift 2 pukul 14.30–22.00; Jumat ada Break Jum\'at. Laporan akhir shift diisi di HP Cak Ed sebelum absen pulang. Bila akun HP Cak Ed sedang tidak aktif, laporan muncul di akun pribadi saat Absen Pulang diketuk.' },
     ],
     faq: [
       { q: 'Saya lupa absen pulang, bagaimana?', a: 'Buka Absensi dan ketuk Absen Pulang saat teringat. Bila sudah lewat hari, hubungi HRD atau Owner untuk koreksi.' },
+      { q: 'Tombol Absen Pulang tidak bisa ditekan?', a: 'Laporan shift Anda belum dikirim dari HP Cak Ed. Setelah laporan masuk, tombolnya langsung terbuka.' },
+      { q: 'Nama saya tidak muncul di HP Cak Ed?', a: 'Anda belum Absen Masuk hari ini, atau sudah Absen Pulang. Absen dulu di akun pribadi.' },
+      { q: 'PIN salah terus di HP Cak Ed?', a: 'Lima kali salah mengunci PIN itu 15 menit. Bila lupa, atur ulang lewat Lupa PIN di Profil Saya pada akun pribadi.' },
       { q: 'Tidak ada komplain di shift saya, apa yang diisi?', a: 'Biarkan kosong; komplain bersifat opsional. Tampil keterangan "Tidak Ada Komplain Pada Shift Ini."' },
       { q: 'Laporan tidak bisa disimpan?', a: 'Pastikan jumlah Save Contact terisi (0 bila tidak ada) dan setiap komplain yang ditambahkan sudah lengkap dengan alasan dan bukti.' },
     ],

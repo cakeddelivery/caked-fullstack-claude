@@ -48,14 +48,20 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'data-pengguna', title: 'Data Pengguna Dan Akses Owner', summary: 'Akun semua peran, status akun, peran admin, dan persetujuan perubahan akses.', routes: ['/akses-owner'], checked: '2026-12-22', permission: 'owner.users.manage',
-    features: ['Daftar Data Pengguna dengan Cari Nama dan saringan peran serta status', 'Ubah data pengguna dan Simpan Perubahan', 'Akses Owner: Status Akun beserta alasan', 'Peran Admin: Tambahkan dan Cabut Peran', 'Tambah Akun Ops Admin atau Finance Admin langsung', 'Usulan Assignment Role dan Usulan Perubahan Nama Role', 'Tinjau Persetujuan: Setujui & Jalankan dan Tolak dengan bukti'],
+    id: 'data-pengguna', title: 'Data Pengguna Dan Akses Owner', summary: 'Akun semua peran, status akun, peran admin, dan persetujuan perubahan akses.', routes: ['/akses-owner'], checked: '2026-12-23', permission: 'owner.users.manage',
+    features: ['Daftar Data Pengguna dengan Cari Nama dan saringan peran serta status', 'Ubah data pengguna dan Simpan Perubahan', 'Akun HP Cak Ed: Buat Akun, Ganti Kata Sandi, dan Nonaktifkan', 'Akses Owner: Status Akun beserta alasan', 'Peran Admin: Tambahkan dan Cabut Peran', 'Tambah Akun Ops Admin atau Finance Admin langsung', 'Usulan Assignment Role dan Usulan Perubahan Nama Role', 'Tinjau Persetujuan: Setujui & Jalankan dan Tolak dengan bukti'],
     blocks: [
       { kind: 'p', text: 'Menu Data Pengguna ada di grup Akun Dan Keamanan dan hanya terbuka untuk Owner. Di sini Owner melihat seluruh akun (Driver, Owner, Ops Admin, Finance Admin, Merchant, dan Customer), mengubah datanya, mengatur status akun, dan mengelola peran staf.' },
       { kind: 'steps', title: 'Mencari dan mengubah data pengguna', items: [
         'Ketik di Cari Nama, lalu saring dengan peran (Driver, Owner, Ops Admin, Finance Admin, Merchant, Customer) dan status Aktif atau Nonaktif.',
         'Ketuk sebuah akun untuk membuka datanya: Nama Lengkap, Nomor WhatsApp, Email, NIK (16 digit), Username, dan Area Driver. Untuk driver tampil juga data kendaraan.',
         'Ubah isian yang perlu lalu ketuk Simpan Perubahan. Perubahan tercatat di Log Audit.',
+      ] },
+      { kind: 'steps', title: 'Menyiapkan HP Cak Ed', items: [
+        'Buka Data Pengguna, bagian Akun HP Cak Ed, lalu ketuk Buat Akun. Tentukan kata sandinya; username-nya selalu hpcaked.',
+        'Di HP Cak Ed buka alamat admin, lalu masuk dengan username hpcaked dan kata sandi itu. Akun ini hanya berisi Top-up dan Laporan Shift.',
+        'Sejak akun aktif, laporan shift diisi di HP Cak Ed dan Absen Pulang admin menunggu laporan itu.',
+        'HP hilang atau rusak? Ketuk Nonaktifkan: HP langsung keluar dan laporan shift kembali diisi di akun pribadi. Ganti Kata Sandi juga membuat HP keluar.',
       ] },
       { kind: 'steps', title: 'Mengatur status akun dan peran admin', items: [
         'Di bagian Akses Owner, pilih akun lalu ubah Status Akun. Alasan wajib diisi supaya ada catatan siapa menonaktifkan siapa dan mengapa.',

@@ -10,6 +10,7 @@ import { decodeImageDataUrl } from '../../shared/images.js';
 import { countByColumn, decodeCursor, pageOf, withStats, pageOffset } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
+import { authorizeDepositRead, DUTY_PERMISSION } from '../hr/duty-phone.js';
 import { enqueueMessage } from '../notifications/outbox.js';
 import { renderMessage } from '../notifications/templates.js';
 import { applicationLink, businessName, interviewConfirmLink, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
@@ -324,7 +325,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
         allowed = has('catalog.manage') || owner?.userId === userId;
       } else if (asset.ownerType === 'DRIVER_DEPOSIT' && asset.ownerId) {
         const [owner] = await db.select({ userId: drivers.userId }).from(driverDeposits).innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).where(eq(driverDeposits.id, asset.ownerId));
-        allowed = has('settlements.read.all') || owner?.userId === userId;
+        allowed = has('settlements.read.all') || owner?.userId === userId || (has(DUTY_PERMISSION) && await authorizeDepositRead(db, principal).then(() => true, () => false));
       } else if ((asset.ownerType === 'MERCHANT_BANNER' || asset.ownerType === 'MERCHANT_BANNER_PROOF') && asset.ownerId) {
         // ownerId here is the merchant's own id (set at upload time), not a submission id — both the banner
         // artwork and the payment proof are gated to catalog.manage (Admin review) or the owning Merchant.

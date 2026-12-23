@@ -1773,21 +1773,23 @@ body.is-chat-open .ce-portal-head { display: none; }
 }
 @media (max-width: 767px) {
   .ce-shell-admin { background: var(--surface-page); }
-  /* Owner, 25 Okt 2026: the bottom bar shows its icons again (filled when active); the active tab also gets a soft purple
-     pill behind the icon, a top bar, and bold purple text, and a pressed tab dims, so the current page is clear at a glance. */
-  .ce-bottom-nav-admin { height: 64px; }
-  .ce-bottom-nav-admin .ce-nav-item { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 64px; padding: 6px 0 4px; color: var(--text-tertiary); font-size: 11px; font-weight: 500; }
-  .ce-bottom-nav-admin .ce-nav-item .ce-icon { display: block; width: 44px; height: 28px; padding: 4px 12px; box-sizing: border-box; border-radius: 14px; transition: background var(--motion-fast), color var(--motion-fast); }
-  .ce-bottom-nav-admin .ce-nav-item::before { content: ''; position: absolute; top: 0; left: 50%; width: 24px; height: 3px; border-radius: 0 0 3px 3px; background: transparent; transform: translateX(-50%); }
-  .ce-bottom-nav-admin .ce-nav-item:active .ce-icon { background: var(--surface-section); }
-  .ce-bottom-nav-admin .ce-nav-item.is-active { color: var(--brand-primary); font-weight: 700; }
-  .ce-bottom-nav-admin .ce-nav-item.is-active .ce-icon { background: var(--brand-primary-soft); }
-  .ce-bottom-nav-admin .ce-nav-item.is-active::before { background: var(--brand-fill); }
-  .ce-bottom-nav-admin .ce-nav-item span { overflow: visible; text-overflow: clip; }
-  .ce-bottom-nav-admin .ce-nav-item-hot .ce-icon { background: var(--brand-fill); color: var(--brand-on-primary); }
-  .ce-bottom-nav-admin .ce-nav-item-hot.is-active .ce-icon { background: var(--brand-fill); }
-  .ce-bottom-nav-admin .ce-nav-mark { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 10px; height: 10px; padding: 0; border: 2px solid var(--surface-card); border-radius: 999px; background: var(--status-danger); box-sizing: content-box; font-style: normal; }
-  .ce-bottom-nav-admin .ce-nav-mark.has-count { min-width: 16px; height: 16px; padding: 0 3px; display: grid; place-items: center; font-size: 10px; font-weight: 800; line-height: 1; color: var(--status-on-danger); }
+}
+/* Owner, 25 Okt 2026: the bottom bar shows its icons again (filled when active); the active tab also gets a soft purple
+   pill behind the icon, a top bar, and bold purple text, and a pressed tab dims, so the current page is clear at a glance. */
+.ce-bottom-nav-admin { height: 64px; }
+.ce-bottom-nav-admin .ce-nav-item { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 64px; padding: 6px 0 4px; color: var(--text-tertiary); font-size: 11px; font-weight: 500; }
+.ce-bottom-nav-admin .ce-nav-item .ce-icon { display: block; width: 44px; height: 28px; padding: 4px 12px; box-sizing: border-box; border-radius: 14px; transition: background var(--motion-fast), color var(--motion-fast); }
+.ce-bottom-nav-admin .ce-nav-item::before { content: ''; position: absolute; top: 0; left: 50%; width: 24px; height: 3px; border-radius: 0 0 3px 3px; background: transparent; transform: translateX(-50%); }
+.ce-bottom-nav-admin .ce-nav-item:active .ce-icon { background: var(--surface-section); }
+.ce-bottom-nav-admin .ce-nav-item.is-active { color: var(--brand-primary); font-weight: 700; }
+.ce-bottom-nav-admin .ce-nav-item.is-active .ce-icon { background: var(--brand-primary-soft); }
+.ce-bottom-nav-admin .ce-nav-item.is-active::before { background: var(--brand-fill); }
+.ce-bottom-nav-admin .ce-nav-item span { overflow: visible; text-overflow: clip; }
+.ce-bottom-nav-admin .ce-nav-item-hot .ce-icon { background: var(--brand-fill); color: var(--brand-on-primary); }
+.ce-bottom-nav-admin .ce-nav-item-hot.is-active .ce-icon { background: var(--brand-fill); }
+.ce-bottom-nav-admin .ce-nav-mark { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 10px; height: 10px; padding: 0; border: 2px solid var(--surface-card); border-radius: 999px; background: var(--status-danger); box-sizing: content-box; font-style: normal; }
+.ce-bottom-nav-admin .ce-nav-mark.has-count { min-width: 16px; height: 16px; padding: 0 3px; display: grid; place-items: center; font-size: 10px; font-weight: 800; line-height: 1; color: var(--status-on-danger); }
+@media (max-width: 767px) {
   .ce-shell-admin .ce-page-title { font-size: 22px; }
 }
 .ce-adm-menu-section { display: grid; gap: var(--space-2); }
@@ -3894,3 +3896,21 @@ body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h
 .ce-rail-item > .ce-menu-count { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 14px; height: 14px; margin: 0; padding: 0 2px; border: 2px solid var(--surface-card); box-sizing: content-box; font-size: 10px; }
 .ce-shell-admin .ce-pdrawer-btn { position: relative; }
 .ce-pdrawer-btn > .ce-menu-count { position: absolute; top: 2px; left: calc(50% + 2px); min-width: 14px; height: 14px; margin: 0; padding: 0 2px; border: 2px solid var(--surface-card); box-sizing: content-box; font-size: 10px; }
+
+/* HP Cak Ed: the shared phone of the admin on duty (shell/duty-phone.ts). Two tabs, no sidebar, the same column on any screen. */
+.ce-shell-duty .ce-admin-top { justify-content: flex-start; }
+.ce-shell-duty .ce-admin-top > strong { flex: 1; font-size: 15px; }
+.ce-duty-logo { height: 28px; width: auto; }
+.ce-duty-list { display: grid; gap: var(--space-2); }
+.ce-duty-person { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 12px; color: var(--text-primary); border: 1px solid var(--border-default); border-radius: 14px; background: var(--surface-card); font: inherit; text-align: left; cursor: pointer; }
+.ce-duty-person:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
+.ce-duty-person:disabled { cursor: default; opacity: .7; }
+.ce-duty-who { display: grid; flex: 1; min-width: 0; }
+.ce-duty-who small { color: var(--text-secondary); }
+.ce-duty-who strong { overflow-wrap: anywhere; }
+.ce-duty-strip { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--brand-primary-soft); }
+@media (min-width: 768px) {
+  .ce-shell-admin.ce-shell-duty { display: block; max-width: 560px; margin-inline: auto; }
+  .ce-shell-admin.ce-shell-duty .ce-admin-content { min-height: calc(100vh - 32px); padding-bottom: calc(var(--bottom-nav-height) + var(--space-6)); border-radius: 28px; }
+  .ce-shell-duty .ce-bottom-nav-admin { display: grid; max-width: 560px; margin-inline: auto; }
+}

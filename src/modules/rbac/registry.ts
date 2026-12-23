@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ROLE_CODES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT', 'CUSTOMER', 'REPORT_READER'] as const;
+export const ROLE_CODES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT', 'CUSTOMER', 'REPORT_READER', 'DUTY_PHONE'] as const;
 export const PERMISSION_KEYS = [
   'owner.users.manage',
   'reports.daily.read',
@@ -48,9 +48,10 @@ export const PERMISSION_KEYS = [
   'vouchers.manage',
   'vouchers.approve',
   'staff.applications.review',
+  'staff.duty.operate',
 ] as const;
 export type PermissionKey = typeof PERMISSION_KEYS[number];
-export const POLICY_VERSION = 'rbac-mvp-v12';
+export const POLICY_VERSION = 'rbac-mvp-v13';
 const GRANTS: Record<Exclude<(typeof ROLE_CODES)[number], 'OWNER'>, PermissionKey[]> = {
   DRIVER: ['orders.create.own', 'orders.read.own', 'orders.progress.own', 'orders.cancel.own', 'settlements.read.own', 'settlements.submit.own', 'settlements.claim.own', 'drivers.profile.read.own', 'drivers.status.update.own', 'drivers.attendance.submit.own', 'drivers.changes.submit.own', 'drivers.location.report.own'],
   OPS_ADMIN: ['orders.read.all', 'orders.cancel.all', 'orders.correct', 'drivers.applications.review', 'drivers.changes.review', 'drivers.manage', 'drivers.read.all', 'drivers.attendance.read.all', 'masterdata.read', 'catalog.manage', 'notifications.manage', 'operations.read', 'game.manage', 'staff.attendance.submit.own', 'payroll.read.own'],
@@ -61,10 +62,13 @@ const GRANTS: Record<Exclude<(typeof ROLE_CODES)[number], 'OWNER'>, PermissionKe
   CUSTOMER: ['orders.read.own'],
   // Read-only role for Hermes: the daily report only (Owner decision, 6 Okt 2026).
   REPORT_READER: ['reports.daily.read'],
+  // HP Cak Ed (Cak Ed, 23 Des 2026): the shared phone of the Admin OPS on duty. It can do nothing by itself; what it may do comes
+  // from the admin who entered their own PIN on it (hr/duty-phone.ts). It therefore never holds settlements.verify.
+  DUTY_PHONE: ['staff.duty.operate'],
 };
 export const REGISTRY = ROLE_CODES.map((code) => ({
   code,
-  name: code === 'OWNER' ? 'Super Admin / Owner' : code.replaceAll('_', ' '),
+  name: code === 'OWNER' ? 'Super Admin / Owner' : code === 'DUTY_PHONE' ? 'HP Cak Ed' : code.replaceAll('_', ' '),
   permissionKeys: code === 'OWNER' ? [...PERMISSION_KEYS] : GRANTS[code],
 }));
 const reason = z.string().trim().min(3).max(500);

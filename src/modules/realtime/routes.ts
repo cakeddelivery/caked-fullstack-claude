@@ -10,7 +10,7 @@ import { resolvePortalOrder } from '../portal/service.js';
 import { closeAllClients, dispatch, flushEvents, keys, registerClient, runWithEvents, type RealtimeEvent } from './hub.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
-const STAFF_ROLE_CODES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'];
+const STAFF_ROLE_CODES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DUTY_PHONE'];
 const HEARTBEAT_MS = 25_000;
 /** Connections are recycled so a revoked session (or a stale access token) never keeps listening for long. */
 const MAX_LIFETIME_MS = 10 * 60_000;

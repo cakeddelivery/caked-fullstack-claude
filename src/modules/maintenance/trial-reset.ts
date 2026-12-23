@@ -16,7 +16,7 @@ export const CLEAR_TABLES = [
   'game_purchases', 'game_prizes', 'game_runs', 'game_players',
   'vouchers', 'voucher_batches', 'reward_redemptions', 'rewards', 'ratings',
   'support_status_events', 'support_messages', 'support_requests',
-  'staff_shift_complaints', 'staff_shift_reports', 'staff_attendance', 'driver_attendance',
+  'staff_shift_complaints', 'staff_shift_reports', 'staff_attendance', 'staff_duty_sessions', 'driver_attendance',
   'order_messages', 'order_portal_links', 'order_item_checks', 'order_items',
   'invoice_items', 'invoices', 'payments',
   'driver_progress_snapshots', 'order_assignments', 'order_offers', 'order_events',
