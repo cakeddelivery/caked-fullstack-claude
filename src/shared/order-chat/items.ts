@@ -67,7 +67,8 @@ function cutPoints(tokens: readonly Token[]): { at: number; skip: number }[] {
   return cuts;
 }
 
-const EDGE = new Set([...FILLERS].filter((word) => !['es', 'an', 'bisa', 'pagi', 'siang', 'sore', 'malam', 'teh'].includes(word)));
+// "ambil makanan disini": penunjuk tempat di ekor bukan bagian nama barang.
+const EDGE = new Set([...FILLERS].filter((word) => !['es', 'an', 'bisa', 'pagi', 'siang', 'sore', 'malam', 'teh'].includes(word)).concat('disini', 'disitu', 'disana'));
 const LEAD = new Set([...EDGE, 'bisa', 'minta', 'mnta', 'boleh', 'beliin', 'belikan', 'pesankan', 'berupa', 'yaitu', 'bantuan', 'nitip', 'titip', 'buat', 'untuk']);
 /** "Total 2 bungkus" hanya menjumlah, dan "makan siang buat anak kantor" hanya menamai isi daftar sesudahnya. */
 const isGeneric = (tokens: readonly Token[]): boolean => tokens[0]!.word === 'total' || (GENERIC.has(tokens[0]!.word) && tokens.length <= 5 && !hasQuantity(tokens) && tokens.slice(1).every((token) => GENERIC.has(token.word) || !isGoods(token.word)) && (tokens.length <= 2 ? tokens.every((token) => GENERIC.has(token.word)) : tokens.some((token) => /^(?:buat|untuk|siang|malam|pagi|sore)$/.test(token.word))));
