@@ -34,7 +34,7 @@ const PAYER = new RegExp('\\b(?:'
 
 const BANK = '(?:bca|bri|bni|btn|bsi|mandiri|jatim|bank\\s+\\w+|dana|ovo|gopay|shopee\\s?pay|spay|seabank|jago)';
 const PAY_LEAD = '(?:(?:metode\\s+)?(?:pem)?(?:bayar|byr)(?:an)?(?:nya|e)?\\s*(?:pakai|pake|pke|via|lewat|dengan|secara|nganggo)?\\s*[:=]?\\s*|(?:pakai|pake|pke|via|lewat|by|nganggo)\\s+)';
-const PAY_TAIL = '(?:\\s+(?:aja|saja|ae|wae|ya|bank|ke\\s+rekening|di\\s*tempat))*';
+const PAY_TAIL = '(?:\\s+(?:aja|saja|ae|wae|ya|bank|ke\\s+rekening|di\\s*tempat)\\b)*';
 const CASH = new RegExp('\\b(?:' + PAY_LEAD + ')?(?:c\\.?o\\.?d(?:an)?|cash|tunai|kontan|(?:bayar|byr)\\s+(?:di\\s*)?(?:tempat|lokasi|driver(?:nya)?)|uang\\s+pas(?:\\s+(?:rp\\.?\\s*)?\\d[\\d.,]*\\s*(?:rb|ribu|k)?)?|(?:bayar|byr)(?:nya|e)?\\s+(?:pas|waktu|saat|kalau|kalo|nek|nang|di)\\s+(?:nyampe|sampai|sampe|tiba|teko|rumah|omah|lokasi|tempat|sini|sana|situ|kantor))\\b' + PAY_TAIL + '|\\b' + PAY_LEAD + 'kes\\b' + PAY_TAIL, 'gi');
 const TRANSFER = new RegExp('\\b(?:' + PAY_LEAD + ')?(?:(?:di\\s*)?(?:transfer(?:an)?|tranfer|trasfer|trf|tfr|tf)|qris|qr|m-?\\s?banking|e-?wallet)\\b(?:\\s+(?:ke\\s+)?' + BANK + ')?' + PAY_TAIL + '|\\b' + PAY_LEAD + BANK + '\\b' + PAY_TAIL, 'gi');
 
