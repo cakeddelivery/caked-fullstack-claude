@@ -14,7 +14,7 @@ const SERVICES = [
 
 /** Validasi Region (audit 22 Des 2026), admin only: mirrors REGION_FILTERS in src/modules/orders/list-filter.ts. */
 const REGION_RESULTS = [
-  { value: 'SESUAI', label: 'Semua Tempat Sesuai' }, { value: 'DIGANTI', label: 'Region Diganti Driver' }, { value: 'BERBEDA', label: 'Region Berbeda' }, { value: 'BELUM', label: 'Belum Lengkap' },
+  { value: 'SESUAI', label: 'Semua Sesuai' }, { value: 'DIGANTI', label: 'Diganti Driver' }, { value: 'BERBEDA', label: 'Berbeda' }, { value: 'BELUM', label: 'Belum Lengkap' },
 ];
 
 export function orderFilterBar(options: { name: string; driver: boolean; region?: boolean; onChange: () => void }): OrderFilterBar {

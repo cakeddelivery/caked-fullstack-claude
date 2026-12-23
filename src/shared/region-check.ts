@@ -102,13 +102,17 @@ export function regionCheckView(check: RegionCheck | null | undefined, phase: Re
 export const regionQuestionText = (check: Pick<RegionCheck, 'found' | 'order_regions' | 'distance_m'>): string =>
   'Posisi Anda Terbaca Di ' + check.found.join(' / ') + ', ' + (check.distance_m ? distanceText(check.distance_m) + ' Dari' : 'Bukan Di') + ' Region Order (' + check.order_regions.join(' / ') + ').';
 
+/** The ongkir after a region was replaced. `money` writes an amount in rupiah. */
+export const deliveryFeeChangeText = (before: number, after: number, money: (amount: number) => string): string =>
+  'Ongkir ' + (before === after ? 'Tetap ' + money(after) : money(before) + ' Menjadi ' + money(after));
+
 /** What came of a check or of the driver's answer, told right after it. `money` writes an amount in rupiah. */
 export function regionResultText(check: RegionCheck, word: string, money: (amount: number) => string): string {
   const place = 'Region ' + word;
   const own = check.order_regions.join(' / ');
   if (check.repriced) {
     const { to, delivery_fee_before: before, delivery_fee_after: after } = check.repriced;
-    return place + ' Diganti Ke ' + to + '. Ongkir ' + (before === after ? 'Tetap ' + money(after) : money(before) + ' Menjadi ' + money(after)) + '.';
+    return place + ' Diganti Ke ' + to + '. ' + deliveryFeeChangeText(before, after, money) + '.';
   }
   if (check.not_moved) return place + ' Tetap ' + own + ' Karena ' + (check.not_moved === 'BELUM_ADA_TARIF' ? check.chosen + ' ' : '') + NOT_MOVED[check.not_moved] + '. Pilihan Anda Dicatat Untuk Admin.';
   const { detail } = regionCheckView(check, 'SEKARANG', 'DRIVER');

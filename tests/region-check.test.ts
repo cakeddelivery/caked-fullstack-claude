@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { afterPlaceChange, arrivedAtPlace, currentCheck, judgeRegion, mergeCheck, regionFlag, regionPlaceFor, regionPlaces, settledHere, withRegionCheck } from '../src/modules/orders/region-check.js';
-import { distanceText, regionCheckView, regionEventText, regionPlaceWord, regionQuestionText, regionResultText, type RegionCheck } from '../src/shared/region-check.js';
+import { afterPlaceChange, arrivedAtPlace, currentCheck, judgeRegion, mergeCheck, regionFlag, regionPlaceFor, regionPlaces, regionPlacesView, settledHere, withRegionCheck } from '../src/modules/orders/region-check.js';
+import { deliveryFeeChangeText, distanceText, regionCheckView, regionEventText, regionPlaceWord, regionQuestionText, regionResultText, type RegionCheck } from '../src/shared/region-check.js';
 
 // Validasi Region (audit 22 Des 2026): aturan murni tanpa database.
 const check = (over: Partial<RegionCheck> = {}): RegionCheck => ({ target: 'ASAL', result: 'SESUAI', order_regions: ['Tanjung'], found: ['Tanjung'], at: '2026-12-22T03:00:00.000Z', via: 'PROGRESS', ...over });
@@ -57,6 +57,26 @@ describe('Tempat yang divalidasi', () => {
     expect(key({ ...two, status: 'GOING_TO_PICKUP' }, 'ARRIVED_PICKUP')).toBe('ASAL_1');
     expect(regionPlaceFor(two, null)?.others).toEqual(['Tanjung']);
     expect(key(order('PICKED_UP', { picked: 2, extra: ['Sidoharjo'] }), null)).toBe('TUJUAN');
+  });
+  it('outlet yang sudah terbukti didatangi tidak membenarkan Tiba di outlet berikutnya dari tempat yang sama', () => {
+    const two = order('GOING_TO_PICKUP', { picked: 1, extra: ['Sidoharjo'] });
+    const others = (first: RegionCheck) => regionPlaceFor({ ...two, destinationSnapshot: { ...two.destinationSnapshot, region_checks: { ASAL: first } } }, 'ARRIVED_PICKUP')?.others;
+    expect(others(check())).toEqual([]);
+    // Outlet didatangi terbalik: outlet pertama ditekan di Sidoharjo, jadi Tanjung memang belum didatangi.
+    expect(others(check({ found: ['Sidoharjo'], other_region: 'Sidoharjo' }))).toEqual(['Tanjung']);
+    // Tombol yang ditekan di jalan bukan bukti sudah datang, dan posisi yang tidak jelas juga bukan.
+    expect(others(check({ early: true }))).toEqual(['Tanjung']);
+    expect(others(check({ result: 'BELUM', reason: 'TANPA_GPS', found: [] }))).toEqual(['Tanjung']);
+    // Driver sudah menjawab di tempatnya bahwa region outlet pertama benar: outlet itu selesai.
+    expect(others(away({ chosen: 'Tanjung' }))).toEqual([]);
+    expect(others(away())).toEqual(['Tanjung']);
+  });
+  it('dua outlet di region yang sama: yang satu selesai, yang lain tetap boleh didatangi lebih dulu', () => {
+    const three = order('GOING_TO_PICKUP', { picked: 2, extra: ['Tanjung', 'Sidoharjo'] });
+    const others = (checks: Record<string, RegionCheck>) => regionPlaceFor({ ...three, destinationSnapshot: { ...three.destinationSnapshot, region_checks: checks } }, 'ARRIVED_PICKUP')?.others;
+    // Outlet kedua ditekan di Sidoharjo, jadi satu outlet Tanjung belum didatangi.
+    expect(others({ ASAL: check(), ASAL_1: check({ place_index: 1, found: ['Sidoharjo'], other_region: 'Sidoharjo' }) })).toEqual(['Tanjung']);
+    expect(others({ ASAL: check(), ASAL_1: check({ place_index: 1 }) })).toEqual([]);
   });
   it('beberapa penerima memakai satu tempat Tujuan dengan semua regionnya', () => {
     expect(regionPlaceFor(order('GOING_TO_CUSTOMER', { recipients: ['Sidoharjo', 'Banjarmendalan'] }), 'COMPLETED')).toMatchObject({ key: 'TUJUAN', regions: ['Banjarmendalan', 'Sidoharjo'] });
@@ -136,6 +156,48 @@ describe('Hasil mana yang disimpan', () => {
     const next = check({ result: 'BERBEDA', order_regions: ['Sidoharjo'], found: ['Made'], chosen: 'Made', repriced: { from: 'Sidoharjo', to: 'Made', delivery_fee_before: 7000, delivery_fee_after: 9000 } });
     const order = { status: 'GOING_TO_PICKUP', pricingSnapshot: null, pickupSnapshot: { region_name: 'Made' }, destinationSnapshot: { region_name: 'Kepatihan', region_checks: {} } };
     expect((withRegionCheck(order, next, known)['region_checks'] as Record<string, RegionCheck>).ASAL!.repriced).toMatchObject({ from: 'Tanjung', to: 'Made', delivery_fee_before: 7000, delivery_fee_after: 9000 });
+  });
+});
+
+describe('Tempat yang belum punya region', () => {
+  const none = check({ result: 'BELUM', reason: 'TANPA_REGION', order_regions: [], found: ['Sidoharjo'] });
+  it('alasannya tetap terbaca, dan posisinya dinilai begitu region diisi', () => {
+    expect(currentCheck(none, [])).toEqual(none);
+    expect(currentCheck(none, ['Sidoharjo'])).toMatchObject({ result: 'SESUAI', reason: undefined });
+    expect(currentCheck(none, ['Tanjung'])).toBeNull();
+  });
+});
+
+describe('Satu titik hanya terhitung sebagai satu outlet', () => {
+  const swapped = check({ found: ['Sidoharjo'], other_region: 'Sidoharjo', distance_m: 4400 });
+  const order = (checks: Record<string, RegionCheck>, extra = ['Sidoharjo']) => ({
+    status: 'GOING_TO_CUSTOMER', pricingSnapshot: null, pickupSnapshot: { region_name: 'Tanjung', additional: extra.map((region_name) => ({ region_name })), picked_stops: extra.length + 1 },
+    destinationSnapshot: { region_name: 'Kepatihan', region_checks: checks },
+  });
+  const results = (value: ReturnType<typeof order>) => regionPlacesView(value).map((place) => place.check?.result ?? null);
+  const second = (over: Partial<RegionCheck> = {}) => check({ place_index: 1, order_regions: ['Sidoharjo'], found: ['Sidoharjo'], distance_m: 0, ...over });
+
+  it('Tiba di dua outlet ditekan di titik yang sama: outlet yang tidak pernah didatangi tertulis Berbeda', () => {
+    const both = order({ ASAL: swapped, ASAL_1: second() });
+    expect(results(both)).toEqual(['BERBEDA', 'SESUAI', null]);
+    expect(regionFlag(both)).toBe('BERBEDA');
+    expect(regionCheckView(regionPlacesView(both)[0]!.check, 'LEWAT', 'STAFF')).toMatchObject({ label: 'Berbeda', detail: 'Posisi Terbaca Di Sidoharjo, 4,4 km Dari Region Order' });
+  });
+  it('dua outlet didatangi terbalik tetap Sesuai dua-duanya', () => {
+    expect(results(order({ ASAL: swapped, ASAL_1: second({ found: ['Tanjung'], other_region: 'Tanjung', distance_m: 4400 }) }))).toEqual(['SESUAI', 'SESUAI', null]);
+    expect(results(order({ ASAL: swapped }))).toEqual(['SESUAI', null, null]);
+    expect(results(order({ ASAL: swapped, ASAL_1: second({ early: true }) }))).toEqual(['SESUAI', 'SESUAI', null]);
+  });
+  it('dua outlet lain di region itu: masih ada satu yang belum ditekan di sana', () => {
+    expect(results(order({ ASAL: swapped, ASAL_1: second() }, ['Sidoharjo', 'Sidoharjo']))).toEqual(['SESUAI', 'SESUAI', null, null]);
+    expect(results(order({ ASAL: swapped, ASAL_1: second(), ASAL_2: second({ place_index: 2 }) }, ['Sidoharjo', 'Sidoharjo']))).toEqual(['BERBEDA', 'SESUAI', 'SESUAI', null]);
+  });
+  it('yang tersimpan sama dengan yang terbaca, jadi saringan dan tanda di daftar cocok', () => {
+    const stored = withRegionCheck(order({ ASAL: swapped }), second(), null)['region_checks'] as Record<string, RegionCheck>;
+    expect(stored).toMatchObject({ ASAL: { result: 'BERBEDA', other_region: 'Sidoharjo' }, ASAL_1: { result: 'SESUAI' } });
+    // Setelah itu outlet kedua ternyata diambil di Tanjung: urutannya memang terbalik.
+    const later = withRegionCheck(order(stored), second({ found: ['Tanjung'], other_region: 'Tanjung', distance_m: 4400 }), stored['ASAL_1']!)['region_checks'];
+    expect(later).toMatchObject({ ASAL: { result: 'SESUAI' }, ASAL_1: { result: 'SESUAI', other_region: 'Tanjung' } });
   });
 });
 
@@ -262,6 +324,10 @@ describe('Pertanyaan dan jawaban di HP driver', () => {
     const value = (fee: number) => check({ found: ['Sidoharjo'], distance_m: 3003, chosen: 'Sidoharjo', repriced: { ...moved, delivery_fee_after: fee } });
     expect(says(value(12_000))).toBe('Region Asal Diganti Ke Sidoharjo. Ongkir Rp7 ribu Menjadi Rp12 ribu.');
     expect(says(value(7000))).toBe('Region Asal Diganti Ke Sidoharjo. Ongkir Tetap Rp7 ribu.');
+  });
+  it('kartu dan Riwayat Admin menulis perubahan ongkir dengan kata yang sama', () => {
+    expect(deliveryFeeChangeText(7000, 12_000, rp)).toBe('Ongkir Rp7 ribu Menjadi Rp12 ribu');
+    expect(deliveryFeeChangeText(7000, 7000, rp)).toBe('Ongkir Tetap Rp7 ribu');
   });
   it('region order yang dipastikan driver, dan pilihan yang belum bisa mengganti region', () => {
     expect(says(away({ chosen: 'Tanjung' }))).toBe('Region Asal Tetap Tanjung. Jawaban Anda Dicatat Untuk Admin.');

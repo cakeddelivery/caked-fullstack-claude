@@ -363,6 +363,36 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     expect(places.map((place) => [place.key, place.name, place.phase, place.check?.result ?? null])).toEqual([['ASAL', 'Warung Satu', 'LEWAT', 'SESUAI'], ['ASAL_1', 'Warung Dua', 'LEWAT', 'SESUAI'], ['TUJUAN', null, 'SEKARANG', null]]);
   });
 
+  it('accepts outlets visited the other way round, but not one place pressed for both', async () => {
+    const twoOutlets = () => newOrder({ service_code: 'ED_FOOD', pickup: { outlet_name: 'Warung Satu', address: 'Jl. Uji Satu 1', region_name: home }, extra_pickups: [{ outlet_name: 'Warung Dua', address: 'Jl. Uji Dua 2', region_name: other }], destination: { address: 'Rumah Uji Blok A1', region_name: third } });
+    const visit = async (order: { id: string; token: string }, place: { latitude: number; longitude: number }, seed: number) => {
+      const arrived = await step(order, 'ARRIVED_PICKUP', place);
+      if (arrived.statusCode === 200) await step(order, 'PICKED_UP', { ...place, evidence_photo: tinyJpeg(seed), pickup_details: { purchases: [] } });
+      return arrived;
+    };
+    const swapped = await twoOutlets();
+    expect((await visit(swapped, inOther, 71)).statusCode).toBe(200);
+    await step(swapped, 'GOING_TO_PICKUP');
+    expect((await visit(swapped, inHome, 72)).statusCode).toBe(200);
+    expect((await detailOf(swapped)).region_checks).toMatchObject({ ASAL: { result: 'SESUAI', other_region: other }, ASAL_1: { result: 'SESUAI', other_region: home } });
+
+    const still = await twoOutlets();
+    expect((await visit(still, inHome, 73)).statusCode).toBe(200);
+    await step(still, 'GOING_TO_PICKUP');
+    expect((await visit(still, inHome, 74)).json().error).toMatchObject({ code: 'REGION_MISMATCH', details: { place_index: 1, order_regions: [other], found: [home] } });
+
+    // Both pressed at the second outlet: that one is right, and the first one was never visited.
+    const second = await twoOutlets();
+    expect((await visit(second, inOther, 75)).statusCode).toBe(200);
+    expect((await detailOf(second)).region_checks.ASAL.result).toBe('SESUAI');
+    await step(second, 'GOING_TO_PICKUP');
+    expect((await visit(second, inOther, 76)).statusCode).toBe(200);
+    expect((await detailOf(second)).region_checks).toMatchObject({ ASAL: { result: 'BERBEDA' }, ASAL_1: { result: 'SESUAI' } });
+    const admin = await createActor(resources.db, 'OPS_ADMIN', 'rvl-admin-outlets');
+    const marked = (await call('GET', '/admin/orders?limit=100&region_check=BERBEDA', admin.token)).json().data as { id: string; region_flag: string }[];
+    expect(marked.filter((row) => [swapped.id, still.id, second.id].includes(row.id))).toMatchObject([{ id: second.id, region_flag: 'BERBEDA' }]);
+  });
+
   it('moves only the outlet the driver is at', async () => {
     const order = await newOrder({ service_code: 'ED_FOOD', pickup: { outlet_name: 'Warung Satu', address: 'Jl. Uji Satu 1', region_name: home }, extra_pickups: [{ outlet_name: 'Warung Dua', address: 'Jl. Uji Dua 2', region_name: home }], destination: { address: 'Rumah Uji Blok A1', region_name: home } });
     await step(order, 'ARRIVED_PICKUP', inHome);

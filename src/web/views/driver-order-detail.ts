@@ -164,7 +164,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   const pointFields = (here: Position | null) => (here ? { latitude: here.latitude, longitude: here.longitude, accuracy_m: here.accuracy_m } : {});
   const answerFields = (answer: RegionAnswer) => ({ region_choice: answer.region, ...(answer.point ? { region_point: { latitude: answer.point.latitude, longitude: answer.point.longitude } } : {}) });
 
-  /** `road`: asked by the button before the driver pressed Tiba, so being elsewhere is normal and closing is the first choice. */
+  /** `road`: asked by the button before the driver pressed Tiba. Being elsewhere is normal then, so closing is the first choice. */
   function askRegion(order: Detail, asked: AskedRegion, here: Position, road: boolean, send: (answer: RegionAnswer) => Promise<void>): void {
     const word = regionPlaceWord(asked, order.region_places ?? []);
     let sending = false;
@@ -173,11 +173,15 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       sending = true;
       void withBusy(target, async () => { await send(value); dialog.close(); }).finally(() => { sending = false; });
     };
-    const choice = (name: string, note: string) => button(h('span', { class: 'ce-stack' }, h('strong', null, name), h('small', null, note)), { variant: 'secondary', full: true, onClick: (_event, target) => answer({ region: name }, target) });
-    const dialog = openDialog({ title: 'Region ' + word + ' Berbeda', variant: 'sheet', guard: false, body: [
-      h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, regionQuestionText(asked)),
-      road ? h('p', null, 'Belum Sampai? Tutup Saja, Region Tidak Berubah.') : null,
-      h('p', null, (road ? 'Sudah Di Lokasi? ' : '') + 'Pilih Region ' + word + ' Yang Benar:'),
+    const choice = (name: string, note: string) => {
+      const option = button([h('strong', null, name), h('small', null, note)], { full: true, onClick: (_event, target) => answer({ region: name }, target) });
+      option.classList.add('ce-region-choice');
+      return option;
+    };
+    const dialog = openDialog({ title: 'Region ' + word + ' Berbeda', variant: 'sheet', guard: false, body: h('div', { class: 'ce-region-ask' },
+      h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, h('span', null, regionQuestionText(asked))),
+      h('p', null, 'Belum Sampai? Tutup Saja, Tidak Ada Yang Berubah.'),
+      h('p', null, 'Sudah Di Lokasi? Pilih Region ' + word + ' Yang Benar:'),
       ...asked.order_regions.map((name) => choice(name, 'Region Order')),
       ...asked.found.filter((name) => !asked.order_regions.includes(name)).map((name) => choice(name, 'Terbaca Dari Posisi Anda')),
       button('Pilih Di Peta', { variant: 'ghost', icon: 'route', full: true, onClick: () => {
@@ -186,8 +190,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         // Leaving the map without a region returns to the question, so the step is never lost on the way.
         void pickRegionOnMap('Region ' + word + ' Di Peta', here).then((picked) => { if (picked) answer(picked, null); else askRegion(order, asked, here, road, send); });
       } }),
-      h('small', { class: 'ce-hint' }, 'Bila Region Order Diganti, Ongkir Dihitung Ulang Otomatis. Jawaban Anda Dicatat Untuk Admin.'),
-    ], footer: [button(road ? 'Belum Sampai' : 'Batal', { variant: road ? 'primary' : 'ghost', full: true, onClick: () => dialog.close() })] });
+      h('small', { class: 'ce-hint' }, 'Bila Region Order Diganti, Ongkir Dihitung Ulang Otomatis. Jawaban Anda Dicatat Untuk Admin.')),
+    footer: [button('Belum Sampai', { variant: road ? 'primary' : 'ghost', full: true, onClick: () => dialog.close() })] });
   }
 
   async function validateNow(order: Detail, answered?: { here: Position; answer: RegionAnswer }): Promise<void> {
@@ -213,7 +217,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('div', null, h('small', { class: 'ce-hint' }, name), h('strong', null, place.regions.join(' / ') || 'Region Belum Diisi'), detail ? h('small', { class: 'ce-hint' }, detail) : null),
         badge(label, tone));
     };
-    const settled = regionCheckView(current.check, current.phase, 'DRIVER').label === 'Sesuai';
+    const settled = current.check?.result === 'SESUAI' || Boolean(current.check?.chosen);
     const go = button('Validasi Region ' + regionPlaceWord(current, places), { icon: 'pin', variant: settled ? 'secondary' : 'primary', full: true, onClick: () => { void withBusy(go, () => validateNow(order)); } });
     return card('Validasi Region', [h('div', { class: 'ce-region-rows' }, places.map(row)), go]);
   }

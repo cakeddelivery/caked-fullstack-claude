@@ -20,7 +20,7 @@ type Store = Database | Transaction;
 type OrderPlaces = { status: string; pickupSnapshot: unknown; destinationSnapshot: unknown; pricingSnapshot?: unknown };
 type Checks = Record<string, RegionCheck>;
 
-/** One place whose region is validated: each outlet by itself, and the destination (all recipients together). `others` are the regions of the other outlets. */
+/** One place whose region is validated: each outlet by itself, and the destination (all recipients together). `others` are the regions of the other outlets still to visit. */
 export type RegionPlace = { key: string; target: RegionTarget; place_index: number; name: string | null; regions: string[]; others: string[]; phase: RegionPhase };
 
 const names = (list: (string | null | undefined)[]): string[] => [...new Set(list.filter((name): name is string => Boolean(name && name.trim())))];
@@ -40,18 +40,36 @@ function atPickup(order: OrderPlaces): boolean {
   return !['GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'].includes(order.status);
 }
 
+/**
+ * Outlets may be visited in another order than the list, so standing at another outlet is no mistake. An outlet the driver has been to (proven by a
+ * position, or by their answer there) is done and no longer an excuse: otherwise one spot would pass for every outlet of the order.
+ */
+function outletsStillToVisit(stops: Place[], index: number, checks: Checks): string[] {
+  const open = stops.map((stop) => stop?.region_name ?? '');
+  stops.forEach((stop, at) => {
+    const region = names([stop?.region_name]);
+    const check = at === index ? null : currentCheck(checks[keyOf('ASAL', at)], region);
+    if (!check || check.early || (check.result !== 'SESUAI' && !check.chosen)) return;
+    const been = regionKey(check.other_region ?? region[0] ?? '');
+    const found = open.findIndex((name) => name !== '' && regionKey(name) === been);
+    if (found >= 0) open[found] = '';
+  });
+  return names(open.filter((_name, at) => at !== index));
+}
+
 const ON_THE_WAY = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
 /** Every place of the order in the order it is visited. Ed-Random has one place only (Lokasi Bantuan). */
 export function regionPlaces(order: OrderPlaces): RegionPlace[] {
   const pickup = order.pickupSnapshot as Place;
   const destination = order.destinationSnapshot as Place;
   const stops = [pickup, ...(pickup?.additional ?? [])];
+  const checks = checksOf(order.destinationSnapshot);
   const random = isRandom(order);
   const list = random
     // The driver reads and the ongkir follows the destination side of it, also after Ganti Alamat.
     ? [{ target: 'ASAL' as const, place_index: 0, name: null, regions: names([destination?.region_name ?? pickup?.region_name]), others: [] }]
     : [
-      ...stops.map((stop, index) => ({ target: 'ASAL' as const, place_index: index, name: stop?.outlet_name ?? null, regions: names([stop?.region_name]), others: names(stops.filter((_stop, at) => at !== index).map((other) => other?.region_name)) })),
+      ...stops.map((stop, index) => ({ target: 'ASAL' as const, place_index: index, name: stop?.outlet_name ?? null, regions: names([stop?.region_name]), others: outletsStillToVisit(stops, index, checks) })),
       { target: 'TUJUAN' as const, place_index: 0, name: null, regions: names([destination?.region_name, ...(destination?.additional ?? []).map((item) => item.region_name)]), others: [] },
     ];
   const now = order.status === 'COMPLETED' ? list.length : random || atPickup(order) ? currentStop(order) : list.length - 1;
@@ -114,7 +132,9 @@ export function currentCheck(check: RegionCheck | null | undefined, regions: rea
   const now = new Set(regions.map(regionKey));
   const has = (list: readonly string[]): boolean => list.some((name) => now.has(regionKey(name)));
   if (check.result === 'SESUAI' && has(check.order_regions)) return check;
-  if (check.result !== 'BELUM' && has(check.found)) return { ...check, result: 'SESUAI', reason: undefined, ...(check.repriced ? {} : { distance_m: 0 }) };
+  if (!check.order_regions.length && !now.size) return check;
+  const judged = check.result !== 'BELUM' || (check.reason === 'TANPA_REGION' && (check.accuracy_m ?? 0) <= REGION_TOLERANCE_M);
+  if (judged && has(check.found)) return { ...check, result: 'SESUAI', reason: undefined, ...(check.repriced ? {} : { distance_m: 0 }) };
   return has(check.order_regions) || (check.chosen && has([check.chosen])) ? check : null;
 }
 
@@ -152,10 +172,19 @@ export function settledHere(known: RegionCheck | null, point: RegionPoint | null
 const checksOf = (destinationSnapshot: unknown): Checks => ((destinationSnapshot as { region_checks?: Checks } | null)?.region_checks ?? {});
 const withChecks = (destinationSnapshot: unknown, checks: Checks): Record<string, unknown> => ({ ...((destinationSnapshot ?? {}) as Record<string, unknown>), region_checks: checks });
 
+/** "At another outlet of the order" holds while that outlet has not been visited for itself: one spot pressed for two outlets is one visit. */
+function oneVisitEach(check: RegionCheck, places: RegionPlaceView[]): RegionCheck {
+  if (!check.other_region) return check;
+  const there = places.filter((place) => place.target === 'ASAL' && place.regions.some((name) => regionKey(name) === regionKey(check.other_region!)));
+  const visited = there.filter(({ check: seen }) => seen?.result === 'SESUAI' && !seen.early && !seen.other_region);
+  return { ...check, result: there.length > 0 && visited.length === there.length ? 'BERBEDA' : 'SESUAI' };
+}
+
 /** The checks that still hold for the regions the order has now, by place. */
 export function regionPlacesView(order: OrderPlaces): RegionPlaceView[] {
   const checks = checksOf(order.destinationSnapshot);
-  return regionPlaces(order).map(({ others, ...place }) => { void others; return { ...place, check: currentCheck(checks[place.key], place.regions) }; });
+  const places = regionPlaces(order).map(({ others, ...place }) => { void others; return { ...place, check: currentCheck(checks[place.key], place.regions) }; });
+  return places.map((place) => ({ ...place, check: place.check && oneVisitEach(place.check, places) }));
 }
 const currentChecks = (order: OrderPlaces): Checks => Object.fromEntries(regionPlacesView(order).flatMap((place) => (place.check ? [[place.key, place.check]] : [])));
 
@@ -164,7 +193,9 @@ export const storedCheck = (order: OrderPlaces, place: RegionPlace): RegionCheck
 
 /** The destination snapshot with this check kept on it. `known` is the check the place had before: read it before the region is moved, because a move drops it. */
 export function withRegionCheck(order: OrderPlaces, check: RegionCheck, known: RegionCheck | null): Record<string, unknown> {
-  return withChecks(order.destinationSnapshot, { ...currentChecks(order), [keyOf(check.target, check.place_index ?? 0)]: mergeCheck(known, check) });
+  const added = withChecks(order.destinationSnapshot, { ...currentChecks(order), [keyOf(check.target, check.place_index ?? 0)]: mergeCheck(known, check) });
+  // Read once more with the new check in it: it may take away the excuse of an outlet before it.
+  return withChecks(order.destinationSnapshot, currentChecks({ ...order, destinationSnapshot: added }));
 }
 
 /** The mark of an order in the admin list: a position outside the region that still stands comes before a region the driver replaced. */
