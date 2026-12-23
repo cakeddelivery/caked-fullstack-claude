@@ -7,7 +7,8 @@
  *
  * What has to hold (Cak Ed, 22 Des 2026): no screen asks for the PIN by itself; the action that needs it opens one popup on top of the screen
  * and then goes on by itself, once; closing the popup sends nothing and loses nothing; one PIN covers the rest of the day; changing the
- * email, password, Google link or PIN needs one from the last 10 minutes. SMOKE_SCREENSHOTS=<dir> saves pictures, SMOKE_THEME=dark uses the dark mode.
+ * email, password, Google link or PIN needs one from the last 10 minutes. The last part keeps three screens open at once and checks that
+ * whatever waits for a decision shows, and leaves, on all of them within seconds and without a reload. SMOKE_SCREENSHOTS=<dir> saves pictures, SMOKE_THEME=dark uses the dark mode.
  */
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,6 +20,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { driverRefundRequests, drivers, sessions, userPasswords, users } from '../src/db/schema.js';
 import { hashSecret } from '../src/shared/security.js';
+import { businessDate } from '../src/shared/time.js';
 import { authHeader, createActor, createArea, createDriver, issueSession, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from '../tests/helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -290,6 +292,72 @@ try {
   check(await seen(riderUi.page.getByText('Email Login Tersimpan', { exact: false })), 'email driver tidak lanjut tersimpan');
   check(await emailOf(riderEmail), 'email driver belum berubah di server');
   await riderUi.context.close();
+
+  // ---- What waits shows at once, on every screen that is open ---------------------------------
+  where = 'Antrean langsung';
+  const SOON = 5_000; // The fallback timers are 20 and 60 seconds, so anything within this came from the live signal.
+  const ownerPhone = await signIn(await staff('OWNER'), PHONE);
+  const hrdDesk = await signIn(await staff('HRD'), DESKTOP);
+  const financeDesk = await signIn(await staff('FINANCE_ADMIN'), DESKTOP);
+  await open(ownerPhone.page, '/keuangan?tab=deposits');
+  await open(hrdDesk.page, '/dashboard');
+  await open(financeDesk.page, '/keuangan?tab=summary');
+  const sender = await createDriver(resources.db, areaId, {});
+  const senderName = 'Pengirim ' + randomUUID().slice(0, 6);
+  await resources.db.update(users).set({ displayName: senderName }).where(eq(users.id, sender.userId));
+  /** The number on a menu, a tab or a button; nothing there means zero. */
+  const numberOn = async (node) => { const mark = node.locator('.ce-menu-count, .ce-nav-mark.has-count'); return await mark.count() ? Number((await mark.first().textContent()).replace('+', '')) : 0; };
+  const becomes = async (what, node, wanted) => {
+    let now = -1;
+    for (const end = Date.now() + SOON; Date.now() < end;) { now = await numberOn(node); if (now === wanted) return; await node.page().waitForTimeout(100); }
+    fail(what + ': angka ' + now + ', seharusnya ' + wanted + ' dalam ' + SOON / 1000 + ' detik');
+  };
+  const verifyTab = ownerPhone.page.locator('.ce-bottom-nav-admin .ce-nav-item', { hasText: 'Verifikasi' });
+  const phoneMenu = ownerPhone.page.locator('.ce-pdrawer-btn');
+  const driverRail = hrdDesk.page.locator('.ce-rail-item[aria-label="Driver"]');
+  const moneyRail = financeDesk.page.locator('.ce-rail-item[aria-label="Keuangan"]');
+  const depositMenu = financeDesk.page.locator('.ce-sidebar-item', { hasText: 'Top-up Saldo' });
+  const queueCard = financeDesk.page.locator('.ce-card', { hasText: 'Antrean Verifikasi' }).last();
+  await ownerPhone.page.waitForTimeout(1_000);
+  const start = { tab: await numberOn(verifyTab), menu: await numberOn(phoneMenu), driver: await numberOn(driverRail), money: await numberOn(moneyRail), deposits: await numberOn(depositMenu) };
+  const izinAlert = hrdDesk.page.locator('.ce-alert', { hasText: 'izin driver menunggu' });
+  const izinBefore = await izinAlert.count() ? parseInt(await izinAlert.first().innerText(), 10) : 0;
+
+  const topUp = await api('POST', '/driver/deposits', sender.token, { amount: 90_000, proof: tinyJpeg(5), note: 'TF antrean' });
+  await becomes('tab Verifikasi Owner setelah top-up masuk', verifyTab, start.tab + 1);
+  await becomes('grup Keuangan Finance setelah top-up masuk', moneyRail, start.money + 1);
+  await becomes('menu top-up Finance setelah top-up masuk', depositMenu, start.deposits + 1);
+  const topUpRow = ownerPhone.page.locator('.ce-hub-panel', { hasText: topUp.deposit_number });
+  check(await seen(topUpRow, SOON), 'top-up baru tidak muncul di daftar Owner tanpa muat ulang');
+  check(await seen(queueCard.getByText(senderName, { exact: false }), SOON), 'top-up baru tidak muncul di kartu Antrean Verifikasi Finance');
+  await shot(ownerPhone.page, 'antrean-1-owner-topup');
+  await shot(financeDesk.page, 'antrean-2-finance-ringkasan');
+
+  await api('POST', '/driver/leaves', sender.token, { reason: 'SAKIT', start_date: businessDate(), days: 1, note: 'Demam tinggi', photos: [tinyJpeg(6)] });
+  await becomes('tombol menu Owner setelah izin masuk', phoneMenu, start.menu + 1);
+  await becomes('grup Driver HRD setelah izin masuk', driverRail, start.driver + 1);
+  check(await seen(izinAlert.filter({ hasText: (izinBefore + 1) + ' izin' }), SOON), 'izin baru tidak muncul di Perlu Perhatian HRD');
+  await shot(hrdDesk.page, 'antrean-3-hrd-dashboard');
+  await driverRail.click();
+  await seen(hrdDesk.page.locator('.ce-sidebar-item', { hasText: 'Izin Driver' }));
+  check(await numberOn(hrdDesk.page.locator('.ce-sidebar-item', { hasText: 'Izin Driver' })) > 0, 'angka izin tidak ada di menu Izin Driver HRD');
+  await shot(hrdDesk.page, 'antrean-4-hrd-menu');
+  await phoneMenu.click();
+  await ownerPhone.page.locator('.ce-pdrawer-gh', { hasText: 'Driver' }).click();
+  const izinRow = ownerPhone.page.locator('.ce-pdrawer-row', { hasText: 'Izin Driver' });
+  if (!await izinRow.count()) await ownerPhone.page.locator('.ce-pdrawer-gh', { hasText: 'Driver' }).click();
+  check(await seen(izinRow) && await numberOn(izinRow) > 0, 'angka izin tidak ada di menu HP Owner');
+  await shot(ownerPhone.page, 'antrean-5-owner-menu-hp');
+  await ownerPhone.page.locator('.ce-pdrawer-head button').click();
+
+  // One of them decides: it leaves the other screens too.
+  const approver = await issueSession(resources.db, (await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Lain')).userId, { elevated: true });
+  await api('POST', '/admin/finance/deposits/' + topUp.id + '/review', approver, { decision: 'APPROVE' });
+  await becomes('tab Verifikasi Owner setelah top-up disetujui orang lain', verifyTab, start.tab);
+  await becomes('grup Keuangan Finance setelah top-up disetujui orang lain', moneyRail, start.money);
+  check(await gone(topUpRow, SOON), 'top-up yang sudah disetujui masih ada di daftar menunggu Owner');
+  await shot(ownerPhone.page, 'antrean-6-owner-selesai');
+  for (const screen of [ownerPhone, hrdDesk, financeDesk]) await screen.context.close();
 } catch (error) {
   fail(error instanceof Error ? error.message.split('\n')[0] : String(error));
   if (openPage) await shot(openPage, 'gagal');
@@ -300,4 +368,4 @@ try {
 }
 
 if (failures.length) { console.error('\n' + failures.length + ' kegagalan.'); process.exit(1); }
-console.log('Verifikasi: semua alur PIN lolos.');
+console.log('Verifikasi: semua alur PIN dan antrean langsung lolos.');

@@ -1,11 +1,13 @@
 import { and, desc, eq, gte, ilike, isNull, or, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import {
-  appSettings, cancelReasons, customers, driverApplications, driverChangeRequests, driverDeposits, drivers, merchantApplications, merchantBannerSubmissions, merchants, orderMessages, orders, ratings, serviceTypes, transferClaims, users,
+  appSettings, cancelReasons, customers, driverApplications, driverChangeRequests, driverDeposits, driverLeaves, driverMonthlyRewards, driverRefundRequests, drivers, merchantApplications, merchantBannerSubmissions, merchants, orderMessages,
+  orders, outletSubmissions, ratings, serviceTypes, staffApplications, transferClaims, users, voucherBatches,
 } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { phoneSearchDigits } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
+import { LEAVE_REASON_LABEL, LEAVE_VERIFIER_ROLES } from '../finance/leaves.js';
 import { accessContext } from '../rbac/policy.js';
 
 type Source = 'DRIVER' | 'CUSTOMER' | 'MERCHANT' | 'SISTEM';
@@ -33,7 +35,7 @@ export function createFeedService(db: Database) {
     const context = await accessContext(db, principal.userId, principal.sessionId);
     const has = (key: string) => context.permissionKeys.includes(key as never);
     if (!ADMIN_KEYS.some(has)) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
-    return { userId: principal.userId, has };
+    return { userId: principal.userId, has, roleCodes: context.roleCodes };
   }
 
   async function loadSeen(userId: string): Promise<Date> {
@@ -44,7 +46,7 @@ export function createFeedService(db: Database) {
 
   return {
     async list(principal: Principal) {
-      const { userId, has } = await permissions(principal);
+      const { userId, has, roleCodes } = await permissions(principal);
       const since = new Date(Date.now() - WINDOW_DAYS * 24 * 60 * 60 * 1000);
       const items: FeedItem[] = [];
 
@@ -73,20 +75,41 @@ export function createFeedService(db: Database) {
       if (has('drivers.applications.review')) {
         const rows = await db.select({ id: driverApplications.id, name: driverApplications.fullName, region: driverApplications.regionName, at: driverApplications.submittedAt }).from(driverApplications)
           .where(and(eq(driverApplications.status, 'PENDING'), gte(driverApplications.submittedAt, since))).orderBy(desc(driverApplications.submittedAt)).limit(PER_SOURCE);
-        for (const row of rows) items.push({ id: 'application:' + row.id, source: 'DRIVER', kind: 'driver.application', title: 'Pendaftaran driver baru', body: row.name + ' · ' + row.region, at: row.at, path: '/driver/verifikasi' });
+        for (const row of rows) items.push({ id: 'application:' + row.id, source: 'DRIVER', kind: 'driver.application', title: 'Pendaftaran driver baru', body: row.name + ' · ' + row.region, at: row.at, path: '/driver/verifikasi?buka=' + row.id });
+      }
+      if (has('staff.applications.review')) {
+        const rows = await db.select({ id: staffApplications.id, name: staffApplications.displayName, at: staffApplications.submittedAt }).from(staffApplications)
+          .where(and(eq(staffApplications.status, 'PENDING'), gte(staffApplications.submittedAt, since))).orderBy(desc(staffApplications.submittedAt)).limit(PER_SOURCE);
+        for (const row of rows) items.push({ id: 'staff-application:' + row.id, source: 'SISTEM', kind: 'staff.application', title: 'Pendaftaran staf baru', body: row.name + ' menunggu verifikasi', at: row.at, path: '/pendaftaran-staf' });
       }
       if (has('drivers.changes.review')) {
         const rows = await db.select({ id: driverChangeRequests.id, name: users.displayName, at: driverChangeRequests.submittedAt }).from(driverChangeRequests)
           .innerJoin(drivers, eq(drivers.id, driverChangeRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(and(eq(driverChangeRequests.status, 'PENDING'), gte(driverChangeRequests.submittedAt, since))).orderBy(desc(driverChangeRequests.submittedAt)).limit(PER_SOURCE);
         for (const row of rows) items.push({ id: 'change:' + row.id, source: 'DRIVER', kind: 'driver.change', title: 'Perubahan data driver', body: row.name + ' mengajukan perubahan data', at: row.at, path: '/driver/perubahan' });
       }
+      if (has('drivers.read.all') && roleCodes.some((code) => LEAVE_VERIFIER_ROLES.includes(code))) {
+        const rows = await db.select({ id: driverLeaves.id, name: users.displayName, reason: driverLeaves.reason, days: driverLeaves.days, at: driverLeaves.createdAt }).from(driverLeaves)
+          .innerJoin(drivers, eq(drivers.id, driverLeaves.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(and(eq(driverLeaves.status, 'PENDING'), isNull(driverLeaves.deletedAt), gte(driverLeaves.createdAt, since))).orderBy(desc(driverLeaves.createdAt)).limit(PER_SOURCE);
+        for (const row of rows) items.push({ id: 'leave:' + row.id, source: 'DRIVER', kind: 'driver.leave', title: 'Izin driver menunggu verifikasi', body: row.name + ' · ' + (LEAVE_REASON_LABEL[row.reason as keyof typeof LEAVE_REASON_LABEL] ?? row.reason) + ' · ' + row.days + ' hari', at: row.at, path: '/driver/izin' });
+      }
       if (has('settlements.read.all')) {
         const deposits = await db.select({ id: driverDeposits.id, name: users.displayName, amount: driverDeposits.amount, at: driverDeposits.submittedAt }).from(driverDeposits)
           .innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(and(eq(driverDeposits.status, 'PENDING_REVIEW'), gte(driverDeposits.submittedAt, since))).orderBy(desc(driverDeposits.submittedAt)).limit(PER_SOURCE);
-        for (const row of deposits) items.push({ id: 'deposit:' + row.id, source: 'DRIVER', kind: 'driver.deposit', title: 'Top-up saldo menunggu verifikasi', body: row.name + ' · ' + rupiah(row.amount), at: row.at, path: '/keuangan' });
+        for (const row of deposits) items.push({ id: 'deposit:' + row.id, source: 'DRIVER', kind: 'driver.deposit', title: 'Top-up saldo menunggu verifikasi', body: row.name + ' · ' + rupiah(row.amount), at: row.at, path: '/keuangan?tab=deposits&open=' + row.id });
         const claims = await db.select({ id: transferClaims.id, name: users.displayName, at: transferClaims.submittedAt }).from(transferClaims)
           .innerJoin(drivers, eq(drivers.id, transferClaims.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(and(eq(transferClaims.status, 'SUBMITTED'), gte(transferClaims.submittedAt, since))).orderBy(desc(transferClaims.submittedAt)).limit(PER_SOURCE);
-        for (const row of claims) items.push({ id: 'claim:' + row.id, source: 'DRIVER', kind: 'driver.claim', title: 'Klaim transfer baru', body: row.name + ' mengajukan klaim transfer', at: row.at, path: '/keuangan' });
+        for (const row of claims) items.push({ id: 'claim:' + row.id, source: 'DRIVER', kind: 'driver.claim', title: 'Klaim transfer baru', body: row.name + ' mengajukan klaim transfer', at: row.at, path: '/keuangan?tab=claims&open=' + row.id });
+        const refunds = await db.select({ id: driverRefundRequests.id, name: users.displayName, amount: driverRefundRequests.amount, at: driverRefundRequests.submittedAt }).from(driverRefundRequests)
+          .innerJoin(drivers, eq(drivers.id, driverRefundRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(and(eq(driverRefundRequests.status, 'SUBMITTED'), gte(driverRefundRequests.submittedAt, since))).orderBy(desc(driverRefundRequests.submittedAt)).limit(PER_SOURCE);
+        for (const row of refunds) items.push({ id: 'refund:' + row.id, source: 'DRIVER', kind: 'driver.refund', title: 'Refund resign menunggu verifikasi', body: row.name + ' · ' + rupiah(row.amount), at: row.at, path: '/keuangan?tab=refunds&open=' + row.id });
+        const rewards = await db.select({ id: driverMonthlyRewards.id, name: users.displayName, amount: driverMonthlyRewards.prizeAmount, at: driverMonthlyRewards.claimedAt }).from(driverMonthlyRewards)
+          .innerJoin(drivers, eq(drivers.id, driverMonthlyRewards.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(and(eq(driverMonthlyRewards.status, 'CLAIMED'), gte(driverMonthlyRewards.claimedAt, since))).orderBy(desc(driverMonthlyRewards.claimedAt)).limit(PER_SOURCE);
+        for (const row of rewards) items.push({ id: 'reward:' + row.id, source: 'DRIVER', kind: 'driver.reward', title: 'Klaim hadiah bulanan', body: row.name + ' · ' + rupiah(row.amount), at: row.at!, path: '/driver/klasemen?tab=klaim' });
+      }
+      if (has('vouchers.approve')) {
+        const rows = await db.select({ id: voucherBatches.id, name: voucherBatches.name, total: voucherBatches.totalCapAmount, at: voucherBatches.createdAt }).from(voucherBatches)
+          .where(and(eq(voucherBatches.status, 'PENDING_APPROVAL'), gte(voucherBatches.createdAt, since))).orderBy(desc(voucherBatches.createdAt)).limit(PER_SOURCE);
+        for (const row of rows) items.push({ id: 'voucher:' + row.id, source: 'SISTEM', kind: 'voucher.approval', title: 'Voucher menunggu persetujuan Owner', body: row.name + ' · total ' + rupiah(row.total), at: row.at, path: '/voucher' });
       }
       if (has('catalog.manage')) {
         const applications = await db.select({ id: merchantApplications.id, name: merchantApplications.outletName, at: merchantApplications.submittedAt }).from(merchantApplications).where(and(eq(merchantApplications.status, 'PENDING'), gte(merchantApplications.submittedAt, since))).orderBy(desc(merchantApplications.submittedAt)).limit(PER_SOURCE);
@@ -96,6 +119,9 @@ export function createFeedService(db: Database) {
         const banners = await db.select({ id: merchantBannerSubmissions.id, name: merchants.name, at: merchantBannerSubmissions.createdAt }).from(merchantBannerSubmissions)
           .innerJoin(merchants, eq(merchants.id, merchantBannerSubmissions.merchantId)).where(and(eq(merchantBannerSubmissions.status, 'SUBMITTED'), gte(merchantBannerSubmissions.createdAt, since))).orderBy(desc(merchantBannerSubmissions.createdAt)).limit(PER_SOURCE);
         for (const row of banners) items.push({ id: 'banner:' + row.id, source: 'MERCHANT', kind: 'merchant.banner', title: 'Pengajuan banner iklan', body: row.name, at: row.at, path: '/master/banner?tab=banner-submissions' });
+        const collected = await db.select({ id: outletSubmissions.id, name: outletSubmissions.name, driver: users.displayName, at: outletSubmissions.submittedAt }).from(outletSubmissions)
+          .innerJoin(drivers, eq(drivers.id, outletSubmissions.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(and(eq(outletSubmissions.status, 'SUBMITTED'), gte(outletSubmissions.submittedAt, since))).orderBy(desc(outletSubmissions.submittedAt)).limit(PER_SOURCE);
+        for (const row of collected) items.push({ id: 'outlet-submission:' + row.id, source: 'DRIVER', kind: 'outlet.submission', title: 'Data outlet menunggu verifikasi', body: row.name + ' · dari ' + row.driver, at: row.at, path: '/driver/collector' });
       }
 
       items.sort((a, b) => b.at.getTime() - a.at.getTime());

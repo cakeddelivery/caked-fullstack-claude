@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { createListLoader, type LoadMode } from '../ui/list-loader.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { get, post, put, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, hubHead, sectionHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
@@ -89,18 +90,16 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
 
 function depositsTab(host: HTMLElement, canVerify: boolean): void {
   let status: DepositRow['status'] = 'PENDING_REVIEW';
-  let rows: DepositRow[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Top-up' });
   const list = h('div', { class: 'ce-stack' });
-  const more = loadMore('1', (append) => load(append));
+  const more = loadMore('1', () => load('page'));
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, statusTabButtons(['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const, Object.fromEntries((['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const).map((value) => [value, DEPOSIT_STATUS[value]!.label])) as Record<DepositRow['status'], string>, () => status, (value) => { status = value; more.reset(); void load(false); }, drawTabs, counts));
+  const drawTabs = () => mount(tabs, statusTabButtons(['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const, Object.fromEntries((['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const).map((value) => [value, DEPOSIT_STATUS[value]!.label])) as Record<DepositRow['status'], string>, () => status, (value) => { status = value; more.reset(); void load(); }, drawTabs, counts));
 
-  async function load(append: boolean, quiet = false): Promise<void> {
-    if (!append && !quiet) { rows = []; mount(list, skeleton(3)); }
-    try {
-      const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
-      rows = data;
+  const load: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => { const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page())); return { rows: data, page }; },
+    wait: () => { mount(list, skeleton(3)); },
+    draw: ({ rows, page }) => {
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('wallet', 'Tidak Ada Top-up', status === 'PENDING_REVIEW' ? 'Semua Top-up Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.'));
@@ -108,19 +107,20 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
         mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'No. Top-up' }, { label: 'Diajukan' }, { label: 'Nominal', num: true }, { label: 'Aksi', action: true }],
           rows.map((row) => [
             h('strong', null, row.full_name), row.deposit_number, dateTime(row.submitted_at), rupiah(row.amount),
-            button(row.status === 'PENDING_REVIEW' && canVerify ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING_REVIEW' && canVerify ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openDeposit(row, canVerify, () => { void load(false); }) }),
+            button(row.status === 'PENDING_REVIEW' && canVerify ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING_REVIEW' && canVerify ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openDeposit(row, canVerify, () => { void load('page'); }) }),
           ])));
       }
       const info: PageInfo | null = page;
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
-  }
+    },
+    fail: (error) => { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); },
+  });
   mount(host, hubHead('Top-up Driver Yang Menunggu Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
-  void load(false);
-  openLinked<DepositRow>('admin/finance/deposits', (row) => openDeposit(row, canVerify, () => { void load(false); }));
+  void load();
+  openLinked<DepositRow>('admin/finance/deposits', (row) => openDeposit(row, canVerify, () => { void load('page'); }));
   // A driver's top-up request shows here the moment it is sent; the 20 s timer only matters while the stream is down.
-  liveRefresh(host, ['finance'], () => load(false, true), 20_000);
+  liveRefresh(host, ['finance'], () => load('quiet'), 20_000);
 }
 
 // ---- Transfer claims (Klaim TF) -------------------------------------------------------------
@@ -183,18 +183,16 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
 
 function claimsTab(host: HTMLElement, canVerify: boolean): void {
   let status: ClaimRow['status'] = 'SUBMITTED';
-  let rows: ClaimRow[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Klaim' });
   const list = h('div', { class: 'ce-stack' });
-  const more = loadMore('2', (append) => load(append));
+  const more = loadMore('2', () => load('page'));
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'PAID_OUT', 'REJECTED'] as const, { SUBMITTED: CLAIM_STATUS.SUBMITTED!.label, PAID_OUT: CLAIM_STATUS.PAID_OUT!.label, REJECTED: CLAIM_STATUS.REJECTED!.label }, () => status, (value) => { status = value; more.reset(); void load(false); }, drawTabs, counts));
+  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'PAID_OUT', 'REJECTED'] as const, { SUBMITTED: CLAIM_STATUS.SUBMITTED!.label, PAID_OUT: CLAIM_STATUS.PAID_OUT!.label, REJECTED: CLAIM_STATUS.REJECTED!.label }, () => status, (value) => { status = value; more.reset(); void load(); }, drawTabs, counts));
 
-  async function load(append: boolean): Promise<void> {
-    if (!append) { rows = []; mount(list, skeleton(3)); }
-    try {
-      const { data, page } = await get<ClaimRow[]>('admin/finance/claims?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
-      rows = data;
+  const load: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => { const { data, page } = await get<ClaimRow[]>('admin/finance/claims?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page())); return { rows: data, page }; },
+    wait: () => { mount(list, skeleton(3)); },
+    draw: ({ rows, page }) => {
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('file', 'Tidak Ada Klaim', status === 'SUBMITTED' ? 'Semua Klaim Transfer Sudah Diproses.' : 'Belum Ada Data Pada Status Ini.'));
@@ -202,17 +200,19 @@ function claimsTab(host: HTMLElement, canVerify: boolean): void {
         mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'No. Klaim' }, { label: 'Order', num: true }, { label: 'Diajukan' }, { label: 'Total', num: true }, { label: 'Aksi', action: true }],
           rows.map((row) => [
             h('strong', null, row.full_name), row.claim_number, String(row.items.length), dateTime(row.submitted_at), rupiah(row.total_amount),
-            button(row.status === 'SUBMITTED' && canVerify ? 'Proses' : 'Lihat', { variant: row.status === 'SUBMITTED' && canVerify ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openClaim(row, canVerify, () => { void load(false); }) }),
+            button(row.status === 'SUBMITTED' && canVerify ? 'Proses' : 'Lihat', { variant: row.status === 'SUBMITTED' && canVerify ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openClaim(row, canVerify, () => { void load('page'); }) }),
           ])));
       }
       const info: PageInfo | null = page;
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
-  }
+    },
+    fail: (error) => { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); },
+  });
   mount(host, hubHead('Pembayaran Pelanggan Lewat Transfer Yang Akan Diteruskan Ke Driver.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
-  void load(false);
-  openLinked<ClaimRow>('admin/finance/claims', (row) => openClaim(row, canVerify, () => { void load(false); }));
+  void load();
+  openLinked<ClaimRow>('admin/finance/claims', (row) => openClaim(row, canVerify, () => { void load('page'); }));
+  liveRefresh(host, ['finance'], () => load('quiet'), 20_000);
 }
 
 // ---- Refund resign driver (Owner, 12 Okt 2026) -------------------------------------------------
@@ -265,18 +265,16 @@ function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): 
 
 function refundsTab(host: HTMLElement, canVerify: boolean): void {
   let status: RefundRow['status'] = 'SUBMITTED';
-  let rows: RefundRow[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Refund Resign' });
   const list = h('div', { class: 'ce-stack' });
-  const more = loadMore('3', (append) => load(append));
+  const more = loadMore('3', () => load('page'));
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const, Object.fromEntries((['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const).map((value) => [value, REFUND_STATUS[value].label])) as Record<RefundRow['status'], string>, () => status, (value) => { status = value; more.reset(); void load(false); }, drawTabs, counts));
+  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const, Object.fromEntries((['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const).map((value) => [value, REFUND_STATUS[value].label])) as Record<RefundRow['status'], string>, () => status, (value) => { status = value; more.reset(); void load(); }, drawTabs, counts));
 
-  async function load(append: boolean): Promise<void> {
-    if (!append) { rows = []; mount(list, skeleton(3)); }
-    try {
-      const { data, page } = await get<RefundRow[]>('admin/finance/refund-requests?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
-      rows = data;
+  const load: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => { const { data, page } = await get<RefundRow[]>('admin/finance/refund-requests?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page())); return { rows: data, page }; },
+    wait: () => { mount(list, skeleton(3)); },
+    draw: ({ rows, page }) => {
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('wallet', 'Tidak Ada Pengajuan', status === 'SUBMITTED' ? 'Semua Pengajuan Refund Resign Sudah Diproses.' : 'Belum Ada Data Pada Status Ini.'));
@@ -284,17 +282,19 @@ function refundsTab(host: HTMLElement, canVerify: boolean): void {
         mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'No. Pengajuan' }, { label: 'Diajukan' }, { label: 'Saldo', num: true }, { label: 'Aksi', action: true }],
           rows.map((row) => [
             h('strong', null, row.full_name), row.request_number, dateTime(row.submitted_at), rupiah(row.amount),
-            button(row.status === 'SUBMITTED' && canVerify ? 'Proses' : 'Lihat', { variant: row.status === 'SUBMITTED' && canVerify ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openRefund(row, canVerify, () => { void load(false); }) }),
+            button(row.status === 'SUBMITTED' && canVerify ? 'Proses' : 'Lihat', { variant: row.status === 'SUBMITTED' && canVerify ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openRefund(row, canVerify, () => { void load('page'); }) }),
           ])));
       }
       const info: PageInfo | null = page;
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
-  }
+    },
+    fail: (error) => { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); },
+  });
   mount(host, hubHead('Driver Yang Resign Mengajukan Pencairan Saldo. Menyetujui Langsung Menonaktifkan Akunnya.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
-  void load(false);
-  openLinked<RefundRow>('admin/finance/refund-requests', (row) => openRefund(row, canVerify, () => { void load(false); }));
+  void load();
+  openLinked<RefundRow>('admin/finance/refund-requests', (row) => openRefund(row, canVerify, () => { void load('page'); }));
+  liveRefresh(host, ['finance'], () => load('quiet'), 20_000);
 }
 
 // ---- Balances ---------------------------------------------------------------------------------
@@ -746,6 +746,6 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
       kpiCard('purple', 'wallet', 'Saldo Kas Rekening', saldoKas === null ? '—' : rupiah(saldoKas), 'Realtime Dari Rekening Saldo · Crosscheck Di Rekening', () => hub?.select('accounts')),
     ]);
   };
-  hub = renderHub(host, { title: 'Keuangan', titleFollowsSection: true, subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'rules', 'close'], centered: true, phoneMenu: true, inSidebar: true });
+  hub = renderHub(host, { title: 'Keuangan', titleFollowsSection: true, subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'rules', 'close'], centered: true, phoneMenu: true, inSidebar: true, liveKpis: ['finance'] });
   host.querySelector('.ce-hub')?.classList.add('ce-hub-six');
 }

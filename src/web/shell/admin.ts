@@ -1,7 +1,7 @@
 import { watchDispatchForAdmin } from '../ui/dispatch-admin.js';
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
-import { get } from '../ui/api.js';
+import { ApiError, get } from '../ui/api.js';
 import { backHead, confirmDialog, emptyState, pageHead } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { brandLogo } from '../ui/brand-logo.js';
@@ -9,7 +9,9 @@ import { icon, type IconName } from '../ui/icons.js';
 import { watchListChrome } from '../ui/list-chrome.js';
 import { soundSwitch } from '../ui/sounds.js';
 import { themeSwitch } from '../ui/theme.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { createRouter, routeQuery } from '../ui/router.js';
+import { latestWaiting, offBarCount, publishWaiting, waitingFor, waitingIn, waitingOnBar, type WaitingCounts } from '../ui/waiting.js';
 import { renderAccount } from '../views/account.js';
 import { renderAdminCollector } from '../views/admin-collector.js';
 import { renderAdminAttendance } from '../views/admin-attendance.js';
@@ -472,22 +474,43 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       drawerPanel.classList.remove('is-leaving'); drawerScrim.classList.remove('is-leaving');
     }, 200);
   };
-  const drawerRow = (item: NavItem): HTMLElement => h('button', { type: 'button', class: 'ce-pdrawer-row' + (item.path === router.path ? ' is-active' : ''), onClick: () => { closeDrawer(); router.navigate(item.path); } }, icon(item.icon, { size: 18 }), h('span', null, item.label));
+  // What waits for this account, next to the menu that opens it; the numbers change in place, so an open drawer never jumps.
+  let drawerCounts: { node: HTMLElement; paths: string[] }[] = [];
+  const setMenuCount = (node: HTMLElement, count: number): void => {
+    const old = node.querySelector(':scope > .ce-menu-count');
+    if (count <= 0) { old?.remove(); return; }
+    const mark = old ?? h('i', { class: 'ce-menu-count' });
+    mark.textContent = count > 99 ? '99+' : String(count);
+    mark.setAttribute('aria-label', count + ' Menunggu');
+    // In front of the chevron of a group heading, at the end of a menu row.
+    if (!old) { const tail = node.lastElementChild; if (tail?.tagName.toLowerCase() === 'svg' && tail !== node.firstElementChild) tail.before(mark); else node.append(mark); }
+  };
+  const paintDrawerCounts = (): void => { for (const { node, paths } of drawerCounts) setMenuCount(node, waitingIn(paths, latestWaiting())); };
+  const drawerRow = (item: NavItem): HTMLElement => {
+    const row = h('button', { type: 'button', class: 'ce-pdrawer-row' + (item.path === router.path ? ' is-active' : ''), onClick: () => { closeDrawer(); router.navigate(item.path); } }, icon(item.icon, { size: 18 }), h('span', null, item.label));
+    drawerCounts.push({ node: row, paths: [item.path] });
+    return row;
+  };
   const paintDrawer = (): void => {
     const needle = drawerSearch.value.trim().toLowerCase();
+    drawerCounts = [];
     const entries = menuGroups.map((group) => ({ group, items: group.items.filter((item) => can(item.permission) && !barPaths.has(item.path)) })).filter((entry) => entry.items.length > 0);
     if (needle) {
       const hits = entries.flatMap((entry) => entry.items.filter((item) => matches(item, needle)));
       mount(drawerList, hits.length ? hits.map(drawerRow) : h('p', { class: 'ce-muted ce-keep' }, 'Menu Tidak Ditemukan.'));
+      paintDrawerCounts();
       return;
     }
     mount(drawerList, entries.map((entry) => {
       const key = slug(entry.group.label);
       const open = drawerGroup === key;
+      const heading = h('button', { type: 'button', class: 'ce-pdrawer-gh', 'aria-expanded': String(open), onClick: (event: MouseEvent) => { if (!open) { drawerGroup = key; paintDrawer(); return; } const items = (event.currentTarget as HTMLElement).parentElement?.querySelector('.ce-pdrawer-items'); items?.classList.add('is-collapsing'); window.setTimeout(() => { drawerGroup = null; paintDrawer(); }, items ? 150 : 0); } }, icon(GROUP_ICON[entry.group.label] ?? 'grid', { size: 18 }), h('span', null, entry.group.label), icon('chevron', { size: 16 }));
+      drawerCounts.push({ node: heading, paths: entry.items.map((item) => item.path) });
       return h('section', { class: 'ce-pdrawer-group' + (open ? ' is-open' : '') },
-        h('button', { type: 'button', class: 'ce-pdrawer-gh', 'aria-expanded': String(open), onClick: (event: MouseEvent) => { if (!open) { drawerGroup = key; paintDrawer(); return; } const items = (event.currentTarget as HTMLElement).parentElement?.querySelector('.ce-pdrawer-items'); items?.classList.add('is-collapsing'); window.setTimeout(() => { drawerGroup = null; paintDrawer(); }, items ? 150 : 0); } }, icon(GROUP_ICON[entry.group.label] ?? 'grid', { size: 18 }), h('span', null, entry.group.label), icon('chevron', { size: 16 })),
+        heading,
         open ? h('div', { class: 'ce-pdrawer-items' }, entry.items.flatMap((item) => [...(item.heading ? [h('p', { class: 'ce-pdrawer-sub' }, item.heading)] : []), drawerRow(item)])) : null);
     }));
+    paintDrawerCounts();
   };
   const openDrawer = (groupLabel?: string | null): void => {
     drawerGroup = slug(groupLabel ?? activeGroup ?? '') || null;
@@ -507,8 +530,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const onDrawerRoute = (): void => { if (drawerOpen) { drawerOpen = false; drawerPanel.hidden = true; drawerScrim.hidden = true; drawerBtn.setAttribute('aria-expanded', 'false'); } };
   window.addEventListener('hashchange', onDrawerRoute);
 
-  // Waiting counts on the bottom bar (applicants on Driver, top-ups, claims and refunds on Keuangan), a red dot on Absensi
-  // until today's check-in is done, and a red dot on Interview while an interview is planned today; one light request every minute, and a failed request just leaves the last value.
+  // Waiting counts (Cak Ed, 22 Des 2026): the bottom bar (applicants on Driver, top-ups, claims and refunds on Verifikasi, a red
+  // dot on Interview while one is planned today), the menu, and the phone's menu button for everything the bar does not show.
+  // One light request after every signal; a failed one leaves the last numbers. Absensi keeps its dot until today's check-in.
   const setBarMark = (path: string, mark: { count?: number; dot?: boolean }): void => {
     const node = barNodes.get(path);
     if (!node) return;
@@ -516,23 +540,32 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     const text = mark.count ? (mark.count > 99 ? '99+' : String(mark.count)) : '';
     if (text || mark.dot) node.append(h('i', { class: 'ce-nav-mark' + (text ? ' has-count' : ''), 'aria-label': text ? text + ' Menunggu' : 'Perlu Perhatian' }, text));
   };
-  const refreshBarMarks = async (): Promise<void> => {
-    if (barNodes.has('/driver') || barNodes.has('/keuangan') || barNodes.has('/interview')) {
-      try {
-        const { data } = await get<{ queues?: Record<string, number> }>('admin/dashboard?days=1');
-        const queues = data.queues ?? {};
-        setBarMark('/driver', { count: queues.driver_applications ?? 0 });
-        setBarMark('/interview', { dot: (queues.interviews_today ?? 0) > 0 });
-        setBarMark('/keuangan', { count: (queues.deposits ?? 0) + (queues.claims ?? 0) + (queues.refunds ?? 0) });
-      } catch { /* keep the last marks */ }
+  const menuPaths = allItems.map((item) => item.path);
+  const announce = (node: HTMLElement, count: number): void => { if (count > 0) node.setAttribute('aria-description', count + ' Menunggu'); else node.removeAttribute('aria-description'); };
+  const paintWaiting = (counts: WaitingCounts): void => {
+    for (const path of barPaths) if (path !== '/absensi') setBarMark(path, path === '/interview' ? { dot: (counts.interviews_today ?? 0) > 0 } : { count: waitingOnBar(path, counts) });
+    for (const { item, node } of navNodes) if (!barNodes.has(item.path) || barNodes.get(item.path) !== node) setMenuCount(node, waitingFor(item.path, counts));
+    for (const [label, node] of railButtons) {
+      const total = waitingIn(groups.find((group) => group.label === label)?.items.filter((item) => can(item.permission)).map((item) => item.path) ?? [], counts);
+      setMenuCount(node, total); announce(node, total);
     }
-    if (barNodes.has('/absensi')) {
-      try { const { data } = await get<{ checked_in: unknown }>('staff/attendance/today'); setBarMark('/absensi', { dot: !data.checked_in }); } catch { /* keep the last mark */ }
-    }
+    const behindMenu = offBarCount(menuPaths, [...barPaths], counts);
+    setMenuCount(drawerBtn, behindMenu); announce(drawerBtn, behindMenu);
+    paintDrawerCounts();
   };
-  void refreshBarMarks();
-  const markTimer = window.setInterval(() => { void refreshBarMarks(); }, 60_000);
-  const onRouteChange = (): void => { void refreshBarMarks(); };
+  let decidesNothing = false;
+  const refreshWaiting = async (): Promise<void> => {
+    if (decidesNothing) return;
+    try { const { data } = await get<WaitingCounts>('admin/queues'); publishWaiting(data); paintWaiting(data); } catch (error) { if (error instanceof ApiError && error.status === 403) decidesNothing = true; }
+  };
+  const refreshCheckIn = async (): Promise<void> => {
+    if (!barNodes.has('/absensi')) return;
+    try { const { data } = await get<{ checked_in: unknown }>('staff/attendance/today'); setBarMark('/absensi', { dot: !data.checked_in }); } catch { /* keep the last mark */ }
+  };
+  const refreshMarks = (): Promise<unknown> => Promise.all([refreshWaiting(), refreshCheckIn()]);
+  void refreshMarks();
+  const stopMarks = liveRefresh(mobileBar, ['review'], refreshMarks, 20_000);
+  const onRouteChange = (): void => { void refreshMarks(); };
   window.addEventListener('hashchange', onRouteChange);
 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
@@ -679,5 +712,5 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
   const stopChrome = watchListChrome(body);
-  return () => { stopChrome(); document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); document.removeEventListener('keydown', onDrawerKey); window.removeEventListener('hashchange', onDrawerRoute); window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); window.removeEventListener('ce-hub-tab', onHubTab); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { stopChrome(); document.removeEventListener('click', onOutsideClick); document.removeEventListener('keydown', onMenuEscape); document.removeEventListener('keydown', onDrawerKey); window.removeEventListener('hashchange', onDrawerRoute); stopMarks(); publishWaiting({}); window.removeEventListener('hashchange', onRouteChange); window.removeEventListener('ce-hub-tab', onHubTab); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }

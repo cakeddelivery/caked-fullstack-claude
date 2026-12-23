@@ -3,6 +3,7 @@ import { get, post, put } from '../ui/api.js';
 import { backHead, badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, pageHead, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { REWARD_STATUS, rewardValue, type RewardItem } from './driver-klasemen.js';
 import { klasemenTable, openKlasemenPreview, rankLabel, type Klasemen } from './klasemen.js';
 
@@ -68,7 +69,12 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
 
   async function drawKlaim(): Promise<void> {
     const { data } = await get<{ items: RewardItem[] }>('admin/monthly-rewards');
+    paintKlaim(data);
+  }
+  let shownClaims = '';
+  function paintKlaim(data: { items: RewardItem[] }): void {
     pending = data.items.filter((item) => item.status === 'CLAIMED').length;
+    shownClaims = JSON.stringify(data.items);
     if (!data.items.length) { mount(content, emptyState('star', 'Belum Ada Pemenang', 'Pemenang Muncul Setelah Bulan Ditutup (Tanggal 1) Dan Hadiah Sudah Diatur.')); return; }
     mount(content, dataTable([{ label: 'Pemenang', title: true }, { label: 'Kategori' }, { label: 'Hadiah', num: true }, { label: 'Diambil Sebagai' }, { label: 'Status' }, { label: 'Aksi', action: true }],
       data.items.map((item) => {
@@ -94,15 +100,27 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
       keyValues([['Hadiah Saldo', 'Masuk saldo driver, tercatat sebagai Reward di Laba Rugi'], ['Hadiah Transfer', 'Tercatat sebagai Biaya Operasional dan mengurangi rekening Saldo']]))));
   }
 
-  async function draw(): Promise<void> {
+  function drawPills(): void {
     mount(pills, visibleTabs.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.key), onClick: () => { tab = item.key; void draw(); } }, item.key === 'klaim' ? countLabel(item.label, pending) : item.label)));
+  }
+  async function draw(): Promise<void> {
+    drawPills();
     if (tab !== 'ringkasan' || !content.children.length) mount(content, skeleton(4));
     try { await (tab === 'ringkasan' ? drawRingkasan() : tab === 'klaim' ? drawKlaim() : drawPengaturan()); } catch (error) { mount(content, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void draw(); })); }
-    mount(pills, visibleTabs.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.key), onClick: () => { tab = item.key; void draw(); } }, item.key === 'klaim' ? countLabel(item.label, pending) : item.label)));
+    drawPills();
   }
 
   mount(host, h('div', { class: 'ce-stack' }, pageHead('Klasemen Dan Hadiah', 'Juara Order Terbanyak Dan Ongkir Terbanyak Tiap Bulan.'), h('div', { class: 'ce-toolbar' }, pills), content));
   void (canSeeMoney ? get<{ items: RewardItem[] }>('admin/monthly-rewards') : Promise.reject(new Error('skip'))).then(({ data }) => { pending = data.items.filter((item) => item.status === 'CLAIMED').length; }, () => undefined).then(() => draw());
+  // A driver's claim shows on the tab (and in the list, when it is open) the moment it is sent; the other tabs are left alone.
+  if (canSeeMoney) liveRefresh(content, ['review'], async () => {
+    try {
+      const { data } = await get<{ items: RewardItem[] }>('admin/monthly-rewards');
+      if (tab === 'klaim' && JSON.stringify(data.items) !== shownClaims) paintKlaim(data);
+      else pending = data.items.filter((item) => item.status === 'CLAIMED').length;
+      drawPills();
+    } catch { /* keep the last numbers */ }
+  }, 60_000);
 }
 
 /** Full standings of one month for both categories, with a PDF preview (admin detail page). */

@@ -2,6 +2,8 @@ import { get, getObjectUrl, post } from '../ui/api.js';
 import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
+import { createListLoader, type LoadMode } from '../ui/list-loader.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 
 type Application = {
@@ -95,10 +97,10 @@ export function merchantApplicationsTab(panel: HTMLElement, canReview: boolean):
   function drawTabs(): void {
     mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
   }
-  async function load(): Promise<void> {
-    mount(list, skeleton(3));
-    try {
-      const { data, page } = await get<Application[]>('admin/merchant-applications?status=' + status + '&limit=50');
+  const load: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => { const { data, page } = await get<Application[]>('admin/merchant-applications?status=' + status + '&limit=50'); return { data, page }; },
+    wait: () => { mount(list, skeleton(3)); },
+    draw: ({ data, page }) => {
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!data.length) { mount(list, emptyState('shop', 'Tidak Ada Pendaftaran', status === 'PENDING' ? 'Belum Ada Merchant Yang Menunggu Verifikasi.' : 'Belum Ada Data Pada Status Ini.')); return; }
       mount(list, dataTable(
@@ -110,12 +112,14 @@ export function merchantApplicationsTab(panel: HTMLElement, canReview: boolean):
           TYPE_LABEL[row.merchant_type],
           row.region_name,
           dateTime(row.submitted_at),
-          button(canReview ? 'Tinjau' : 'Lihat', { size: 'sm', icon: 'eye', variant: canReview && status === 'PENDING' ? 'primary' : 'secondary', onClick: () => review(row, () => { void load(); }) }),
+          button(canReview ? 'Tinjau' : 'Lihat', { size: 'sm', icon: 'eye', variant: canReview && status === 'PENDING' ? 'primary' : 'secondary', onClick: () => review(row, () => { void load('page'); }) }),
         ]),
       ));
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); }
-  }
+    },
+    fail: (error) => { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); },
+  });
   mount(panel, pageHead('Pendaftaran Merchant', 'Pendaftar Menunggu Persetujuan Admin Sebelum Akun Merchant Dibuat.'), h('div', { class: 'ce-toolbar' }, tabs), list);
   drawTabs();
   void load();
+  liveRefresh(list, ['review'], () => load('quiet'), 60_000);
 }

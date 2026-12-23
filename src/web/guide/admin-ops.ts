@@ -13,6 +13,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'HP: bilah bawah berisi empat tab sesuai peran Anda (misalnya Dashboard, Order, Absensi, dan Live). Menu lainnya ada di drawer: ketuk ikon tiga garis di kiri atas, lalu ketuk sebuah grup untuk membuka daftar halamannya. Halaman yang sudah ada di bilah bawah tidak diulang di drawer.',
         'Di drawer ada kotak pencarian: ketik nama halaman, hasilnya langsung muncul dari semua grup yang boleh Anda buka.',
         'Titik oranye pada ikon Absensi di bilah bawah berarti Anda belum absen hari ini.',
+        'Angka merah pada menu, grup, tab bilah bawah, dan ikon tiga garis adalah jumlah yang menunggu keputusan Anda, misalnya pendaftaran, izin, atau top-up. Angkanya muncul begitu pengajuan masuk dan hilang begitu diputuskan, tanpa memuat ulang halaman.',
       ] },
       { kind: 'list', title: 'Tab filter, pencarian, dan mode gelap', items: [
         'Tab filter di tiap daftar selalu satu baris. Bila lebih lebar dari layar, geser ke samping; tab yang aktif otomatis terlihat.',

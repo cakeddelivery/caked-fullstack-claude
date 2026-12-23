@@ -3835,3 +3835,11 @@ body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h
   .ce-att-detail { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--space-5); }
   .ce-att-facts > .ce-badges { justify-content: flex-start; }
 }
+
+/* ---- Hitungan yang menunggu keputusan di menu: sama merahnya dengan angka di bilah bawah (Cak Ed, 22 Des 2026) ------ */
+.ce-menu-count { display: grid; flex: 0 0 auto; place-items: center; box-sizing: border-box; min-width: 20px; height: 20px; margin-left: auto; padding: 0 5px; border-radius: 999px; background: var(--status-danger); color: var(--status-on-danger); font-size: 11px; font-style: normal; font-weight: 800; line-height: 1; }
+.ce-shell-admin .ce-sidebar-item.is-active > .ce-menu-count { color: var(--status-on-danger); }
+.ce-sidebar.is-collapsed .ce-sidebar-item > .ce-menu-count { display: none; }
+.ce-rail-item > .ce-menu-count { position: absolute; top: 3px; left: calc(50% + 6px); min-width: 14px; height: 14px; margin: 0; padding: 0 2px; border: 2px solid var(--surface-card); box-sizing: content-box; font-size: 10px; }
+.ce-shell-admin .ce-pdrawer-btn { position: relative; }
+.ce-pdrawer-btn > .ce-menu-count { position: absolute; top: 2px; left: calc(50% + 2px); min-width: 14px; height: 14px; margin: 0; padding: 0 2px; border: 2px solid var(--surface-card); box-sizing: content-box; font-size: 10px; }

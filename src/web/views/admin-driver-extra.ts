@@ -4,6 +4,8 @@ import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, 
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
+import { createListLoader, type LoadMode } from '../ui/list-loader.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { pageSize } from '../ui/paging.js';
 import { pageParam, pager } from '../ui/pager.js';
 
@@ -61,18 +63,16 @@ function openChange(row: ChangeRow, canReview: boolean, onDecided: () => void): 
 export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
   const canReview = app.identity.permissions.includes('drivers.changes.review');
   let status: ChangeRow['status'] = 'PENDING';
-  let rows: ChangeRow[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Perubahan' });
   const list = h('div', { class: 'ce-stack' });
-  const more = pager('admin-driver-extra:1', () => { void load(true); });
+  const more = pager('admin-driver-extra:1', () => { void load('page'); });
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); more.reset(); void load(false); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
+  const drawTabs = () => mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); more.reset(); void load(); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
 
-  async function load(append: boolean): Promise<void> {
-    if (!append) { rows = []; mount(list, skeleton(3)); }
-    try {
-      const { data, page } = await get<ChangeRow[]>('admin/driver-changes?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
-      rows = data;
+  const load: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => { const { data, page } = await get<ChangeRow[]>('admin/driver-changes?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page())); return { rows: data, page }; },
+    wait: () => { mount(list, skeleton(3)); },
+    draw: ({ rows, page }) => {
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('shield', 'Tidak Ada Permintaan', status === 'PENDING' ? 'Semua Perubahan Data Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.'));
@@ -83,16 +83,18 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
             row.driver_code,
             row.categories.map((item) => item.label).join(', '),
             dateTime(row.submitted_at),
-            button(row.status === 'PENDING' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING' && canReview ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openChange(row, canReview, () => { void load(false); }) }),
+            button(row.status === 'PENDING' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING' && canReview ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openChange(row, canReview, () => { void load('page'); }) }),
           ])));
       }
       const info: PageInfo | null = page;
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
-  }
+    },
+    fail: (error) => { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); },
+  });
   mount(host, pageHead('Verifikasi Perubahan', 'Permintaan Ubah Data Dari Driver Menunggu Persetujuan Sebelum Berlaku.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
-  void load(false);
+  void load();
+  liveRefresh(list, ['review'], () => load('quiet'), 60_000);
 }
 
 // ---- Ratings ----------------------------------------------------------------------------------
