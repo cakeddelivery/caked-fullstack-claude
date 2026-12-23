@@ -11,6 +11,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { businessDate } from '../../shared/time.js';
+import { assertGpsOn } from '../drivers/operations.js';
 import { GACOR_BIG_FEE, GACOR_MIN_RATING } from '../drivers/gacor.js';
 import { RATING_OFFICIAL_MIN } from '../ratings/quality.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
@@ -96,7 +97,7 @@ async function pickCandidate(tx: Transaction, order: OrderRow, tier: Tier, tried
     : tier === 'STAY' ? [asc(drivers.staySince), asc(drivers.id)]
       : [sql`(${drivers.currentActiveOrderCount} = 1) desc`, sql`coalesce(${drivers.qualityScore}, 0) desc`, sql`coalesce((${drivers.ratingSummary}->>'average')::numeric, 0) desc`, asc(drivers.currentActiveOrderCount), asc(drivers.id)];
   const [next] = await tx.select({ id: drivers.id, userId: drivers.userId }).from(drivers).where(and(
-    eq(drivers.areaId, order.areaId), order.requestedGender ? eq(drivers.gender, order.requestedGender) : undefined, eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt), tierFilter,
+    eq(drivers.areaId, order.areaId), order.requestedGender ? eq(drivers.gender, order.requestedGender) : undefined, eq(drivers.bidStatus, 'ON_BID'), isNull(drivers.gpsOffAt), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt), tierFilter,
     inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} >= ${order.commissionAmount}`,
     tried.length ? notInArray(drivers.id, tried) : undefined, notInArray(drivers.id, busy), reachable,
   )).orderBy(...order_by).limit(1).for('update', { skipLocked: true });
@@ -208,12 +209,13 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
   async function respond(userId: string, offerId: string, action: 'ACCEPT' | 'DECLINE', requestId: string, now = new Date()) {
     return db.transaction(async (tx) => {
       const [offer] = await tx.select().from(orderOffers).where(eq(orderOffers.id, offerId)).for('update');
-      const [driver] = offer ? await tx.select({ id: drivers.id, userId: drivers.userId }).from(drivers).where(eq(drivers.id, offer.driverId)) : [];
+      const [driver] = offer ? await tx.select({ id: drivers.id, userId: drivers.userId, gpsOffAt: drivers.gpsOffAt }).from(drivers).where(eq(drivers.id, offer.driverId)) : [];
       if (!offer || !driver || driver.userId !== userId) throw new AppError(404, 'NOT_FOUND', 'Penawaran tidak ditemukan.');
       if (offer.status !== 'PENDING' || offer.expiresAt <= now) throw new AppError(422, 'OFFER_EXPIRED', 'Penawaran ini sudah berakhir.');
       const [order] = await tx.select().from(orders).where(eq(orders.id, offer.orderId)).for('update');
       if (!order || order.status !== 'WAITING_ADMIN' || order.assignedDriverId) throw new AppError(422, 'OFFER_EXPIRED', 'Order ini sudah tidak tersedia.');
       if (action === 'ACCEPT') {
+        assertGpsOn(driver);
         await tx.update(orderOffers).set({ status: 'ACCEPTED', respondedAt: now }).where(eq(orderOffers.id, offer.id));
         await tx.update(orders).set({ dispatchState: null }).where(eq(orders.id, order.id));
         await tx.update(drivers).set({ offerMissCount: 0 }).where(eq(drivers.id, driver.id));
@@ -275,7 +277,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
       .where(and(eq(orders.status, 'WAITING_ADMIN'), isNull(orders.assignedDriverId), isNull(orders.deletedAt), eq(orders.dispatchState, 'NEEDS_ADMIN'))).orderBy(asc(orders.createdAt)).limit(20);
     if (!waiting.length) return { items: [] };
     const areaIds = [...new Set(waiting.map((row) => row.order.areaId))];
-    const pool = await db.select({ id: drivers.id, code: drivers.driverCode, username: drivers.username, name: users.displayName, areaId: drivers.areaId, state: drivers.currentOperationalState, staySince: drivers.staySince, gacorSince: drivers.gacorSince, gender: drivers.gender,
+    const pool = await db.select({ id: drivers.id, code: drivers.driverCode, username: drivers.username, name: users.displayName, areaId: drivers.areaId, state: drivers.currentOperationalState, staySince: drivers.staySince, gacorSince: drivers.gacorSince, gpsOffAt: drivers.gpsOffAt, gender: drivers.gender,
       active: drivers.currentActiveOrderCount, balance: drivers.balanceAmount, lat: driverLocations.latitude, lng: driverLocations.longitude })
       .from(drivers).innerJoin(users, eq(users.id, drivers.userId)).leftJoin(driverLocations, eq(driverLocations.driverId, drivers.id))
       .where(and(inArray(drivers.areaId, areaIds), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES])));
@@ -293,7 +295,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
         if (branch?.lat && branch.lng) branchPoint = { lat: Number(branch.lat), lng: Number(branch.lng) };
       }
       const inArea = pool.filter((row) => row.areaId === order.areaId && (!order.requestedGender || row.gender === order.requestedGender));
-      const view = (row: typeof pool[number]) => ({ id: row.id, is_gacor: row.gacorSince !== null, driver_code: row.code, name: row.username ?? row.name, active_orders: row.active, enough_balance: row.balance >= order.commissionAmount,
+      const view = (row: typeof pool[number]) => ({ id: row.id, is_gacor: row.gacorSince !== null, gps_off: row.gpsOffAt !== null, driver_code: row.code, name: row.username ?? row.name, active_orders: row.active, enough_balance: row.balance >= order.commissionAmount,
         distance_m: branchPoint && row.lat && row.lng ? distanceMeters({ lat: Number(row.lat), lng: Number(row.lng) }, branchPoint) : null });
       const stay = inArea.filter((row) => row.state === 'STAY').sort((a, b) => (a.staySince?.getTime() ?? Infinity) - (b.staySince?.getTime() ?? Infinity) || a.code.localeCompare(b.code))
         .map((row, index) => ({ ...view(row), queue_position: index + 1, stay_minutes: row.staySince ? Math.max(0, Math.round((now.getTime() - row.staySince.getTime()) / 60_000)) : null }));

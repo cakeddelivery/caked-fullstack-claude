@@ -20,6 +20,8 @@ import { LOCAL_ORDER_PREFIX } from './queued-order.js';
 import { attachRegionCombobox, type RegionLoad } from '../ui/region-combobox.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { regionQuick } from '../ui/region-quick.js';
+import { unlockGps } from '../ui/gps-guard.js';
+import { locationReporter } from '../ui/location-reporter.js';
 import { switchOnBid } from './driver-bid.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { addClearButton } from '../ui/clear-button.js';
@@ -166,6 +168,12 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
   // screen, the two visually collide. Hiding the nav here (same pattern as the order-detail page) gives the
   // form the full screen instead.
   host.dispatchEvent(new CustomEvent('ce:nav-visibility', { bubbles: true, detail: { visible: false } }));
+  // GPS switched off during ON BID: the server refuses new orders, so say it before the form is filled in (Cak Ed, 22 Des 2026).
+  if (locationReporter.gpsLost()) {
+    mount(host, h('div', { class: 'ce-stack' }, backHead('Order Baru', () => navigate('/beranda'))));
+    void unlockGps().then((on) => { if (!host.isConnected) return; if (on) renderDriverOrderForm(host, app, navigate); else navigate('/beranda'); });
+    return;
+  }
   mount(host, h('div', { class: 'ce-stack' }, skeleton(5)));
   // Outlets are only a suggestion extra, used when the driver types or picks one, so the form no longer waits for them:
   // the list is filled in place once it arrives.

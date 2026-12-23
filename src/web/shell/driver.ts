@@ -1,5 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
+import { gpsBar } from '../ui/gps-guard.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { watchOrderOffers } from '../ui/order-offer.js';
 import { watchListChrome } from '../ui/list-chrome.js';
@@ -75,7 +76,8 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
     '/beranda',
   );
 
-  const shell = h('div', { class: 'ce-shell ce-shell-driver' }, content, nav);
+  const gps = gpsBar();
+  const shell = h('div', { class: 'ce-shell ce-shell-driver' }, gps.root, content, nav);
   content.addEventListener('ce:nav-visibility', (event) => setNavVisible((event as CustomEvent<{ visible: boolean }>).detail.visible));
   document.documentElement.classList.add('is-driver-portal');
   mount(root, shell);
@@ -84,5 +86,5 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
   // Reopening the app on any screen must resume sharing the position when the driver is still ON BID.
   void get<{ driver: { bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK' } }>('driver/home').then(({ data }) => locationReporter.sync(data.driver.bid_status), () => undefined);
   const stopChrome = watchListChrome(content);
-  return () => { stopChrome(); document.documentElement.classList.remove('is-driver-portal'); router.stop(); locationReporter.stop() };
+  return () => { stopChrome(); document.documentElement.classList.remove('is-driver-portal'); router.stop(); gps.stop(); locationReporter.stop() };
 }

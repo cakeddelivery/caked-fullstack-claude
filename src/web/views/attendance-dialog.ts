@@ -2,13 +2,12 @@ import { post } from '../ui/api.js';
 import { button, field, openDialog, toast, withBusy } from '../ui/components.js';
 import { h } from '../ui/dom.js';
 import { compressImage, frameToDataUrl, purpleShare } from '../ui/files.js';
+import { readGps, type Position } from '../ui/gps.js';
 import { icon } from '../ui/icons.js';
+import { createJacketCheck } from '../ui/jacket.js';
 
 export type Geofence = { name: string; latitude: string; longitude: string; radius_m: number; enforced: boolean } | null;
-export type Position = { latitude: number; longitude: number; accuracy_m: number };
-
-/** Mirrors DRESSCODE_FULL_PERCENT in src/modules/insights/service.ts (Owner decision, 28 Sep 2026). */
-const DRESSCODE_FULL_PERCENT = 40;
+export type { Position } from '../ui/gps.js';
 
 /** Straight-line distance for display only; the server decides whether the attendance is accepted. */
 export function distanceMeters(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
@@ -29,7 +28,7 @@ export function readPosition(): Promise<Position> {
 }
 
 export function describeDistance(geofence: Geofence, position: Position | null): { text: string; inside: boolean | null } {
-  if (!geofence) return { text: 'Geofence Belum Diatur Untuk Area Anda.', inside: null };
+  if (!geofence) return { text: 'Lokasi Terbaca', inside: null };
   if (!position) return { text: 'Lokasi Belum Diperiksa.', inside: null };
   const distance = distanceMeters(position, { latitude: Number(geofence.latitude), longitude: Number(geofence.longitude) });
   const inside = distance <= geofence.radius_m;
@@ -38,61 +37,74 @@ export function describeDistance(geofence: Geofence, position: Position | null):
 }
 
 /** Live selfie + GPS. The camera falls back to a file picker where the browser refuses camera access. */
-export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; geofence: Geofence; onDone: () => void }): void {
+export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; geofence: Geofence; position?: Position | null; onDone: (position: Position | null) => void }): void {
   const isIn = options.type === 'CHECK_IN';
   const idempotencyKey = crypto.randomUUID();
   let photo = '';
   let purplePercent: number | null = null;
-  let position: Position | null = null;
+  const jacket = createJacketCheck();
+  let verdict: ReturnType<typeof jacket.judge> | null = null;
+  let position: Position | null = options.position ?? null;
   let stream: MediaStream | null = null;
 
   const video = h('video', { class: 'ce-camera ce-camera-mirror', autoplay: true, playsinline: true, muted: true, hidden: true });
   const preview = h('img', { class: 'ce-camera', alt: 'Hasil Foto Absensi', hidden: true });
+  // Where the face and the jacket belong in the picture.
+  const guide = h('div', { class: 'ce-camera-guide', 'aria-hidden': 'true', hidden: true }, h('span', { class: 'ce-camera-guide-face' }, h('b', null, 'Wajah')), h('span', { class: 'ce-camera-guide-jacket' }, h('b', null, 'Jaket')));
   const cameraNote = h('small', { class: 'ce-hint' }, 'Menyalakan Kamera…');
   const dresscodeNote = h('p', { class: 'ce-inline-notice', role: 'status', hidden: true });
   const locationNote = h('p', { class: 'ce-location', role: 'status' }, icon('pin', { size: 16 }), h('span', null, 'Mengambil Lokasi…'));
+  const relocate = button('Baca Ulang Lokasi', { icon: 'refresh', full: true, onClick: () => { void locate(); } });
+  relocate.hidden = true;
   const note = field({ name: 'location_note', label: 'Catatan Lokasi (Opsional)', maxlength: 300, capitalize: true });
   const capture = button('Ambil Foto', { icon: 'camera', variant: 'primary', full: true });
   const retake = button('Foto Ulang', { icon: 'refresh', full: true });
   retake.hidden = true;
   const picker = h('input', { type: 'file', accept: 'image/jpeg,image/png', capture: 'user', hidden: true });
-  const submit = button(isIn ? 'Kirim Absen Masuk' : 'Kirim Absen Pulang', { variant: 'primary', icon: 'check', full: true });
+  const submit = button('Kirim Absen', { variant: 'primary', icon: 'check', full: true });
   submit.disabled = true;
+  submit.hidden = true;
 
-  const stop = () => { stream?.getTracks().forEach((track) => track.stop()); stream = null; };
+  const stop = () => { stream?.getTracks().forEach((track) => track.stop()); stream = null; video.srcObject = null; };
   const refresh = () => {
-    const blocked = !photo || (options.geofence?.enforced === true && !position);
-    submit.disabled = blocked;
+    // Absen masuk needs the phone's position (Cak Ed, 22 Des 2026); the server refuses it without one.
+    // The photo has to show the jacket too, or be the second try.
+    submit.disabled = !photo || (!position && (isIn || options.geofence?.enforced === true)) || (isIn && (verdict === null || verdict === 'RETAKE'));
   };
   const showPhoto = (dataUrl: string) => {
-    photo = dataUrl; preview.src = dataUrl; preview.hidden = false; video.hidden = true; capture.hidden = true; retake.hidden = false; refresh();
+    photo = dataUrl; preview.src = dataUrl; preview.hidden = false; video.hidden = true; guide.hidden = true; capture.hidden = true; retake.hidden = false; submit.hidden = false; cameraNote.hidden = true; refresh();
     if (!isIn) return;
-    purplePercent = null; dresscodeNote.hidden = true;
-    void purpleShare(dataUrl).then((percent) => {
+    purplePercent = null; verdict = null; dresscodeNote.hidden = true; refresh();
+    void purpleShare(dataUrl).catch(() => null).then((percent) => {
       if (photo !== dataUrl) return;
       purplePercent = percent;
+      verdict = jacket.judge(percent);
       dresscodeNote.hidden = false;
-      dresscodeNote.textContent = percent >= DRESSCODE_FULL_PERCENT
-        ? 'Jaket Terdeteksi. Hari Ini Dihitung Memakai Jaket.'
-        : 'Jaket Belum Terdeteksi. Pakai Jaket/Seragam Cak Ed Dan Pastikan Terlihat Jelas Di Foto Agar Hari Ini Dihitung Berjaket Di Nilai Profesionalitas.';
-    }, () => undefined);
+      dresscodeNote.className = 'ce-inline-notice' + (verdict === 'RETAKE' ? ' ce-inline-notice-danger' : verdict === 'MARKED' ? ' ce-inline-notice-warning' : '');
+      dresscodeNote.textContent = verdict === 'JACKET' ? 'Jaket Terdeteksi. Hari Ini Dihitung Memakai Jaket.'
+        : verdict === 'RETAKE' ? 'Jaket Belum Terlihat. Pakai Jaket Cak Ed, Cari Tempat Terang, Lalu Foto Ulang.'
+          : 'Jaket Masih Belum Terlihat. Foto Boleh Dikirim, Tetapi Ditandai Tanpa Jaket Untuk Admin.';
+      refresh();
+    });
   };
 
   const dialog = openDialog({
     title: isIn ? 'Absen Masuk' : 'Absen Pulang', variant: 'sheet', onClose: stop, dirty: () => Boolean(photo),
     body: [
-      h('div', { class: 'ce-camera-frame ce-camera-frame-portrait' }, video, preview),
-      cameraNote, capture, retake, picker, dresscodeNote,
-      locationNote, note.root,
+      h('div', { class: 'ce-camera-frame ce-camera-frame-portrait' }, video, preview, isIn ? guide : null),
+      cameraNote, dresscodeNote, picker,
+      locationNote, relocate, note.root,
     ],
-    footer: submit,
+    // The step the driver is at stays in reach on a small phone: take the photo, then send it or take another.
+    footer: h('div', { class: 'ce-camera-actions' }, capture, retake, submit),
   });
-  void startCamera();
 
   async function startCamera(): Promise<void> {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
-      video.srcObject = stream; video.hidden = false; cameraNote.textContent = isIn ? 'Arahkan Wajah Ke Kamera, Pastikan Jaket Ikut Terlihat Di Bagian Bawah, Lalu Ambil Foto.' : 'Arahkan Wajah Ke Kamera Lalu Ambil Foto.';
+      // Closed while the phone was still asking: never leave the camera on.
+      if (!dialog.root.open) { stop(); return; }
+      video.srcObject = stream; video.hidden = false; guide.hidden = false; cameraNote.textContent = isIn ? 'Paskan Wajah Dan Jaket Ke Garis, Lalu Ambil Foto.' : 'Arahkan Wajah Ke Kamera Lalu Ambil Foto.';
     } catch {
       cameraNote.textContent = 'Kamera Tidak Dapat Dipakai. Pilih Foto Dari Kamera Perangkat.';
       if (capture.lastChild) capture.lastChild.textContent = 'Buka Kamera Perangkat';
@@ -101,8 +113,13 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   }
   async function locate(): Promise<void> {
     const setText = (text: string) => { locationNote.lastElementChild!.textContent = text; };
-    try { position = await readPosition(); setText(describeDistance(options.geofence, position).text + ' · Akurasi ±' + position.accuracy_m + ' m'); }
-    catch (error) { position = null; setText(error instanceof Error ? error.message : 'Lokasi Tidak Tersedia.'); }
+    if (!position) {
+      relocate.hidden = true; setText('Mengambil Lokasi…');
+      const reading = await readGps();
+      position = reading.on ? reading.position : null;
+    }
+    setText(position ? describeDistance(options.geofence, position).text + ' · Akurasi ±' + position.accuracy_m + ' m' : 'Lokasi Belum Terbaca. Nyalakan GPS HP, Lalu Baca Ulang.');
+    relocate.hidden = Boolean(position);
     refresh();
   }
 
@@ -117,7 +134,7 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
     void compressImage(file, 960, 300_000).then(showPhoto, (error: unknown) => toast(error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.', 'error'));
   });
   retake.addEventListener('click', () => {
-    photo = ''; purplePercent = null; dresscodeNote.hidden = true; preview.hidden = true; retake.hidden = true; capture.hidden = false; refresh();
+    photo = ''; purplePercent = null; verdict = null; dresscodeNote.hidden = true; preview.hidden = true; retake.hidden = true; submit.hidden = true; capture.hidden = false; cameraNote.hidden = false; refresh();
     if (capture.dataset.fallback !== 'true') void startCamera();
   });
   submit.addEventListener('click', () => {
@@ -125,7 +142,7 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
       await post('driver/attendance', { type: options.type, photo, ...(isIn && purplePercent !== null ? { dresscode_purple_percent: purplePercent } : {}), ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(note.value() ? { location_note: note.value() } : {}) }, { idempotencyKey, timeoutMs: 45_000 });
       toast(isIn ? 'Absen Masuk Tercatat.' : 'Absen Pulang Tercatat.', 'success');
       dialog.close();
-      options.onDone();
+      options.onDone(position);
     });
   });
 

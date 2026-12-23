@@ -74,4 +74,6 @@ Lingkungan saya tidak punya HP fisik dan tidak bisa membuka domain live, jadi **
 
 ## 5. Cara mengganti mode di HP uji
 
+**Perubahan 22 Des 2026:** mode A (tanpa lokasi) dan B (sekali di awal) sudah dihapus dari aplikasi, karena ON BID tanpa GPS dilarang. Untuk pembanding tanpa GPS, ukur saat OFF BID dengan layar menyala. Yang masih bisa dipilih: C dan D.
+
 Buka aplikasi driver sekali dengan alamat berakhiran `?locmode=A` (atau B, C, D). Pilihan tersimpan di HP itu saja. Opsional `&locsec=60` (interval, 10-600 dtk) dan `&lochigh=0` (akurasi normal). `?locmode=reset` mengembalikan ke perilaku biasa (C, 30 dtk, akurasi tinggi). Tanpa parameter, perilaku aplikasi tidak berubah. Untuk memastikan mode benar-benar jalan, ketik `ceLocStats` di konsol: berisi mode dan jumlah posisi terkirim.

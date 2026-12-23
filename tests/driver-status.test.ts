@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { driverAttendance, driverLocations, driverStatusEvents, geofenceConfigs } from '../src/db/schema.js';
+import { driverAttendance, driverDocuments, driverLocations, driverStatusEvents, fileAssets, geofenceConfigs } from '../src/db/schema.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -21,9 +21,12 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
   let ops: { userId: string; token: string };
   let finance: { userId: string; token: string };
 
-  const status = (token: string, bid_status: string) => app.inject({ method: 'POST', url: '/api/v1/driver/status', headers: { ...authHeader(token), 'content-type': 'application/json' }, payload: JSON.stringify({ bid_status }) });
-  const attend = (token: string, body: Record<string, unknown>, headers: Record<string, string> = idem()) =>
+  // ON BID and absen masuk need the phone's position (Cak Ed, 22 Des 2026), so both helpers send one unless a test passes its own.
+  const NEAR = { latitude: CENTER.latitude + 0.001, longitude: CENTER.longitude, accuracy_m: 12 };
+  const status = (token: string, bid_status: string, position: Record<string, unknown> = bid_status === 'ON_BID' ? NEAR : {}) => app.inject({ method: 'POST', url: '/api/v1/driver/status', headers: { ...authHeader(token), 'content-type': 'application/json' }, payload: JSON.stringify({ bid_status, ...position }) });
+  const attendRaw = (token: string, body: Record<string, unknown>, headers: Record<string, string> = idem()) =>
     app.inject({ method: 'POST', url: '/api/v1/driver/attendance', headers: { ...authHeader(token), ...headers, 'content-type': 'application/json' }, payload: JSON.stringify({ photo: tinyJpeg(4), ...body }) });
+  const attend = (token: string, body: Record<string, unknown>, headers: Record<string, string> = idem()) => attendRaw(token, { ...(body.type === 'CHECK_IN' ? NEAR : {}), ...body }, headers);
 
   beforeAll(async () => {
     const { areaId } = await prepareDatabase(resources.db);
@@ -116,9 +119,9 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
 
   it('enforces the geofence with a clear reason, and stores nothing when it refuses', async () => {
     const driver = await createDriver(resources.db, fencedArea);
-    const noGps = await attend(driver.token, { type: 'CHECK_IN' });
+    const noGps = await attendRaw(driver.token, { type: 'CHECK_IN' });
     expect(noGps.statusCode).toBe(422);
-    expect(noGps.json().error.code).toBe('GEOFENCE_LOCATION_REQUIRED');
+    expect(noGps.json().error.code).toBe('GPS_REQUIRED');
     const far = await attend(driver.token, { type: 'CHECK_IN', latitude: CENTER.latitude + 0.05, longitude: CENTER.longitude });
     expect(far.statusCode).toBe(422);
     expect(far.json().error.code).toBe('GEOFENCE_OUTSIDE');
@@ -154,6 +157,43 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
     expect((await status(driver.token, 'OFF_BID')).statusCode).toBe(200);
   });
 
+  // Cak Ed, 22 Des 2026: "driver tidak mengaktifkan GPS HP kok masih bisa ON BID? Itu larangan."
+  it('refuses absen masuk and ON BID without the phone position, also in an area without a geofence', async () => {
+    const driver = await createDriver(resources.db, openArea);
+    const blind = await attendRaw(driver.token, { type: 'CHECK_IN' });
+    expect(blind.statusCode).toBe(422);
+    expect(blind.json().error.code).toBe('GPS_REQUIRED');
+    expect(await resources.db.select().from(driverAttendance).where(eq(driverAttendance.driverId, driver.driverId))).toHaveLength(0);
+    await attend(driver.token, { type: 'CHECK_IN' });
+
+    const off = await status(driver.token, 'ON_BID', {});
+    expect(off.statusCode).toBe(422);
+    expect(off.json().error.code).toBe('GPS_REQUIRED');
+    // An approximate position (precise location switched off) is refused too: Live Tracking would not accept it either.
+    const rough = await status(driver.token, 'ON_BID', { ...NEAR, accuracy_m: 3_000 });
+    expect(rough.statusCode).toBe(422);
+    expect(rough.json().error.code).toBe('GPS_INACCURATE');
+    expect((await status(driver.token, 'ON_BID', { latitude: NEAR.latitude })).statusCode).toBe(400);
+    const home = (await app.inject({ url: '/api/v1/driver/home', headers: authHeader(driver.token) })).json().data;
+    expect(home.driver.bid_status).toBe('OFF_BID');
+  });
+
+  it('keeps the position sent with ON BID, so the driver is on the live map at once and OFF BID needs no GPS', async () => {
+    const driver = await createDriver(resources.db, openArea);
+    await attend(driver.token, { type: 'CHECK_IN' });
+    expect((await status(driver.token, 'ON_BID')).statusCode).toBe(200);
+    const [stored] = await resources.db.select().from(driverLocations).where(eq(driverLocations.driverId, driver.driverId));
+    expect(stored).toMatchObject({ latitude: NEAR.latitude.toFixed(6), longitude: NEAR.longitude.toFixed(6), accuracyM: 12 });
+    expect((await status(driver.token, 'OFF_BID', {})).statusCode).toBe(200);
+  });
+
+  it('puts a driver who goes ON BID outside the area geofence ON PROGRESS, not in the queue', async () => {
+    const driver = await createDriver(resources.db, fencedArea);
+    await attend(driver.token, { type: 'CHECK_IN' });
+    const on = await status(driver.token, 'ON_BID', { ...NEAR, latitude: CENTER.latitude + 0.05 });
+    expect(on.json().data).toMatchObject({ bid_status: 'ON_BID', operational_state: 'ON_PROGRESS' });
+  });
+
   it('keeps suspended drivers off the road', async () => {
     const driver = await createDriver(resources.db, openArea, { status: 'SUSPENDED' });
     expect((await attend(driver.token, { type: 'CHECK_IN' })).json().error.code).toBe('DRIVER_NOT_ACTIVE');
@@ -173,11 +213,37 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
 
   it('validates attendance input and only accepts a real image', async () => {
     const driver = await createDriver(resources.db, openArea);
-    expect((await attend(driver.token, { type: 'LEMBUR' })).statusCode).toBe(400);
-    expect((await attend(driver.token, { type: 'CHECK_IN', latitude: 95, longitude: 10 })).statusCode).toBe(400);
-    expect((await attend(driver.token, { type: 'CHECK_IN', latitude: -7.1 })).statusCode).toBe(400);
-    const fake = await attend(driver.token, { type: 'CHECK_IN', photo: 'data:image/jpeg;base64,' + Buffer.from('bukan gambar sama sekali, hanya teks biasa yang cukup panjang').toString('base64') });
+    expect((await attendRaw(driver.token, { type: 'LEMBUR' })).statusCode).toBe(400);
+    expect((await attendRaw(driver.token, { type: 'CHECK_IN', latitude: 95, longitude: 10 })).statusCode).toBe(400);
+    expect((await attendRaw(driver.token, { type: 'CHECK_IN', latitude: -7.1 })).statusCode).toBe(400);
+    const fake = await attendRaw(driver.token, { type: 'CHECK_IN', photo: 'data:image/jpeg;base64,' + Buffer.from('bukan gambar sama sekali, hanya teks biasa yang cukup panjang').toString('base64') });
     expect(fake.statusCode).toBe(400);
+  });
+
+  it('lists one row per driver per day, with the check-in, the check-out and what Admin needs to compare the face', async () => {
+    const driver = await createDriver(resources.db, openArea);
+    const other = await createDriver(resources.db, openArea);
+    const created = (await attend(driver.token, { type: 'CHECK_IN', location_note: 'Depan kantor', dresscode_purple_percent: 62 })).json().data;
+    await status(driver.token, 'ON_BID');
+    await status(driver.token, 'OFF_BID');
+    await attend(other.token, { type: 'CHECK_IN' });
+    const [profile] = await resources.db.insert(fileAssets).values({ objectKey: 'selfie/' + driver.driverId, mimeType: 'image/jpeg', sizeBytes: 10, checksum: 'x' + driver.driverId, ownerType: 'DRIVER', ownerId: driver.driverId, uploadedBy: driver.userId }).returning();
+    await resources.db.insert(driverDocuments).values({ driverId: driver.driverId, docType: 'SELFIE', fileAssetId: profile!.id });
+
+    const daily = (who: { driverId: string }) => app.inject({ url: '/api/v1/admin/attendance/daily?driver_id=' + who.driverId, headers: authHeader(ops.token) });
+    const rows = (await daily(driver)).json().data as Record<string, unknown>[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: created.id, driver_id: driver.driverId, photo_file_id: created.photo_file_id, profile_file_id: profile!.id, dresscode_purple_percent: 62, location_note: 'Depan kantor',
+      geofence_status: 'DISABLED', latitude: NEAR.latitude, longitude: NEAR.longitude, accuracy_m: 12, check_out: { photo_file_id: null },
+    });
+    expect((rows[0]!.check_out as { occurred_at: string }).occurred_at).toEqual(expect.any(String));
+    expect((await daily(other)).json().data[0]).toMatchObject({ check_out: null, profile_file_id: null });
+    // Pages count drivers, not single check-ins and check-outs.
+    const page = (await app.inject({ url: '/api/v1/admin/attendance/daily?limit=1&page=1', headers: authHeader(ops.token) })).json();
+    expect(page.data).toHaveLength(1);
+    expect((await app.inject({ url: '/api/v1/admin/attendance/daily', headers: authHeader(finance.token) })).statusCode).toBe((await app.inject({ url: '/api/v1/admin/attendance', headers: authHeader(finance.token) })).statusCode);
+    expect((await app.inject({ url: '/api/v1/admin/attendance/daily', headers: authHeader(driver.token) })).statusCode).toBe(403);
   });
 
   it('shows admins the attendance log and lets only the owner or a reviewer open the selfie', async () => {
