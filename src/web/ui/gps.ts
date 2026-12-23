@@ -21,12 +21,50 @@ function ask(geolocation: Geolocation, options: PositionOptions): Promise<GpsRea
   });
 }
 
-/** A fresh position (maximumAge 0: an old one would hide that the GPS was just switched off). Indoors the precise reading can fail, so the ordinary one gets a turn too. */
-export async function readGps(geolocation: Geolocation | undefined = navigator.geolocation, high = true): Promise<GpsReading> {
-  if (!geolocation) return { on: false, fault: 'UNSUPPORTED' };
-  const precise = await ask(geolocation, { enableHighAccuracy: high, timeout: 12_000, maximumAge: 0 });
-  if (precise.on || precise.fault === 'DENIED') return precise;
-  return ask(geolocation, { enableHighAccuracy: false, timeout: 8_000, maximumAge: 0 });
+/** A screen the driver is waiting on: after this long, a position the phone read within the last minute is good enough. */
+const WAIT_MS = 1_800;
+export const RECENT_MS = 60_000;
+
+/**
+ * A fresh position (maximumAge 0: an old one would hide that the GPS was just switched off). Indoors the satellites can take many seconds, so the
+ * precise and the ordinary (Wi-Fi and cell) reading run at the same time and the first position wins (Cak Ed, 24 Des 2026: two seconds at most).
+ * With `recentMs`, a phone that has answered nothing after WAIT_MS may also hand over a position that young. A phone whose Lokasi is off has
+ * answered with an error long before that.
+ */
+export function readGps(geolocation: Geolocation | undefined = navigator.geolocation, high = true, recentMs = 0): Promise<GpsReading> {
+  if (!geolocation) return Promise.resolve({ on: false, fault: 'UNSUPPORTED' });
+  return new Promise((resolve) => {
+    let done = false;
+    let failed = 0;
+    let waiting: ReturnType<typeof setTimeout> | undefined;
+    const finish = (reading: GpsReading): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(waiting);
+      resolve(reading);
+    };
+    let last: GpsReading | null = null;
+    const take = (options: PositionOptions, ordinary: boolean): void => {
+      void ask(geolocation, options).then((reading) => {
+        // Blocked is certain at once; any other fault waits for the other reading, and the ordinary one has the last word.
+        if (reading.on || reading.fault === 'DENIED') { finish(reading); return; }
+        if (ordinary || !last) last = reading;
+        if (++failed === 2) finish(last);
+      });
+    };
+    take({ enableHighAccuracy: high, timeout: 12_000, maximumAge: 0 }, false);
+    take({ enableHighAccuracy: false, timeout: 8_000, maximumAge: 0 }, true);
+    if (recentMs > 0) waiting = setTimeout(() => {
+      // One failure already in hand (no signal) is no reason to trust an old position.
+      if (failed > 0) return;
+      void ask(geolocation, { enableHighAccuracy: false, timeout: 100, maximumAge: recentMs }).then((reading) => { if (reading.on && failed === 0) finish(reading); });
+    }, WAIT_MS);
+  });
+}
+
+/** Starts the phone looking before the driver taps ON BID, so the position is ready by then. Never brings up the browser's permission question. */
+export function warmGps(): void {
+  void navigator.permissions?.query({ name: 'geolocation' }).then((status) => { if (status.state === 'granted') return readGps(); return undefined; }).catch(() => undefined);
 }
 
 /** How much one failed reading counts; the GPS is called off at 4. A blocked phone is certain at once, a slow signal needs four in a row (about two minutes). */
