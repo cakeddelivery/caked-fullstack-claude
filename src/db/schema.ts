@@ -1038,6 +1038,8 @@ export const driverDeposits = pgTable('driver_deposits', {
   note: text('note'),
   submittedAt: time('submitted_at').notNull().defaultNow(),
   reviewedBy: uuid('reviewed_by').references(() => users.id),
+  /** The HP Cak Ed account the decision was made on; null when the reviewer used their own account. */
+  reviewedViaUserId: uuid('reviewed_via_user_id').references(() => users.id),
   reviewedAt: time('reviewed_at'),
   reviewNote: text('review_note'),
   ledgerEntryId: uuid('ledger_entry_id').references(() => driverBalanceEntries.id),
@@ -1322,7 +1324,22 @@ export const staffAttendance = pgTable('staff_attendance', {
   check('staff_attendance_type_valid', sql`${t.attendanceType} in ('CHECK_IN', 'CHECK_OUT')`),
 ]);
 
-/** Mandatory end-of-shift report (Owner, 12 Okt 2026): checkout only succeeds once this is submitted alongside it. */
+/** Which admin is on duty on HP Cak Ed (Cak Ed, 23 Des 2026): opened with that admin's own PIN, closed by Ganti or by the shift report. */
+export const staffDutySessions = pgTable('staff_duty_sessions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  phoneUserId: uuid('phone_user_id').notNull().references(() => users.id),
+  /** The sign-in on the phone. No foreign key: this row is the record of who was on duty and outlives the session. */
+  sessionId: uuid('session_id').notNull(),
+  staffUserId: uuid('staff_user_id').notNull().references(() => users.id),
+  businessDate: text('business_date').notNull(),
+  startedAt: time('started_at').notNull().defaultNow(),
+  endedAt: time('ended_at'),
+}, (t) => [
+  uniqueIndex('staff_duty_sessions_one_open').on(t.sessionId).where(sql`${t.endedAt} is null`),
+  index('staff_duty_sessions_staff_date_index').on(t.staffUserId, t.businessDate),
+]);
+
+/** Mandatory end-of-shift report (Owner, 12 Okt 2026): checkout only succeeds once it exists; written on HP Cak Ed, or together with the checkout while that phone is not in use. */
 export const staffShiftReports = pgTable('staff_shift_reports', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id),

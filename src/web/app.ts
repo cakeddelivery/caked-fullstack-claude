@@ -124,17 +124,18 @@ async function enter(remembered?: Identity): Promise<AppContext | null> {
     return null;
   }
   // A reload keeps the screen the user was on; only a fresh sign-in starts at the home screen.
-  if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' || kind === 'merchant' ? '/beranda' : '/dashboard';
+  if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' || kind === 'merchant' ? '/beranda' : kind === 'duty' ? '/keuangan' : '/dashboard';
   // Dynamic import per shell: a static import here would make the browser fetch all three shells' module
   // graphs (and every view they import) on every portal host, even though each host only ever uses one.
-  teardown = kind === 'driver' ? (await import('./shell/driver.js')).mountDriverShell(root!, app)
+  teardown = kind === 'duty' ? (await import('./shell/duty-phone.js')).mountDutyPhoneShell(root!, app)
+    : kind === 'driver' ? (await import('./shell/driver.js')).mountDriverShell(root!, app)
     : kind === 'merchant' ? (await import('./shell/merchant.js')).mountMerchantShell(root!, app)
     : (await import('./shell/admin.js')).mountAdminShell(root!, app, await get<{ id: string; code: string; name: string }[]>('admin/partners/menu').then((result) => result.data, () => []));
   // Push notifications for the driver and the staff apps (the merchant portal has none yet); never while the app runs offline.
   // Warm the stored copy of the order form so the first "Order Baru" of the session also opens instantly.
   if (kind === 'driver' && !offlineStart) void import('./ui/offline-cache.js').then((module) => module.getCached('driver/order-form')).catch(() => undefined);
   if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/push-setup.js').then((module) => { module.setupPush(); });
-  if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/sounds.js').then((module) => { stopSounds?.(); stopSounds = module.startSoundCues(identity.roles.map((grant) => grant.role)); });
+  if ((kind === 'driver' || kind === 'admin' || kind === 'duty') && !offlineStart) void import('./ui/sounds.js').then((module) => { stopSounds?.(); stopSounds = module.startSoundCues(identity.roles.map((grant) => grant.role)); });
   return app;
 }
 

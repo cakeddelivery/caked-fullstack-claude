@@ -23,7 +23,7 @@ export type Identity = {
 };
 
 export const ADMIN_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'] as const;
-export type ShellKind = 'driver' | 'admin' | 'merchant' | 'none';
+export type ShellKind = 'driver' | 'admin' | 'duty' | 'merchant' | 'none';
 
 export async function loadIdentity(): Promise<Identity> {
   const { data } = await get<Partial<Identity>>('auth/me');
@@ -44,6 +44,7 @@ const isAdmin = (identity: Identity): boolean => identity.roles.some((grant) => 
  * portal host the shell follows the host; elsewhere (unknown host) the old precedence applies. */
 export function shellFor(identity: Identity): ShellKind {
   if (identity.guest) return 'none';
+  if (hasRole(identity, 'DUTY_PHONE')) return 'duty';
   const host = portalKind();
   if (host === 'driver' && hasRole(identity, 'DRIVER')) return 'driver';
   if (host === 'admin' && isAdmin(identity)) return 'admin';

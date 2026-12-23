@@ -5,11 +5,13 @@ import { badge, button, card, dataTable, emptyState, errorState, field, openDial
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { photoField } from './register.js';
 
-type Today = { checked_in: { occurred_at: string } | null; checked_out: { occurred_at: string } | null };
+/** `report_on_phone`: the report is written on HP Cak Ed and Absen Pulang waits for it; otherwise the form opens with Absen Pulang. */
+type Today = { report_on_phone: boolean; report_done: boolean; checked_in: { occurred_at: string } | null; checked_out: { occurred_at: string } | null };
 type Complaint = { id: string; reason: string; customer_id: string | null; customer_name: string | null; driver_id: string | null; driver_name: string | null; evidence_file_id: string; resolution_file_id: string | null; status: 'PROSES' | 'CLEAR'; resolved_at: string | null };
-type ShiftReport = { id: string; business_date: string; rejected_order_count: number; pending_order_count: number; saved_contact_count: number; cancels: { reason: string; count: number }[]; shift_started_at: string | null; submitted_at: string; complaints: Complaint[]; display_name?: string | null };
+type ShiftReport = { id: string; business_date: string; rejected_order_count: number; pending_order_count: number; saved_contact_count: number; cancels: { reason: string; count: number }[]; shift_started_at: string | null; submitted_at: string; checked_out_at?: string | null; complaints: Complaint[]; display_name?: string | null };
 type ShiftSummary = { display_name: string; shift_started_at: string; completed_order_count: number; cancelled_by_reason: { code: string | null; label: string; total: number }[] };
 type PayrollSlip = { id: string; slip_number: string; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; pay_proof_file_id: string | null; paid_at: string | null; created_at: string };
 type PickResult = { id: string; label: string };
@@ -54,7 +56,7 @@ const CANCEL_REASONS: { code: string; label: string }[] = [
 ];
 const cancelLabel = (code: string): string => CANCEL_REASONS.find((item) => item.code === code)?.label ?? code;
 const upperFirst = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1);
-function shiftOf(startedAt: string | null | undefined): (typeof SHIFTS)[number] {
+export function shiftOf(startedAt: string | null | undefined): (typeof SHIFTS)[number] {
   const hour = startedAt ? Number(new Date(startedAt).toLocaleString('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' })) : 7;
   return hour < 12 ? SHIFTS[0] : SHIFTS[1];
 }
@@ -116,17 +118,19 @@ function shiftReportCard(report: ShiftReport, canResolve: boolean, onResolved: (
   ]);
 }
 
+const searchOnDutyPhone = (kind: 'customer' | 'driver') => (query: string): Promise<PickResult[]> => get<PickResult[]>('staff/duty/search?kind=' + kind + '&q=' + encodeURIComponent(query)).then((res) => res.data);
+
 let complaintSeq = 0;
 /** Zero or more complaint tickets, built up before submit — each one expands into its own small form. */
-function complaintBuilder(): { root: HTMLElement; started: () => boolean; collect: () => Promise<{ reason: string; customer_id?: string; driver_id?: string; evidence: string }[]> } {
+function complaintBuilder(onDutyPhone: boolean): { root: HTMLElement; started: () => boolean; collect: () => Promise<{ reason: string; customer_id?: string; driver_id?: string; evidence: string }[]> } {
   type Row = { key: number; reason: ReturnType<typeof field>; customerPicker: ReturnType<typeof pickerField>; driverPicker: ReturnType<typeof pickerField>; proof: ReturnType<typeof photoField>; root: HTMLElement };
   const rows: Row[] = [];
   const list = h('div', { class: 'ce-stack' });
   function addRow(): void {
     const key = complaintSeq++;
     const reason = field({ name: 'reason-' + key, label: 'Alasan Komplain', required: true, multiline: true, maxlength: 500, capitalize: true });
-    const customerPicker = pickerField('Pelanggan (Opsional)', 'Cari Dari Data Pelanggan.', searchCustomers);
-    const driverPicker = pickerField('Driver (Opsional)', 'Cari Dari Data Driver.', searchDrivers);
+    const customerPicker = pickerField('Pelanggan (Opsional)', 'Cari Dari Data Pelanggan.', onDutyPhone ? searchOnDutyPhone('customer') : searchCustomers);
+    const driverPicker = pickerField('Driver (Opsional)', 'Cari Dari Data Driver.', onDutyPhone ? searchOnDutyPhone('driver') : searchDrivers);
     const proof = photoField('evidence-' + key, 'Bukti Komplain', { required: true, hint: 'Foto Atau Tangkapan Layar Bukti Komplain.' });
     const remove = button('Hapus Komplain Ini', { variant: 'ghost', icon: 'cross', size: 'sm', onClick: () => { const index = rows.findIndex((row) => row.key === key); if (index >= 0) { rows[index]!.root.remove(); rows.splice(index, 1); } } });
     const root = card('Komplain', [reason.root, customerPicker.root, driverPicker.root, proof.root, remove]);
@@ -176,38 +180,39 @@ function cancelBuilder(): { root: HTMLElement; started: () => boolean; collect: 
   };
 }
 
-function openCheckOutDialog(onDone: () => void): void {
+/** The end-of-shift report: sent from HP Cak Ed for the admin on duty, or, while that phone is not in use, together with Absen Pulang. */
+export function openShiftReportDialog({ onDutyPhone, onDone }: { onDutyPhone: boolean; onDone: () => void }): void {
   const rejected = field({ name: 'rejected_order_count', label: 'Jumlah Order Ditolak (Opsional)', type: 'number', min: 0 });
   const pending = field({ name: 'pending_order_count', label: 'Jumlah Order Pending (Opsional)', type: 'number', min: 0 });
   const savedContacts = field({ name: 'saved_contact_count', label: 'Save Contact (Nomor Pelanggan Disimpan Di HP)', type: 'number', required: true, min: 0, hint: 'Wajib Diisi. Isi 0 Jika Tidak Ada.' });
   const cancels = cancelBuilder();
-  const complaints = complaintBuilder();
+  const complaints = complaintBuilder(onDutyPhone);
   const summaryHost = h('div', { class: 'ce-stack' });
   let web: ShiftSummary | null = null;
-  void get<ShiftSummary>('staff/attendance/shift-summary').then((res) => {
+  void get<ShiftSummary>(onDutyPhone ? 'staff/duty/shift-summary' : 'staff/attendance/shift-summary').then((res) => {
     web = res.data;
     mount(summaryHost, card('Data Dari Website (Otomatis)', [
       h('div', { class: 'ce-row-between' }, h('span', null, 'Order Selesai Sejak Masuk Shift'), h('strong', null, String(web.completed_order_count))),
       ...(web.cancelled_by_reason.length ? web.cancelled_by_reason.map((row) => h('div', { class: 'ce-row-between' }, h('span', null, 'Batal: ' + row.label), h('strong', null, String(row.total)))) : [h('small', { class: 'ce-muted' }, 'Belum Ada Order Dibatalkan.')]),
     ]));
   }).catch(() => { /* optional reference block; the form works without it */ });
-  const submit = button('Absen Pulang', { variant: 'primary', icon: 'check', type: 'submit' });
+  const submit = button(onDutyPhone ? 'Kirim Laporan' : 'Absen Pulang', { variant: 'primary', icon: 'check', type: 'submit' });
   const form = h('form', { class: 'ce-form ce-shift-report', novalidate: true, onSubmit: (event: Event) => {
     event.preventDefault();
     if (savedContacts.value().trim() === '') { savedContacts.setError('Isi Jumlah Save Contact (Isi 0 Jika Tidak Ada).'); return; }
     void withBusy(submit, async () => {
       let items;
       try { items = await complaints.collect(); } catch (error) { toast(error instanceof Error ? error.message : 'Lengkapi Dulu Komplain Yang Ditambahkan.', 'error'); return; }
-      const { data } = await post<{ report: ShiftReport }>('staff/attendance/check-out', {
+      const { data } = await post<{ report: ShiftReport }>(onDutyPhone ? 'staff/duty/report' : 'staff/attendance/check-out', {
         rejected_order_count: Number(rejected.value()) || 0, pending_order_count: Number(pending.value()) || 0, saved_contact_count: Number(savedContacts.value()) || 0,
         cancels: cancels.collect(), complaints: items,
       });
-      toast('Absen Pulang Tercatat.', 'success');
+      toast(onDutyPhone ? 'Laporan Shift Tersimpan.' : 'Absen Pulang Tercatat.', 'success');
       const text = shiftReportText(data.report, web?.display_name ?? '', web);
       const box = h('textarea', { class: 'ce-input', rows: 12, readonly: true }) as HTMLTextAreaElement;
       box.value = text;
       dialog.close();
-      const result = openDialog({ title: 'Laporan Akhir Shift', variant: 'modal', body: h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted ce-keep' }, 'Absen Pulang Tercatat. Salin Laporan Ini Lalu Kirim Ke Grup WhatsApp.'), box,
+      const result = openDialog({ title: 'Laporan Akhir Shift', variant: 'modal', body: h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted ce-keep' }, onDutyPhone ? 'Laporan Tersimpan. Salin Lalu Kirim Ke Grup WhatsApp, Kemudian Absen Pulang Di Akun Pribadi.' : 'Absen Pulang Tercatat. Salin Laporan Ini Lalu Kirim Ke Grup WhatsApp.'), box,
         button('Salin Laporan WhatsApp', { variant: 'primary', icon: 'check', onClick: () => { void copyText(text); } }), button('Selesai', { variant: 'ghost', onClick: () => result.close() })), onClose: onDone });
       result.root.classList.add('ce-dialog-report');
     });
@@ -237,15 +242,18 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
   const dateEl = h('div', { class: 'ce-muted ce-clock-date' }, longDate());
   const tick = window.setInterval(() => { if (!clockEl.isConnected) { window.clearInterval(tick); return; } clockEl.textContent = liveClock(); dateEl.textContent = longDate(); }, 1000);
 
-  async function loadStatus(): Promise<void> {
-    mount(statusHost, skeleton(2));
+  async function loadStatus(quiet = false): Promise<void> {
+    if (!quiet) mount(statusHost, skeleton(2));
     try {
       const { data } = await get<Today>('staff/attendance/today');
       const refresh = (): void => { void loadStatus(); void loadHistory(); };
       const checkInBtn = button('Absen Masuk', { variant: 'primary', icon: 'check', full: true, onClick: (_e, target) => { void withBusy(target, async () => { await post('staff/attendance/check-in', {}); toast('Absen Masuk Tercatat.', 'success'); refresh(); }); } });
-      const checkOutBtn = button('Absen Pulang', { variant: 'secondary', icon: 'cross', full: true, onClick: () => openCheckOutDialog(refresh) });
+      const checkOutBtn = button('Absen Pulang', { variant: 'secondary', icon: 'cross', full: true, onClick: (_e, target) => {
+        if (!data.report_on_phone && !data.report_done) { openShiftReportDialog({ onDutyPhone: false, onDone: refresh }); return; }
+        void withBusy(target, async () => { await post('staff/attendance/check-out', {}); toast('Absen Pulang Tercatat.', 'success'); refresh(); });
+      } });
       checkInBtn.disabled = Boolean(data.checked_in);
-      checkOutBtn.disabled = !data.checked_in || Boolean(data.checked_out);
+      checkOutBtn.disabled = !data.checked_in || Boolean(data.checked_out) || (data.report_on_phone && !data.report_done);
       mount(statusHost, h('div', { class: 'ce-card' }, h('div', { class: 'ce-card-body' },
         h('div', { class: 'ce-absen-profile' }, h('span', { class: 'ce-absen-avatar', 'aria-hidden': 'true' }, (identity.display_name ?? '?').charAt(0).toUpperCase()),
           h('div', null, h('strong', null, identity.display_name ?? 'Admin'), h('small', { class: 'ce-block ce-muted' }, ROLE_LABEL[roleCode] ?? roleCode))),
@@ -254,9 +262,10 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
         h('div', { class: 'ce-absen-actions' }, checkInBtn, checkOutBtn),
         h('div', { class: 'ce-row-between' }, h('span', null, 'Masuk'), data.checked_in ? badge(dateTime(data.checked_in.occurred_at), 'success') : badge('Belum Absen', 'neutral')),
         h('div', { class: 'ce-row-between' }, h('span', null, 'Pulang'), data.checked_out ? badge(dateTime(data.checked_out.occurred_at), 'success') : badge('Belum Absen', 'neutral')),
+        data.checked_in && data.report_on_phone ? h('div', { class: 'ce-row-between' }, h('span', null, 'Laporan Shift'), data.report_done ? badge('Sudah Dikirim', 'success') : badge('Isi Di HP Cak Ed Dulu', 'warning')) : null,
         data.checked_in ? h('div', { class: 'ce-row-between' }, h('span', null, 'Shift'), badge(shiftLabel(data.checked_in.occurred_at), 'info')) : null,
       )));
-    } catch (error) { mount(statusHost, errorState(error instanceof Error ? error.message : 'Status Absensi Tidak Dapat Dimuat.', () => { void loadStatus(); })); }
+    } catch (error) { if (!quiet) mount(statusHost, errorState(error instanceof Error ? error.message : 'Status Absensi Tidak Dapat Dimuat.', () => { void loadStatus(); })); }
   }
 
   async function loadHistory(): Promise<void> {
@@ -271,7 +280,7 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
       }
       mount(logHost, data.map((report) => h('div', { class: 'ce-row-between ce-absen-log' },
         h('div', null, h('strong', null, dateOnly(report.business_date)), h('small', { class: 'ce-block ce-muted' }, shiftLabel(report.shift_started_at))),
-        h('div', { class: 'ce-absen-times' }, badge('Masuk ' + (report.shift_started_at ? clock(report.shift_started_at) : '--:--'), 'success'), badge('Pulang ' + clock(report.submitted_at), 'neutral')))));
+        h('div', { class: 'ce-absen-times' }, badge('Masuk ' + (report.shift_started_at ? clock(report.shift_started_at) : '--:--'), 'success'), badge('Pulang ' + (report.checked_out_at ? clock(report.checked_out_at) : '--:--'), 'neutral')))));
       mount(historyHost, data.map((report) => shiftReportCard(report, true, () => { void loadHistory(); })));
     } catch (error) {
       mount(logHost, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.', () => { void loadHistory(); }));
@@ -297,4 +306,6 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
   void loadStatus();
   void loadHistory();
   void loadSlips();
+  // The report sent from HP Cak Ed unlocks Absen Pulang here at once.
+  liveRefresh(statusHost, ['review'], () => loadStatus(true), 60_000);
 }

@@ -24,6 +24,8 @@ import { pageParam, pager, type Pager } from '../ui/pager.js';
 type DepositRow = {
   id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; proof_file_id: string | null;
   submitted_at: string; reviewed_at: string | null; driver_id: string; driver_code: string; full_name: string;
+  /** Who decided it, e.g. "Rina (HP Cak Ed)"; null while it waits. */
+  reviewed_by: string | null;
 };
 type BalanceRow = { id: string; driver_code: string; full_name: string; balance: number; bid_status: string };
 type LedgerPage = { driver: { id: string; driver_code: string; full_name: string; balance: number }; entries: Parameters<typeof entryRow>[0][] };
@@ -60,6 +62,8 @@ function openLinked<T>(endpoint: string, open: (row: T) => void): void {
 
 // ---- Top-up verification --------------------------------------------------------------------
 
+const reviewerLabel = (status: DepositRow['status']): string => status === 'REJECTED' ? 'Ditolak Oleh' : 'Diverifikasi Oleh';
+
 function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void): void {
   const status = DEPOSIT_STATUS[row.status]!;
   const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib Diisi Saat Menolak.', capitalize: true });
@@ -82,13 +86,14 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
     title: row.deposit_number, variant: 'drawer',
     body: h('div', { class: 'ce-stack' },
       h('div', null, badge(status.label, status.tone)),
-      card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ['Nominal', rupiah(row.amount)], ['Diajukan', dateTime(row.submitted_at)], ['Catatan Driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, ['Catatan Verifikasi', row.review_note ?? '—'] as const])])),
+      card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ['Nominal', rupiah(row.amount)], ['Diajukan', dateTime(row.submitted_at)], ['Catatan Driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, [reviewerLabel(row.status), row.reviewed_by ?? '—'] as const, ['Catatan Verifikasi', row.review_note ?? '—'] as const])])),
       card('Bukti Transfer', row.proof_file_id ? authImage(row.proof_file_id, 'Bukti Transfer ' + row.deposit_number) : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Bukti.')),
       row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, note.root, button('Verifikasi Top-up', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
-function depositsTab(host: HTMLElement, canVerify: boolean): void {
+/** Also the Top-up page of HP Cak Ed (shell/duty-phone.ts). */
+export function depositsTab(host: HTMLElement, canVerify: boolean): void {
   let status: DepositRow['status'] = 'PENDING_REVIEW';
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Top-up' });
   const list = h('div', { class: 'ce-stack' });
@@ -104,9 +109,10 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
       if (!rows.length) {
         mount(list, emptyState('wallet', 'Tidak Ada Top-up', status === 'PENDING_REVIEW' ? 'Semua Top-up Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.'));
       } else {
-        mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'No. Top-up' }, { label: 'Diajukan' }, { label: 'Nominal', num: true }, { label: 'Aksi', action: true }],
+        const decided = status !== 'PENDING_REVIEW';
+        mount(list, dataTable([{ label: 'Driver', title: true }, ...(decided ? [{ label: reviewerLabel(status) }] : []), { label: 'No. Top-up' }, { label: 'Diajukan' }, { label: 'Nominal', num: true }, { label: 'Aksi', action: true }],
           rows.map((row) => [
-            h('strong', null, row.full_name), row.deposit_number, dateTime(row.submitted_at), rupiah(row.amount),
+            h('strong', null, row.full_name), ...(decided ? [row.reviewed_by ?? '—'] : []), row.deposit_number, dateTime(row.submitted_at), rupiah(row.amount),
             button(row.status === 'PENDING_REVIEW' && canVerify ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING_REVIEW' && canVerify ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openDeposit(row, canVerify, () => { void load('page'); }) }),
           ])));
       }

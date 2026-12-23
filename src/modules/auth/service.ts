@@ -7,6 +7,7 @@ import { accessContext, authorize } from '../rbac/policy.js';
 import { PERMISSION_KEYS, type PermissionKey } from '../rbac/registry.js';
 import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
 import { createResendSender, disabledEmailSender, otpEmailText } from '../../adapters/email.js';
+import { DUTY_ROLE, DUTY_USERNAME } from '../../shared/duty-phone.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, hashToken, normalizeWhatsapp, otpCode, verifySecret } from '../../shared/security.js';
 import { accountChangeUntil, markElevated, requireRecentVerification } from './elevation.js';
@@ -14,7 +15,7 @@ import { pageOffset } from '../../shared/pagination.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Staff sessions are shorter-lived than drivers': an unattended office PC should not stay signed in for a month. */
-const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'];
+const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DUTY_PHONE'];
 /** Accounts that sign in through the partner portal (Google, or password as fallback); Customers never do. */
 const PORTAL_ROLES = [...STAFF_ROLES, 'DRIVER', 'MERCHANT'];
 const REFRESH_POLICY = { staff: { idleMs: 7 * DAY_MS, absoluteMs: 30 * DAY_MS }, member: { idleMs: 30 * DAY_MS, absoluteMs: 90 * DAY_MS } } as const;
@@ -304,6 +305,10 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     async findRegisteredUserByIdentifier(identifier: string): Promise<string | null> {
       const value = identifier.trim();
       if (value.includes('@')) return this.findRegisteredUserByEmail(value);
+      if (value.toLowerCase() === DUTY_USERNAME) {
+        const [phone] = await db.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, DUTY_USERNAME), eq(users.userType, DUTY_ROLE), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
+        return phone?.id ?? null;
+      }
       const eligible = async (id: string) => (await grants(db, id)).some((grant) => PORTAL_ROLES.includes(grant.role));
       if (/^[+0-9][0-9\s()-]{6,}$/.test(value)) {
         const phone = normalizeWhatsapp(value);

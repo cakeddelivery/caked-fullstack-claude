@@ -5,7 +5,7 @@ export type PortalKind = 'admin' | 'driver' | 'merchant' | 'app' | 'other';
 type Dedicated = 'admin' | 'driver' | 'merchant';
 
 const DEDICATED: readonly Dedicated[] = ['admin', 'driver', 'merchant'];
-const ROLES_OF: Record<Dedicated, readonly string[]> = { admin: ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'], driver: ['DRIVER'], merchant: ['MERCHANT'] };
+const ROLES_OF: Record<Dedicated, readonly string[]> = { admin: ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DUTY_PHONE'], driver: ['DRIVER'], merchant: ['MERCHANT'] };
 export const PORTAL_ROLE_CODES: readonly string[] = DEDICATED.flatMap((kind) => ROLES_OF[kind]);
 
 const originOf = (config: Config, kind: Dedicated): string | undefined => (kind === 'admin' ? config.adminOrigin : kind === 'driver' ? config.driverOrigin : config.merchantOrigin);

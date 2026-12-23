@@ -77,7 +77,7 @@ describe.skipIf(!databaseUrl)('Sound cues', () => {
     expect(initial.cues.customer_chat).toMatchObject({ voice: true, roles: ['DRIVER'] });
     expect(initial.cues.dispatch_offer).toMatchObject({ enabled: true, voice: true, roles: ['DRIVER'] });
     expect(initial.cues.merchant_ready).toMatchObject({ enabled: true, roles: ['DRIVER'] });
-    expect(initial.cues.finance_topup.roles).toEqual(['FINANCE_ADMIN']);
+    expect(initial.cues.finance_topup.roles).toEqual(['FINANCE_ADMIN', 'DUTY_PHONE']);
     expect(initial.progress_steps).toContain('GOING_TO_CUSTOMER');
 
     const body = { cues: { ...initial.cues, driver_reward: { enabled: false, sound: 'kristal', voice: false, roles: ['DRIVER', 'OWNER'] } }, progress_steps: ['COMPLETED'] };

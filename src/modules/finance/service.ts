@@ -1,4 +1,5 @@
 import { emit, keys } from '../realtime/hub.js';
+import { alias } from 'drizzle-orm/pg-core';
 import { and, desc, eq, gte, ilike, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -13,6 +14,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
+import { authorizeDepositRead, authorizeDepositReview, viaDutyPhone } from '../hr/duty-phone.js';
 import { dayRange } from './daily-close.js';
 import { idr, proofLink, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { minOnBidBalance } from './min-balance.js';
@@ -172,39 +174,43 @@ export function createFinanceService(db: Database, storage: FileStorage) {
 
     // ---- Finance admin ------------------------------------------------------------------------------
     async listDeposits(principal: Principal, query: Page & { status?: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | undefined; driver_id?: string | undefined; id?: string | undefined }) {
-      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      await authorizeDepositRead(db, principal);
+      const reviewer = alias(users, 'reviewer');
       const cursor = decodeCursor(query.cursor);
-      const rows = await db.select({ row: driverDeposits, driver_code: drivers.driverCode, full_name: users.displayName }).from(driverDeposits)
-        .innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+      const rows = await db.select({ row: driverDeposits, driver_code: drivers.driverCode, full_name: users.displayName, reviewer_name: reviewer.displayName }).from(driverDeposits)
+        .innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).innerJoin(users, eq(users.id, drivers.userId)).leftJoin(reviewer, eq(reviewer.id, driverDeposits.reviewedBy))
         .where(and(query.id ? eq(driverDeposits.id, query.id) : undefined, query.status ? eq(driverDeposits.status, query.status) : undefined, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined,
           cursor ? or(lt(driverDeposits.submittedAt, new Date(cursor.t)), and(eq(driverDeposits.submittedAt, new Date(cursor.t)), lt(driverDeposits.id, cursor.id))) : undefined))
         .orderBy(desc(driverDeposits.submittedAt), desc(driverDeposits.id)).limit(query.limit + 1).offset(pageOffset(query));
-      return withStats(pageOf(rows.map((item) => ({ ...depositView(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverDeposits, driverDeposits.status, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined) });
+      return withStats(pageOf(rows.map((item) => ({ ...depositView(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name,
+        /** Who decided it; the admin on duty when it happened on HP Cak Ed (Cak Ed, 23 Des 2026). */
+        reviewed_by: item.reviewer_name && item.row.reviewedViaUserId ? viaDutyPhone(item.reviewer_name) : item.reviewer_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverDeposits, driverDeposits.status, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined) });
     },
 
     async reviewDeposit(principal: Principal, depositId: string, input: { decision: 'APPROVE' | 'REJECT'; note?: string | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         // Elevated (fresh Google re-login) since this moves money, same as settlements.adjust (Owner decision,
         // 12 Okt 2026 — previously inconsistent, found in a security audit).
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify', true);
+        // On HP Cak Ed the reviewer is the admin on duty, never the phone's own account (Cak Ed, 23 Des 2026).
+        const { reviewerId, viaUserId } = await authorizeDepositReview(tx, principal);
         const [deposit] = await tx.select().from(driverDeposits).where(eq(driverDeposits.id, depositId)).for('update');
         if (!deposit) throw new AppError(404, 'NOT_FOUND', 'Top-up tidak ditemukan.');
         if (deposit.status !== 'PENDING_REVIEW') throw new AppError(409, 'DEPOSIT_ALREADY_REVIEWED', 'Top-up ini sudah diproses.', { status: deposit.status });
         const now = new Date();
         let ledgerEntryId: string | null = null;
         if (input.decision === 'APPROVE') {
-          const entry = await postEntry(tx, { driverId: deposit.driverId, type: 'DEPOSIT', amount: deposit.amount, businessDate: businessDate(), depositId: deposit.id, description: 'Top-up saldo ' + deposit.depositNumber, createdBy: actor.user.id });
+          const entry = await postEntry(tx, { driverId: deposit.driverId, type: 'DEPOSIT', amount: deposit.amount, businessDate: businessDate(), depositId: deposit.id, description: 'Top-up saldo ' + deposit.depositNumber, createdBy: reviewerId });
           ledgerEntryId = entry?.id ?? null;
           const saldoAccount = await findActiveSaldoAccount(tx);
-          if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: deposit.amount, source: 'DRIVER_DEPOSIT', referenceId: deposit.id, businessDate: businessDate(), description: 'Top-up saldo ' + deposit.depositNumber, createdBy: actor.user.id });
+          if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: deposit.amount, source: 'DRIVER_DEPOSIT', referenceId: deposit.id, businessDate: businessDate(), description: 'Top-up saldo ' + deposit.depositNumber, createdBy: reviewerId });
         }
-        const [updated] = await tx.update(driverDeposits).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, ledgerEntryId }).where(eq(driverDeposits.id, deposit.id)).returning();
+        const [updated] = await tx.update(driverDeposits).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: reviewerId, reviewedViaUserId: viaUserId, reviewedAt: now, reviewNote: input.note ?? null, ledgerEntryId }).where(eq(driverDeposits.id, deposit.id)).returning();
         emit('finance', [keys.staff, keys.driver(deposit.driverId)]);
         await queueDriverNotice(tx, { driverId: deposit.driverId, template: input.decision === 'APPROVE' ? 'DEPOSIT_APPROVED' : 'DEPOSIT_REJECTED', dedupeKey: 'deposit:' + deposit.id, entityType: 'driver_deposit', entityId: deposit.id,
           values: input.decision === 'APPROVE'
             ? { nomor: deposit.depositNumber, nominal: idr(deposit.amount), saldo: idr((await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, deposit.driverId)))[0]?.balance ?? 0) }
             : { nomor: deposit.depositNumber, catatan: input.note ? ' (' + input.note + ')' : '' } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.decision === 'APPROVE' ? 'finance.deposit.approved' : 'finance.deposit.rejected', entityType: 'driver_deposit', entityId: deposit.id, before: { status: 'PENDING_REVIEW' }, after: { status: updated!.status, amount: deposit.amount } });
+        await writeAudit(tx, { correlationId: requestId, actorId: reviewerId, action: input.decision === 'APPROVE' ? 'finance.deposit.approved' : 'finance.deposit.rejected', entityType: 'driver_deposit', entityId: deposit.id, before: { status: 'PENDING_REVIEW' }, after: { status: updated!.status, amount: deposit.amount }, ...(viaUserId ? { metadata: { phone_user_id: viaUserId } } : {}) });
         return depositView(updated!);
       });
     },

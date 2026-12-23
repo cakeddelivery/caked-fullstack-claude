@@ -123,7 +123,7 @@ export const staffAttendanceDemo: DemoSpec = {
   },
   steps: [
     { screen: 'belum', target: 'masuk', title: 'Ketuk Absen Masuk', text: 'Titik oranye pada ikon Absensi di bilah bawah berarti Anda belum absen hari ini.' },
-    { screen: 'sudah', title: 'Absen tercatat', text: 'Jam masuk tampil dan tombol berganti menjadi Absen Pulang. Saat pulang, isi laporan akhir shift.', hold: 2600 },
+    { screen: 'sudah', title: 'Absen tercatat', text: 'Jam masuk tampil dan tombol berganti menjadi Absen Pulang. Sebelum pulang, kirim laporan shift dari HP Cak Ed.', hold: 2600 },
   ],
 };
 

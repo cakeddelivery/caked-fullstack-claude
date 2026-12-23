@@ -5,9 +5,9 @@ export type SoundId = (typeof SOUND_IDS)[number];
 /** Cak Ed, 12 Nov 2026: every cue has its own switch, its own listeners (roles) and, for the spoken ones, a Indonesian voice line. */
 export const SOUND_CUES = ['order_completed', 'driver_reward', 'driver_progress', 'finance_topup', 'finance_claim', 'finance_resign', 'customer_chat', 'dispatch_offer', 'merchant_ready'] as const;
 export type SoundCue = (typeof SOUND_CUES)[number];
-export const SOUND_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'HRD', 'DRIVER'] as const;
+export const SOUND_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'HRD', 'DUTY_PHONE', 'DRIVER'] as const;
 export type SoundRole = (typeof SOUND_ROLES)[number];
-export const SOUND_ROLE_LABELS: Record<SoundRole, string> = { OWNER: 'Owner', OPS_ADMIN: 'Admin Ops', FINANCE_ADMIN: 'Admin Finance', HRD: 'HRD', DRIVER: 'Driver' };
+export const SOUND_ROLE_LABELS: Record<SoundRole, string> = { OWNER: 'Owner', OPS_ADMIN: 'Admin Ops', FINANCE_ADMIN: 'Admin Finance', HRD: 'HRD', DUTY_PHONE: 'HP Cak Ed', DRIVER: 'Driver' };
 
 /** Driver progress steps an Admin Ops laptop can read aloud, with the spoken phrase ("Driver Edy ..."). */
 export const PROGRESS_PHRASES = {
@@ -42,7 +42,7 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
     order_completed: { enabled: true, sound: 'lonceng', voice: false, roles: ['OPS_ADMIN', 'DRIVER'] },
     driver_reward: { enabled: true, sound: 'koin', voice: false, roles: ['DRIVER'] },
     driver_progress: { enabled: true, sound: 'tanpa', voice: true, roles: ['OPS_ADMIN'] },
-    finance_topup: { enabled: true, sound: 'ding', voice: true, roles: ['FINANCE_ADMIN'] },
+    finance_topup: { enabled: true, sound: 'ding', voice: true, roles: ['FINANCE_ADMIN', 'DUTY_PHONE'] },
     finance_claim: { enabled: true, sound: 'ding', voice: true, roles: ['FINANCE_ADMIN'] },
     finance_resign: { enabled: true, sound: 'ding', voice: true, roles: ['FINANCE_ADMIN'] },
     customer_chat: { enabled: true, sound: 'pop', voice: true, roles: ['DRIVER'] },

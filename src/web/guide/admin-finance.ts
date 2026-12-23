@@ -4,7 +4,7 @@ import type { Chapter } from './types.js';
  * admin-incomes.ts, admin-reports.ts, admin-journal.ts, admin-staff.ts). `permission` mengikuti izin menu di src/web/shell/admin.ts. */
 export const adminFinanceChapters: readonly Chapter[] = [
   {
-    id: 'verifikasi-uang', title: 'Top-up, Klaim Transfer, Dan Refund', summary: 'Memverifikasi top-up saldo, membayar klaim transfer ke driver, dan memproses refund resign.', routes: ['/keuangan'], checked: '2026-12-22', permission: 'settlements.read.all',
+    id: 'verifikasi-uang', title: 'Top-up, Klaim Transfer, Dan Refund', summary: 'Memverifikasi top-up saldo, membayar klaim transfer ke driver, dan memproses refund resign.', routes: ['/keuangan'], checked: '2026-12-23', permission: 'settlements.read.all',
     features: ['Halaman Keuangan dan bagian di dalamnya', 'Ringkasan (6 kartu: Top-up Menunggu, Klaim Transfer Menunggu, Refund Resign Menunggu, Driver Saldo Minim, Omset Hari Ini, Saldo Kas Rekening; grafik Laba Bersih 6 Bulan, Uang Di Rekening, Pengeluaran Bulan Ini, Antrean Verifikasi)', 'Tiga kartu mini di tiap bagian', 'Verifikasi Tambahan (PIN)', 'Top-up Saldo: Verifikasi dan Tolak', 'Klaim Transfer: Tandai Sudah Dibayar dan Tolak Klaim', 'Refund Resign Driver: Setujui dan Tolak'],
     blocks: [
       { kind: 'p', text: 'Halaman Keuangan memuat Ringkasan, Top-up Saldo, Klaim Transfer, Refund Resign Driver, Saldo Driver, Riwayat Saldo Driver, Saldo Merchant, Transaksi, Rekening, Aturan Iuran Dan Reward, dan Tutup Hari. Di layar lebar tiap bagian punya menu sendiri di grup Finance; di HP ketuk barisnya untuk membuka. Judul halaman selalu sama dengan bagian yang sedang dibuka (misalnya Top-up Saldo atau Transaksi), dan di bilah bawah HP tab ini bernama Verifikasi. Halaman pertama, Ringkasan, memuat enam kartu (Top-up Menunggu, Klaim Transfer Menunggu, Refund Resign Menunggu, Driver Saldo Minim, Omset Hari Ini, dan Saldo Kas Rekening), grafik Laba Bersih 6 Bulan Terakhir, pembagian Uang Di Rekening, Pengeluaran Bulan Ini, dan lima antrean verifikasi tertua; ketuk salah satunya untuk membuka bagian terkait. Bagian lain hanya menampilkan tiga kartu mini di atas tabelnya, misalnya Menunggu, Total Nominal, dan Terlama di Top-up Saldo.' },
@@ -14,6 +14,7 @@ export const adminFinanceChapters: readonly Chapter[] = [
         'Ketuk Tinjau pada sebuah top-up. Periksa Driver, Nominal, waktu Diajukan, Catatan Driver, dan foto Bukti Transfer.',
         'Cocokkan dengan mutasi bank. Bila cocok ketuk Verifikasi: muncul "Top-up Terverifikasi. Saldo Driver Bertambah."',
         'Bila tidak cocok, isi Catatan (alasan, minimal 3 karakter) lalu ketuk Tolak: "Top-up Ditolak Dan Saldo Tidak Berubah."',
+        'Admin OPS yang bertugas juga bisa memproses top-up dari HP Cak Ed. Di tab Terverifikasi dan Ditolak, kolom Diverifikasi Oleh atau Ditolak Oleh menampilkan namanya, misalnya "Rina (HP Cak Ed)".',
       ] },
       { kind: 'steps', title: 'Membayar klaim transfer ke driver', items: [
         'Klaim Transfer adalah pembayaran pelanggan lewat transfer yang diteruskan ke driver. Buka Klaim Transfer lalu Tinjau klaim berstatus Menunggu Diproses.',
