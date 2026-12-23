@@ -113,6 +113,7 @@ import { registerPersonDataRoutes } from './modules/rbac/person-data.js';
 import { AppError } from './shared/errors.js';
 import { ProviderError } from './adapters/otp-provider.js';
 import { normalizeWhatsapp, requestId } from './shared/security.js';
+import { errorTrace } from './shared/error-trace.js';
 import { captureError, startRequestTrace, type RequestTrace } from './shared/sentry.js';
 import { isHealthy, runHealthChecks } from './modules/health/checks.js';
 
@@ -186,10 +187,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // Mode Tutup Akses (Cak Ed, 15 Des 2026): sampai waktu pembukaan, portal pelanggan, driver, dan merchant tertutup; portal admin hanya untuk Owner
   // (login dibatasi di allowedRolesFor, sesi lama ditolak di authenticate). Kesehatan server dan berkas statis tetap jalan.
   app.addHook('onRequest', async (request, reply) => {
-    await closure.refresh();
-    if (!closure.active()) return;
+    // Health and static files are never closed, so they do not wait for the database either: Caddy takes every portal offline when /health/live is late.
     const path = request.url.split('?')[0] ?? '';
     if (path.startsWith('/health') || path.startsWith('/api/v1/health') || CLOSED_PASS_FILES.has(path) || CLOSED_PASS_PREFIXES.some((prefix) => path.startsWith(prefix))) return;
+    await closure.refresh();
+    if (!closure.active()) return;
     const kind = portalKindOf(config, request.headers.host);
     if (kind === 'other' || kind === 'admin') return;
     const state = closure.current();
@@ -240,7 +242,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     else if (httpStatus === 429) { status = 429; code = 'RATE_LIMITED'; message = 'Terlalu banyak permintaan. Coba lagi nanti.'; }
     else if (httpStatus === 413) { status = 413; code = 'PAYLOAD_TOO_LARGE'; message = 'Ukuran kiriman terlalu besar. Perkecil foto lalu coba lagi.'; }
     else if (httpStatus && httpStatus >= 400 && httpStatus < 500) { status = httpStatus; code = 'VALIDATION_ERROR'; message = 'Permintaan tidak valid.'; }
-    if (status >= 500) { request.log.error({ code, request_id: request.id }, 'request failed'); captureError(error); }
+    if (status >= 500) { request.log.error({ code, request_id: request.id, method: request.method, route: request.routeOptions.url, ...errorTrace(error) }, 'request failed'); captureError(error); }
     return reply.code(status).send({ error: { code, message, details, request_id: request.id }, meta: { request_id: request.id } });
   });
   app.setNotFoundHandler((request, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Endpoint tidak ditemukan.', details: null, request_id: request.id }, meta: { request_id: request.id } }));

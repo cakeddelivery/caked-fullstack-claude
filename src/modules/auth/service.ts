@@ -58,15 +58,16 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     const refresh: RefreshIssue | null = refreshSecret && persistence ? { token: session!.id + '.' + refreshSecret, max_age_seconds: Math.floor(persistence.idleMs / 1000) } : null;
     return { session: { access_token: accessToken, expires_at: expiresAt, session_id: session!.id }, refresh };
   }
-  async function grants(userId: string) {
+  /** `store` is the open transaction whenever there is one: asking the pool for a second connection there leaves everyone waiting for everyone once the pool is full. */
+  async function grants(store: Database | Transaction, userId: string) {
     const now = new Date();
-    return db.select({ role: roles.code, scope: userRoles.scopeType, scope_id: userRoles.scopeId }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(eq(userRoles.userId, userId), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.revokedAt), lte(userRoles.effectiveFrom, now), or(isNull(userRoles.effectiveUntil), gt(userRoles.effectiveUntil, now)), isNull(userRoles.deletedAt), eq(roles.status, 'ACTIVE'), isNull(roles.deletedAt)));
+    return store.select({ role: roles.code, scope: userRoles.scopeType, scope_id: userRoles.scopeId }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(eq(userRoles.userId, userId), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.revokedAt), lte(userRoles.effectiveFrom, now), or(isNull(userRoles.effectiveUntil), gt(userRoles.effectiveUntil, now)), isNull(userRoles.deletedAt), eq(roles.status, 'ACTIVE'), isNull(roles.deletedAt)));
   }
   /** The ACTIVE account on this number holding one of the portal's roles; a Driver must also be ACTIVE or in TRAINING. */
   async function portalAccountFor(phone: string, allowedRoles: readonly string[]): Promise<string | null> {
     const [user] = await db.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, phone), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
     if (!user) return null;
-    const held = (await grants(user.id)).filter((grant) => allowedRoles.includes(grant.role));
+    const held = (await grants(db, user.id)).filter((grant) => allowedRoles.includes(grant.role));
     if (!held.length) return null;
     if (held.every((grant) => grant.role === 'DRIVER')) {
       const [driver] = await db.select({ status: drivers.status }).from(drivers).where(and(eq(drivers.userId, user.id), isNull(drivers.deletedAt)));
@@ -116,7 +117,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       const normalized = email.trim().toLowerCase();
       const expiresAt = new Date(Date.now() + config.otpTtlSeconds * 1000);
       const [user] = await db.select().from(users).where(and(eq(users.email, normalized), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
-      const eligible = user ? (await grants(user.id)).some((grant) => PORTAL_ROLES.includes(grant.role)) : false;
+      const eligible = user ? (await grants(db, user.id)).some((grant) => PORTAL_ROLES.includes(grant.role)) : false;
       if (!user || !eligible) { await hashSecret('decoy:' + normalized); return { challenge_id: randomUUID(), expires_at: expiresAt }; }
       const id = randomUUID(); const code = otpCode(); const codeHash = await hashSecret(`${id}:${code}:${config.tokenSecret}`);
       await db.transaction(async tx => {
@@ -148,7 +149,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         if (!valid) { await audit(tx, requestId, 'email_otp.rejected', 'email_otp_challenge', id, null, { attempts }); return { error: invalidOtp() }; }
         const [user] = await tx.select().from(users).where(and(eq(users.email, challenge.email), isNull(users.deletedAt))).for('update');
         if (!user || user.status !== 'ACTIVE') { if (user) await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
-        const userGrants = await grants(user.id);
+        const userGrants = await grants(tx, user.id);
         assertPortalAccess(userGrants, allowedRoles);
         await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
         const staff = userGrants.some((grant) => STAFF_ROLES.includes(grant.role));
@@ -157,7 +158,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         return { data: { user_id: user.id, customer_id: null, guest: false as const, session }, refresh };
       });
       if (result.error) throw result.error;
-      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
+      return { ...result.data!, roles: await grants(db, result.data!.user_id), refresh: result.refresh ?? null };
     },
     async verifyOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string, allowedRoles?: readonly string[] | null, portalOnlyRoles?: readonly string[] | null, customerFace = false) {
       const result = await db.transaction(async tx => {
@@ -178,15 +179,15 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         // but only as a customer. Their session is scoped to the CUSTOMER role, so the code never reaches their partner permissions.
         let customerScoped = false;
         if (user) {
-          const held = await grants(user.id);
+          const held = await grants(tx, user.id);
           const partner = held.filter((grant) => PORTAL_ROLES.includes(grant.role));
           const unrestricted = !allowedRoles || partner.some((grant) => allowedRoles.includes(grant.role));
           if (customerFace && partner.length && !unrestricted) customerScoped = true;
           else assertPortalAccess(held, allowedRoles);
         }
-        if (portalOnlyRoles?.length && (!user || !(await grants(user.id)).some((grant) => portalOnlyRoles.includes(grant.role)))) return { error: unauthorized() };
+        if (portalOnlyRoles?.length && (!user || !(await grants(tx, user.id)).some((grant) => portalOnlyRoles.includes(grant.role)))) return { error: unauthorized() };
         if (customerScoped && user) {
-          const hasRole = (await grants(user.id)).some((grant) => grant.role === 'CUSTOMER');
+          const hasRole = (await grants(tx, user.id)).some((grant) => grant.role === 'CUSTOMER');
           // First customer sign-in of a partner: reuse the customer profile already linked to this account (it may carry another number) or adopt the guest on this number, else create one; then add the CUSTOMER role beside the existing ones.
           const [linked] = await tx.select().from(customers).where(and(eq(customers.userId, user.id), isNull(customers.deletedAt))).for('update');
           if (customer && customer.userId && customer.userId !== user.id) return { error: new AppError(409, 'CUSTOMER_NUMBER_CONFLICT', 'Nomor ini sudah terhubung ke akun pelanggan lain. Hubungi admin.') };
@@ -230,14 +231,14 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
           await audit(tx, requestId, 'role.assigned', 'user', user!.id, user!.id, { role: 'CUSTOMER', scope: 'SELF', scope_id: customer!.id });
         }
         await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user!.id));
-        const staff = (await grants(user!.id)).some((grant) => STAFF_ROLES.includes(grant.role));
+        const staff = (await grants(tx, user!.id)).some((grant) => STAFF_ROLES.includes(grant.role));
         const { session, refresh } = await createSession(tx, { userId: user!.id, customerId: customer?.id ?? null, roleScope: customerScoped ? 'CUSTOMER' : null }, device, requestId, staff && !customerScoped ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
         await audit(tx, requestId, 'otp.verified', 'otp_challenge', id, user!.id);
         return { data: { user_id: user!.id, customer_id: customer?.id ?? null, guest: false, session }, refresh, customerScoped };
       });
       if (result.error) throw result.error;
       const scoped = (result as { customerScoped?: boolean }).customerScoped;
-      const held = await grants(result.data!.user_id);
+      const held = await grants(db, result.data!.user_id);
       return { ...result.data!, roles: scoped ? held.filter((grant) => grant.role === 'CUSTOMER') : held, refresh: result.refresh ?? null };
     },
     /**
@@ -249,7 +250,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       const result = await db.transaction(async tx => {
         const [user] = await tx.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt))).for('update');
         if (!user || user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', userId, userId); return { error: unauthorized() }; }
-        const userGrants = await grants(user.id);
+        const userGrants = await grants(tx, user.id);
         assertPortalAccess(userGrants, allowedRoles);
         await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
         const staff = userGrants.some((grant) => STAFF_ROLES.includes(grant.role));
@@ -257,14 +258,14 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         return { data: { user_id: user.id, customer_id: null, guest: false as const, session }, refresh };
       });
       if (result.error) throw result.error;
-      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
+      return { ...result.data!, roles: await grants(db, result.data!.user_id), refresh: result.refresh ?? null };
     },
     /** Google sign-in: the one active Owner/Ops/Finance/Driver account whose registered email matches; null when there is none or the match is ambiguous. */
     async findRegisteredUserByEmail(email: string): Promise<string | null> {
       const normalized = email.trim().toLowerCase();
       const matches = await db.select({ id: users.id }).from(users).where(and(sql`lower(${users.email}) = ${normalized}`, isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
       if (matches.length !== 1) return null;
-      const eligible = (await grants(matches[0]!.id)).some((grant) => PORTAL_ROLES.includes(grant.role));
+      const eligible = (await grants(db, matches[0]!.id)).some((grant) => PORTAL_ROLES.includes(grant.role));
       return eligible ? matches[0]!.id : null;
     },
     /** Password sign-in identifier (Owner, 20 Okt 2026): the registered email, a driver's Nama Stay (username), or the registered WhatsApp number.
@@ -284,7 +285,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       return db.transaction(async tx => {
         const [user] = await tx.select().from(users).where(eq(users.id, userId!)).for('update');
         if (!user || user.status !== 'ACTIVE') return null;
-        const held = await grants(user.id);
+        const held = await grants(tx, user.id);
         let customerId: string | null = null;
         let scoped = false;
         if (role === 'customer') {
@@ -303,7 +304,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     async findRegisteredUserByIdentifier(identifier: string): Promise<string | null> {
       const value = identifier.trim();
       if (value.includes('@')) return this.findRegisteredUserByEmail(value);
-      const eligible = async (id: string) => (await grants(id)).some((grant) => PORTAL_ROLES.includes(grant.role));
+      const eligible = async (id: string) => (await grants(db, id)).some((grant) => PORTAL_ROLES.includes(grant.role));
       if (/^[+0-9][0-9\s()-]{6,}$/.test(value)) {
         const phone = normalizeWhatsapp(value);
         const [hit] = await db.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, phone), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
@@ -338,7 +339,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         return { data: { user_id: user.id, customer_id: customer.id, guest: false as const, session }, refresh };
       });
       if (result.error) throw result.error;
-      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
+      return { ...result.data!, roles: await grants(db, result.data!.user_id), refresh: result.refresh ?? null };
     },
     /** True when this number already belongs to a full account (a user, or a Customer linked to one) — Google sign-up must not take it over. */
     async phoneHasAccount(phone: string): Promise<boolean> {
@@ -389,7 +390,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
           await audit(tx, requestId, 'customer.created', 'customer', customer!.id, user!.id, { via: identity ? 'google' : 'whatsapp' });
         }
         await audit(tx, requestId, 'otp.verified', 'otp_challenge', otp.challengeId, user!.id);
-        const existingGrants = await grants(user!.id);
+        const existingGrants = await grants(tx, user!.id);
         if (!existingGrants.some((grant) => grant.role === 'CUSTOMER')) {
           const [role] = await tx.select().from(roles).where(and(eq(roles.code, 'CUSTOMER'), isNull(roles.deletedAt)));
           if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Konfigurasi akses belum tersedia.');
@@ -407,7 +408,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         return { data: { user_id: user!.id, customer_id: customer!.id, guest: false as const, session }, refresh };
       });
       if (result.error) throw result.error;
-      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
+      return { ...result.data!, roles: await grants(db, result.data!.user_id), refresh: result.refresh ?? null };
     },
     /** Marks the caller's own live session ELEVATED after a PIN, a password or a fresh Google re-login. How long it counts is decided in elevation.ts. */
     async elevateSession(userId: string, sessionId: string, requestId: string, method: 'GOOGLE' | 'PIN' | 'PASSWORD') {
