@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { staffOtpAllowed, type Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -19,10 +19,13 @@ const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DUTY_PHONE']
 /** Accounts that sign in through the partner portal (Google, or password as fallback); Customers never do. */
 const PORTAL_ROLES = [...STAFF_ROLES, 'DRIVER', 'MERCHANT'];
 const REFRESH_POLICY = { staff: { idleMs: 7 * DAY_MS, absoluteMs: 30 * DAY_MS }, member: { idleMs: 30 * DAY_MS, absoluteMs: 90 * DAY_MS } } as const;
+/** Requests with the same cookie this close together are one browser asking twice (two tabs, a quick retry): they all get the same successor. */
 const REFRESH_GRACE_MS = 30_000;
 export type RefreshIssue = { token: string; max_age_seconds: number };
 export type RefreshPolicy = { idleMs: number; absoluteMs: number };
 const hashRefresh = (secret: string, tokenSecret: string) => hashToken('refresh:' + secret, tokenSecret);
+/** The secret that follows `secret` when it is rotated at `rotatedAt`. Derived, not random, so the same answer can be given again when the first one got lost. */
+const nextRefreshSecret = (secret: string, rotatedAt: Date, tokenSecret: string) => createHmac('sha256', tokenSecret).update('refresh-next:' + secret + ':' + rotatedAt.getTime()).digest('base64url');
 
 export type Principal = { sessionId: string; deviceId: string; userId: string | null; customerId: string | null; guest: boolean };
 export const audit = (tx: Transaction, requestId: string, action: string, entityType: string, entityId: string | null, actorId: string | null, afterData: unknown = null, beforeData: unknown = null) => tx.insert(auditLogs).values({ actorType: actorId ? 'USER' : 'ANONYMOUS', actorId, source: 'human', action, entityType, entityId, correlationId: requestId, afterData, beforeData });
@@ -436,8 +439,9 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       });
     },
     /**
-     * Trades the refresh cookie for a fresh access token and rotates the cookie. Presenting an already-rotated secret
-     * (outside a short grace for concurrent tabs) means the cookie was copied, so the whole session is revoked.
+     * Trades the refresh cookie for a fresh access token and rotates the cookie. A phone that lost the answer (weak signal, app
+     * closed) still holds the previous secret, so that one keeps working until its successor is used. Any older secret, or a
+     * successor that was replaced meanwhile, means the cookie was copied: the whole session is revoked.
      */
     async refresh(rawCookie: string, requestId: string): Promise<{ session: { access_token: string; expires_at: Date; session_id: string }; refresh: RefreshIssue | null }> {
       const [sessionId, secret] = rawCookie.split('.');
@@ -456,19 +460,25 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         const presented = hashRefresh(secret, config.tokenSecret);
         const accessToken = randomBytes(32).toString('base64url');
         const expiresAt = new Date(now.getTime() + (config.accessTtlSeconds ?? config.sessionTtlSeconds) * 1000);
-        if (presented === current.refreshHash) {
-          const nextSecret = randomBytes(32).toString('base64url');
+        const issued = (nextSecret: string, idleEnd: Date): RefreshIssue => ({ token: current.id + '.' + nextSecret, max_age_seconds: Math.max(60, Math.floor((idleEnd.getTime() - now.getTime()) / 1000)) });
+        const session = { access_token: accessToken, expires_at: expiresAt, session_id: current.id };
+        const previous = current.prevRefreshHash !== null && presented === current.prevRefreshHash;
+        if (previous && current.refreshRotatedAt && now.getTime() - current.refreshRotatedAt.getTime() <= REFRESH_GRACE_MS) {
+          // Asked twice within moments: repeat the cookie of the first answer, so it does not matter which answer arrives, or arrives last.
+          await tx.update(sessions).set({ tokenHash: hashToken(accessToken, config.tokenSecret), expiresAt, lastSeenAt: now }).where(eq(sessions.id, current.id));
+          const nextSecret = nextRefreshSecret(secret, current.refreshRotatedAt, config.tokenSecret);
+          // A cookie rotated by an older version of the app had a random successor that cannot be repeated.
+          const repeatable = hashRefresh(nextSecret, config.tokenSecret) === current.refreshHash && current.refreshExpiresAt;
+          return { data: { session, refresh: repeatable ? issued(nextSecret, repeatable) : null } };
+        }
+        if (previous || presented === current.refreshHash) {
+          const nextSecret = nextRefreshSecret(secret, now, config.tokenSecret);
           // The idle window keeps its original length: it always ends idle-length after the moment of the latest rotation.
           const idleMs = current.refreshExpiresAt ? Math.max(60_000, current.refreshExpiresAt.getTime() - (current.refreshRotatedAt ?? current.issuedAt).getTime()) : 30 * DAY_MS;
           const idleEnd = new Date(Math.min(now.getTime() + idleMs, (current.refreshAbsoluteExpiresAt ?? new Date(now.getTime() + idleMs)).getTime()));
-          await tx.update(sessions).set({ tokenHash: hashToken(accessToken, config.tokenSecret), expiresAt, prevRefreshHash: current.refreshHash, refreshHash: hashRefresh(nextSecret, config.tokenSecret), refreshRotatedAt: now, refreshExpiresAt: idleEnd, lastSeenAt: now }).where(eq(sessions.id, current.id));
-          await audit(tx, requestId, 'session.refreshed', 'session', current.id, current.userId);
-          return { data: { session: { access_token: accessToken, expires_at: expiresAt, session_id: current.id }, refresh: { token: current.id + '.' + nextSecret, max_age_seconds: Math.max(60, Math.floor((idleEnd.getTime() - now.getTime()) / 1000)) } as RefreshIssue | null } };
-        }
-        if (current.prevRefreshHash && presented === current.prevRefreshHash && current.refreshRotatedAt && now.getTime() - current.refreshRotatedAt.getTime() <= REFRESH_GRACE_MS) {
-          // A second tab refreshed with the cookie it read just before the first tab rotated it: hand out a token, keep the rotated cookie.
-          await tx.update(sessions).set({ tokenHash: hashToken(accessToken, config.tokenSecret), expiresAt, lastSeenAt: now }).where(eq(sessions.id, current.id));
-          return { data: { session: { access_token: accessToken, expires_at: expiresAt, session_id: current.id }, refresh: null as RefreshIssue | null } };
+          await tx.update(sessions).set({ tokenHash: hashToken(accessToken, config.tokenSecret), expiresAt, prevRefreshHash: presented, refreshHash: hashRefresh(nextSecret, config.tokenSecret), refreshRotatedAt: now, refreshExpiresAt: idleEnd, lastSeenAt: now }).where(eq(sessions.id, current.id));
+          await audit(tx, requestId, previous ? 'session.refresh_recovered' : 'session.refreshed', 'session', current.id, current.userId);
+          return { data: { session, refresh: issued(nextSecret, idleEnd) } };
         }
         await tx.update(sessions).set({ revokedAt: now }).where(eq(sessions.id, current.id));
         await audit(tx, requestId, 'session.refresh_reuse_detected', 'session', current.id, current.userId);
