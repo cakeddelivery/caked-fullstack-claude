@@ -264,12 +264,12 @@ export type Field = { root: HTMLElement; input: HTMLInputElement | HTMLTextAreaE
 /** Owner, 2 Nov 2026: password boxes get an eye button to check what was typed (not for write-only tokens, which opt out with autocomplete="off"). */
 function withRevealToggle(input: Field['input'], options: FieldOptions): HTMLElement {
   if (options.type !== 'password' || options.autocomplete === 'off' || !(input instanceof HTMLInputElement)) return input;
-  const toggle = h('button', { type: 'button', class: 'ce-password-toggle', 'aria-label': 'Tampilkan Kata Sandi', 'aria-pressed': 'false' }, icon('eye', { size: 20 }));
+  const toggle = h('button', { type: 'button', class: 'ce-password-toggle', 'aria-label': 'Tampilkan ' + options.label, 'aria-pressed': 'false' }, icon('eye', { size: 20 }));
   toggle.addEventListener('click', () => {
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
     toggle.setAttribute('aria-pressed', String(show));
-    toggle.setAttribute('aria-label', show ? 'Sembunyikan Kata Sandi' : 'Tampilkan Kata Sandi');
+    toggle.setAttribute('aria-label', (show ? 'Sembunyikan ' : 'Tampilkan ') + options.label);
     toggle.replaceChildren(icon(show ? 'eye-off' : 'eye', { size: 20 }));
   });
   return h('div', { class: 'ce-password-wrap' }, input, toggle);
@@ -591,9 +591,9 @@ export function progressBar(percent: number, label: string): HTMLElement {
   return h('div', { class: 'ce-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': value, 'aria-label': label }, bar);
 }
 
-/** The verification popup opens by itself (see api.ts); the message only tells what to do next. */
+/** The PIN is asked, and the action repeated, before an error ever reaches a view (see api.ts), so this refusal only shows when the PIN did not help. */
 export function friendlyError(error: ApiError): string {
-  return error.code === 'ELEVATION_REQUIRED' ? 'Verifikasi Tambahan Diperlukan. Selesaikan Verifikasi Di Popup, Lalu Ulangi Aksi Ini.' : error.message;
+  return error.code === 'ELEVATION_REQUIRED' ? 'PIN Verifikasi Belum Diterima. Aksi Ini Belum Dijalankan, Coba Lagi.' : error.message;
 }
 
 /** A modal form: server validation lands under the right field, success closes and reports. */

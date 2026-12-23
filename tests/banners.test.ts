@@ -6,6 +6,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { eq } from 'drizzle-orm';
 import { accountTransactions, otherIncomes } from '../src/db/schema.js';
+import { registerClient } from '../src/modules/realtime/hub.js';
 import { authHeader, createActor, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -74,8 +75,12 @@ describe.skipIf(!databaseUrl)('Marketplace banner ads: placements, submissions, 
     expect(names).toContain('Banner Kategori 14 Hari');
     expect(names).not.toContain('Banner Nonaktif');
 
+    const heard: string[] = [];
+    const stopListening = registerClient({ keys: new Set(['staff']), send: (topic) => { heard.push(topic); }, close: () => {} }, null);
     const submission = await call('POST', '/merchant/banner-submissions', merchant.token, { placement_id: placementId, banner_image: tinyJpeg(1), payment_proof: tinyJpeg(2) });
+    stopListening();
     expect(submission.statusCode).toBe(200);
+    expect(heard, 'staff screens are told at once').toContain('review');
     expect(submission.json().data).toMatchObject({ status: 'SUBMITTED', price_amount: 80000, duration_days: 14, placement_name: 'Banner Kategori 14 Hari' });
     const submissionId = submission.json().data.id as string;
 

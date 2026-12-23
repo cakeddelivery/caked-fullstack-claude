@@ -8,7 +8,7 @@ export const adminFinanceChapters: readonly Chapter[] = [
     features: ['Halaman Keuangan dan bagian di dalamnya', 'Ringkasan (6 kartu: Top-up Menunggu, Klaim Transfer Menunggu, Refund Resign Menunggu, Driver Saldo Minim, Omset Hari Ini, Saldo Kas Rekening; grafik Laba Bersih 6 Bulan, Uang Di Rekening, Pengeluaran Bulan Ini, Antrean Verifikasi)', 'Tiga kartu mini di tiap bagian', 'Verifikasi Tambahan (PIN)', 'Top-up Saldo: Verifikasi dan Tolak', 'Klaim Transfer: Tandai Sudah Dibayar dan Tolak Klaim', 'Refund Resign Driver: Setujui dan Tolak'],
     blocks: [
       { kind: 'p', text: 'Halaman Keuangan memuat Ringkasan, Top-up Saldo, Klaim Transfer, Refund Resign Driver, Saldo Driver, Riwayat Saldo Driver, Saldo Merchant, Transaksi, Rekening, Aturan Iuran Dan Reward, dan Tutup Hari. Di layar lebar tiap bagian punya menu sendiri di grup Finance; di HP ketuk barisnya untuk membuka. Judul halaman selalu sama dengan bagian yang sedang dibuka (misalnya Top-up Saldo atau Transaksi), dan di bilah bawah HP tab ini bernama Verifikasi. Halaman pertama, Ringkasan, memuat enam kartu (Top-up Menunggu, Klaim Transfer Menunggu, Refund Resign Menunggu, Driver Saldo Minim, Omset Hari Ini, dan Saldo Kas Rekening), grafik Laba Bersih 6 Bulan Terakhir, pembagian Uang Di Rekening, Pengeluaran Bulan Ini, dan lima antrean verifikasi tertua; ketuk salah satunya untuk membuka bagian terkait. Bagian lain hanya menampilkan tiga kartu mini di atas tabelnya, misalnya Menunggu, Total Nominal, dan Terlama di Top-up Saldo.' },
-      { kind: 'note', tone: 'warn', title: 'Verifikasi Tambahan', text: 'Menyetujui top-up, klaim, refund, dan koreksi saldo meminta Verifikasi Tambahan (PIN 6 digit). Bila muncul "Verifikasi Tambahan Belum Aktif", ketuk Verifikasi Sekarang, masukkan PIN, lalu ulangi aksinya. Verifikasi berlaku maksimal lima menit.' },
+      { kind: 'note', tone: 'warn', title: 'Verifikasi Tambahan', text: 'Menyetujui atau menolak top-up, klaim, dan refund, serta koreksi saldo, meminta PIN 6 digit. PIN baru diminta saat tombolnya ditekan; begitu PIN benar, aksi tadi langsung dijalankan. Cukup sekali untuk 12 jam, jadi aksi berikutnya hari itu tidak meminta PIN lagi.' },
       { kind: 'steps', title: 'Memverifikasi top-up saldo driver', items: [
         'Buka Top-up Saldo dan pilih status Menunggu (default).',
         'Ketuk Tinjau pada sebuah top-up. Periksa Driver, Nominal, waktu Diajukan, Catatan Driver, dan foto Bukti Transfer.',
@@ -33,13 +33,13 @@ export const adminFinanceChapters: readonly Chapter[] = [
     ],
     faq: [
       { q: 'Top-up sudah saya verifikasi tapi nominalnya salah, bagaimana?', a: 'Setelah terverifikasi saldo sudah bertambah. Koreksi lewat Penyesuaian Saldo di bagian Saldo Driver; koreksi tercatat sebagai mutasi baru dan tidak dapat dihapus.' },
-      { q: 'Kenapa tombol Verifikasi tidak bisa ditekan?', a: 'Verifikasi Tambahan belum aktif atau sudah lewat lima menit. Verifikasi ulang dengan PIN lalu ulangi aksinya.' },
+      { q: 'Kapan PIN diminta?', a: 'Saat Anda menekan Verifikasi, Tandai Sudah Dibayar, Setujui, Tolak, atau menyimpan koreksi saldo, dan belum memasukkan PIN dalam 12 jam terakhir. Bila jendela PIN ditutup, aksinya belum dijalankan; tekan tombolnya sekali lagi.' },
       { q: 'Apa beda rekening Saldo dan rekening Klaim TF?', a: 'Rekening Saldo adalah kas perusahaan (top-up masuk, biaya keluar). Rekening Klaim TF hanya tempat lewat uang pelanggan sebelum diteruskan ke driver, bukan uang perusahaan.' },
       { q: 'Apa yang terjadi bila klaim ditolak?', a: 'Order dikembalikan ke driver dan dapat diklaim ulang setelah driver memperbaiki bukti atau datanya.' },
     ],
   },
   {
-    id: 'saldo-driver', title: 'Saldo Driver Dan Merchant', summary: 'Saldo prabayar driver, riwayat mutasi, penyesuaian, driver berhenti, dan tagihan mingguan merchant.', routes: [], checked: '2026-11-16', permission: 'settlements.read.all',
+    id: 'saldo-driver', title: 'Saldo Driver Dan Merchant', summary: 'Saldo prabayar driver, riwayat mutasi, penyesuaian, driver berhenti, dan tagihan mingguan merchant.', routes: [], checked: '2026-12-22', permission: 'settlements.read.all',
     features: ['Saldo Driver dengan pencarian dan Saldo Minus Saja', 'Penyesuaian Saldo (Koreksi Potongan, Denda Manual, Bonus / Kompensasi, Salah Catat)', 'Resign Driver dan Tidak Ada Kabar / Kabur: Hapus Tunggakan Dan Blacklist', 'Riwayat Saldo Driver dengan saringan tanggal dan jenis', 'Saldo Merchant dan riwayat tagihan', 'Jalankan Tagihan Mingguan', 'Koreksi Saldo merchant'],
     blocks: [
       { kind: 'list', title: 'Saldo Driver', items: [
@@ -51,12 +51,12 @@ export const adminFinanceChapters: readonly Chapter[] = [
         'Buka driver lalu pilih Penyesuaian Saldo.',
         'Pilih Jenis Penyesuaian: Koreksi Potongan (kembalikan potongan yang salah), Denda Manual (mengurangi saldo, jadi pendapatan), Bonus / Kompensasi (menambah saldo, jadi biaya), atau Salah Catat (bukan pendapatan atau biaya).',
         'Isi Nominal (Rp): positif menambah saldo, negatif mengurangi. Saldo tidak boleh minus lebih dari Rp50.000.',
-        'Isi Alasan Penyesuaian lalu Simpan Penyesuaian. Koreksi dicatat sebagai mutasi baru dan tidak dapat dihapus; butuh Verifikasi Tambahan.',
+        'Isi Alasan Penyesuaian lalu Simpan Penyesuaian. Koreksi dicatat sebagai mutasi baru dan tidak dapat dihapus; butuh PIN Verifikasi Tambahan.',
       ] },
       { kind: 'steps', title: 'Driver berhenti atau tidak ada kabar', items: [
         'Buka driver lalu pilih Status Driver: Resign atau Tidak Ada Kabar / Kabur. Isi catatan (terakhir dihubungi, upaya penagihan).',
         'Resign Driver menonaktifkan akun dan membuat driver OFF BID serta menghentikan potongan. Saldo harus tidak minus (lunasi lewat top-up dulu); saldo positif tetap untuk refund.',
-        'Hapus Tunggakan Dan Blacklist: tunggakan (saldo minus) dihapus lewat penyesuaian bertanda hapus, driver berstatus Blacklist dan OFF BID. Tidak dapat dibatalkan dan butuh Verifikasi Tambahan.',
+        'Hapus Tunggakan Dan Blacklist: tunggakan (saldo minus) dihapus lewat penyesuaian bertanda hapus, driver berstatus Blacklist dan OFF BID. Tidak dapat dibatalkan dan butuh PIN Verifikasi Tambahan.',
       ] },
       { kind: 'list', title: 'Riwayat Saldo Driver', items: [
         'Semua transaksi saldo semua driver dalam satu tempat. Atur Dari Tanggal dan Sampai Tanggal, ketuk Terapkan, atau Hapus Filter.',
@@ -65,13 +65,13 @@ export const adminFinanceChapters: readonly Chapter[] = [
       { kind: 'list', title: 'Saldo Merchant', items: [
         'Cari nama usaha. Ketuk merchant untuk melihat Riwayat tagihan dan koreksi.',
         'Tagihan mingguan berjalan otomatis setiap Senin dini hari: penjualan minggu sebelumnya dikurangi biaya admin lalu menambah saldo merchant. Ketuk Jalankan Tagihan Minggu Lalu Sekarang untuk memicu lebih awal atau menyusulkan yang terlewat.',
-        'Koreksi Saldo merchant: isi nominal (positif menambah, negatif mengurangi) dan alasan; butuh Verifikasi Tambahan.',
+        'Koreksi Saldo merchant: isi nominal (positif menambah, negatif mengurangi) dan alasan; butuh PIN Verifikasi Tambahan.',
       ] },
     ],
     faq: [
       { q: 'Driver komplain saldo salah potong, apa yang saya lakukan?', a: 'Lihat Riwayat Saldo Driver untuk memastikan potongannya, lalu buat Penyesuaian Saldo jenis Koreksi Potongan dengan nominal positif dan alasan yang jelas.' },
       { q: 'Apa bedanya Resign dan Tidak Ada Kabar / Kabur?', a: 'Resign untuk driver yang berhenti baik-baik dan bisa mengajukan refund saldo positif. Kabur menghapus tunggakan dan memasukkan driver ke Blacklist; tidak bisa dibatalkan.' },
-      { q: 'Kenapa penyesuaian saya ditolak?', a: 'Hasilnya akan membuat saldo minus lebih dari Rp50.000, atau Verifikasi Tambahan belum aktif. Perbaiki nominal atau verifikasi ulang.' },
+      { q: 'Kenapa penyesuaian saya ditolak?', a: 'Hasilnya akan membuat saldo minus lebih dari Rp50.000, jadi perbaiki nominalnya. Bila jendela PIN ditutup sebelum PIN dimasukkan, koreksinya belum tersimpan; tekan Simpan sekali lagi.' },
       { q: 'Tagihan mingguan merchant sudah jalan otomatis, kapan saya perlu menjalankan manual?', a: 'Hanya bila ada minggu yang terlewat, atau Anda perlu memposting lebih awal. Tagihan minggu yang baru saja berakhir diposting sekarang untuk setiap merchant yang punya order selesai pada minggu itu.' },
     ],
   },

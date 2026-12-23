@@ -5,6 +5,7 @@ import type { Config } from '../src/config/env.js';
 import type { Database } from '../src/db/client.js';
 import { areas, customers, orders, devices, drivers, notificationOutbox, permissions, rolePermissions, roles, sessions, userRoles, users } from '../src/db/schema.js';
 import { nextDriverCode } from '../src/modules/drivers/codes.js';
+import { STEP_UP_WINDOW_MS } from '../src/modules/auth/elevation.js';
 import { ensureFinanceDefaults } from '../src/modules/finance/service.js';
 import { ensureMasterDefaults } from '../src/modules/master/defaults.js';
 import { PERMISSION_KEYS, REGISTRY } from '../src/modules/rbac/registry.js';
@@ -82,7 +83,7 @@ export async function issueSession(db: Database, userId: string, options: { elev
   const deviceId = randomUUID();
   const token = randomBytes(32).toString('base64url');
   await db.insert(devices).values({ id: deviceId, userId, name: 'test', platform: 'test' });
-  await db.insert(sessions).values({ id: randomUUID(), userId, deviceId, tokenHash: hashToken(token, TOKEN_SECRET), kind: 'ACCOUNT', verificationLevel: options.elevated ? 'ELEVATED' : 'VERIFIED', ...(options.elevated ? { elevatedUntil: new Date(Date.now() + 1_800_000) } : {}), expiresAt: new Date(Date.now() + 3_600_000) });
+  await db.insert(sessions).values({ id: randomUUID(), userId, deviceId, tokenHash: hashToken(token, TOKEN_SECRET), kind: 'ACCOUNT', verificationLevel: options.elevated ? 'ELEVATED' : 'VERIFIED', ...(options.elevated ? { elevatedUntil: new Date(Date.now() + STEP_UP_WINDOW_MS) } : {}), expiresAt: new Date(Date.now() + 3_600_000) });
   return token;
 }
 

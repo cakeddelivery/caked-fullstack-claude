@@ -25,7 +25,7 @@ if (!databaseUrl) throw new Error('TEST_DATABASE_URL (a database whose name ends
 async function reveal(item) {
   await item.evaluate((node) => {
     const group = node.closest('.ce-sidebar-group');
-    const label = group instanceof HTMLElement ? group.dataset.group : node.classList.contains('ce-sidebar-direct') ? node.textContent?.trim() : undefined;
+    const label = group instanceof HTMLElement ? group.dataset.group : node.classList.contains('ce-sidebar-direct') ? node.querySelector('span')?.textContent?.trim() : undefined;
     if (!label || (group && group.classList.contains('is-panel'))) return;
     const rail = Array.from(document.querySelectorAll('.ce-rail-item')).find((button) => button.getAttribute('aria-label') === label);
     if (rail instanceof HTMLElement) rail.click();
@@ -159,7 +159,8 @@ try {
   await settle(desktop.page);
   await desktop.page.waitForSelector('.ce-rail-item', { timeout: 15_000 }).catch(() => fail('masuk', 'menu samping Admin tidak muncul (login gagal?)'));
   if (!(await desktop.page.$('.ce-sidebar-item'))) console.error('Isi halaman: ' + ((await desktop.page.textContent('body')) ?? '').trim().replace(/\s+/g, ' ').slice(0, 300));
-  const labels = await desktop.page.$$eval('.ce-sidebar-item', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+  // Only the name: a menu may also carry the number of items that wait for a decision.
+  const labels = await desktop.page.$$eval('.ce-sidebar-item > span', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
   console.info('Menu Admin: ' + labels.length + ' halaman');
   if (labels.length < 10) fail('masuk', 'menu terlalu sedikit (' + labels.length + ')');
   for (const label of labels) {
@@ -204,7 +205,7 @@ try {
   if (reportCount < 8) fail('Submenu Laporan', 'submenu Laporan hanya ' + reportCount);
   for (let index = 0; index < reportCount; index += 1) {
     const sub = reportItems.nth(index);
-    const name = ((await sub.textContent()) ?? '').trim();
+    const name = ((await sub.locator('span').first().textContent()) ?? '').trim();
     await sub.click();
     await desktop.page.waitForTimeout(600);
     await settle(desktop.page);
@@ -221,7 +222,7 @@ try {
   if (moneyCount < 9) fail('Submenu Keuangan', 'submenu Keuangan hanya ' + moneyCount);
   for (let index = 0; index < moneyCount; index += 1) {
     const sub = moneyItems.nth(index);
-    const name = ((await sub.textContent()) ?? '').trim();
+    const name = ((await sub.locator('span').first().textContent()) ?? '').trim();
     if (name === 'Absensi') continue;
     await sub.click();
     await desktop.page.waitForTimeout(600);

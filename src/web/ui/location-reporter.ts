@@ -51,9 +51,22 @@ function announce(): void {
 }
 
 /** A refused or rate-limited report is normal (OFF BID, too soon), so failures are silent. */
-async function sendPosition(position: Position): Promise<void> {
+async function sendPosition(position: Position): Promise<boolean> {
   lastSent = Date.now(); stats.sent += 1;
-  await post('driver/location', position).then(() => { toldOff = false; }, () => undefined);
+  try {
+    const { data } = await post<{ accepted: boolean; reason?: string }>('driver/location', position);
+    // Too vague a position leaves the lock on the server closed; the other refusals (too soon, OFF BID) only come when there is no lock.
+    if (data.reason === 'LOW_ACCURACY') return false;
+    toldOff = false;
+    return true;
+  } catch { return false; }
+}
+/** The GPS works. While new orders are locked the red bar stays until the server took the position, because only that opens them again. */
+async function report(position: Position): Promise<boolean> {
+  if (!gps.lost()) gps.note(null);
+  const taken = await sendPosition(position);
+  if (taken && running) gps.note(null);
+  return taken;
 }
 async function tellOff(): Promise<void> {
   const fault = gps.lost();
@@ -69,8 +82,7 @@ async function check(): Promise<void> {
     const result = await readGps(navigator.geolocation, TEST.high);
     reading = false;
     if (!running) return;
-    gps.note(result.on ? null : result.fault);
-    if (result.on) await sendPosition(result.position); else await tellOff();
+    if (result.on) await report(result.position); else { gps.note(result.fault); await tellOff(); }
     if (!running) return;
   }
   schedule();
@@ -120,6 +132,6 @@ export const locationReporter = {
   /** Why new orders are locked right now, or null. */
   gpsLost: visibleFault,
   onGps(listener: (fault: GpsFault | null) => void): () => void { listeners.add(listener); listener(visibleFault()); return () => { listeners.delete(listener); }; },
-  /** A position read elsewhere (the "Nyalakan GPS HP" sheet): opens the lock at once instead of at the next reading. */
-  async accept(position: Position): Promise<void> { if (!running) return; gps.note(null); await sendPosition(position); schedule(); },
+  /** A position read elsewhere (the "Nyalakan GPS HP" sheet): opens the lock at once instead of at the next reading. False when the server did not take it yet. */
+  async accept(position: Position): Promise<boolean> { if (!running) return true; const taken = await report(position); if (running) schedule(); return taken; },
 };

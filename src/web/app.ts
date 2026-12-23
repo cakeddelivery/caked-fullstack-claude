@@ -2,8 +2,8 @@ import { watchForNewVersion } from './ui/auto-update.js';
 import { initTheme } from './ui/theme.js';
 import './ui/no-zoom.js';
 import './ui/nav-inset.js';
-import { loadIdentity, shellFor, type AppContext, type Identity } from './session.js';
-import { credentials, get, onSessionExpired, post, refreshSession, restoreSession } from './ui/api.js';
+import { isElevated, loadIdentity, shellFor, type AppContext, type Identity } from './session.js';
+import { credentials, get, onSessionExpired, onStepUp, post, refreshSession, restoreSession } from './ui/api.js';
 import { button, card, openDialog, toast } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { locationReporter } from './ui/location-reporter.js';
@@ -28,6 +28,8 @@ let stopSounds: (() => void) | null = null;
 function reset(): void {
   stopSounds?.();
   stopSounds = null;
+  onStepUp(null);
+  document.querySelector<HTMLDialogElement>('dialog.ce-step-up-popup')?.close();
   teardown?.();
   teardown = null;
 }
@@ -46,12 +48,13 @@ const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   PROVIDER_ERROR: 'Google Tidak Dapat Dihubungi. Coba Lagi.',
 };
 
-/** A failed Google step-up leaves the person signed in and comes back as `?stepup_error=`; read it once, then clear it. */
-function takeStepUpError(): string | undefined {
-  const code = new URLSearchParams(window.location.search).get('stepup_error');
-  if (!code) return undefined;
+/** Confirming with Google reloads the page: `?stepup=ok` or `?stepup_error=` says how it went. Read it once, then clear it. */
+function takeStepUpReturn(): { error?: string; forgotPin: boolean } | null {
+  const query = new URLSearchParams(window.location.search);
+  const code = query.get('stepup_error');
+  if (!code && query.get('stepup') !== 'ok') return null;
   window.history.replaceState(null, '', window.location.pathname + window.location.hash);
-  return GOOGLE_ERROR_MESSAGES[code] ?? 'Konfirmasi Google Gagal. Coba Lagi.';
+  return { ...(code ? { error: GOOGLE_ERROR_MESSAGES[code] ?? 'Konfirmasi Google Gagal. Coba Lagi.' } : {}), forgotPin: query.get('forgot_pin') === '1' };
 }
 
 /** Reads the one-shot `?error=` Google's callback may redirect back with, before the URL is cleared. */
@@ -66,7 +69,7 @@ function showLogin(notice?: string, keepRoute = false): void {
   credentials.clear();
   // A link that needs a sign-in (WhatsApp notice) keeps its screen, so signing in lands there instead of on the home screen.
   window.history.replaceState(null, '', keepRoute ? window.location.pathname + window.location.hash : window.location.pathname);
-  const draw = () => renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: enter, onRegister: (kind) => showRegister(kind) });
+  const draw = () => renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: async () => { await enter(); }, onRegister: (kind) => showRegister(kind) });
   // The launch splash plays once per session and only on a plain start (not after a logout notice or a Google error).
   if (!notice && splashWanted()) {
     // The login is drawn when the splash starts to fade and rises into place underneath it (crossfade, no blank flash).
@@ -95,23 +98,30 @@ async function logout(): Promise<void> {
 /** True while the app runs on the identity remembered from the last sign-in because it was opened with no signal (the Driver can still work: see offline-queue). */
 let offlineStart = false;
 
-async function enter(remembered?: Identity): Promise<void> {
+/** Opens the portal of the signed-in account; null when the account has none, or must first change its password. */
+async function enter(remembered?: Identity): Promise<AppContext | null> {
   reset();
   const identity = remembered ?? await loadIdentity();
   if (!remembered) { void rememberIdentity(identity); void pruneCache(); }
   setQueueOwner(identity.id ?? null);
   const app: AppContext = { identity, logout, reloadIdentity: async () => { if (!offlineStart) app.identity = await loadIdentity(); } };
+  // The PIN is asked on top of whatever is open, at the action that needs it, on every portal.
+  onStepUp({
+    ask: async (reason) => (await import('./views/account.js')).askStepUp(app, reason),
+    // The PIN may have been entered in another tab: ask the server before asking the person.
+    verified: async () => { if (!isElevated(app.identity)) await app.reloadIdentity(); return isElevated(app.identity); },
+  });
   const kind = shellFor(identity);
   if (kind === 'none') {
     mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, h('div', { class: 'ce-auth-body' },
       card('Akun Belum Memiliki Akses Portal', h('p', { class: 'ce-muted' }, 'Akun Ini Belum Memiliki Peran Driver Atau Admin. Hubungi Admin Cak Ed. Pelanggan Cukup Memakai Link Invoice Dari Driver.')),
       button('Keluar', { onClick: () => { void logout(); } })))));
-    return;
+    return null;
   }
   if ((kind === 'driver' || kind === 'admin') && identity.must_change_password && !remembered) {
     const { renderForcePasswordChange } = await import('./views/force-password.js');
     renderForcePasswordChange(root!, { onDone: () => { void enter(); }, onLogout: () => { void logout(); } });
-    return;
+    return null;
   }
   // A reload keeps the screen the user was on; only a fresh sign-in starts at the home screen.
   if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' || kind === 'merchant' ? '/beranda' : '/dashboard';
@@ -125,6 +135,7 @@ async function enter(remembered?: Identity): Promise<void> {
   if (kind === 'driver' && !offlineStart) void import('./ui/offline-cache.js').then((module) => module.getCached('driver/order-form')).catch(() => undefined);
   if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/push-setup.js').then((module) => { module.setupPush(); });
   if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/sounds.js').then((module) => { stopSounds?.(); stopSounds = module.startSoundCues(identity.roles.map((grant) => grant.role)); });
+  return app;
 }
 
 onSessionExpired(() => showLogin('Sesi Berakhir. Masuk Kembali Untuk Melanjutkan.'));
@@ -158,12 +169,16 @@ async function boot(): Promise<void> {
   if (registering === 'merchant') { renderRegisterMerchant(root!, { onBack: backFromRegister, ...backLabelOption }); return; }
   if (registering === 'driver') { renderRegister(root!, { onBack: backFromRegister, ...backLabelOption }); return; }
   const googleNotice = googleErrorNotice();
-  const stepUpNotice = takeStepUpError();
+  const stepUpReturn = takeStepUpReturn();
   showLoading();
   const state = await restoreSession();
   if (state === 'unreachable') { if (await enterOffline()) return; showUnreachable(); return; }
   if (state === 'denied') { showLogin(googleNotice, true); return; }
-  try { await enter(); if (stepUpNotice) toast(stepUpNotice, 'error'); } catch { if (await enterOffline()) return; if (credentials.token) showUnreachable(); else showLogin(googleNotice); }
+  try {
+    const app = await enter();
+    if (stepUpReturn?.error) toast(stepUpReturn.error, 'error');
+    else if (stepUpReturn && app) void import('./views/account.js').then((module) => { module.resumeStepUp(app, stepUpReturn.forgotPin); }).catch(() => undefined);
+  } catch { if (await enterOffline()) return; if (credentials.token) showUnreachable(); else showLogin(googleNotice); }
 }
 
 // A thin banner tells people why nothing loads when the phone loses signal.

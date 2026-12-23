@@ -23,6 +23,7 @@ describe.skipIf(!databaseUrl)('Owner step-up PostgreSQL integration', () => {
   // Step-up (Owner and self) sends its code by email — stands in for Resend, no real network call is ever made.
   const delivered = new Map<string, string>();
   let failProvider = false;
+  const hoursLeft = (until: Date) => (until.getTime() - Date.now()) / 3_600_000;
   const emailFetcher: typeof fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (!url.startsWith('https://api.resend.com/emails')) throw new Error('unexpected fetch in test: ' + url);
@@ -60,11 +61,10 @@ describe.skipIf(!databaseUrl)('Owner step-up PostgreSQL integration', () => {
     const value = await identity(); const requested = await service.request(value.p, randomUUID());
     return { ...value, id: requested.challenge_id, code: delivered.get(value.email!)! };
   }
-  it('issues hashed session-bound OTP, elevates for the rest of the session and exposes /me metadata without secrets', async () => {
+  it('issues hashed session-bound OTP, elevates for 12 hours and exposes /me metadata without secrets', async () => {
     const c = await challenge();
-    const [sessionBefore] = await store.db.select().from(sessions).where(eq(sessions.id, c.p.sessionId));
     const result = await service.verify(c.p, c.id, c.code, 'test-success');
-    expect(result.verification_level).toBe('ELEVATED'); expect(result.elevated_until).toEqual(sessionBefore!.expiresAt);
+    expect(result.verification_level).toBe('ELEVATED'); expect(hoursLeft(result.elevated_until)).toBeCloseTo(12, 1);
     const [row] = await store.db.select().from(stepUpChallenges).where(eq(stepUpChallenges.id, c.id));
     expect(row!.codeHash).not.toContain(c.code); expect(row!.sessionId).toBe(c.p.sessionId); expect(row!.consumedAt).not.toBeNull(); expect(row!.attempts).toBe(1);
     const me = await createAuthService(store.db, config).me(c.p); expect(me.elevated_until).toEqual(result.elevated_until);
@@ -72,10 +72,16 @@ describe.skipIf(!databaseUrl)('Owner step-up PostgreSQL integration', () => {
     const encoded = JSON.stringify(logs); expect(encoded).not.toContain(c.code); expect(encoded).not.toContain(c.phone); expect(encoded).not.toContain(row!.codeHash);
     expect(logs.some(l => l.action === 'auth.step_up.verified')).toBe(true);
   });
-  it('bounds elevation to session expiry', async () => {
-    const c = await challenge(); const expiresAt = new Date(Date.now() + 30_000);
-    await store.db.update(sessions).set({ expiresAt }).where(eq(sessions.id, c.p.sessionId));
-    expect((await service.verify(c.p, c.id, c.code, randomUUID())).elevated_until).toEqual(expiresAt);
+  // Cak Ed, 22 Des 2026: 12 hours from the check. The access token that is about to end is renewed by the portal, so it must not cut the verification short.
+  it('is not cut short by an access token that is about to end', async () => {
+    const c = await challenge();
+    await store.db.update(sessions).set({ expiresAt: new Date(Date.now() + 30_000) }).where(eq(sessions.id, c.p.sessionId));
+    expect(hoursLeft((await service.verify(c.p, c.id, c.code, randomUUID())).elevated_until)).toBeCloseTo(12, 1);
+  });
+  it('sends a code that works for its full 5 minutes, also when the access token is about to end', async () => {
+    const c = await identity();
+    await store.db.update(sessions).set({ expiresAt: new Date(Date.now() + 30_000) }).where(eq(sessions.id, c.p.sessionId));
+    expect((await service.request(c.p, randomUUID())).expires_in).toBeGreaterThan(290);
   });
   it('rejects non-Owner, guest, BASIC, and stale principal access', async () => {
     const c = await identity(false); await expect(service.request(c.p, randomUUID())).rejects.toMatchObject({ code: 'FORBIDDEN' });

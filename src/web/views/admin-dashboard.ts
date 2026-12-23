@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { liveRefresh } from '../ui/realtime.js';
+import { onWaiting } from '../ui/waiting.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { renderAdminLive, type Live } from './admin-live.js';
@@ -31,14 +32,21 @@ const SLOW_ORDER_MINUTES = 30;
 const QUEUES: { key: string; label: string; icon: IconName; path: string }[] = [
   { key: 'driver_applications', label: 'Pendaftaran Driver Menunggu', icon: 'users', path: '/driver/verifikasi' },
   { key: 'driver_changes', label: 'Perubahan Data Driver Menunggu', icon: 'shield', path: '/driver/perubahan' },
-  { key: 'deposits', label: 'Top-up Saldo Menunggu Verifikasi', icon: 'wallet', path: '/keuangan' },
-  { key: 'claims', label: 'Klaim Transfer Menunggu', icon: 'file', path: '/keuangan' },
-  { key: 'refunds', label: 'Resign Driver Menunggu Refund', icon: 'wallet', path: '/keuangan' },
+  { key: 'driver_leaves', label: 'Izin Driver Menunggu Verifikasi', icon: 'file', path: '/driver/izin' },
+  { key: 'staff_applications', label: 'Pendaftaran Staf Menunggu', icon: 'users', path: '/pendaftaran-staf' },
+  { key: 'deposits', label: 'Top-up Saldo Menunggu Verifikasi', icon: 'wallet', path: '/keuangan?tab=deposits' },
+  { key: 'claims', label: 'Klaim Transfer Menunggu', icon: 'file', path: '/keuangan?tab=claims' },
+  { key: 'refunds', label: 'Resign Driver Menunggu Refund', icon: 'wallet', path: '/keuangan?tab=refunds' },
+  { key: 'reward_claims', label: 'Klaim Hadiah Klasemen Menunggu', icon: 'star', path: '/driver/klasemen?tab=klaim' },
+  { key: 'voucher_approvals', label: 'Voucher Menunggu Persetujuan Owner', icon: 'tag', path: '/voucher' },
+  { key: 'merchant_applications', label: 'Pendaftaran Merchant Menunggu', icon: 'shop', path: '/merchant/pendaftaran' },
+  { key: 'banner_submissions', label: 'Pengajuan Banner Merchant Menunggu', icon: 'shop', path: '/master?tab=banner-submissions' },
+  { key: 'outlet_submissions', label: 'Outlet Collector Menunggu', icon: 'pin', path: '/driver/collector' },
   { key: 'support_open', label: 'Keluhan Pelanggan Belum Selesai', icon: 'chat', path: '/bantuan' },
   { key: 'messages_failed', label: 'Pesan WhatsApp Gagal Terkirim', icon: 'bell', path: '/pesan' },
 ];
 // Monokrom: satu keluarga ungu dari gelap ke terang, dibedakan lewat legenda bertulisan.
-const FINANCE_QUEUES = ['deposits', 'claims', 'refunds', 'messages_failed'];
+const FINANCE_QUEUES = ['deposits', 'claims', 'refunds', 'driver_leaves', 'reward_claims', 'messages_failed'];
 const SERVICE_COLORS = ['#51159b', '#7a4fb5', '#a48bcf', '#cbbde6', '#6b6478'];
 const TABS: { key: string; label: string; match: (status: string) => boolean }[] = [
   { key: 'all', label: 'Semua', match: () => true },
@@ -151,55 +159,66 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       ]);
 
       // ---- KPI cards (always visible, above the collapsed sections below) -------------------------------
-      const kpis: HTMLElement[] = [];
       let saldoKas: number | null = null;
       if (financeMode) saldoKas = await get<{ type: 'SALDO' | 'PASS_THROUGH'; balance: number }[]>('admin/accounts').then((res) => res.data.find((account) => account.type === 'SALDO')?.balance ?? null).catch(() => null);
       const kpi = (tone: 'purple' | 'orange' | 'mint' | 'skin', iconName: IconName, label: string, value: string, note: string, path?: string) => kpiCard(tone, iconName, label, value, note, path ? () => navigate(path) : undefined);
-      if (financeMode) {
-        const verify = (data.queues.deposits ?? 0) + (data.queues.claims ?? 0) + (data.queues.refunds ?? 0);
-        kpis.push(kpi('orange', 'upload', 'Antrean Verifikasi', String(verify), 'Top-up, Klaim, Refund', '/keuangan'));
-        kpis.push(kpi('skin', 'chart', 'Omset Hari Ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' Order Selesai' : 'Komisi ' + rupiah(data.today.commission), '/laporan'));
-        kpis.push(kpi('purple', 'wallet', 'Saldo Kas Rekening', saldoKas === null ? '—' : rupiah(saldoKas), 'Realtime Dari Rekening', '/keuangan'));
-      } else {
-      if (data.today) {
-        const t = data.today;
-        kpis.push(kpi('purple', 'package', 'Order Hari Ini', String(t.orders_created), t.completed + ' Selesai · ' + t.cancelled + ' dibatalkan', can('orders.read.all') ? '/order' : undefined));
-      }
-      if (data.drivers) kpis.push(kpi('mint', 'bike', 'Driver ON BID', String(data.drivers.on_bid), data.drivers.stay + ' STAY · ' + data.drivers.on_progress + ' ON PROGRESS', can('operations.read') ? '/live' : undefined));
-      if (data.today) {
-        const t = data.today;
-        kpis.push(kpi('skin', 'check', 'Order Selesai', String(t.completed), (t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0) + '% Dari Order Masuk', can('orders.read.all') ? '/order' : undefined));
-      }
-      // SIM/STNK driver mendekati atau sudah kedaluwarsa (Owner, 11 Okt 2026) — supaya Admin bisa ingatkan driver
-      // memperpanjang sebelum dokumennya habis, bukan baru tahu sesudahnya.
-      if (data.documents_expiring) {
-        const expiredCount = data.queues.documents_expired ?? 0;
-        kpis.push(kpi('orange', 'alert', 'Dokumen ≤30 Hari', String(data.queues.documents_expiring ?? 0), expiredCount > 0 ? expiredCount + ' Sudah Kedaluwarsa' : 'SIM/STNK Driver', can('drivers.read.all') ? '/driver' : undefined));
-      }
-      }
+      const buildKpis = (): HTMLElement[] => {
+        const kpis: HTMLElement[] = [];
+        if (financeMode) {
+          const verify = (data.queues.deposits ?? 0) + (data.queues.claims ?? 0) + (data.queues.refunds ?? 0);
+          kpis.push(kpi('orange', 'upload', 'Antrean Verifikasi', String(verify), 'Top-up, Klaim, Refund', '/keuangan'));
+          kpis.push(kpi('skin', 'chart', 'Omset Hari Ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' Order Selesai' : 'Komisi ' + rupiah(data.today.commission), '/laporan'));
+          kpis.push(kpi('purple', 'wallet', 'Saldo Kas Rekening', saldoKas === null ? '—' : rupiah(saldoKas), 'Realtime Dari Rekening', '/keuangan'));
+        } else {
+        if (data.today) {
+          const t = data.today;
+          kpis.push(kpi('purple', 'package', 'Order Hari Ini', String(t.orders_created), t.completed + ' Selesai · ' + t.cancelled + ' dibatalkan', can('orders.read.all') ? '/order' : undefined));
+        }
+        if (data.drivers) kpis.push(kpi('mint', 'bike', 'Driver ON BID', String(data.drivers.on_bid), data.drivers.stay + ' STAY · ' + data.drivers.on_progress + ' ON PROGRESS', can('operations.read') ? '/live' : undefined));
+        if (data.today) {
+          const t = data.today;
+          kpis.push(kpi('skin', 'check', 'Order Selesai', String(t.completed), (t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0) + '% Dari Order Masuk', can('orders.read.all') ? '/order' : undefined));
+        }
+        // SIM/STNK driver mendekati atau sudah kedaluwarsa (Owner, 11 Okt 2026) — supaya Admin bisa ingatkan driver
+        // memperpanjang sebelum dokumennya habis, bukan baru tahu sesudahnya.
+        if (data.documents_expiring) {
+          const expiredCount = data.queues.documents_expired ?? 0;
+          kpis.push(kpi('orange', 'alert', 'Dokumen ≤30 Hari', String(data.queues.documents_expiring ?? 0), expiredCount > 0 ? expiredCount + ' Sudah Kedaluwarsa' : 'SIM/STNK Driver', can('drivers.read.all') ? '/driver' : undefined));
+        }
+        }
+        return kpis;
+      };
 
       // ---- Alerts (shared by the "live" section's body and its hub-row badge count) ---------------------
-      const alerts: Alert[] = [];
-      if (!financeMode && data.today && data.today.waiting_admin > 0) alerts.push({ tone: 'warning', icon: 'stay', title: data.today.waiting_admin + ' Order Menunggu Admin', note: data.today.oldest_waiting_minutes !== null ? 'Terlama ' + minutesText(data.today.oldest_waiting_minutes) : 'Segera Tugaskan Driver', path: '/order' });
-      const slow = live ? live.drivers.filter((driver) => driver.order && driver.order.minutes_in_status >= SLOW_ORDER_MINUTES) : [];
-      if (slow.length) alerts.push({ tone: 'danger', icon: 'alert', title: slow.length + ' Order Tersendat', note: 'Tidak Berubah Lebih Dari ' + SLOW_ORDER_MINUTES + ' Menit. Terlama ' + slow[0]!.order!.order_code + '.', path: '/live' });
-      const lowBalance = live ? live.drivers.filter((driver) => driver.low_balance) : [];
-      if (lowBalance.length) alerts.push({ tone: 'danger', icon: 'wallet', title: lowBalance.length + ' Driver Saldo Minim', note: 'Otomatis BREAK Dan Di Dasar Antrean Sampai Top-up.', path: '/live' });
-      else if ((data.queues.low_balances ?? 0) > 0) alerts.push({ tone: 'danger', icon: 'wallet', title: data.queues.low_balances + ' Driver Saldo Minim', note: 'Tidak Dapat ON BID Sampai Top-up Terverifikasi.', path: '/keuangan' });
-      const docsExpired = data.queues.documents_expired ?? 0;
-      const docsExpiring = (data.queues.documents_expiring ?? 0) + docsExpired;
-      if (!financeMode && docsExpiring > 0) alerts.push({ tone: docsExpired > 0 ? 'danger' : 'warning', icon: 'alert', title: docsExpiring + ' Dokumen SIM/STNK Driver Perlu Diperpanjang', note: docsExpired > 0 ? docsExpired + ' Sudah Kedaluwarsa' : 'Kedaluwarsa Dalam 30 Hari Ke Depan', path: '/driver' });
-      for (const queue of QUEUES) {
-        if (financeMode && !FINANCE_QUEUES.includes(queue.key)) continue;
-        const total = data.queues[queue.key] ?? 0;
-        if (total > 0) alerts.push({ tone: 'info', icon: queue.icon, title: total + ' ' + queue.label.toLowerCase(), note: 'Buka Untuk Meninjau.', path: queue.path });
-      }
+      const buildAlerts = (): Alert[] => {
+        const alerts: Alert[] = [];
+        if (!financeMode && data.today && data.today.waiting_admin > 0) alerts.push({ tone: 'warning', icon: 'stay', title: data.today.waiting_admin + ' Order Menunggu Admin', note: data.today.oldest_waiting_minutes !== null ? 'Terlama ' + minutesText(data.today.oldest_waiting_minutes) : 'Segera Tugaskan Driver', path: '/order' });
+        const slow = live ? live.drivers.filter((driver) => driver.order && driver.order.minutes_in_status >= SLOW_ORDER_MINUTES) : [];
+        if (slow.length) alerts.push({ tone: 'danger', icon: 'alert', title: slow.length + ' Order Tersendat', note: 'Tidak Berubah Lebih Dari ' + SLOW_ORDER_MINUTES + ' Menit. Terlama ' + slow[0]!.order!.order_code + '.', path: '/live' });
+        const lowBalance = live ? live.drivers.filter((driver) => driver.low_balance) : [];
+        if (lowBalance.length) alerts.push({ tone: 'danger', icon: 'wallet', title: lowBalance.length + ' Driver Saldo Minim', note: 'Otomatis BREAK Dan Di Dasar Antrean Sampai Top-up.', path: '/live' });
+        else if ((data.queues.low_balances ?? 0) > 0) alerts.push({ tone: 'danger', icon: 'wallet', title: data.queues.low_balances + ' Driver Saldo Minim', note: 'Tidak Dapat ON BID Sampai Top-up Terverifikasi.', path: '/keuangan' });
+        const docsExpired = data.queues.documents_expired ?? 0;
+        const docsExpiring = (data.queues.documents_expiring ?? 0) + docsExpired;
+        if (!financeMode && docsExpiring > 0) alerts.push({ tone: docsExpired > 0 ? 'danger' : 'warning', icon: 'alert', title: docsExpiring + ' Dokumen SIM/STNK Driver Perlu Diperpanjang', note: docsExpired > 0 ? docsExpired + ' Sudah Kedaluwarsa' : 'Kedaluwarsa Dalam 30 Hari Ke Depan', path: '/driver' });
+        for (const queue of QUEUES) {
+          if (financeMode && !FINANCE_QUEUES.includes(queue.key)) continue;
+          const total = data.queues[queue.key] ?? 0;
+          if (total > 0) alerts.push({ tone: 'info', icon: queue.icon, title: total + ' ' + queue.label.toLowerCase(), note: 'Buka Untuk Meninjau.', path: queue.path });
+        }
+        return alerts;
+      };
+      let alerts = buildAlerts();
+      let drawAlerts: () => void = () => undefined;
 
       // ---- Ringkasan: Order Terbaru + Perlu Perhatian + Operasional Langsung (tanpa peta; peta ada di tab Peta Live) --
       function alertCardEl(): HTMLElement {
-        return card('Perlu Perhatian', h('div', { class: 'ce-alert-list' }, alerts.length
+        const list = h('div', { class: 'ce-alert-list' });
+        drawAlerts = () => mount(list, alerts.length
           ? alerts.map((item) => h('button', { type: 'button', class: 'ce-alert ce-alert-' + item.tone, onClick: () => navigate(item.path) }, h('span', { class: 'ce-alert-icon' }, icon(item.icon, { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, item.title), h('small', null, item.note))))
-          : [h('div', { class: 'ce-alert ce-alert-success' }, h('span', { class: 'ce-alert-icon' }, icon('check', { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, 'Semua Aman'), h('small', null, 'Tidak Ada Yang Perlu Ditangani Saat Ini.')))]),
+          : [h('div', { class: 'ce-alert ce-alert-success' }, h('span', { class: 'ce-alert-icon' }, icon('check', { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, 'Semua Aman'), h('small', null, 'Tidak Ada Yang Perlu Ditangani Saat Ini.')))]);
+        drawAlerts();
+        return card('Perlu Perhatian', list,
         { footer: financeMode ? button('Buka Keuangan', { variant: 'primary', icon: 'wallet', onClick: () => navigate('/keuangan') }) : wantsLive ? button('Buka Live Tracking', { variant: 'primary', icon: 'radar', onClick: () => navigate('/live') }) : null });
       }
       function progressCardEl(): HTMLElement | null {
@@ -331,7 +350,15 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         { id: 'finance', label: 'Keuangan & Lainnya', group: 'Lainnya', icon: 'wallet', render: (panel) => { renderFinanceSection(panel); } },
       ];
 
-      renderHub(host, { title: greeting() + ', ' + firstName, titleFollowsSection: true, kpiHiddenOn: ['tracking'], subtitle: 'Ringkasan Operasional Cak Ed Hari Ini.', sections, kpis: async () => (kpis.length ? kpiGrid(kpis) : null) });
+      const hub = renderHub(host, { title: greeting() + ', ' + firstName, titleFollowsSection: true, kpiHiddenOn: ['tracking'], subtitle: 'Ringkasan Operasional Cak Ed Hari Ini.', sections, kpis: async () => { const kpis = buildKpis(); return kpis.length ? kpiGrid(kpis) : null; } });
+      // What waits for this account comes from the same counts as the menu, so a decision made anywhere shows here at once.
+      onWaiting(host.firstElementChild ?? host, (counts) => {
+        if (Object.entries(counts).every(([key, total]) => data.queues[key] === total)) return;
+        Object.assign(data.queues, counts);
+        alerts = buildAlerts();
+        drawAlerts();
+        hub.refreshCounts();
+      });
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Dashboard Tidak Dapat Dimuat.', () => renderAdminDashboard(host, app, navigate))); }
   })();
 }

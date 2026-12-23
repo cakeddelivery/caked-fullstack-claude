@@ -29,6 +29,11 @@ export const clock = (value: unknown): string => {
 /** Operational day key in Asia/Jakarta, YYYY-MM-DD. */
 export const dayKey = (value: Date = new Date()): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(value);
+/** "22.41", or "Besok 07.30" when it falls after midnight: for a moment at most a day ahead. */
+export const untilClock = (value: unknown, now: Date = new Date()): string => {
+  const date = asDate(value);
+  return (date && dayKey(date) !== dayKey(now) ? 'Besok ' : '') + clock(value);
+};
 /** Title Case for system-generated labels (fee lines, charges, discounts): every word starts with a capital letter; words that are already capitalised or abbreviations stay as they are. */
 export const titleCase = (value: string): string =>
   value.replace(/(^|[\s(\/])([a-zà-ÿ])/g, (_match, pre: string, letter: string) => pre + letter.toUpperCase());

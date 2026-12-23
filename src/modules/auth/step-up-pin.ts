@@ -9,6 +9,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, verifySecret } from '../../shared/security.js';
 import { accessContext } from '../rbac/policy.js';
+import { requireRecentVerification } from './elevation.js';
 import type { createAuthService, Principal } from './service.js';
 
 const MAX_FAILED_ATTEMPTS = 5;
@@ -18,7 +19,8 @@ const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DRIVER', 'ME
 const DECOY = 'aa'.repeat(16) + ':' + 'bb'.repeat(64);
 
 type AuthService = ReturnType<typeof createAuthService>;
-const wrongPin = () => new AppError(401, 'PIN_INVALID', 'PIN salah.');
+// Not a 401: the portals read that as an ended session, repeat the request (a second try gone) and sign the person out.
+const wrongPin = () => new AppError(422, 'PIN_INVALID', 'PIN salah.');
 const locked = () => new AppError(429, 'RATE_LIMITED', 'Terlalu banyak PIN salah. Coba lagi dalam 15 menit.');
 
 /** PINs like 000000, 123456 or 654321 are refused: they are the first guesses anyone makes. */
@@ -80,7 +82,7 @@ export function createStepUpPinService(db: Database, config: Config, authService
       return authService.elevateSession(context.user.id, p.sessionId, requestId, 'PIN');
     },
 
-    /** Creates the PIN (needs an already-elevated session once, e.g. via the old Google/OTP check) or changes it (needs the current PIN). */
+    /** Creates the PIN (needs a check from the last minutes, e.g. via the old Google/OTP way) or changes it (needs the current PIN). */
     async set(p: Principal, input: { new_pin: string; current_pin?: string | undefined }, requestId: string) {
       const context = await account(p);
       if (isWeakPin(input.new_pin)) throw new AppError(422, 'PIN_TOO_WEAK', 'PIN terlalu mudah ditebak. Hindari angka berulang atau berurutan.');
@@ -88,9 +90,7 @@ export function createStepUpPinService(db: Database, config: Config, authService
       if (existing) {
         if (!input.current_pin) throw new AppError(422, 'CURRENT_PIN_REQUIRED', 'Isi PIN saat ini, atau atur ulang lewat Lupa PIN.');
         await check(context.user.id, input.current_pin, requestId);
-      } else if (context.verificationLevel !== 'ELEVATED') {
-        throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
-      }
+      } else requireRecentVerification(context);
       const pinHash = await hashSecret(secret(context.user.id, input.new_pin));
       const now = new Date();
       await db.insert(userStepUpPins).values({ userId: context.user.id, pinHash, updatedAt: now }).onConflictDoUpdate({ target: userStepUpPins.userId, set: { pinHash, failedAttempts: 0, lockedUntil: null, updatedAt: now } });
@@ -98,10 +98,10 @@ export function createStepUpPinService(db: Database, config: Config, authService
       return { has_pin: true };
     },
 
-    /** Forgotten PIN: a still-valid elevated session (old Google/OTP check) may delete it and make a new one. */
+    /** Forgotten PIN: someone who proved themselves in the last minutes (old Google/OTP way) may delete it and make a new one. */
     async remove(p: Principal, requestId: string) {
       const context = await account(p);
-      if (context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+      requireRecentVerification(context);
       await db.delete(userStepUpPins).where(eq(userStepUpPins.userId, context.user.id));
       await writeAudit(db, { correlationId: requestId, actorId: context.user.id, action: 'auth.step_up_pin.removed', entityType: 'user', entityId: context.user.id });
       return { has_pin: false };
