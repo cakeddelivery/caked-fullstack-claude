@@ -375,6 +375,47 @@ describe('pembaca chat: format resmi dan isian yang meragukan', () => {
   });
 });
 
+describe('pembaca chat: "buat" dan "untuk"', () => {
+  it('orang dan alamat sesudah "buat" tidak menempel ke nama tempat beli', () => {
+    const chat = read('pesen nasi goreng 2 di warung barokah buat Rina di jl mawar 2');
+    expect(chat.pickup.outlet).toBe('warung barokah');
+    expect(chat.customer.name).toBe('Rina');
+    expect(chat.destination.address).toBe('jl mawar 2');
+    const titled = read('pesen bakso 3 di depot sari buat bu Siti jl melati 4');
+    expect([titled.pickup.outlet, titled.customer.name, titled.destination.address]).toEqual(['depot sari', 'bu Siti', 'jl melati 4']);
+  });
+  it('alamat sesudah "untuk" menjadi tujuan', () => {
+    const chat = read('mie ayam 2 di warung pak no untuk rumah jl kenanga 3');
+    expect([chat.pickup.outlet, chat.destination.address]).toEqual(['warung pak no', 'rumah jl kenanga 3']);
+  });
+  it('keperluan dan sebutan keluarga menjadi catatan', () => {
+    const event = read('beli roti 2 di toko maju untuk acara kantor antar ke jl melati 4');
+    expect([event.pickup.outlet, event.destination.address, event.notes]).toEqual(['toko maju', 'jl melati 4', ['untuk acara kantor']]);
+    const kin = read('beli bakso 2 di depot sari buat ibu saya, antar ke jl melati 4');
+    expect([kin.pickup.outlet, kin.destination.address, kin.notes]).toEqual(['depot sari', 'jl melati 4', ['buat ibu saya']]);
+  });
+  it('tempat beli boleh disebut belakangan', () => {
+    for (const text of ['pesen nasi goreng 2 buat Rina di jl mawar 2, belinya di warung barokah', 'nasi goreng 2 buat ibu saya di jl mawar 2 beli di warung barokah']) {
+      const chat = read(text);
+      expect([chat.items, chat.pickup.outlet, chat.destination.address, chat.checks]).toEqual([['nasi goreng 2'], 'warung barokah', 'jl mawar 2', []]);
+    }
+  });
+});
+
+describe('pembaca chat: pengirim toko dan alamat yang baru nama desa', () => {
+  it('toko di label pengirim menjadi nama pengirim bila alamat ambilnya ditulis sendiri', () => {
+    const chat = read('Pengirim: Toko Sari 081200000303\nAmbil: Jl Uji 1\nPenerima: Bu Tin 081200000304\nAntar ke: Jl Uji 9 Plosowahyu\nBarang: kue 2 dus');
+    expect([chat.customer.name, chat.pickup.address, chat.recipient.name, chat.unread, chat.checks]).toEqual(['Toko Sari', 'Jl Uji 1', 'Bu Tin', [], []]);
+  });
+  it('alamat yang hanya nama desa tetap terisi dan ditandai belum lengkap', () => {
+    const chat = read('pesen bakso 2 di warung uji antar ke Plosowahyu');
+    expect(chat.destination.address).toBe('Plosowahyu');
+    expect(chat.destination.region.name).toContain('Plosowahyu');
+    expect(chat.checks).toContainEqual({ field: 'destination', reason: 'Baru nama desanya. Minta alamat lengkap.' });
+    expect(read('pesen bakso 2 di warung uji antar ke ds Plosowahyu rt 2').checks).toEqual([]);
+  });
+});
+
 describe('pembaca chat: tahan terhadap isi apa pun', () => {
   it('tidak pernah gagal dan tetap cepat', () => {
     const odd = ['', '   ', '\n\n\n', '::::', 'a'.repeat(4000), 'nama '.repeat(800), '08'.repeat(2000), ', , , ,', '((((((', 'ke ke ke ke ke di di di', 'Nama:\nNama:\nNama:', '\u0000\u0001', '🍔🍕'.repeat(500), 'jl '.repeat(1300), '1 2 3 4 5 6 7 8 9 '.repeat(200)];

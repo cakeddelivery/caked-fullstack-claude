@@ -164,6 +164,11 @@ function addressScore(tokens: readonly Token[], regions: RegionIndex | null): nu
   return score;
 }
 
+/** Alamat tujuan yang isinya hanya nama desa, kecamatan, atau kabupatennya. */
+export const ONLY_REGION = 'Baru nama desanya. Minta alamat lengkap.';
+const REGION_WORDS = words('ds desa dsa deso dsn dusun kel kelurahan kec kecamatan kab kabupaten kota lamongan daerah wilayah region');
+const wordsOf = (value: string): string[] => value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
 export function readChat(text: string, options: ReadOptions = {}): ChatReading {
   const now = options.now ?? new Date();
   const regions = options.regions ?? null;
@@ -273,7 +278,8 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
         case 'items': return at;
         case 'vehicle': return mode === 'RIDE' || mode === 'SEND';
         case 'address': return at || !inAddress;
-        case 'buy': return !(found.text === 'tuku' && before === 'kopi') && !(inAddress && !at) && !/^(?:titip|nitip)$/.test(found.text) || (/^(?:titip|nitip)$/.test(found.text) && at && (isGoods(following) || raw[found.next]?.kind === 'buy'));
+        case 'buy': if (mode === 'MARKET' && here === 'destination' && !at && !filled('place') && raw[found.next]?.kind === 'at' && isShop(tokens.slice(raw[found.next]!.next))) return true;
+          return !(found.text === 'tuku' && before === 'kopi') && !(inAddress && !at) && !/^(?:titip|nitip)$/.test(found.text) || (/^(?:titip|nitip)$/.test(found.text) && at && (isGoods(following) || raw[found.next]?.kind === 'buy'));
         case 'deliver': return !(/^krim/.test(found.text) && /^(?:es|ice|sop|sup|saus|kue|roti|susu)$/.test(before)) && !/^(?:foto|nota|bukti|share\w*|lokasi|maps|pesan|kabar|info|gambar)$/.test(following) && !(inAddress && !at && /^(?:gang|desa|kota)$/.test(following));
         case 'pick': return !/^(?:kembalian|nota)$/.test(following);
         case 'to': case 'at': case 'from': break;
@@ -317,6 +323,7 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
       if (mode === 'MARKET') {
         // "saya Tiwi dari Sukorejo" menyebut asal orangnya.
         if (meaning === 'from' && slot === 'name' && !place && !filled('destination')) return 'destination';
+        if (meaning === 'at' && towards && !place && !filled('destination')) return 'destination';
         if (meaning === 'to' && place && verb === null && !filled('place')) return 'place';
         if (meaning === 'to') return verb === 'buy' && !filled('place') && (place || !filled('items')) && !(filled('items') && addressScore(upcoming, regions) > 0 && !place) ? 'place' : 'destination';
         if (verb === 'deliver' && !place && !filled('destination')) return 'destination';
@@ -438,6 +445,9 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
         }
       }
 
+      const given = forWhom(i);
+      if (given !== null) { i = given; continue; }
+
       const found = raw[i];
       if (found && !(pending?.labelled && i === 0 && !strong(found.kind)) && validCue(found, i)) {
         flush(i);
@@ -486,7 +496,7 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
       const upcoming = tokens[found.next] ? run(found.next) : [];
       labelledSlot = false;
       switch (found.kind) {
-        case 'buy': case 'deliver': case 'pick': verb = found.kind; pending = { slot: found.kind, labelled: false }; break;
+        case 'buy': case 'deliver': case 'pick': verb = found.kind; if (mode === 'MARKET') towards = false; pending = { slot: found.kind, labelled: false }; break;
         case 'name': pending = { slot: mode === 'SEND' && side === 'recipient' ? 'recipient' : 'name', labelled: true }; group++; break;
         case 'vehicle': pending = null; break;
         case 'self': pending = { slot: 'name', labelled: true }; group++; break;
@@ -562,6 +572,26 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
       return i + 1;
     }
 
+    /**
+     * "... di warung barokah buat Rina di jl mawar 2", "... untuk acara kantor": sesudah pesanan atau tempat beli, "buat" dan "untuk" menyebut penerima,
+     * alamat antar, atau keperluannya. Mengembalikan posisi berikutnya, atau null bila kata itu bagian dari barangnya ("obat untuk batuk").
+     */
+    function forWhom(i: number): number | null {
+      if (mode !== 'MARKET' || !current || i === current.from || tokens[i]!.sep > 0 || !/^(?:untuk|buat|utk|kanggo|gawe)$/.test(tokens[i]!.word)) return null;
+      if (current.slot !== 'place' && current.slot !== 'items') return null;
+      const after = run(i).slice(1); const next = i + 1;
+      if (!after.length) return null;
+      const count = personLength(after);
+      if (count > 0 && !after.slice(0, count).every((token) => PEOPLE.has(token.word)) && (titled(after) || after[0]!.capital || raw[next + count]?.kind === 'at')) {
+        flush(i); push('name', after.slice(0, count)); towards = true;
+        if (addressScore(after.slice(count), regions) >= 2 && !filled('destination')) { open('destination', next + count, true); return next + count + 1; }
+        return next + count;
+      }
+      if (addressScore(after, regions) >= 2 && !filled('destination')) { flush(i); open('destination', next, true); return next + 1; }
+      if (current.slot === 'items' && !hasQuantity(tokens.slice(current.from, i))) return null;
+      flush(i); push('note', [tokens[i]!, ...after]); towards = true;
+      return next + after.length;
+    }
     /** Kolom baru yang dimulai di tengah kalimat tanpa kata petunjuk: "ayam geprek 2 perum graha indah A2", "jl ki sarmidi 4 bu Retno". */
     function softSplit(i: number): Slot | null {
       const word = tokens[i]!.word; const before = tokens[i - 1]!.word; const here = current!.slot;
@@ -708,6 +738,12 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
       item.slot = mode === 'RIDE' || mode === 'SEND' ? (vacant('pickup') && (!vacant('destination') || groups.filter((entry) => entry.slot === 'loose').length > 1) ? 'pickup' : vacant('destination') ? 'destination' : vacant('pickup') ? 'pickup' : 'unread') : vacant('destination') ? 'destination' : vacant('place') ? 'place' : 'unread';
     }
 
+    // "Pengirim: Toko Sari / Ambil: Jl Uji 1": toko itu nama pengirimnya, bukan alamat ambil kedua.
+    if (mode === 'SEND' && !groups.some((item) => item.slot === 'name')) {
+      const senders = groups.filter((item) => item.slot === 'pickup'); const shop = senders.find((item) => isShop(item.pieces[0]!.tokens) && !splitPlace(textOf(item.pieces)).address);
+      if (shop && senders.some((item) => item !== shop && addressScore(item.pieces[0]!.tokens, regions) >= 2)) shop.slot = 'name';
+    }
+
     let destination = pick('destination', 'destination');
     const pickupText = pick('pickup', 'pickup');
     const placeText = pick('place', 'outlet'); const placeAddress = pick('placeAddress', 'pickup');
@@ -775,6 +811,8 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
     const pickupSource = [pickup.outlet, pickup.address].filter(Boolean).join(', ');
     const pickupRegion = originHint || pickupSource ? readHint(originHint, pickupSource) : { ...NO_REGION };
     if (region.reason) check('destination_region', region.reason);
+    // "antar ke Plosowahyu": regionnya jelas, tetapi driver belum tahu rumahnya.
+    if (destination && mode !== 'RIDE' && region.name) { const known = new Set(wordsOf(region.name)); if (wordsOf(destination).every((word) => known.has(word) || REGION_WORDS.has(word))) check('destination', ONLY_REGION); }
     if (pickupRegion.reason && (mode === 'SEND' || mode === 'RIDE')) check('pickup_region', pickupRegion.reason);
 
     const noteTexts = [...notes.map((note) => ({ text: note.text, order: note.order - 0.5 })), ...pieces.flatMap((piece, order) => (piece.slot === 'note' ? [{ text: sliceOf(piece.text, piece.tokens), order }] : []))].sort((a, b) => a.order - b.order).map((note) => restore(note.text)).filter(Boolean);

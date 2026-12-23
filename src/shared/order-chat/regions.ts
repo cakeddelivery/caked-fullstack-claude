@@ -56,7 +56,7 @@ function buildIndex(names: readonly string[], lamkot: readonly string[]): Region
     return { name, desa: parts[0] ?? name, kecamatan: parts[1] ?? '', kabupaten: parts[2] ?? '' };
   }).filter((entry) => squash(entry.desa).length >= 3);
   // "Rumah" daftar ini: kabupaten dan kecamatan LAMKOT, atau kabupaten dengan desa terbanyak bila LAMKOT tidak diketahui.
-  const home = parsed.filter((entry) => favoured.has(entry.name));
+  const home = parsed.filter((entry) => favoured.has(entry.name) && entry.kabupaten);
   const counts = new Map<string, number>();
   for (const entry of home.length ? home : parsed) if (entry.kabupaten) counts.set(squash(entry.kabupaten), (counts.get(squash(entry.kabupaten)) ?? 0) + 1);
   const homeKabupaten = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';

@@ -120,6 +120,8 @@ describe('Bentuk data lain', () => {
     expect(readRegion('Kota Baratdaya', simple).name).toBeNull();
   });
   it('master kosong tidak menghasilkan apa pun', () => {
+    // Region LAMKOT yang ditulis tanpa kecamatan dan kabupaten tidak membuat desa lain dianggap di luar Lamongan.
+    expect(readRegion('ds sukodadi', regionIndex(['Kota Barat', 'Sukodadi, Sukodadi, Lamongan'], ['Kota Barat'])).name).toBe('Sukodadi, Sukodadi, Lamongan');
     expect(readRegion('ds made', regionIndex([]))).toEqual({ name: null, sure: false, reason: null, candidates: [] });
   });
   it('mentionsRegion memberi tahu apakah sepotong teks menyebut desa', () => {

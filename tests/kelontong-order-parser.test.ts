@@ -41,6 +41,13 @@ describe('Kelontong owner transport', () => {
     const result = await createKelontongOrderParser('synthetic-test-key', fetcher).parse('ED FOOD atau ED SEND', { ...context, services: [{ code: 'ED_FOOD', name: 'Ed Food' }, { code: 'ED_SEND', name: 'Ed Send' }] });
     expect(result.service_code).toBeNull();
   });
+  it('keeps the service that is already certain and its fields, and knows the masked phone rule', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: '{"service_code":"ED_FOOD","recipient_name":"Bu Tin","pickup_address":"Jl Uji 1"}' } }] })));
+    const result = await createKelontongOrderParser('synthetic-test-key', fetcher).parse('titip ke bu tin', { ...context, services: [{ code: 'ED_FOOD', name: 'Ed Food' }, { code: 'ED_SEND', name: 'Ed Send' }], service: 'ED_SEND' });
+    expect(result).toMatchObject({ service_code: 'ED_SEND', recipient_name: 'Bu Tin', pickup_address: 'Jl Uji 1' });
+    const instruction = JSON.parse(fetcher.mock.calls[0]![1].body).messages[0].content;
+    for (const field of ['recipient_name', 'recipient_whatsapp', 'delivery_fee_payer', 'passenger_count', 'NOMOR_1']) expect(instruction).toContain(field);
+  });
   it('never falls back on provider failure or leaks its response', async () => {
     const parser = createKelontongOrderParser('synthetic-test-key', vi.fn().mockResolvedValue(new Response('private-provider-detail', { status: 401 })));
     await expect(parser.parse('synthetic', context)).rejects.toMatchObject({ code: 'PROVIDER_ERROR', message: 'KelontongAI menolak permintaan (HTTP 401).' });
