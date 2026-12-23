@@ -2384,8 +2384,18 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-dialog-report .ce-dialog-head { padding: var(--space-5) var(--space-6) 0; }
 .ce-dialog-report .ce-dialog-body { max-height: 72dvh; padding: var(--space-5) var(--space-6) var(--space-6); }
 .ce-shift-report { display: grid; gap: var(--space-5); }
-.ce-cancel-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto; align-items: center; gap: var(--space-3); }
-.ce-cancel-row input { min-height: var(--control-height); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; width: 100%; }
+.ce-cancel-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.ce-cancel-row > :nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+.ce-cancel-row > :nth-child(3) { grid-row: 1; grid-column: 2; }
+.ce-cancel-picker, .ce-target-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.ce-cancel-picker[hidden] { display: none; }
+.ce-target-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ce-picked { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ce-picked[hidden] { display: none; }
+.ce-picked > span { min-width: 0; overflow-wrap: anywhere; }
+.ce-cancel-picker > button, .ce-target-picker > button { min-height: 44px; padding: 6px 8px; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); color: var(--brand-primary); font: inherit; font-weight: 600; cursor: pointer; }
+.ce-cancel-picker > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.ce-target-picker > button[aria-pressed='true'] { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
 @media (max-width: 479px) { .ce-dialog-report .ce-dialog-head { padding: var(--space-4) var(--space-5) 0; } .ce-dialog-report .ce-dialog-body { padding: var(--space-4) var(--space-5) var(--space-5); } }
 
 /* Master Mitra: compact checkboxes (the shared .ce-row grew every child to 140px, which blew the native checkbox up) and a tidy driver picker. */

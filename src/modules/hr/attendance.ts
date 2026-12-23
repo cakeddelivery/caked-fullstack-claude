@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, lt, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { customers, drivers, fileAssets, staffAttendance, staffShiftComplaints, staffShiftReports, users } from '../../db/schema.js';
+import { fileAssets, staffAttendance, staffShiftComplaints, staffShiftReports, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -13,7 +13,7 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { emit, keys } from '../realtime/hub.js';
 import { dutyPhoneInUse } from './duty-phone.js';
-import { complaintView, insertShiftReport, reportView, shiftReportSchema, shiftSummaryFor, storeComplaintEvidence } from './shift-report.js';
+import { complaintView, complaintsOf, insertShiftReport, reportView, searchComplaintOrders, shiftReportSchema, shiftSummaryFor, storeComplaintEvidence } from './shift-report.js';
 
 /**
  * Admin Ops attendance (Owner, 12 Okt 2026): a simple clock-in/clock-out (no photo/geofence — office staff, unlike
@@ -92,6 +92,12 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       });
     },
 
+    /** The Order field of a complaint, for the report written together with Absen Pulang. */
+    async searchOrders(principal: Principal, q: string) {
+      await requireSelf(db, principal);
+      return searchComplaintOrders(db, q);
+    },
+
     async ownShiftReports(principal: Principal, query: { limit: number; cursor?: string | undefined }) {
       const actor = await requireSelf(db, principal);
       const cursor = decodeCursor(query.cursor);
@@ -105,8 +111,7 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       const leftAt = new Map(left.map((row) => [row.date, row.at]));
       const withComplaints = [];
       for (const row of page.data) {
-        const complaints = await db.select().from(staffShiftComplaints).where(eq(staffShiftComplaints.shiftReportId, row.id));
-        withComplaints.push({ ...reportView(row, complaints.map((item) => complaintView(item)), { display_name: actor.user.displayName }), checked_out_at: leftAt.get(row.businessDate) ?? null });
+        withComplaints.push({ ...reportView(row, await complaintsOf(db, row.id), { display_name: actor.user.displayName }), checked_out_at: leftAt.get(row.businessDate) ?? null });
       }
       return { data: withComplaints, page: page.page };
     },
@@ -121,10 +126,7 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       const page = pageOf(rows, query.limit, (row) => ({ t: row.row.submittedAt.toISOString(), id: row.row.id }));
       const withComplaints = [];
       for (const entry of page.data) {
-        const complaints = await db.select({ row: staffShiftComplaints, customer_name: customers.name, driver_name: users.displayName }).from(staffShiftComplaints)
-          .leftJoin(customers, eq(customers.id, staffShiftComplaints.customerId)).leftJoin(drivers, eq(drivers.id, staffShiftComplaints.driverId)).leftJoin(users, eq(users.id, drivers.userId))
-          .where(eq(staffShiftComplaints.shiftReportId, entry.row.id));
-        withComplaints.push(reportView(entry.row, complaints.map((item) => complaintView({ ...item.row, customer_name: item.customer_name, driver_name: item.driver_name })), { user_id: entry.row.userId, display_name: entry.display_name }));
+        withComplaints.push(reportView(entry.row, await complaintsOf(db, entry.row.id), { user_id: entry.row.userId, display_name: entry.display_name }));
       }
       return { data: withComplaints, page: page.page };
     },
@@ -164,6 +166,7 @@ export function registerAttendanceRoutes(app: FastifyInstance, db: Database, sto
     const principal = await authenticate(request);
     reply.code(201).send(envelope(request, await service.checkOut(principal, request.body, request.id)));
   });
+  app.get('/api/v1/staff/attendance/order-search', async (request) => envelope(request, await service.searchOrders(await authenticate(request), z.object({ q: z.string().trim().min(2).max(80) }).strict().parse(request.query).q)));
   app.get('/api/v1/staff/shift-reports', async (request) => paged(request, await service.ownShiftReports(await authenticate(request), pageQuery.parse(request.query))));
 
   app.get('/api/v1/admin/staff/shift-reports', async (request) => paged(request, await service.adminShiftReports(await authenticate(request), shiftListQuery.parse(request.query))));

@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
+import { regionKey } from '../src/modules/master/region.js';
 import { createDatabase } from '../src/db/client.js';
-import { auditLogs, driverBalanceEntries, driverDeposits, userRoles, users } from '../src/db/schema.js';
-import { authHeader, createActor, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
+import { areas, auditLogs, driverBalanceEntries, driverDeposits, setupCharges, userRoles, users } from '../src/db/schema.js';
+import { authHeader, createActor, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -123,9 +124,25 @@ describe.skipIf(!databaseUrl)('HP Cak Ed: top-up verification and shift report u
     expect((await call('GET', '/staff/duty/shift-summary', phone)).json().data).toMatchObject({ display_name: 'Rina', completed_order_count: expect.any(Number) });
     expect((await call('GET', '/staff/duty/search?kind=driver&q=Driver', phone)).statusCode).toBe(200);
     expect((await call('POST', '/staff/duty/report', phone, {})).statusCode).toBe(400);
-    const sent = await call('POST', '/staff/duty/report', phone, { saved_contact_count: 6, pending_order_count: 1, cancels: [{ reason: 'CUSTOMER_BATAL', count: 1 }], complaints: [{ reason: 'Paket basah', driver_id: driver.driverId, evidence: tinyJpeg(9) }] });
+    expect((await call('POST', '/staff/duty/report', phone, { saved_contact_count: 6, complaints: [{ reason: 'Tanpa driver', target: 'DRIVER', evidence: tinyJpeg(11) }] })).statusCode).toBe(400);
+    // The Order field finds an order by its ID; it brings the customer (and the driver, once assigned) along.
+    await db.insert(setupCharges).values({ areaId: (await db.select({ id: areas.id }).from(areas).orderBy(areas.code).limit(1))[0]!.id, regionName: 'Komplain Uji', regionKey: regionKey('Komplain Uji'), tariffType: 'LAMKOT', amount: 10000 }).onConflictDoNothing();
+    const created = await call('POST', '/admin/orders', rina.token, { service_code: 'ED_FOOD', customer_name: 'Pelanggan Komplain', customer_whatsapp: uniquePhone(), pickup: { address: 'Jl. Asal No. 1' }, destination: { address: 'Jl. Tujuan No. 2', region_name: 'Komplain Uji' }, payment_method: 'CASH_COD' });
+    expect(created.statusCode, created.body).toBe(201);
+    const order: { id: string; order_code: string } = created.json().data;
+    const hits = (await call('GET', '/staff/duty/search?kind=order&q=' + encodeURIComponent(order.order_code), phone)).json().data;
+    const found: { id: string; customer: { id: string }; driver: null } = hits[0];
+    expect(found).toMatchObject({ id: order.id, customer: { label: 'Pelanggan Komplain' }, driver: null });
+    expect((await call('GET', '/staff/attendance/order-search?q=' + encodeURIComponent(order.order_code), rina.token)).json().data[0].id).toBe(order.id);
+    const sent = await call('POST', '/staff/duty/report', phone, { saved_contact_count: 6, pending_order_count: 1, cancels: [{ reason: 'CUSTOMER_BATAL', count: 1 }], complaints: [
+      { reason: 'Paket basah', target: 'DRIVER', driver_id: driver.driverId, order_id: found.id, customer_id: found.customer.id, evidence: tinyJpeg(9) },
+      { reason: 'Balasan lambat', target: 'ADMIN', evidence: tinyJpeg(10) },
+    ] });
     expect(sent.statusCode).toBe(201);
-    expect(sent.json().data.report).toMatchObject({ saved_contact_count: 6, pending_order_count: 1, complaints: [{ reason: 'Paket basah', status: 'PROSES' }] });
+    expect(sent.json().data.report).toMatchObject({ saved_contact_count: 6, pending_order_count: 1, complaints: [
+      { reason: 'Paket basah', status: 'PROSES', target: 'DRIVER', order_id: found.id, order_code: order.order_code },
+      { reason: 'Balasan lambat', target: 'ADMIN', admin_name: 'Rina', order_id: null },
+    ] });
 
     const duty = (await call('GET', '/staff/duty', phone)).json().data;
     expect(duty.active).toBeNull();

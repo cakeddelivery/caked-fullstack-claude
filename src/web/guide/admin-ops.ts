@@ -499,7 +499,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Di HP Cak Ed buka tab Laporan Shift, lalu ketuk Isi Laporan Akhir Shift. Data order selesai dan batal dari website terisi otomatis.',
         'Isi jumlah Save Contact (isi 0 bila tidak ada), Order Ditolak, dan Order Pending bila ada.',
         'Pilih alasan Cancel (misalnya Tiba-Tiba, Customer Batal, Driver Tidak Ada, Lainnya) lalu isi jumlahnya. Alasan yang sudah dipilih tidak muncul lagi.',
-        'Tambahkan Komplain bila ada: isi alasan, pelanggan atau driver (opsional), dan unggah foto atau tangkapan layar bukti. Setiap komplain wajib punya alasan dan bukti.',
+        'Tambahkan Komplain bila ada: cari Order dengan ID order (opsional, pelanggan dan driver terisi sendiri), pilih Target Komplain (Driver, Admin, atau Sistem), unggah foto atau tangkapan layar bukti, lalu isi Alasan Komplain. Target Driver wajib memilih drivernya; Target Admin terisi nama admin yang bertugas.',
         'Ketuk Kirim Laporan, lalu Salin Laporan WhatsApp dan tempel di grup. Tugas Anda di HP Cak Ed selesai dan petugas berikutnya bisa masuk.',
         'Buka Absensi di akun pribadi. Laporan Shift bertanda "Sudah Dikirim"; ketuk Absen Pulang.',
       ] },
@@ -511,7 +511,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { q: 'Nama saya tidak muncul di HP Cak Ed?', a: 'Anda belum Absen Masuk hari ini, atau sudah Absen Pulang. Absen dulu di akun pribadi.' },
       { q: 'PIN salah terus di HP Cak Ed?', a: 'Lima kali salah mengunci PIN itu 15 menit. Bila lupa, atur ulang lewat Lupa PIN di Profil Saya pada akun pribadi.' },
       { q: 'Tidak ada komplain di shift saya, apa yang diisi?', a: 'Biarkan kosong; komplain bersifat opsional. Tampil keterangan "Tidak Ada Komplain Pada Shift Ini."' },
-      { q: 'Laporan tidak bisa disimpan?', a: 'Pastikan jumlah Save Contact terisi (0 bila tidak ada) dan setiap komplain yang ditambahkan sudah lengkap dengan alasan dan bukti.' },
+      { q: 'Laporan tidak bisa disimpan?', a: 'Pastikan jumlah Save Contact terisi (0 bila tidak ada) dan setiap komplain yang ditambahkan sudah lengkap dengan target, alasan, dan bukti.' },
     ],
   },
   {

@@ -1369,6 +1369,10 @@ export const staffShiftComplaints = pgTable('staff_shift_complaints', {
   reason: text('reason').notNull(),
   customerId: uuid('customer_id').references(() => customers.id),
   driverId: uuid('driver_id').references(() => drivers.id),
+  orderId: uuid('order_id').references(() => orders.id),
+  /** Who the complaint is about: DRIVER, ADMIN (then `adminId` is the admin on duty who reported it) or SYSTEM (Cak Ed, 23 Des 2026). */
+  target: text('target'),
+  adminId: uuid('admin_id').references(() => users.id),
   evidenceAssetId: uuid('evidence_asset_id').notNull().references(() => fileAssets.id),
   resolutionAssetId: uuid('resolution_asset_id').references(() => fileAssets.id),
   status: text('status').notNull().default('PROSES'),
@@ -1379,6 +1383,7 @@ export const staffShiftComplaints = pgTable('staff_shift_complaints', {
   index('staff_shift_complaints_report_index').on(t.shiftReportId),
   index('staff_shift_complaints_status_index').on(t.status),
   check('staff_shift_complaints_status_valid', sql`${t.status} in ('PROSES', 'CLEAR')`),
+  check('staff_shift_complaints_target_valid', sql`${t.target} is null or ${t.target} in ('DRIVER', 'ADMIN', 'SYSTEM')`),
 ]);
 
 /** One slip per staff per calendar month (Owner, 12 Okt 2026): base = attendance days that month x dailyRate
