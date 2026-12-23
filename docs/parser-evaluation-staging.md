@@ -13,6 +13,19 @@ Browser-local draft extraction does not make a server request and is not logged.
 
 Retention: repository specifications defer audit retention to an approved policy; no approved duration or existing parser-pruning job was found. This change does NOT invent an automatic deletion policy. Read queries/UI are bounded (50 default, 100 maximum), but database retention remains the existing audit behavior and requires Owner policy. Do not claim bounded database retention.
 
+## Cadangan AI lewat Groq
+
+Sejak 23 Des 2026 cadangan AI bawaan server memakai `GROQ_API_KEY` (model `GROQ_MODEL`, bawaan `openai/gpt-oss-120b`); bila tidak ada, `GEMINI_API_KEY`. AI yang disetel Owner di Pengaturan > Parser Order tetap dipakai lebih dulu bila aktif. Kunci Groq hanya untuk membaca chat: penilaian foto hujan dan foto barang tetap memakai Gemini. Gemini menolak VPS saat ini ("User location is not supported").
+
+Staging menutup semua alamat luar (`IPAddressDeny=any`), dan `api.groq.com` berada di belakang Cloudflare. Izinkan rentang Cloudflare sekali di VPS staging (production tidak tersentuh):
+
+```bash
+{ echo "[Service]"; curl -fsS https://www.cloudflare.com/ips-v4 https://www.cloudflare.com/ips-v6 | grep . | sed 's/^/IPAddressAllow=/'; } > /tmp/groq.conf \
+  && sudo mkdir -p /etc/systemd/system/cak-ed-staging.service.d \
+  && sudo cp /tmp/groq.conf /etc/systemd/system/cak-ed-staging.service.d/groq.conf \
+  && sudo systemctl daemon-reload && sudo systemctl restart cak-ed-staging && echo SELESAI
+```
+
 ## Staging verification
 
 - Targeted isolated `.env.test` suite covers local/disabled/provider success/error/timeout, explicit disclosure, invalid output, privacy and Owner/Driver/Merchant access.

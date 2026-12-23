@@ -11,8 +11,8 @@ import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
-/** Nama yang tidak dipakai tes lain di database yang sama. */
-const mark = String(Date.now()).slice(-6).replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)]!);
+/** Nama yang tidak dipakai tes lain di database yang sama. Huruf berselang dua deret: pembaca merapatkan huruf yang diulang tiga kali ("gigggb"). */
+const mark = [...String(Date.now()).slice(-6)].map((digit, at) => (at % 2 ? 'klmnopqrst' : 'abcdefghij')[Number(digit)]!).join('');
 const desa = 'Desauji' + mark; const other = 'Desalain' + mark;
 const region = desa + ', Kecuji' + mark + ', Lamongan'; const otherRegion = other + ', Kecuji' + mark + ', Lamongan';
 
