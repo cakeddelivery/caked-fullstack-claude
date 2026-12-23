@@ -99,26 +99,90 @@ describe.skipIf(!databaseUrl)('Persistent sessions: httpOnly refresh cookie', ()
     expect((await refreshRequest(rotated!)).statusCode).toBe(200);
   });
 
-  it('lets a second tab that read the cookie a moment earlier through, but treats a stale copy as theft', async () => {
-    const driver = await createDriver(resources.db, areaId);
-    const first = await loginAs(driver.userId);
-    const tabA = await refreshRequest(first.refresh!);
-    expect(tabA.statusCode).toBe(200);
-    // Tab B still holds the pre-rotation cookie and asks within the grace window: it gets a token but no new cookie.
-    const tabB = await refreshRequest(first.refresh!);
-    expect(tabB.statusCode).toBe(200);
-    expect(cookieOf(tabB)).toBeNull();
-    expect((await send('GET', '/auth/me', { token: tabB.json().data.session.access_token })).statusCode).toBe(200);
+  /** Moves the last rotation (and the idle window with it) into the past. */
+  const passTime = async (sessionId: string, ms: number) => {
+    const [row] = await resources.db.select().from(sessions).where(eq(sessions.id, sessionId));
+    await resources.db.update(sessions).set({ refreshRotatedAt: new Date(row!.refreshRotatedAt!.getTime() - ms), refreshExpiresAt: new Date(row!.refreshExpiresAt!.getTime() - ms) }).where(eq(sessions.id, sessionId));
+  };
+  const MINUTE = 60 * 1000;
 
-    // Later, the same old cookie appears again: someone copied it. The whole session dies.
-    await resources.db.update(sessions).set({ refreshRotatedAt: new Date(Date.now() - 5 * 60 * 1000) }).where(eq(sessions.id, first.sessionId));
+  it('gives two tabs that ask at the same moment the same new cookie, whichever answer arrives last', async () => {
+    const first = await loginAs((await createDriver(resources.db, areaId)).userId);
+    const [tabA, tabB] = await Promise.all([refreshRequest(first.refresh!), refreshRequest(first.refresh!)]);
+    expect([tabA.statusCode, tabB.statusCode]).toEqual([200, 200]);
+    expect(cookieOf(tabA)).not.toBe(first.refresh);
+    expect(cookieOf(tabB)).toBe(cookieOf(tabA));
+    await passTime(first.sessionId, 28 * MINUTE);
+    expect((await refreshRequest(cookieOf(tabB)!)).statusCode).toBe(200);
+  });
+
+  it('keeps a phone signed in when the answer to a renewal never arrived, however late it asks again', async () => {
+    for (const wait of [0, 31 * 1000, 31 * MINUTE, 8 * 60 * MINUTE]) {
+      const first = await loginAs((await createDriver(resources.db, areaId)).userId);
+      expect((await refreshRequest(first.refresh!)).statusCode).toBe(200); // lost on the way: the phone still holds the old cookie
+      if (wait) await passTime(first.sessionId, wait);
+      const again = await refreshRequest(first.refresh!);
+      expect(again.statusCode).toBe(200);
+      const cookie = cookieOf(again);
+      expect(cookie).not.toBeNull();
+      expect(cookie).not.toBe(first.refresh);
+      expect((await send('GET', '/auth/me', { token: again.json().data.session.access_token })).statusCode).toBe(200);
+      // The cookie it got this time carries it through the next routine renewals.
+      await passTime(first.sessionId, 28 * MINUTE);
+      const next = await refreshRequest(cookie!);
+      expect(next.statusCode).toBe(200);
+      await passTime(first.sessionId, 28 * MINUTE);
+      expect((await refreshRequest(cookieOf(next)!)).statusCode).toBe(200);
+    }
+  });
+
+  it('recovers a session whose last cookie was rotated by the previous version of the app', async () => {
+    const first = await loginAs((await createDriver(resources.db, areaId)).userId);
+    await refreshRequest(first.refresh!);
+    await resources.db.update(sessions).set({ refreshHash: 'random-successor-' + first.sessionId }).where(eq(sessions.id, first.sessionId));
+    const soon = await refreshRequest(first.refresh!);
+    expect(soon.statusCode).toBe(200);
+    expect(cookieOf(soon)).toBeNull();
+    await passTime(first.sessionId, 28 * MINUTE);
+    const later = await refreshRequest(first.refresh!);
+    expect(later.statusCode).toBe(200);
+    expect(cookieOf(later)).not.toBeNull();
+  });
+
+  it('treats a cookie whose successor was already used as theft', async () => {
+    const first = await loginAs((await createDriver(resources.db, areaId)).userId);
+    const second = await refreshRequest(first.refresh!);
+    const third = await refreshRequest(cookieOf(second)!);
+    expect(third.statusCode).toBe(200);
     const stolen = await refreshRequest(first.refresh!);
     expect(stolen.statusCode).toBe(401);
     expect(setCookieHeader(stolen)).toMatch(/Max-Age=0/);
     const [row] = await resources.db.select().from(sessions).where(eq(sessions.id, first.sessionId));
     expect(row!.revokedAt).toBeInstanceOf(Date);
-    expect((await refreshRequest(cookieOf(tabA)!)).statusCode).toBe(401);
-    expect((await send('GET', '/auth/me', { token: tabB.json().data.session.access_token })).statusCode).toBe(401);
+    expect((await refreshRequest(cookieOf(third)!)).statusCode).toBe(401);
+    expect((await send('GET', '/auth/me', { token: third.json().data.session.access_token })).statusCode).toBe(401);
+  });
+
+  it('ends the session when a copied old cookie and the real phone both go on using it', async () => {
+    const first = await loginAs((await createDriver(resources.db, areaId)).userId);
+    const phone = await refreshRequest(first.refresh!);
+    await passTime(first.sessionId, 5 * MINUTE);
+    const thief = await refreshRequest(first.refresh!);
+    expect(thief.statusCode).toBe(200);
+    expect((await refreshRequest(cookieOf(phone)!)).statusCode).toBe(401);
+    expect((await refreshRequest(cookieOf(thief)!)).statusCode).toBe(401);
+  });
+
+  it('keeps the cookie when the server itself fails, so the app can simply try again', async () => {
+    const first = await loginAs((await createDriver(resources.db, areaId)).userId);
+    await resources.client.unsafe(`create or replace function test_refresh_fault() returns trigger language plpgsql as $$ begin raise exception 'database busy'; end $$;
+      create trigger test_refresh_fault before update on sessions for each row when (old.id = '${first.sessionId}') execute function test_refresh_fault()`);
+    try {
+      const failed = await refreshRequest(first.refresh!);
+      expect(failed.statusCode).toBe(500);
+      expect(failed.headers['set-cookie']).toBeUndefined();
+    } finally { await resources.client.unsafe('drop trigger test_refresh_fault on sessions; drop function test_refresh_fault()'); }
+    expect((await refreshRequest(first.refresh!)).statusCode).toBe(200);
   });
 
   it('keeps staff sessions shorter than drivers and enforces idle and absolute limits', async () => {

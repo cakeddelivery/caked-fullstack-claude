@@ -322,7 +322,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
       if (out.refresh) reply.header('set-cookie', [refreshCookie(out.refresh.token, out.refresh.max_age_seconds, secureCookie), hintCookie(out.refresh.max_age_seconds, secureCookie)]);
       return result(request, { session: out.session });
     } catch (error) {
-      reply.header('set-cookie', [clearRefreshCookie(secureCookie), clearHintCookie(secureCookie)]);
+      // Only a refused cookie is removed. After a server fault (database busy, restart) the session is still good and the app tries again.
+      if (error instanceof AppError && error.statusCode === 401) reply.header('set-cookie', [clearRefreshCookie(secureCookie), clearHintCookie(secureCookie)]);
       throw error;
     }
   });
