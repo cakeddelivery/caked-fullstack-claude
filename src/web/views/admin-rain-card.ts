@@ -3,6 +3,7 @@ import { badge, button, card, errorState, field, formDialog, withBusy, type Tone
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { clock, dateTime } from '../ui/format.js';
+import { mapLink } from '../ui/map-link.js';
 import { PHOTO_VERDICT, RAIN_SOURCE, rainPlace, rainSummary, type RainFinding, type RainPhotoCheck } from '../ui/rain-text.js';
 
 /** One change of the charge with its proof (RainChange in src/modules/orders/rain.ts). */
@@ -25,9 +26,6 @@ const LATE_MS = 2 * 60_000;
 export const RAIN_EVENT_LABEL: Record<string, string> = {
   'order.rain_auto': 'Charge Hujan Dinyalakan Driver Dari Data Satelit', 'order.rain_manual': 'Charge Hujan Diubah Driver Dengan Foto', 'order.rain_admin': 'Charge Hujan Diubah Admin', 'order.rain_requested': 'Charge Hujan Diajukan Driver', 'order.rain_reviewed': 'Pengajuan Charge Hujan Diputuskan',
 };
-
-const mapLink = (latitude: number, longitude: number): HTMLElement =>
-  h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + latitude + ',' + longitude, target: '_blank', rel: 'noopener noreferrer' }, latitude.toFixed(5) + ', ' + longitude.toFixed(5));
 
 function changeRow(change: RainChangeView): HTMLElement {
   const title = change.automatic ? 'Driver Menyalakan Dari Data Satelit' : (change.by === 'DRIVER' ? 'Driver ' : 'Admin ') + (change.rain ? 'Menyalakan' : 'Mematikan') + (change.photo_file_id ? ' Dengan Foto' : '');

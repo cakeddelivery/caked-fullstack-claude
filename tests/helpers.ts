@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import type { Config } from '../src/config/env.js';
 import type { Database } from '../src/db/client.js';
-import { areas, customers, orders, devices, drivers, permissions, rolePermissions, roles, sessions, userRoles, users } from '../src/db/schema.js';
+import { areas, customers, orders, devices, drivers, notificationOutbox, permissions, rolePermissions, roles, sessions, userRoles, users } from '../src/db/schema.js';
 import { nextDriverCode } from '../src/modules/drivers/codes.js';
 import { ensureFinanceDefaults } from '../src/modules/finance/service.js';
 import { ensureMasterDefaults } from '../src/modules/master/defaults.js';
@@ -21,6 +21,11 @@ export function requireTestDatabase(): string | undefined {
   const url = process.env.TEST_DATABASE_URL;
   if (url && !new URL(url).pathname.endsWith('_auth_test')) throw new Error('Integration tests require a dedicated auth_test database');
   return url;
+}
+
+/** An outbox run takes the oldest 500 messages first. The files before this one leave hundreds waiting, which would push this file's own messages out of the run. */
+export async function expireWaitingMessages(db: Database): Promise<void> {
+  await db.update(notificationOutbox).set({ status: 'EXPIRED' }).where(eq(notificationOutbox.status, 'PENDING'));
 }
 
 /** Applies migrations and the canonical RBAC registry exactly like scripts/seed.ts does. */
