@@ -20,7 +20,7 @@ export function invalidatePricingCache(): void { cache.clear(); }
 
 /** Reads the master data a quote needs, at one moment, so the priced order and its snapshot agree. */
 export async function loadPricingContext(store: Store, areaId: string, serviceCode: string, unit?: string | null): Promise<PricingContext> {
-  return cache.getOrLoad(areaId + '|' + serviceCode + '|' + (unit ?? ''), () => loadFreshPricingContext(store, areaId, serviceCode, unit));
+  return cache.getOrLoad(areaId + '|' + serviceCode + '|' + (unit ?? ''), store, () => loadFreshPricingContext(store, areaId, serviceCode, unit));
 }
 
 async function loadFreshPricingContext(store: Store, areaId: string, serviceCode: string, unit?: string | null): Promise<PricingContext> {
