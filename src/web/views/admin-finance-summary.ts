@@ -3,6 +3,8 @@ import { card, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, dayKey, rupiah } from '../ui/format.js';
 import { cols, compactRows, compactRp, miniTiles, shareRows } from '../ui/layout-rows.js';
+import { createListLoader } from '../ui/list-loader.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { columnChart } from '../ui/report-charts.js';
 
 /**
@@ -57,20 +59,33 @@ export function financeSummary(host: HTMLElement, open: (section: string) => voi
     return h('div', { class: 'ce-stack' }, h('p', { class: 'ce-fin-total' }, h('small', null, 'Total Bulan Ini'), h('strong', null, rupiah(total))),
       shareRows(sorted.slice(0, 6).map(([label, value]) => ({ label, value: rupiah(value), percent: (value / sorted[0]![1]) * 100, onClick: () => { open('transactions'); } }))));
   });
-  const queue = lazyCard('Antrean Verifikasi', async () => {
+  /** What waits for Finance, oldest first; read again at once when a driver files or a colleague decides something. The lists answer newest first, so all of them are read: with only the first few, the oldest one would be missing. */
+  const readQueue = async (): Promise<Pending[]> => {
     const [deposits, claims, refunds] = await Promise.all([
-      get<{ full_name: string; submitted_at: string; amount: number }[]>('admin/finance/deposits?status=PENDING_REVIEW&limit=6').then((res) => res.data),
-      get<{ full_name: string; submitted_at: string; total_amount: number }[]>('admin/finance/claims?status=SUBMITTED&limit=6').then((res) => res.data),
-      get<{ full_name: string; submitted_at: string; amount: number }[]>('admin/finance/refund-requests?status=SUBMITTED&limit=6').then((res) => res.data),
+      get<{ full_name: string; submitted_at: string; amount: number }[]>('admin/finance/deposits?status=PENDING_REVIEW&limit=100').then((res) => res.data),
+      get<{ full_name: string; submitted_at: string; total_amount: number }[]>('admin/finance/claims?status=SUBMITTED&limit=100').then((res) => res.data),
+      get<{ full_name: string; submitted_at: string; amount: number }[]>('admin/finance/refund-requests?status=SUBMITTED&limit=100').then((res) => res.data),
     ]);
-    const all: Pending[] = [
+    return [
       ...deposits.map((row) => ({ type: 'Top-up' as const, section: 'deposits', name: row.full_name, at: row.submitted_at, amount: row.amount })),
       ...claims.map((row) => ({ type: 'Klaim' as const, section: 'claims', name: row.full_name, at: row.submitted_at, amount: row.total_amount })),
       ...refunds.map((row) => ({ type: 'Refund' as const, section: 'refunds', name: row.full_name, at: row.submitted_at, amount: row.amount })),
     ].sort((a, b) => a.at.localeCompare(b.at)).slice(0, 6);
-    if (!all.length) return h('p', { class: 'ce-muted ce-keep' }, 'Semua Antrean Sudah Diproses.');
-    return compactRows(all.map((row) => ({ name: row.type + ' · ' + row.name, sub: dateTime(row.at), value: rupiah(row.amount), ariaLabel: 'Buka ' + row.type + ' ' + row.name, onClick: () => { open(row.section); } })));
+  };
+  const queueBody = h('div', { class: 'ce-stack' });
+  const loadQueue = createListLoader<Pending[]>({
+    read: readQueue,
+    wait: () => { mount(queueBody, skeleton(2)); },
+    draw: (all) => {
+      mount(queueBody, all.length
+        ? compactRows(all.map((row) => ({ name: row.type + ' · ' + row.name, sub: dateTime(row.at), value: rupiah(row.amount), ariaLabel: 'Buka ' + row.type + ' ' + row.name, onClick: () => { open(row.section); } })))
+        : h('p', { class: 'ce-muted ce-keep' }, 'Semua Antrean Sudah Diproses.'));
+    },
+    fail: () => { mount(queueBody, h('p', { class: 'ce-muted ce-keep' }, 'Data Tidak Dapat Dimuat. Muat Ulang Halaman.')); },
   });
+  const queue = h('div', { class: 'ce-lazy' }, card('Antrean Verifikasi', queueBody));
+  void loadQueue();
+  liveRefresh(queue, ['finance'], () => loadQueue('quiet'), 60_000);
   const fill = (row: HTMLElement): HTMLElement => { row.classList.add('ce-cols-fill'); return row; };
   mount(host, h('div', { class: 'ce-stack' }, fill(cols([chart, money], true)), fill(cols([spending, queue]))));
 }
@@ -113,16 +128,26 @@ const MINI: Record<string, () => Promise<Mini[]>> = {
   },
 };
 
+/** Submenu yang angkanya berubah begitu driver mengajukan atau staf memutuskan; kartunya ikut berubah saat itu juga. */
+const LIVE_MINI: ReadonlySet<string> = new Set(['deposits', 'claims', 'refunds']);
+
 /** Tiga kartu mini rata tengah di atas tabel sebuah submenu; kosong (tanpa kartu) bila datanya tidak tersedia. */
 export function financeMiniStats(section: string): HTMLElement | null {
   const load = MINI[section];
   if (!load) return null;
   const box = h('div', null);
   box.hidden = true;
-  void load().then((items) => {
-    if (!items.length) return;
-    mount(box, miniTiles(items));
-    box.hidden = false;
-  }).catch(() => { /* kartu mini hanya pelengkap; tabel di bawahnya tetap tampil */ });
+  const refresh = createListLoader<Mini[]>({
+    read: load,
+    wait: () => undefined,
+    draw: (items) => {
+      if (!items.length) return;
+      mount(box, miniTiles(items));
+      box.hidden = false;
+    },
+    fail: () => undefined, // kartu mini hanya pelengkap; tabel di bawahnya tetap tampil
+  });
+  void refresh();
+  if (LIVE_MINI.has(section)) liveRefresh(box, ['finance'], () => refresh('quiet'), 60_000);
   return box;
 }

@@ -132,6 +132,23 @@ describe.skipIf(!databaseUrl)('RBAC approval integration with real step-up API',
     if (kind === 'approver-elevation') await resources.db.update(sessions).set({ elevatedUntil: new Date(Date.now() - 1000) }).where(eq(sessions.id, f.b.sessionId));
     const response = await decide(f); expect(kind === 'policy' ? [404] : [401, 403, 409], response.body).toContain(response.statusCode); await unchanged(f);
   });
+  // 22 Des 2026: the portal reads 401 as "you are signed out" and ELEVATION_REQUIRED as "enter your PIN". Neither is about the approver when it is the requester who left, so the approver must not be logged out or asked for a PIN that cannot help.
+  it.each(['signed out', 'lost the permission', 'let the verification lapse'] as const)('tells the approver the request is stale when the requester %s', async kind => {
+    const f = await fixture();
+    if (kind === 'signed out') await resources.db.update(sessions).set({ revokedAt: new Date() }).where(eq(sessions.id, f.a.sessionId));
+    if (kind === 'lost the permission') await resources.db.update(userRoles).set({ status: 'REVOKED', revokedAt: new Date() }).where(eq(userRoles.id, f.a.assignmentId));
+    if (kind === 'let the verification lapse') await resources.db.update(sessions).set({ elevatedUntil: new Date(Date.now() - 1000) }).where(eq(sessions.id, f.a.sessionId));
+    const response = await decide(f);
+    expect(response.statusCode, response.body).toBe(409); expect(response.json().error.code).toBe('STALE_REQUEST'); await unchanged(f);
+  });
+  it('gives the approver the full 15 minutes, also when the access token of the requester is about to end', async () => {
+    const f = await fixture();
+    await resources.db.update(sessions).set({ expiresAt: new Date(Date.now() + 60_000) }).where(eq(sessions.id, f.a.sessionId));
+    const proposed = await request(f.a, 'PATCH', f.path, { display_name: 'Another name', reason: 'Approved test change' });
+    expect(proposed.statusCode, proposed.body).toBe(202);
+    const minutes = (Date.parse(proposed.json().data.expires_at) - Date.now()) / 60_000;
+    expect(minutes).toBeGreaterThan(14); expect(minutes).toBeLessThanOrEqual(15);
+  });
   it('replays original proposal after execution and rejects changed payload', async () => {
     const f = await fixture(); expect((await decide(f)).statusCode).toBe(200);
     const replay = await request(f.a, 'PATCH', f.path, { reason: f.payload.reason, display_name: f.payload.display_name }, f.key);

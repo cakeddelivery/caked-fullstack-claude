@@ -1,6 +1,7 @@
 import { badge, errorState, skeleton } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
+import { liveRefresh, type RealtimeTopic } from '../ui/realtime.js';
 import { routeQuery } from '../ui/router.js';
 
 export type HubSection = {
@@ -29,6 +30,8 @@ type HubOptions = {
   centered?: boolean;
   /** The page title is the open section's name, not the hub's, so a submenu never carries another menu's title (Cak Ed, 22 Des 2026). */
   titleFollowsSection?: boolean;
+  /** Signals that change the summary cards: the cards are read again by themselves, the open section is left alone (Cak Ed, 22 Des 2026). */
+  liveKpis?: readonly RealtimeTopic[];
 };
 
 /**
@@ -36,7 +39,7 @@ type HubOptions = {
  * chosen section, on desktop and phone alike, so no section is hidden behind a list or a back button.
  * The chosen section is kept in the URL (`?tab=`), so a reload or a link from the bell or search lands on the right one.
  */
-export function renderHub(host: HTMLElement, options: HubOptions): { select: (id: string) => void; refresh: () => void } {
+export function renderHub(host: HTMLElement, options: HubOptions): { select: (id: string) => void; refresh: () => void; refreshCounts: () => void } {
   const sections = options.sections;
   const requested = routeQuery('tab') ?? options.initial;
   const matched = sections.find((item) => item.id === requested) ?? sections.find((item) => requested !== undefined && item.aliases?.includes(requested));
@@ -102,15 +105,18 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     showKpis();
     void paintPanel();
   }
-  // The strip is fetched on load and on refresh only; switching sections just hides or shows the last one fetched.
+  // The strip is fetched on load, on refresh and on a live signal; switching sections just hides or shows the last one fetched,
+  // unless a signal came in while it was hidden: then it is read again before it shows old numbers.
   let kpiNode: HTMLElement | null = null;
   let kpiToken = 0;
+  let kpiStale = false;
   const kpiHidden = (): boolean => !!options.kpiHiddenOn?.includes(active);
-  function showKpis(): void { if (kpiHidden() || !kpiNode) mount(kpiHost); else if (kpiHost.firstChild !== kpiNode) mount(kpiHost, kpiNode); }
-  async function paintKpis(): Promise<void> {
+  function showKpis(): void { if (!kpiHidden() && kpiStale) { void paintKpis(); return; } if (kpiHidden() || !kpiNode) mount(kpiHost); else if (kpiHost.firstChild !== kpiNode) mount(kpiHost, kpiNode); }
+  async function paintKpis(quiet = false): Promise<void> {
     if (!options.kpis) return;
     const mine = ++kpiToken;
-    try { const node = await options.kpis(); if (mine !== kpiToken) return; kpiNode = node; showKpis(); paintNav(); } catch { if (mine === kpiToken) { kpiNode = null; mount(kpiHost); } }
+    kpiStale = false;
+    try { const node = await options.kpis(); if (mine !== kpiToken) return; kpiNode = node; showKpis(); paintNav(); } catch { if (mine === kpiToken && !quiet) { kpiNode = null; mount(kpiHost); } }
   }
   function refresh(): void { paintNav(); void paintKpis(); void paintPanel(); }
 
@@ -123,5 +129,8 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   paintToolbar();
   void paintKpis();
   void paintPanel();
-  return { select, refresh };
+  if (options.liveKpis) liveRefresh(root, [...options.liveKpis], () => { if (!kpiHidden()) return paintKpis(true); kpiStale = true; return undefined; }, 60_000);
+  /** New numbers for the summary cards and the section badges; the open section is left alone. */
+  const refreshCounts = (): void => { void paintKpis(true); };
+  return { select, refresh, refreshCounts };
 }

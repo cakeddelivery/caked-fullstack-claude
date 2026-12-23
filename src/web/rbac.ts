@@ -1,22 +1,15 @@
+import { ApiError, get, request, type ApiResult } from './ui/api.js';
+import { friendlyError } from './ui/components.js';
+
 export type AccessIdentity = {
   id?: string;
   guest: boolean;
-  elevated_until?: string | null;
   roles?: { role: string; scope: string }[];
   permissions?: string[];
   permissions_version?: number | string;
-  verification_level?: string;
 };
 type Row = Record<string, unknown>;
 type Catalog = 'users' | 'roles' | 'permissions';
-type Envelope = {
-  data: unknown;
-  meta?: { pagination?: { next_cursor: string | null; has_more: boolean } };
-  error?: { code?: string; message?: string; details?: { field?: string }[] };
-};
-class AccessError extends Error {
-  constructor(readonly status: number, readonly code: string) { super(code); }
-}
 const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
 const scalar = (value: unknown): string => typeof value === 'string' || typeof value === 'number' ? String(value) : 'Tidak Tersedia';
 const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(object) : [];
@@ -33,28 +26,20 @@ function button(text: string, action: () => void, style = 'secondary'): HTMLButt
 function detail(parent: HTMLElement, label: string, value: unknown): void {
   parent.append(node('dt', label), node('dd', scalar(value)));
 }
-function errorText(error: unknown): string {
-  if (!(error instanceof AccessError)) return 'Koneksi Terputus Atau Waktu Tunggu Habis. Coba Lagi Dengan Permintaan Yang Sama.';
-  if (error.code === 'ELEVATION_REQUIRED' || error.code === 'VERIFICATION_REQUIRED') return 'Verifikasi Elevated Diperlukan. OTP Biasa Hanya VERIFIED; Halaman Ini Tidak Menyediakan Bypass Verifikasi.';
-  if (error.code === 'APPROVAL_REQUIRED') return 'Persetujuan Masih Diperlukan. Tinjau Action Request Sebelum Perubahan Dapat Berlaku.';
-  if (error.status === 401) return 'Sesi Berakhir. Masuk Kembali Untuk Melanjutkan.';
-  if (error.status === 403) return 'Akses Ditolak (FORBIDDEN). Izin Dan Scope Ditentukan Oleh Server; Muat Ulang Profil Anda.';
-  if (error.status === 404) return 'Data Tidak Ditemukan, Di Luar Scope, Atau Endpoint Belum Tersedia. Tidak Ada Data Pengganti.';
-  if (error.status === 409) return `Konflik (${error.code}). Muat Ulang Data Dan Tinjau Status Request Sebelum Mengajukan Perubahan Lain.`;
-  if (error.status === 400 || error.status === 422) return `Isian Atau State Tidak Valid (${error.code}). Periksa Target, Scope, Alasan, Dan Evidence.`;
-  return `Permintaan Gagal (${error.code || error.status}). Coba Lagi Nanti.`;
-}
+const errorText = (error: unknown): string => error instanceof ApiError ? friendlyError(error) : 'Permintaan Gagal. Coba Lagi.';
+/** No clear answer came back, so the change may already have happened: only the same request, with the same Idempotency-Key, is safe to send again. */
+const isUncertain = (error: unknown): boolean => !(error instanceof ApiError) || error.status === 0 || error.status >= 500 || error.status === 429;
 
-// UI visibility is a convenience only. Every read, proposal and decision is authorized by the API.
-export function createOwnerAccess(host: HTMLElement, getToken: () => string, expireSession: () => void) {
+// UI visibility is a convenience only. Every read, proposal and decision is authorized by the API, and the PIN is asked when one of them needs it (see api.ts).
+export function createOwnerAccess(host: HTMLElement) {
   let generation = 0;
-  let identity: AccessIdentity | null = null;
   let uncertain = false;
   let writing = false;
   let identityKey = '';
   let previewRevision = 0;
-  let pending: { path: string; method: string; payload: unknown; key: string } | null = null;
-  const controllers = new Set<AbortController>();
+  let pending: { path: string; method: 'POST' | 'PATCH'; payload: unknown; key: string } | null = null;
+  /** Ends everything still under way when the panel is closed or the account changes. */
+  let controller = new AbortController();
   const catalogs: Record<Catalog, Row[]> = { users: [], roles: [], permissions: [] };
   const cursors: Record<Catalog, string | null> = { users: null, roles: null, permissions: null };
   const revisions: Record<Catalog, number> = { users: 0, roles: 0, permissions: 0 };
@@ -71,34 +56,17 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
   let staffWriting = false;
 
   function reset(preservePending = false): void {
-    generation++; previewRevision++; controllers.forEach(controller => controller.abort()); controllers.clear();
-    identity = null; writing = false;
+    generation++; previewRevision++; controller.abort(); controller = new AbortController();
+    writing = false;
     if (!preservePending) { pending = null; identityKey = ''; }
     uncertain = pending !== null;
     staffPending = null; staffWriting = false;
     host.hidden = true; host.replaceChildren(); panels.clear(); forms.length = 0;
     for (const kind of ['users', 'roles', 'permissions'] as const) { catalogs[kind] = []; cursors[kind] = null; revisions[kind]++; }
   }
-  async function request(path: string, method = 'GET', payload?: unknown, key?: string): Promise<Envelope> {
-    const current = generation;
-    const controller = new AbortController(); controllers.add(controller);
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
-    const headers: Record<string, string> = { Accept: 'application/json', Authorization: `Bearer ${getToken()}`, 'X-Request-Id': crypto.randomUUID() };
-    if (payload !== undefined) headers['Content-Type'] = 'application/json';
-    if (key) headers['Idempotency-Key'] = key;
-    try {
-      const response = await fetch(`/api/v1/${path}`, { method, headers, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }), signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error' });
-      if (current !== generation) throw new DOMException('Session Changed', 'AbortError');
-      if (response.status === 401) { expireSession(); throw new AccessError(401, 'AUTH_REQUIRED'); }
-      let result: Envelope;
-      try { result = await response.json() as Envelope; } catch { throw new AccessError(502, 'INVALID_RESPONSE'); }
-      if (current !== generation) throw new DOMException('Session Changed', 'AbortError');
-      if (!response.ok || result.error) throw new AccessError(response.status, result.error?.code ?? 'REQUEST_FAILED');
-      return result;
-    } finally { window.clearTimeout(timeout); controllers.delete(controller); }
-  }
-  function isElevated(): boolean { return identity?.verification_level === 'ELEVATED' && Boolean(identity.elevated_until && Date.parse(identity.elevated_until) > Date.now()); }
-  function lockForms(): void { forms.forEach(fieldset => { fieldset.disabled = writing || uncertain || staffWriting || Boolean(staffPending) || !isElevated(); }); }
+  const read = (path: string): Promise<ApiResult<unknown>> => get<unknown>(path, { signal: controller.signal });
+  const write = (method: 'POST' | 'PATCH' | 'DELETE', path: string, payload: unknown, key?: string): Promise<ApiResult<unknown>> => request<unknown>(method, path, { body: payload, signal: controller.signal, ...(key ? { idempotencyKey: key } : {}) });
+  function lockForms(): void { forms.forEach(fieldset => { fieldset.disabled = writing || uncertain || staffWriting || Boolean(staffPending); }); }
   function message(text: string, style: 'loading' | 'error' | 'success', retry?: () => void): void {
     notice.className = `notice ${style}`; notice.hidden = false;
     notice.setAttribute('role', style === 'error' ? 'alert' : 'status');
@@ -111,15 +79,15 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     staffNotice.replaceChildren(node('p', text));
     if (retry) staffNotice.append(button('Coba Lagi — Permintaan Yang Sama', retry));
   }
-  /** Direct staff creation (Owner alone, elevated session) — a separate, simpler path from the two-person
+  /** Direct staff creation (Owner alone, with the PIN) — a separate, simpler path from the two-person
    * governance commands below. Retries an uncertain outcome (timeout/5xx/429) with the same Idempotency-Key
    * instead of risking a duplicate account. */
   async function submitStaffPending(): Promise<void> {
-    if (staffWriting || !staffPending || !isElevated()) { lockForms(); return; }
+    if (staffWriting || !staffPending) { lockForms(); return; }
     const operation = staffPending; const current = generation;
     staffWriting = true; lockForms(); staffMessage('Mengirim Permintaan…', 'loading');
     try {
-      const result = await request('owner/staff-accounts', 'POST', operation.payload, operation.key);
+      const result = await write('POST', 'owner/staff-accounts', operation.payload, operation.key);
       if (current !== generation) return;
       staffPending = null;
       const data = object(result.data);
@@ -127,9 +95,9 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
       void load('users');
     } catch (error) {
       if (current !== generation) return;
-      const uncertain = !(error instanceof AccessError) || error.status >= 500 || error.status === 429;
-      if (!uncertain) staffPending = null;
-      staffMessage(`${errorText(error)}${uncertain ? ' Hasil Belum Pasti; Coba Lagi Dengan Permintaan Yang Sama, Jangan Buat Pengajuan Baru.' : ''}`, 'error', uncertain ? () => { void submitStaffPending(); } : undefined);
+      const unsure = isUncertain(error);
+      if (!unsure) staffPending = null;
+      staffMessage(`${errorText(error)}${unsure ? ' Hasil Belum Pasti; Coba Lagi Dengan Permintaan Yang Sama, Jangan Buat Pengajuan Baru.' : ''}`, 'error', unsure ? () => { void submitStaffPending(); } : undefined);
     } finally { if (current === generation) { staffWriting = false; lockForms(); } }
   }
   function fillSelect(select: HTMLSelectElement, items: Row[], label: (item: Row) => string): void {
@@ -163,7 +131,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
   /** The name/email the Owner typed to narrow the Pengguna list (blank = everyone). */
   let userQuery = '';
   /** Whether this user currently holds an active, GLOBAL Ops Admin or Finance Admin assignment — the only accounts
-   * whose status this panel may flip directly (Owner alone, elevated). Never Owner; Driver/Merchant/Customer keep
+   * whose status this panel may flip directly (Owner alone, with the PIN). Never Owner; Driver/Merchant/Customer keep
    * their own dedicated status flows elsewhere, with their own business rules. */
   function isEditableStaff(item: Row): boolean {
     return rows(item.role_assignments).some(a => STAFF_ROLE_CODES.includes(scalar(a.role_code)) && a.scope_type === 'GLOBAL' && a.status === 'ACTIVE' && !a.revoked_at);
@@ -176,7 +144,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     for (const [value, label] of [['ACTIVE', 'Aktif'], ['INACTIVE', 'Nonaktif']] as const) { const option = node('option', label); option.value = value; select.append(option); }
     select.value = currentStatus === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
     const reasonInput = node('textarea'); reasonInput.required = true; reasonInput.minLength = 3; reasonInput.maxLength = 300; reasonInput.rows = 2;
-    const fieldset = node('fieldset'); fieldset.disabled = !isElevated();
+    const fieldset = node('fieldset');
     const statusNotice = node('div'); statusNotice.hidden = true; statusNotice.setAttribute('aria-live', 'polite');
     const submit = node('button', 'Simpan Status', 'button primary'); submit.type = 'submit';
     field(fieldset, 'Status Akun', select, `staff-status-${scalar(item.id)}`);
@@ -186,13 +154,12 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     let writing = false;
     form.addEventListener('submit', event => {
       event.preventDefault();
-      if (writing || !isElevated()) return;
-      if (!form.reportValidity()) return;
+      if (writing || !form.reportValidity()) return;
       if (select.value === currentStatus) { statusNotice.hidden = false; statusNotice.className = 'notice error'; statusNotice.textContent = 'Pilih Status Yang Berbeda Dari Status Saat Ini.'; return; }
       writing = true; fieldset.disabled = true; statusNotice.hidden = false; statusNotice.className = 'notice loading'; statusNotice.textContent = 'Menyimpan…';
-      void request(`owner/staff-accounts/${encodeURIComponent(scalar(item.id))}/status`, 'PATCH', { status: select.value, reason: reasonInput.value.trim() }).then(() => {
+      void write('PATCH', `owner/staff-accounts/${encodeURIComponent(scalar(item.id))}/status`, { status: select.value, reason: reasonInput.value.trim() }).then(() => {
         statusNotice.className = 'notice success'; statusNotice.textContent = 'Status Diperbarui. Muat Ulang Daftar Pengguna Untuk Melihat Perubahan.';
-      }, error => { statusNotice.className = 'notice error'; statusNotice.textContent = errorText(error); }).finally(() => { writing = false; fieldset.disabled = !isElevated(); });
+      }, error => { statusNotice.className = 'notice error'; statusNotice.textContent = errorText(error); }).finally(() => { writing = false; fieldset.disabled = false; });
     });
     return form;
   }
@@ -205,7 +172,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     const select = node('select');
     for (const [value, label] of [['OPS_ADMIN', 'Ops Admin'], ['HRD', 'HRD'], ['FINANCE_ADMIN', 'Finance Admin']] as const) { const option = node('option', label); option.value = value; select.append(option); }
     const reasonInput = node('textarea'); reasonInput.required = true; reasonInput.minLength = 3; reasonInput.maxLength = 300; reasonInput.rows = 2;
-    const fieldset = node('fieldset'); fieldset.disabled = !isElevated();
+    const fieldset = node('fieldset');
     const result = node('div'); result.hidden = true; result.setAttribute('aria-live', 'polite');
     const held = rows(item.role_assignments).filter(a => STAFF_ROLE_CODES.includes(scalar(a.role_code)) && a.scope_type === 'GLOBAL' && a.status === 'ACTIVE' && !a.revoked_at).map(a => scalar(a.role_code));
     fieldset.append(node('legend', `Admin Di Login Yang Sama${held.length ? ` — Saat Ini: ${held.join(', ')}` : ''}`));
@@ -217,12 +184,12 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     const form = node('form', '', 'rbac-form'); form.append(fieldset);
     let busy = false;
     const run = (method: 'POST' | 'DELETE'): void => {
-      if (busy || !isElevated() || !form.reportValidity()) return;
+      if (busy || !form.reportValidity()) return;
       busy = true; fieldset.disabled = true; result.hidden = false; result.className = 'notice loading'; result.textContent = 'Menyimpan…';
       const id = encodeURIComponent(scalar(item.id));
-      const call = method === 'POST' ? request(`owner/staff-accounts/${id}/roles`, 'POST', { role_code: select.value, reason: reasonInput.value.trim() }) : request(`owner/staff-accounts/${id}/roles/${encodeURIComponent(select.value)}`, 'DELETE', { reason: reasonInput.value.trim() });
+      const call = method === 'POST' ? write('POST', `owner/staff-accounts/${id}/roles`, { role_code: select.value, reason: reasonInput.value.trim() }) : write('DELETE', `owner/staff-accounts/${id}/roles/${encodeURIComponent(select.value)}`, { reason: reasonInput.value.trim() });
       void call.then(() => { result.className = 'notice success'; result.textContent = method === 'POST' ? 'Peran Ditambahkan. Driver Ini Kini Bisa Masuk Portal Admin Dengan Akun Yang Sama.' : 'Peran Dicabut. Peran Driver Tidak Berubah.'; void load('users'); },
-        error => { result.className = 'notice error'; result.textContent = errorText(error); }).finally(() => { busy = false; fieldset.disabled = !isElevated(); });
+        error => { result.className = 'notice error'; result.textContent = errorText(error); }).finally(() => { busy = false; fieldset.disabled = false; });
     };
     grant.addEventListener('click', () => run('POST')); revoke.addEventListener('click', () => run('DELETE'));
     return form;
@@ -267,18 +234,17 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     if (!more) { catalogs[kind] = []; cursors[kind] = null; panel.more.hidden = true; panel.list.replaceChildren(); updateSelections(); }
     try {
       const cursor = more ? cursors[kind] : null;
-      const result = await request(`owner/${kind}?limit=25${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${kind === 'users' && userQuery ? `&q=${encodeURIComponent(userQuery)}` : ''}`);
+      const result = await read(`owner/${kind}?limit=25${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${kind === 'users' && userQuery ? `&q=${encodeURIComponent(userQuery)}` : ''}`);
       if (current !== generation || revision !== revisions[kind]) return;
-      if (!Array.isArray(result.data)) throw new AccessError(502, 'INVALID_RESPONSE');
       const incoming = rows(result.data); catalogs[kind].push(...incoming);
       panel.list.append(...incoming.map(item => renderRow(kind, item)));
       panel.status.textContent = catalogs[kind].length ? `${catalogs[kind].length} Data Dimuat Dari API.` : 'Belum Ada Data Dalam Scope Ini. Gunakan Muat Ulang Untuk Memeriksa Kembali.';
       panel.status.className = 'muted';
-      cursors[kind] = result.meta?.pagination?.next_cursor ?? null;
-      panel.more.hidden = !result.meta?.pagination?.has_more || !cursors[kind]; updateSelections();
+      cursors[kind] = result.page?.next_cursor ?? null;
+      panel.more.hidden = !result.page?.has_more || !cursors[kind]; updateSelections();
     } catch (error) {
       if (current !== generation || revision !== revisions[kind]) return;
-      if (error instanceof AccessError && error.status === 403) {
+      if (error instanceof ApiError && error.status === 403) {
         catalogs[kind] = []; cursors[kind] = null; panel.more.hidden = true; panel.list.replaceChildren(); updateSelections();
         previewRevision++; review.replaceChildren();
       }
@@ -301,17 +267,17 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     const element = node('form', '', 'rbac-form'); const fields = node('fieldset');
     fields.append(node('legend', title)); element.append(fields); forms.push(fields); return { form: element, fields };
   }
-  async function command(path: string, method: string, payload: unknown): Promise<void> {
-    if (writing || pending || !isElevated()) { lockForms(); return; }
+  async function command(path: string, method: 'POST' | 'PATCH', payload: unknown): Promise<void> {
+    if (writing || pending) { lockForms(); return; }
     pending = { path, method, payload, key: crypto.randomUUID() };
     await retryPending();
   }
   async function retryPending(): Promise<void> {
-    if (writing || !pending || !isElevated()) { lockForms(); return; }
+    if (writing || !pending) { lockForms(); return; }
     const operation = pending; const current = generation;
     previewRevision++; writing = true; uncertain = true; lockForms(); message('Mengirim Permintaan…', 'loading');
     try {
-      const result = await request(operation.path, operation.method, operation.payload, operation.key);
+      const result = await write(operation.method, operation.path, operation.payload, operation.key);
       if (current !== generation) return;
       pending = null; uncertain = false;
       const data = object(result.data); renderReview(data);
@@ -319,9 +285,9 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
       message(data.status === 'PENDING_APPROVAL' ? 'Menunggu Persetujuan (PENDING_APPROVAL). Proposal Tersimpan; Akses Belum Berubah.' : `Server Mengembalikan Status: ${scalar(data.status)}. Muat ulang profil dan daftar untuk melihat hak akses terbaru.`, 'success');
     } catch (error) {
       if (current !== generation) return;
-      uncertain = !(error instanceof AccessError) || error.status >= 500 || error.status === 429;
+      uncertain = isUncertain(error);
       if (!uncertain) pending = null;
-      message(`${errorText(error)}${uncertain ? ' Hasil Belum Pasti Atau Dibatasi; Pengajuan Baru Dikunci. Retry Menggunakan Idempotency-Key Yang Sama, Termasuk Setelah Muat Ulang Profil.' : ''}`, 'error', uncertain ? () => { void retryPending(); } : undefined);
+      message(`${errorText(error)}${uncertain ? ' Hasil Belum Pasti, Jadi Pengajuan Baru Dikunci Dulu. Coba Lagi Mengirim Permintaan Yang Sama, Tidak Akan Dobel.' : ''}`, 'error', uncertain ? () => { void retryPending(); } : undefined);
     } finally { if (current === generation) { writing = false; lockForms(); } }
   }
   function renderReview(data: Row): void {
@@ -361,7 +327,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     const current = generation; const revision = ++previewRevision;
     review.replaceChildren(node('p', 'Memuat Preview Persetujuan…', 'skeleton'));
     try {
-      const result = await request(`ai/action-requests/${encodeURIComponent(id)}`);
+      const result = await read(`ai/action-requests/${encodeURIComponent(id)}`);
       if (current !== generation || revision !== previewRevision) return;
       renderReview(object(result.data));
     } catch (error) {
@@ -370,20 +336,19 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     }
   }
   function setIdentity(data: AccessIdentity): void {
-    const nextIdentityKey = data.id ? `${getToken()}\n${data.id}` : '';
+    const nextIdentityKey = data.id ?? '';
     reset(Boolean(nextIdentityKey && nextIdentityKey === identityKey));
     identityKey = nextIdentityKey;
     const canView = !data.guest && (data.roles?.some(role => role.role === 'OWNER' && role.scope.toUpperCase() === 'GLOBAL') || data.permissions?.some(permission => ['owner.users.manage', 'owner.roles.manage', 'owner.permissions.manage'].includes(permission)));
     if (!canView) return;
-    identity = data; host.hidden = false; host.className = 'card rbac'; host.setAttribute('aria-labelledby', 'rbac-title');
+    host.hidden = false; host.className = 'card rbac'; host.setAttribute('aria-labelledby', 'rbac-title');
     const title = node('h2', 'Akses Owner'); title.id = 'rbac-title';
     host.append(node('span', 'GOVERNANCE · RBAC', 'eyebrow'), title, node('p', 'Kelola Usulan Akses Melalui API. Tampilan Ini Bukan Otorisasi: Server Selalu Memvalidasi Role, Permission, Scope, Approval, Dan Audit.', 'muted'));
-    const context = node('dl'); detail(context, 'Versi Permission Sesi', data.permissions_version); detail(context, 'Verifikasi Sesi', data.verification_level); host.append(context);
-    if (!isElevated()) host.append(node('p', 'Verifikasi Elevated Diperlukan Untuk Proposal Dan Keputusan. Gunakan Verifikasi Tambahan Owner Pada Bagian Profil, Lalu Muat Ulang Profil Dari API. Formulir Tetap Dikunci Sampai /Me Mengonfirmasi Sesi Elevated Yang Belum Kedaluwarsa.', 'guest-note'));
+    const context = node('dl'); detail(context, 'Versi Permission Sesi', data.permissions_version); host.append(context);
 
     // Direct staff onboarding (Owner decision, 29 Sep 2026): the two-person governance below needs a SECOND Owner
-    // to approve, which a single-Owner deployment can never satisfy. This path is Owner alone, elevated session
-    // required, restricted to OPS_ADMIN/FINANCE_ADMIN only — never OWNER, and never routed through ai_action_requests.
+    // to approve, which a single-Owner deployment can never satisfy. This path is Owner alone, with the PIN,
+    // restricted to OPS_ADMIN/FINANCE_ADMIN only — never OWNER, and never routed through ai_action_requests.
     const addStaff = form('Tambah Akun Ops Admin / Finance Admin (Langsung, Tanpa Persetujuan Owner Lain)');
     addStaff.fields.append(node('p', 'Dibuat Langsung Begitu Dikirim. Hanya Untuk Peran Ops Admin Dan Finance Admin.', 'muted'));
     const staffName = node('input'); staffName.required = true; staffName.maxLength = 120;
@@ -399,7 +364,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     const staffSubmit = node('button', 'Buat Akun', 'button primary'); staffSubmit.type = 'submit'; addStaff.fields.append(staffSubmit);
     addStaff.form.addEventListener('submit', event => {
       event.preventDefault();
-      if (staffWriting || staffPending || !isElevated()) { lockForms(); return; }
+      if (staffWriting || staffPending) { lockForms(); return; }
       if (!addStaff.form.reportValidity()) return;
       staffPending = { payload: { display_name: staffName.value.trim(), whatsapp_number: staffPhone.value.trim(), email: staffEmail.value.trim(), role_code: staffRole.value }, key: crypto.randomUUID() };
       void submitStaffPending().then(() => { if (!staffPending) { staffName.value = ''; staffPhone.value = ''; staffEmail.value = ''; } });
@@ -436,7 +401,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     const reason = reasonField(assignment.fields, 'assignment-reason');
     const send = node('button', 'Ajukan — Belum Mengubah Akses', 'button primary'); send.type = 'submit'; assignment.fields.append(send);
     assignment.form.addEventListener('submit', event => {
-      event.preventDefault(); if (writing || uncertain || !isElevated()) { lockForms(); return; }
+      event.preventDefault(); if (writing || uncertain) { lockForms(); return; }
       void command(`owner/users/${encodeURIComponent(userSelect.value)}/roles`, 'POST', { operation: operation.value, role_id: roleSelect.value, scope_type: scope.value, ...(scopeId.value.trim() ? { scope_id: scopeId.value.trim() } : {}), reason: reason.value.trim() });
     });
     const roleUpdate = form('Usulan Perubahan Nama Role');
@@ -446,7 +411,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     const roleReason = reasonField(roleUpdate.fields, 'role-reason');
     const saveRole = node('button', 'Ajukan Perubahan Nama', 'button primary'); saveRole.type = 'submit'; roleUpdate.fields.append(saveRole);
     roleUpdate.form.addEventListener('submit', event => {
-      event.preventDefault(); if (writing || uncertain || !isElevated()) { lockForms(); return; }
+      event.preventDefault(); if (writing || uncertain) { lockForms(); return; }
       void command(`owner/roles/${encodeURIComponent(updateRoleSelect.value)}`, 'PATCH', { name: name.value.trim(), reason: roleReason.value.trim() });
     });
     host.append(assignment.form, roleUpdate.form, node('p', 'Permission Registry Ditampilkan Read-only. API Yang Tersedia Hanya Mendukung Perubahan Nama Role, Bukan Perubahan Daftar Permission. Tidak Ada Role Switch Atau Pemberian Akses Lokal.', 'footnote'));
@@ -457,7 +422,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     reviewId.addEventListener('input', () => { previewRevision++; review.replaceChildren(); });
     search.addEventListener('submit', event => { event.preventDefault(); void lookup(reviewId.value.trim()); });
     review = node('div'); review.setAttribute('aria-live', 'polite'); reviewSection.append(search, review); host.append(reviewSection);
-    if (pending) message('Permintaan Sebelumnya Belum Dipastikan. Pengajuan Baru Tetap Dikunci; Retry Memakai Payload Dan Idempotency-Key Yang Sama. Verifikasi Tambahan Harus Aktif Untuk Retry.', 'error', () => { void retryPending(); });
+    if (pending) message('Hasil Permintaan Sebelumnya Belum Pasti, Jadi Pengajuan Baru Dikunci Dulu. Coba Lagi Mengirim Permintaan Yang Sama, Tidak Akan Dobel.', 'error', () => { void retryPending(); });
     lockForms(); for (const kind of ['users', 'roles', 'permissions'] as const) void load(kind);
   }
   return { reset, setIdentity };

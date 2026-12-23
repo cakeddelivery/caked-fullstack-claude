@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { notificationOutbox, dailyCloseRuns, driverApplications, driverChangeRequests, driverDeposits, driverDocuments, driverRefundRequests, drivers, orders, serviceTypes, supportRequests, transferClaims, users } from '../../db/schema.js';
+import { notificationOutbox, dailyCloseRuns, driverDocuments, drivers, orders, serviceTypes, supportRequests, users } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
@@ -11,6 +11,7 @@ import { dayRange } from '../finance/daily-close.js';
 import { orderOmsetSql, mainOmsetSql } from '../finance/ledger.js';
 import { minOnBidBalance } from '../finance/min-balance.js';
 import { createFeedService } from './feed.js';
+import { ownWaitingCounts, waitingCounts } from './queues.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 
 const querySchema = z.object({ days: z.coerce.number().int().min(1).max(31).default(7) }).strict();
@@ -87,15 +88,9 @@ export function createDashboardService(db: Database) {
         queues.documents_expired = documentsExpiring.filter((item) => item.expired).length;
       }
 
-      if (has('drivers.applications.review')) queues.driver_applications = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(inArray(driverApplications.status, ['PENDING', 'INTERVIEW'])));
-      // Interviews planned for today (the Interview tab of the HRD bottom bar shows a red dot while this is above zero).
-      if (has('drivers.applications.review')) queues.interviews_today = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(and(eq(driverApplications.status, 'INTERVIEW'), gte(driverApplications.interviewAt, start), lt(driverApplications.interviewAt, end))));
-      if (has('drivers.changes.review')) queues.driver_changes = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverChangeRequests).where(eq(driverChangeRequests.status, 'PENDING')));
+      Object.assign(queues, await waitingCounts(db, context));
       if (canFinance) {
-        queues.deposits = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')));
-        queues.claims = await count(db.select({ total: sql<number>`count(*)::int` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED')));
         queues.low_balances = await count(db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} < ${await minOnBidBalance(db)}`)));
-        queues.refunds = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverRefundRequests).where(eq(driverRefundRequests.status, 'SUBMITTED')));
         const [run] = await db.select().from(dailyCloseRuns).orderBy(desc(dailyCloseRuns.businessDate)).limit(1);
         result.last_close = run ? { business_date: run.businessDate, status: run.status, trigger: run.trigger, finished_at: run.finishedAt } : null;
       }
@@ -118,6 +113,8 @@ export function registerDashboardRoutes(app: FastifyInstance, db: Database, auth
     z.object({}).strict().parse(request.body ?? {});
     return envelope(request, await feed.markSeen(await authenticate(request)));
   });
+  /** Only the counts of what waits for this account: light enough to read again after every signal (menu, bottom bar). */
+  app.get('/api/v1/admin/queues', async (request) => envelope(request, await ownWaitingCounts(db, await authenticate(request))));
   app.get('/api/v1/admin/search', async (request) => {
     const { q } = z.object({ q: z.string().trim().max(80) }).strict().parse(request.query);
     return envelope(request, await feed.search(await authenticate(request), q));

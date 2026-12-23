@@ -100,7 +100,7 @@ function sheetCard(sheet: Sheet, index: number, onDone: () => void): HTMLElement
   const columns = sheet.columns.map((column) => column.name + (column.required ? '*' : '')).join(', ');
   // One line per sheet on a phone; the details open on tap. On a wide screen everything starts open.
   const phone = window.matchMedia('(max-width: 767px)').matches;
-  const flags = [!sheet.supported ? badge('Tidak Diimpor', 'warning') : null, !sheet.allowed ? badge('Tanpa Izin', 'neutral') : null, sheet.allowed && sheet.elevated && sheet.supported ? badge('Verifikasi Owner', 'brand', 'shield') : null];
+  const flags = [!sheet.supported ? badge('Tidak Diimpor', 'warning') : null, !sheet.allowed ? badge('Tanpa Izin', 'neutral') : null, sheet.allowed && sheet.elevated && sheet.supported ? badge('Perlu PIN', 'brand', 'shield') : null];
   return h('details', { class: 'ce-import-item', ...(phone ? {} : { open: true }) },
     h('summary', null, h('strong', null, index + 1 + '. ' + sheet.label), h('span', { class: 'ce-badges' }, flags)),
     h('div', { class: 'ce-import-body' },

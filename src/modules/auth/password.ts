@@ -10,6 +10,7 @@ import { hashSecret, verifySecret } from '../../shared/security.js';
 import { accessContext } from '../rbac/policy.js';
 import { portalKindOf, signInRoles } from '../../shared/portal-host.js';
 import { clearRefreshCookie, hintCookie, refreshCookie } from './cookies.js';
+import { requireRecentVerification } from './elevation.js';
 import type { createAuthService, Principal } from './service.js';
 
 const MAX_FAILED_ATTEMPTS = 5;
@@ -19,6 +20,8 @@ const PORTAL_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DRIVER', 'M
 
 type AuthService = ReturnType<typeof createAuthService>;
 const invalidCredentials = () => new AppError(401, 'INVALID_CREDENTIALS', 'Email, username, atau kata sandi salah.');
+/** The same mistake by someone already signed in. Not a 401: the portals read that as an ended session, repeat the request (a second try gone) and sign the person out. */
+const wrongPassword = () => new AppError(422, 'INVALID_CREDENTIALS', 'Kata sandi salah.');
 const locked = () => new AppError(429, 'RATE_LIMITED', 'Terlalu banyak percobaan. Coba lagi dalam 15 menit atau masuk dengan Google.');
 // A fixed, valid-format hash so an unknown email costs the same as a wrong password.
 const DECOY = 'aa'.repeat(16) + ':' + 'bb'.repeat(64);
@@ -33,8 +36,8 @@ export const passwordEnabled = (config: Config): boolean => config.passwordLogin
 export function createPasswordAuthService(db: Database, config: Config, authService: AuthService) {
   const requireEnabled = () => { if (!passwordEnabled(config)) throw new AppError(503, 'PASSWORD_LOGIN_DISABLED', 'Masuk dengan kata sandi tidak diaktifkan di server ini.'); };
 
-  /** Checks a password for an account with lockout bookkeeping; throws the shared invalid/locked errors. */
-  async function check(userId: string, password: string, requestId: string): Promise<void> {
+  /** Checks a password for an account with lockout bookkeeping; throws `wrong` or the shared locked error. */
+  async function check(userId: string, password: string, requestId: string, wrong = wrongPassword): Promise<void> {
     const [row] = await db.select().from(userPasswords).where(eq(userPasswords.userId, userId));
     if (row?.lockedUntil && row.lockedUntil > new Date()) throw locked();
     const valid = await verifySecret(password, row?.passwordHash ?? DECOY);
@@ -48,10 +51,10 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
       await db.update(userPasswords).set({ failedAttempts: lock ? 0 : attempts, lockedUntil: lock ? new Date(Date.now() + LOCK_MS) : null }).where(eq(userPasswords.userId, userId));
       await writeAudit(db, { correlationId: requestId, actorId: userId, action: lock ? 'auth.password.locked' : 'auth.password.failed', entityType: 'user', entityId: userId });
     }
-    throw invalidCredentials();
+    throw wrong();
   }
 
-  async function requireElevatedPortalAccount(p: Principal) {
+  async function requirePortalAccount(p: Principal) {
     if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
     const context = await accessContext(db, p.userId, p.sessionId);
     if (!context.assignments.some(({ role }) => PORTAL_ROLES.includes(role.code))) throw new AppError(403, 'FORBIDDEN', 'Kata sandi hanya untuk akun portal mitra.');
@@ -62,7 +65,7 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
     enabled: passwordEnabled(config),
 
     async status(p: Principal) {
-      const context = await requireElevatedPortalAccount(p);
+      const context = await requirePortalAccount(p);
       const [row] = await db.select({ userId: userPasswords.userId }).from(userPasswords).where(eq(userPasswords.userId, context.user.id));
       const [driver] = await db.select({ username: drivers.username }).from(drivers).where(and(eq(drivers.userId, context.user.id), isNull(drivers.deletedAt)));
       return { has_password: Boolean(row), username: context.user.email, nama_stay: driver?.username ?? null, whatsapp_number: context.user.whatsappNumber };
@@ -72,17 +75,17 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
       requireEnabled();
       const userId = await authService.findRegisteredUserByIdentifier(identifier);
       if (!userId) { await verifySecret(password, DECOY); throw invalidCredentials(); }
-      await check(userId, password, requestId);
+      await check(userId, password, requestId, invalidCredentials);
       const result = await authService.loginAsUser(userId, device, requestId, allowedRoles);
       await writeAudit(db, { correlationId: requestId, actorId: userId, action: 'auth.password.login', entityType: 'user', entityId: userId });
       return result;
     },
 
-    /** Sets or replaces the caller's password. Needs an elevated session, and the current password when one exists. */
+    /** Sets or replaces the caller's password. Needs a verification from the last minutes, and the current password when one exists. */
     async set(p: Principal, input: { new_password: string; current_password?: string | undefined }, requestId: string) {
       requireEnabled();
-      const context = await requireElevatedPortalAccount(p);
-      if (context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+      const context = await requirePortalAccount(p);
+      requireRecentVerification(context);
       const username = context.user.email;
       if (!username) throw new AppError(422, 'EMAIL_REQUIRED', 'Akun ini belum punya email terdaftar sebagai nama pengguna.');
       const lowered = input.new_password.toLowerCase();
@@ -105,7 +108,7 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
      */
     async firstChange(p: Principal, input: { current_password: string; new_password: string }, requestId: string) {
       requireEnabled();
-      const context = await requireElevatedPortalAccount(p);
+      const context = await requirePortalAccount(p);
       const [row] = await db.select({ mustChange: userPasswords.mustChange }).from(userPasswords).where(eq(userPasswords.userId, context.user.id));
       if (!row?.mustChange) throw new AppError(409, 'PASSWORD_CHANGE_NOT_REQUIRED', 'Kata sandi akun ini tidak perlu diganti paksa.');
       await check(context.user.id, input.current_password, requestId);
@@ -118,10 +121,10 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
       return { must_change_password: false };
     },
 
-    /** For someone who forgot the password: needs an elevated session (a fresh Google login), then they can set a new one. */
+    /** For someone who forgot the password: needs a verification from the last minutes, then they can set a new one. */
     async remove(p: Principal, requestId: string) {
-      const context = await requireElevatedPortalAccount(p);
-      if (context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+      const context = await requirePortalAccount(p);
+      requireRecentVerification(context);
       await db.delete(userPasswords).where(eq(userPasswords.userId, context.user.id));
       await writeAudit(db, { correlationId: requestId, actorId: context.user.id, action: 'auth.password.removed', entityType: 'user', entityId: context.user.id });
       return { has_password: false };
@@ -130,9 +133,9 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
     /** Elevates the caller's own session by re-entering their password (used when Google is down). */
     async stepUp(p: Principal, password: string, requestId: string) {
       requireEnabled();
-      const context = await requireElevatedPortalAccount(p);
+      const context = await requirePortalAccount(p);
       await check(context.user.id, password, requestId);
-      return authService.elevateSession(context.user.id, p.sessionId, requestId);
+      return authService.elevateSession(context.user.id, p.sessionId, requestId, 'PASSWORD');
     },
   };
 }

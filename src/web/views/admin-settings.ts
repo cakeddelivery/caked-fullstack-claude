@@ -17,7 +17,7 @@ const withValue = (item: Field, value: string): Field => { item.input.value = va
 const numberField = (name: string, label: string, value: number | string, extra: { hint?: string; min?: number; max?: number; required?: boolean } = {}): Field =>
   field({ name, label, type: 'number', inputmode: 'decimal', required: extra.required ?? true, value: String(value), ...(extra.min !== undefined ? { min: extra.min } : {}), ...(extra.max !== undefined ? { max: extra.max } : {}), ...(extra.hint ? { hint: extra.hint } : {}) });
 
-/** Runs a save and shows the verification hint when a sensitive write needs the Owner step-up. */
+/** Runs a save; what went wrong stays readable under the button. */
 function saveButton(label: string, work: () => Promise<void>, notice: HTMLElement): HTMLButtonElement {
   return button(label, { variant: 'primary', icon: 'check', onClick: (_event, target) => {
     notice.hidden = true;

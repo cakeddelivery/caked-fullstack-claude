@@ -151,6 +151,11 @@ jobs:
       - name: Gacor menu and badge
         run: node --import tsx scripts/gacor-smoke.mjs
 
+      - name: PIN verification (Finance, HRD, Ops Admin, Owner, Driver)
+        env:
+          SMOKE_SCREENSHOTS: ${{ runner.temp }}/screens
+        run: npx tsx scripts/verification-smoke.mjs
+
       - name: Main flows across roles
         env:
           SMOKE_SCREENSHOTS: ${{ runner.temp }}/screens

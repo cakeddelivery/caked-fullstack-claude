@@ -6,6 +6,8 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { createListLoader, type LoadMode } from '../ui/list-loader.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { routeQuery } from '../ui/router.js';
 import { hasRole } from '../session.js';
 import { openLeaveForm } from './leaves.js';
@@ -157,22 +159,20 @@ function interviewInvite(detail: ApplicationDetail, applicationId: string, onSen
 /** `initial` opens a given status first (the Interview menu); `embedded` leaves out the page heading (inside Data Driver); `title` renames the heading. */
 export function renderDriverApplications(host: HTMLElement, _app: AppContext, options: { initial?: 'PENDING' | 'INTERVIEW' | 'APPROVED' | 'REJECTED'; embedded?: boolean; title?: string } = {}): void {
   let status: 'PENDING' | 'INTERVIEW' | 'APPROVED' | 'REJECTED' = options.initial ?? 'PENDING';
-  let rows: ApplicationRow[] = [];
   let counts: Record<string, number> = {};
   const list = h('div', { class: 'ce-stack' });
-  const more = pager('admin-drivers:1', () => { void load(true); });
+  const more = pager('admin-drivers:1', () => { void load('page'); });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Pendaftaran' });
 
   function drawTabs(): void {
     mount(tabs, (['PENDING', 'INTERVIEW', 'APPROVED', 'REJECTED'] as const).map((value) =>
-      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); more.reset(); void load(false); } }, countLabel(APP_STATUS[value]!.label, counts[value] ?? (Object.keys(counts).length ? 0 : undefined)))));
+      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); more.reset(); void load(); } }, countLabel(APP_STATUS[value]!.label, counts[value] ?? (Object.keys(counts).length ? 0 : undefined)))));
   }
 
-  async function load(append: boolean): Promise<void> {
-    if (!append) { rows = []; mount(list, skeleton(3)); }
-    try {
-      const { data, page } = await get<ApplicationRow[]>('admin/driver-applications?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
-      rows = data;
+  const load: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => { const { data, page } = await get<ApplicationRow[]>('admin/driver-applications?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page())); return { rows: data, page }; },
+    wait: () => { mount(list, skeleton(3)); },
+    draw: ({ rows, page }) => {
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('users', 'Tidak Ada Pendaftaran', status === 'PENDING' ? 'Belum Ada Pendaftar Yang Menunggu Verifikasi.' : 'Belum Ada Data Pada Status Ini.'));
@@ -185,20 +185,22 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext, op
             row.vehicle_brand_model + ' · ' + row.plate_number,
             dateTime(row.submitted_at),
             ...(status === 'INTERVIEW' ? [dateTime(row.interview_at ?? null), confirmationBadge(row)] : []),
-            button(status === 'PENDING' || status === 'INTERVIEW' ? 'Tinjau' : 'Lihat', { variant: status === 'PENDING' || status === 'INTERVIEW' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openApplication(row, () => { void load(false); }) }),
+            button(status === 'PENDING' || status === 'INTERVIEW' ? 'Tinjau' : 'Lihat', { variant: status === 'PENDING' || status === 'INTERVIEW' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openApplication(row, () => { void load('page'); }) }),
           ])));
       }
       const info: PageInfo | null = page;
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
-  }
+    },
+    fail: (error) => { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); },
+  });
 
   // The WhatsApp notice links to one applicant (/#/driver/verifikasi?buka=<id>): open that applicant's popup straight away.
   const direct = routeQuery('buka');
-  if (direct) openApplication({ id: direct } as ApplicationRow, () => { void load(false); });
+  if (direct) openApplication({ id: direct } as ApplicationRow, () => { void load('page'); });
   mount(host, options.embedded ? null : pageHead(options.title ?? 'Verifikasi Pendaftaran', 'Pendaftar Baru Menunggu Verifikasi Dan Persetujuan Sebelum Akun Driver Dibuat.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
-  void load(false);
+  void load();
+  liveRefresh(list, ['review'], () => load('quiet'), 60_000);
 }
 
 // ---- Driver directory -----------------------------------------------------------------------

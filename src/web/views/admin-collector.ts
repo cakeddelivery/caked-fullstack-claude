@@ -4,6 +4,8 @@ import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, 
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
+import { createListLoader, type LoadMode } from '../ui/list-loader.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { pageSize } from '../ui/paging.js';
 import { attachRupiahInput, attachSearchSelect, type SearchOption } from '../ui/search-select.js';
 import { FAMILY_LABEL, SUBMISSION_STATUS } from './driver-collect.js';
@@ -28,8 +30,7 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
   const collectorsHost = h('div', { class: 'ce-stack' });
   const submissionsHost = h('div', { class: 'ce-stack' });
   let status: (typeof STATUSES)[number]['value'] = 'SUBMITTED';
-  let rows: Submission[] = [];
-  const more = pager('admin-collector:1', () => { void loadSubmissions(true); });
+  const more = pager('admin-collector:1', () => { void loadSubmissions('page'); });
 
   /** Every active or training driver, fetched a page at a time, for the Nama Driver dropdown. */
   async function loadDriverOptions(into: DriverHit[]): Promise<void> {
@@ -61,15 +62,15 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
         if (!driverId) throw new ApiError('Pilih Driver Dari Daftar.', 422, 'NOT_FOUND');
         if (money.parse() > 1_000_000) throw new ApiError('Fee Maksimal Rp 1.000.000 Per Outlet.', 422, 'VALIDATION_ERROR');
         await put('admin/drivers/' + driverId + '/collector', { enabled: true, fee_amount: money.parse() });
-        await loadCollectors();
+        await loadCollectors('page');
       },
     });
   }
 
-  async function loadCollectors(): Promise<void> {
-    mount(collectorsHost, skeleton(2));
-    try {
-      const { data } = await get<Collector[]>('admin/collectors');
+  const loadCollectors: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => (await get<Collector[]>('admin/collectors')).data,
+    wait: () => { mount(collectorsHost, skeleton(2)); },
+    draw: (data) => {
       mount(collectorsHost, data.length
         ? dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Fee Per Outlet', num: true }, { label: 'Menunggu', num: true }, { label: 'Disetujui', num: true }, { label: 'Ditolak', num: true }, { label: 'Aksi', action: true }],
           data.map((row) => [row.full_name, row.driver_code, rupiah(row.fee_amount), String(row.submitted), String(row.approved), String(row.rejected),
@@ -80,12 +81,13 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
                   if (!(await confirmDialog('Cabut Akses Collector', row.full_name + ' Tidak Akan Bisa Mengirim Data Outlet Lagi. Data Yang Sudah Dikirim Tetap Diproses.', 'Cabut', true))) return;
                   await put('admin/drivers/' + row.id + '/collector', { enabled: false });
                   toast('Akses Collector Dicabut.', 'success');
-                  await loadCollectors();
+                  await loadCollectors('page');
                 })().catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gagal Mencabut Akses.', 'error'));
               } })) : '—']))
         : emptyState('users', 'Belum Ada Collector', 'Tunjuk Driver Yang Boleh Mengumpulkan Data Outlet Food Dan Shop.'));
-    } catch (error) { mount(collectorsHost, errorState(error instanceof Error ? error.message : 'Daftar Collector Tidak Dapat Dimuat.', () => { void loadCollectors(); })); }
-  }
+    },
+    fail: (error) => { mount(collectorsHost, errorState(error instanceof Error ? error.message : 'Daftar Collector Tidak Dapat Dimuat.', () => { void loadCollectors(); })); },
+  });
 
   function review(row: Submission, decision: 'APPROVE' | 'REJECT'): void {
     if (decision === 'APPROVE') {
@@ -93,16 +95,16 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
         if (!(await confirmDialog('Setujui Data Outlet', row.name + ' Masuk Ke Data Master Outlet Dan ' + row.full_name + ' Mendapat Fee ' + rupiah(row.fee_amount) + ' Ke Saldo.', 'Setujui'))) return;
         await post('admin/outlet-submissions/' + row.id + '/review', { decision });
         toast('Data Outlet Disetujui. Fee Masuk Saldo Driver.', 'success');
-        await loadSubmissions(false);
-        await loadCollectors();
+        await loadSubmissions('page');
+        await loadCollectors('page');
       })().catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gagal Menyetujui.', 'error'));
       return;
     }
     const note = field({ name: 'note', label: 'Alasan Penolakan', required: true, multiline: true, maxlength: 300 });
     formDialog({ title: 'Tolak Data Outlet', fields: [note], submitLabel: 'Tolak', successMessage: 'Data Outlet Ditolak.', onSubmit: async () => {
       await post('admin/outlet-submissions/' + row.id + '/review', { decision, note: note.value() });
-      await loadSubmissions(false);
-      await loadCollectors();
+      await loadSubmissions('page');
+      await loadCollectors('page');
     } });
   }
 
@@ -119,21 +121,21 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
   }
 
   let counts: Record<string, number> = {};
-  async function loadSubmissions(append: boolean): Promise<void> {
-    if (!append) { rows = []; mount(submissionsHost, skeleton(3)); }
-    try {
-      const { data, page } = await get<Submission[]>('admin/outlet-submissions?status=' + status + '&limit=' + pageSize(10) + pageParam(more.page()));
-      rows = data;
+  const loadSubmissions: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => { const { data, page } = await get<Submission[]>('admin/outlet-submissions?status=' + status + '&limit=' + pageSize(10) + pageParam(more.page())); return { rows: data, page }; },
+    wait: () => { mount(submissionsHost, skeleton(3)); },
+    draw: ({ rows, page }) => {
       if (page?.counts) { counts = page.counts; drawTabs(); }
       mount(submissionsHost, rows.length ? rows.map(submissionCard) : emptyState('file', 'Tidak Ada Data', 'Belum Ada Data Outlet Dengan Status Ini.'));
       const info: PageInfo | null = page;
       more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
-    } catch (error) { mount(submissionsHost, errorState(error instanceof Error ? error.message : 'Data Outlet Tidak Dapat Dimuat.', () => { void loadSubmissions(false); })); }
-  }
+    },
+    fail: (error) => { mount(submissionsHost, errorState(error instanceof Error ? error.message : 'Data Outlet Tidak Dapat Dimuat.', () => { void loadSubmissions(); })); },
+  });
 
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Status Data Outlet' });
   function drawTabs(): void {
-    mount(tabs, STATUSES.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(item.value === status), onClick: () => { status = item.value; drawTabs(); more.reset(); void loadSubmissions(false); } }, countLabel(item.label, tabCount(counts, item.value)))));
+    mount(tabs, STATUSES.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(item.value === status), onClick: () => { status = item.value; drawTabs(); more.reset(); void loadSubmissions(); } }, countLabel(item.label, tabCount(counts, item.value)))));
   }
   drawTabs();
 
@@ -142,5 +144,7 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
     card('Collector', collectorsHost),
     card('Data Outlet Masuk', h('div', { class: 'ce-stack' }, tabs, submissionsHost, more.root))));
   void loadCollectors();
-  void loadSubmissions(false);
+  void loadSubmissions();
+  // The review itself and the collector's own totals move together.
+  liveRefresh(submissionsHost, ['review'], () => Promise.all([loadSubmissions('quiet'), loadCollectors('quiet')]), 60_000);
 }
