@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { setupCharges } from '../src/db/schema.js';
+import { eq } from 'drizzle-orm';
+import { driverLocations, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
@@ -138,12 +139,15 @@ describe.skipIf(!databaseUrl)('Realtime stream (SSE)', () => {
     await neighbour.waitFor((event) => event.includes('event: ready'));
     await staff.waitFor((event) => event.includes('event: ready'));
     await shop.waitFor((event) => event.includes('event: ready'));
-    await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID' });
+    // ON BID carries a position (Cak Ed, 22 Des 2026), so the map hears about the driver right then.
+    await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID', latitude: -7.12, longitude: 112.415 });
+    await staff.waitFor((event) => event.includes('"topic":"location"'));
+    await resources.db.update(driverLocations).set({ recordedAt: new Date(Date.now() - 60_000) }).where(eq(driverLocations.driverId, driver.driverId));
     const reported = await call('POST', '/driver/location', driver.token, { latitude: -7.1167, longitude: 112.4167, accuracy_m: 15 });
     expect(reported.statusCode).toBe(200);
     expect(reported.json().data.accepted).toBe(true);
-    await staff.waitFor((event) => event.includes('"topic":"location"'));
     await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(staff.events.filter((event) => event.includes('"topic":"location"')).length).toBeGreaterThanOrEqual(2);
     expect(neighbour.events.some((event) => event.includes('"topic":"location"'))).toBe(false);
     // A merchant account is not staff: it never hears the staff signals.
     expect(shop.events.some((event) => event.includes('"topic":"location"'))).toBe(false);

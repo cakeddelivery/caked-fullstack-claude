@@ -188,6 +188,8 @@ export const drivers = pgTable('drivers', {
   qualityUpdatedAt: time('quality_updated_at'),
   balanceAmount: integer('balance_amount').notNull().default(0),
   lastOnlineAt: time('last_online_at'),
+  /** The driver's app reported the phone's GPS off while ON BID (Cak Ed, 22 Des 2026): no new orders until a position arrives again. Null while it is on. */
+  gpsOffAt: time('gps_off_at'),
   nik: text('nik'),
   email: text('email'),
   gender: text('gender'),

@@ -142,7 +142,7 @@ describe.skipIf(!databaseUrl)('Driver profile changes and account management', (
     expect(done.json().data).toMatchObject({ status: 'SUSPENDED', bpjstk_active: true });
     expect(await row(driver.driverId)).toMatchObject({ status: 'SUSPENDED', bidStatus: 'OFF_BID' });
     expect((await call('POST', '/driver/profile-changes', driver.token, { email: 'x@example.com' }, idem())).statusCode).toBe(403);
-    expect((await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID' })).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID', latitude: -7.12, longitude: 112.415 })).statusCode).toBeGreaterThanOrEqual(400);
     const back = await call('PATCH', '/admin/drivers/' + driver.driverId, ops.token, { status: 'ACTIVE', reason: 'Sudah dibina' });
     expect(back.json().data.status).toBe('ACTIVE');
   });

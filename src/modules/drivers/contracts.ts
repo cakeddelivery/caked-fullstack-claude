@@ -64,9 +64,16 @@ export const driverListQuery = z
   .object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED']).optional(), q: text(80).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() })
   .strict();
 
-export const statusSchema = z.object({ bid_status: z.enum(['ON_BID', 'OFF_BID']), reason: text(200).optional() }).strict();
-
 const coordinate = (min: number, max: number) => z.number().min(min).max(max);
+const bothCoordinates = (value: { latitude?: number | undefined; longitude?: number | undefined }, context: z.RefinementCtx) => {
+  if ((value.latitude === undefined) !== (value.longitude === undefined)) context.addIssue({ code: 'custom', path: ['latitude'], message: 'Lintang dan bujur dikirim bersamaan.' });
+};
+/** ON BID carries the phone's position: without it the server refuses (GPS_REQUIRED, Cak Ed 22 Des 2026). */
+export const statusSchema = z.object({
+  bid_status: z.enum(['ON_BID', 'OFF_BID']), reason: text(200).optional(),
+  latitude: coordinate(-90, 90).optional(), longitude: coordinate(-180, 180).optional(), accuracy_m: z.number().min(0).max(100_000).optional(),
+}).strict().superRefine(bothCoordinates);
+
 export const attendanceSchema = z
   .object({
     type: z.enum(['CHECK_IN', 'CHECK_OUT']),
@@ -78,9 +85,7 @@ export const attendanceSchema = z
     dresscode_purple_percent: z.number().int().min(0).max(100).optional(),
   })
   .strict()
-  .superRefine((value, context) => {
-    if ((value.latitude === undefined) !== (value.longitude === undefined)) context.addIssue({ code: 'custom', path: ['latitude'], message: 'Lintang dan bujur dikirim bersamaan.' });
-  });
+  .superRefine(bothCoordinates);
 
 export const attendanceListQuery = z
   .object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), driver_id: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() })

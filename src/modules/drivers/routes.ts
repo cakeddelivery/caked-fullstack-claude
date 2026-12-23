@@ -118,6 +118,11 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
     return paged(request, await operations.listAttendance(principal, attendanceListQuery.parse(request.query)));
   });
 
+  app.get('/api/v1/admin/attendance/daily', async (request) => {
+    const principal = await authenticate(request);
+    return paged(request, await operations.listDailyAttendance(principal, attendanceListQuery.parse(request.query)));
+  });
+
   app.get('/api/v1/admin/attendance/jacket-remeasure', async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await operations.jacketRemeasureList(principal));
@@ -132,7 +137,8 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
     return envelope(request, await service.ownProfile(principal));
   });
 
-  app.get('/api/v1/files/:file_id', async (request, reply) => {
+  // Its own budget (Cak Ed, 22 Des 2026): a page of thumbnails or Ukur Ulang Jaket reads hundreds of photos, which used up the 100 calls a minute of the whole session.
+  app.get('/api/v1/files/:file_id', { config: { rateLimit: { max: 300, timeWindow: '1 minute' } } }, async (request, reply) => {
     const principal = await authenticate(request);
     const file = await service.readFile(principal, uuid(request.params, 'file_id'));
     return reply

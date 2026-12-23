@@ -1,5 +1,6 @@
 import { emit, keys } from '../realtime/hub.js';
 import { randomUUID } from 'node:crypto';
+import { alias } from 'drizzle-orm/pg-core';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -9,7 +10,7 @@ import { AppError } from '../../shared/errors.js';
 import { flagReusedPhoto, gpsSignals, raiseFraudFlag } from '../fraud/service.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf, pageOffset } from '../../shared/pagination.js';
+import { countRows, decodeCursor, pageOf, pageOffset, withStats } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
@@ -36,6 +37,21 @@ export async function isOutsideGeofence(tx: Transaction | Database, driver: Pick
   const [position] = await tx.select({ latitude: driverLocations.latitude, longitude: driverLocations.longitude }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
   if (!position) return false;
   return distanceMeters({ lat: Number(position.latitude), lng: Number(position.longitude) }, { lat: Number(fence.latitude), lng: Number(fence.longitude) }) > fence.radiusM;
+}
+
+type PhonePosition = { latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined };
+/** A report less precise than this says nothing about where a driver is (precise location switched off), so it is refused everywhere. */
+export const MAX_ACCURACY_M = 1_500;
+/** Cak Ed, 22 Des 2026: absen masuk and ON BID are forbidden while the phone's GPS is off. The browser's permission alone proves nothing, so the position itself is required. */
+export function requireGps(position: PhonePosition): { latitude: number; longitude: number; accuracyM: number | null } {
+  if (position.latitude === undefined || position.longitude === undefined) throw new AppError(422, 'GPS_REQUIRED', 'GPS HP belum menyala. Nyalakan Lokasi di HP, muat ulang aplikasi, lalu coba lagi.');
+  if (position.accuracy_m !== undefined && position.accuracy_m > MAX_ACCURACY_M) throw new AppError(422, 'GPS_INACCURATE', 'Lokasi HP kurang akurat (±' + Math.round(position.accuracy_m) + ' m). Nyalakan Lokasi Akurat di HP lalu coba lagi.', { accuracy_m: Math.round(position.accuracy_m), max_accuracy_m: MAX_ACCURACY_M });
+  return { latitude: position.latitude, longitude: position.longitude, accuracyM: position.accuracy_m === undefined ? null : Math.round(position.accuracy_m) };
+}
+
+/** GPS switched off after ON BID (Cak Ed, 22 Des 2026): the driver keeps the status, the queue place and the running orders, but gets no new order until a position arrives again. */
+export function assertGpsOn(driver: Pick<DriverRow, 'gpsOffAt'>): void {
+  if (driver.gpsOffAt) throw new AppError(422, 'GPS_OFF', 'GPS HP mati. Nyalakan Lokasi di HP dulu untuk menerima atau membuat order.', { gps_off_since: driver.gpsOffAt });
 }
 
 /** Extension point: settlement and balance rules (M6) add their own blocks here. */
@@ -65,7 +81,7 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
   const state = operationalState(to, driver.currentActiveOrderCount, to === 'ON_BID' && driver.currentActiveOrderCount === 0 && await isOutsideGeofence(tx, driver));
   // The FIFO queue starts the moment a driver becomes STAY and keeps its place while STAY.
   const staySince = state === 'STAY' ? (driver.currentOperationalState === 'STAY' ? driver.staySince ?? now : now) : null;
-  const [updated] = await tx.update(drivers).set({ bidStatus: to, currentOperationalState: state, staySince, updatedAt: now, ...(to === 'ON_BID' ? { lastOnlineAt: now } : {}) }).where(eq(drivers.id, driverId)).returning();
+  const [updated] = await tx.update(drivers).set({ bidStatus: to, currentOperationalState: state, staySince, updatedAt: now, ...(to === 'ON_BID' ? { lastOnlineAt: now } : {}), ...(to === 'OFF_BID' ? { gpsOffAt: null } : {}) }).where(eq(drivers.id, driverId)).returning();
   if (to === 'OFF_BID') {
     // Nobody is tracked while OFF BID: the last known position is erased, not archived.
     await tx.delete(driverLocations).where(eq(driverLocations.driverId, driverId));
@@ -169,9 +185,17 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
       };
     },
 
-    async changeStatus(principal: Principal, input: { bid_status: BidStatus; reason?: string | undefined }, requestId: string) {
+    async changeStatus(principal: Principal, input: { bid_status: BidStatus; reason?: string | undefined } & PhonePosition, requestId: string) {
       const { actor, driver } = await requireOwn(principal, 'drivers.status.update.own');
+      const gps = input.bid_status === 'ON_BID' ? requireGps(input) : null;
       return db.transaction(async (tx) => {
+        // Stored first, so the queue rule below (inside or outside the area) already works with where the driver is now.
+        if (gps) {
+          const position = { latitude: gps.latitude.toFixed(6), longitude: gps.longitude.toFixed(6), accuracyM: gps.accuracyM, recordedAt: new Date() };
+          await tx.insert(driverLocations).values({ driverId: driver.id, ...position }).onConflictDoUpdate({ target: driverLocations.driverId, set: position });
+          await tx.update(drivers).set({ gpsOffAt: null }).where(and(eq(drivers.id, driver.id), isNotNull(drivers.gpsOffAt)));
+        }
+        if (gps) emit('location', [keys.staff]);
         const result = await applyBidStatus(tx, driver.id, input.bid_status, { source: 'DRIVER', actorId: actor.user.id, requestId, reason: input.reason ?? null });
         return { bid_status: result.driver.bidStatus, operational_state: result.driver.currentOperationalState, changed: result.changed };
       });
@@ -201,6 +225,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
         // (the Plus / Tambah Order popup used to let this through and left the driver counted as present).
         if (input.type === 'CHECK_IN') await assertBalanceAllowsWork(tx, driver.id);
 
+        if (input.type === 'CHECK_IN') requireGps(input);
         const config = await geofenceFor(tx, driver.areaId);
         const geo = evaluate(config, input.latitude, input.longitude);
         if (config?.enforced && geo.status !== 'INSIDE') {
@@ -268,6 +293,34 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
           cursor ? or(lt(driverAttendance.occurredAt, new Date(cursor.t)), and(eq(driverAttendance.occurredAt, new Date(cursor.t)), lt(driverAttendance.id, cursor.id))) : undefined))
         .orderBy(desc(driverAttendance.occurredAt), desc(driverAttendance.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows, query.limit, (row) => ({ t: row.occurred_at.toISOString(), id: row.id }));
+    },
+
+    /**
+     * Riwayat Absensi (Cak Ed, 22 Des 2026): one row per driver for the chosen day. The check-in is the row (a check-out never exists without one);
+     * the check-out of the same day and the profile photo, to compare the face with, come along. `check_out.photo_file_id` is null when OFF BID recorded it by itself.
+     */
+    async listDailyAttendance(principal: Principal, query: { date?: string | undefined; driver_id?: string | undefined; limit: number; cursor?: string | undefined; page?: number | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.attendance.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const out = alias(driverAttendance, 'check_out');
+      const day = and(eq(driverAttendance.attendanceType, 'CHECK_IN'), eq(driverAttendance.businessDate, query.date ?? businessDate()), query.driver_id ? eq(driverAttendance.driverId, query.driver_id) : undefined);
+      const [rows, total] = await Promise.all([
+        db.select({
+          id: driverAttendance.id, driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, business_date: driverAttendance.businessDate, occurred_at: driverAttendance.occurredAt, photo_file_id: driverAttendance.photoAssetId,
+          profile_file_id: sql<string | null>`(select ${driverDocuments.fileAssetId} from ${driverDocuments} where ${driverDocuments.driverId} = ${drivers.id} and ${driverDocuments.docType} = 'SELFIE' order by ${driverDocuments.createdAt} desc limit 1)`,
+          latitude: driverAttendance.latitude, longitude: driverAttendance.longitude, accuracy_m: driverAttendance.accuracyM, geofence_status: driverAttendance.geofenceStatus, distance_m: driverAttendance.distanceM,
+          dresscode_purple_percent: driverAttendance.dresscodePurplePercent, location_note: driverAttendance.locationNote, out_at: out.occurredAt, out_photo: out.photoAssetId,
+        }).from(driverAttendance).innerJoin(drivers, eq(drivers.id, driverAttendance.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+          .leftJoin(out, and(eq(out.driverId, driverAttendance.driverId), eq(out.businessDate, driverAttendance.businessDate), eq(out.attendanceType, 'CHECK_OUT')))
+          .where(and(day, cursor ? or(lt(driverAttendance.occurredAt, new Date(cursor.t)), and(eq(driverAttendance.occurredAt, new Date(cursor.t)), lt(driverAttendance.id, cursor.id))) : undefined))
+          .orderBy(desc(driverAttendance.occurredAt), desc(driverAttendance.id)).limit(query.limit + 1).offset(pageOffset(query)),
+        countRows(db, driverAttendance, day),
+      ]);
+      const view = rows.map(({ out_at, out_photo, latitude, longitude, ...row }) => ({
+        ...row, latitude: latitude === null ? null : Number(latitude), longitude: longitude === null ? null : Number(longitude),
+        check_out: out_at ? { occurred_at: out_at, photo_file_id: out_photo } : null,
+      }));
+      return withStats(pageOf(view, query.limit, (row) => ({ t: row.occurred_at.toISOString(), id: row.id })), { total });
     },
   };
 }
