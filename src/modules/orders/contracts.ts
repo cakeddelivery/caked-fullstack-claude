@@ -104,6 +104,10 @@ export const paymentChangeSchema = z
     if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
   });
 
+const optionalPosition = { latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional() };
+const positionPair = (value: { latitude?: number | undefined; longitude?: number | undefined }): boolean => (value.latitude === undefined) === (value.longitude === undefined);
+const POSITION_PAIR = { path: ['latitude'], message: 'Lintang dan bujur dikirim bersamaan.' };
+
 /** A purchase row is named "Outlet 1 — <outlet name> - <address>", so it must fit a full address (500) and outlet name (160), not 160 in all (30 Nov 2026: a long address made Pesanan Diambil fail). */
 const PURCHASE_NAME_MAX = 700;
 
@@ -125,6 +129,8 @@ export const pickupDetailsSchema = z.object({
   item_check: itemCheckSchema.optional(),
   /** Charge hujan switched on by hand: a live camera photo of the rain is required (Cak Ed, 22 Nov 2026). */
   rain_photo: photo.optional(),
+  /** When and where that photo was taken, read on the phone at the shutter (Cak Ed, 22 Des 2026); a photo that is sent later keeps its own time. */
+  rain_photo_info: z.object({ taken_at: z.string().datetime({ offset: true }), ...optionalPosition, accuracy_m: z.number().int().min(0).max(100_000).optional() }).strict().refine(positionPair, POSITION_PAIR).optional(),
   purchases: z.array(z.object({ service_code: stopService.optional(), place_index: z.number().int().min(0).max(20).optional(), name: text(PURCHASE_NAME_MAX), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
 }).strict();
 
@@ -222,7 +228,8 @@ export const completedCorrectionSchema = z.object({
   parking_amount: z.number().int().min(0).max(500_000).optional(),
   reason: text(300, 3),
 }).strict().refine((value) => Object.keys(value).some((key) => key !== 'reason'), { message: 'Tidak ada perubahan.', path: ['delivery_fee'] });
-export const rainCheckSchema = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), apply: z.boolean().optional() }).strict();
+export const rainCheckSchema = z.object({ ...optionalPosition, apply: z.boolean().optional() }).strict().refine(positionPair, POSITION_PAIR);
+export const rainPhotoCheckSchema = z.object({ photo }).strict();
 export const rainRequestSchema = z.object({ photo, latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), note: text(300).optional() }).strict();
 export const rainSetSchema = z.object({ rain: z.boolean(), reason: text(300).min(3) }).strict();
 export const rainReviewSchema = z.object({ approve: z.boolean(), note: text(300).optional() }).strict();

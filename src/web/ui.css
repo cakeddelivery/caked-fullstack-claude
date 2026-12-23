@@ -630,6 +630,8 @@ small { font-size: var(--text-small); }
 .ce-import-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-import-summary { margin: 0; font-weight: 700; }
 .ce-import-error { color: var(--status-danger); }
+.ce-inline-notice-success { color: var(--status-success); background: var(--status-success-soft); }
+.ce-rain-notice { border-color: var(--status-info); }
 .ce-inline-notice-danger { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); color: var(--status-danger); background: var(--status-danger-soft); }
 .ce-dialog-wide { width: min(94vw, 760px); }
 @media (max-width: 767px) { .ce-import-actions { width: 100%; } .ce-import-actions .ce-btn { flex: 1 1 140px; } }
@@ -1244,6 +1246,10 @@ h1.ce-page-title { display: flex; align-items: center; min-height: 44px; line-he
 .ce-camera-frame > .ce-camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Fixed height, not aspect-ratio: a ratio-only box gave the grid row no height, so the photo spilled over the controls below. */
 .ce-camera-frame-portrait { width: calc(46vh * 9 / 16); max-width: 100%; height: 46vh; justify-self: center; }
+.ce-camera-frame[hidden] { display: none; }
+.ce-camera-torch { position: absolute; z-index: 1; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; padding: 0 var(--space-3); color: #51159b; border: 0; border-radius: var(--radius-pill, 999px); background: #ffffff; font: inherit; font-size: var(--text-small); font-weight: 600; cursor: pointer; }
+.ce-camera-torch[aria-pressed='true'] { color: #ffffff; background: #51159b; }
+.ce-camera-torch[hidden] { display: none; }
 
 /* Profile header: name on the left, rating at the far right of the same row. */
 .ce-profile-head { display: flex; align-items: center; gap: var(--space-3); }

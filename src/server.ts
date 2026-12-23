@@ -19,6 +19,7 @@ import { startMaintenanceScheduler } from './modules/maintenance/scheduler.js';
 import { startOutboxWorker } from './modules/notifications/outbox.js';
 import { startDispatchWorker } from './modules/orders/dispatch.js';
 import { startOutletSearchWorker } from './modules/orders/outlet-search.js';
+import { createRainSatellite } from './modules/weather/rain-satellite.js';
 import { captureError, initSentry } from './shared/sentry.js';
 
 async function main() {
@@ -28,8 +29,10 @@ async function main() {
   process.on('unhandledRejection', (reason) => { captureError(reason); console.error('Unhandled rejection:', reason instanceof Error ? reason.message : reason); });
   const database = createDatabase(config.databaseUrl, config.dbPoolMax);
   const messaging = createMessagingSettings(database.db, config);
-  const monitoring = createMonitoring({ db: database.db, config, messaging, metrics: createRequestMetrics() });
-  const app = await buildApp(config, { messaging, monitoring });
+  // One reader for the whole process: orders and the Monitoring page share the pictures it downloaded.
+  const rainSatellite = createRainSatellite();
+  const monitoring = createMonitoring({ db: database.db, config, messaging, metrics: createRequestMetrics(), rainSatellite });
+  const app = await buildApp(config, { messaging, monitoring, rainSatellite });
   // The nightly close runs inside this process. Hooks must be registered before listen(), or Fastify refuses them.
   const stopScheduler = startDailyCloseScheduler(database.db, app.log);
   const stopMerchantSettlement = startWeeklyMerchantSettlementScheduler(database.db, app.log);

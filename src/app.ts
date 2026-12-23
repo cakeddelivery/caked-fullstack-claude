@@ -47,6 +47,7 @@ import { registerWhatsappSwitches } from './modules/notifications/whatsapp-switc
 import { registerExtraRecipients } from './modules/notifications/extra-recipients.js';
 import { createOrderParserSettings, registerOrderParserSettings } from './modules/settings/order-parser.js';
 import { createGeminiItemAssessor, disabledItemAssessor } from './adapters/item-photo-assessor.js';
+import { createGeminiRainPhotoAssessor, disabledRainPhotoAssessor, type RainPhotoAssessor } from './adapters/rain-photo-assessor.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
 import { registerReportRoutes } from './modules/reports/service.js';
 import { registerExpenseRoutes } from './modules/reports/expenses.js';
@@ -87,6 +88,7 @@ import { registerPayrollRoutes } from './modules/hr/payroll.js';
 import { registerMasterRoutes } from './modules/master/routes.js';
 import { registerRegionMapRoutes } from './modules/regionmap/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
+import { createRainSatellite, rainSatelliteOff, type RainSatellite } from './modules/weather/rain-satellite.js';
 import { registerRouteSuggestRoutes } from './modules/orders/route-suggest.js';
 import { registerCustomerAddressRoutes } from './modules/customer-addresses/routes.js';
 import { registerPortalRoutes } from './modules/portal/routes.js';
@@ -126,12 +128,14 @@ const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch };
+export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch; rainSatellite?: RainSatellite; rainPhotoAssessor?: RainPhotoAssessor };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl, config.dbPoolMax);
   const messaging = options.messaging ?? createMessagingSettings(resources.db, config);
-  const monitoring = options.monitoring ?? createMonitoring({ db: resources.db, config, messaging, metrics: createRequestMetrics() });
+  // The test suite never asks the real satellite; a test that needs rain brings its own.
+  const rainSatellite = options.rainSatellite ?? (config.nodeEnv === 'test' ? rainSatelliteOff : createRainSatellite());
+  const monitoring = options.monitoring ?? createMonitoring({ db: resources.db, config, messaging, metrics: createRequestMetrics(), rainSatellite });
   const release = options.release ?? createRelease({ db: resources.db });
   const service = createAuthService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const closure = createAccessClosure(resources.db);
@@ -453,7 +457,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerClaimRoutes(app, resources.db, storage, authenticate);
   registerLeaveRoutes(app, resources.db, storage, authenticate);
   registerRefundRoutes(app, resources.db, storage, authenticate);
-  registerOrderRoutes(app, resources.db, storage, config, authenticate);
+  // Weather photos of the charge hujan: the same Gemini, advice for the driver and Admin (Cak Ed, 22 Des 2026).
+  const rainPhotoAssessor = options.rainPhotoAssessor ?? (config.geminiApiKey ? createGeminiRainPhotoAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }) : disabledRainPhotoAssessor);
+  registerOrderRoutes(app, resources.db, storage, config, authenticate, { rainSatellite, rainPhotoAssessor });
   registerRouteSuggestRoutes(app, resources.db, authenticate, options.routeFetcher);
   registerCustomerAddressRoutes(app, resources.db, authenticate);
   registerPortalRoutes(app, resources.db, config, storage, authenticate);
