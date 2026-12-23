@@ -28,6 +28,8 @@ const TAGLINE_URL = '/brand/tagline-adacaked.png';
 /** Canvas pixels per sheet unit. The PDF uses 1.25 (about 150 dpi on A4: sharp text, small file for old phones); the on-screen preview uses 0.6. */
 export const PDF_SCALE = 1.25;
 export const PREVIEW_SCALE = 0.6;
+/** PNG downloads are shared as pictures and sent to print shops, so they are a little sharper than the PDF (about 190 dpi on A4). */
+export const PNG_SCALE = 1.6;
 
 const KIND_LABEL = { FOOD: 'Ed Food', SHOP: 'Ed Shop' } as const;
 
@@ -687,11 +689,11 @@ export async function renderCatalog(options: CatalogOptions): Promise<{ canvas: 
 }
 
 /** The QR poster (A5): store name, a big QR card and the address to type when scanning is not possible. */
-export async function renderQrPoster(merchant: CatalogMerchant, url: string): Promise<HTMLCanvasElement> {
+export async function renderQrPoster(merchant: CatalogMerchant, url: string, scale = PDF_SCALE): Promise<HTMLCanvasElement> {
   await ensureFonts();
   const W = 1000, H = 1420;
   const [logo, logoStore] = await Promise.all([loadImage(LOGO_WHITE_URL), loadImage(merchant.logo_url ?? null)]);
-  const { canvas, ctx } = newSheet(W, H, PDF_SCALE);
+  const { canvas, ctx } = newSheet(W, H, scale);
   ctx.fillStyle = '#fbf9ff'; ctx.fillRect(0, 0, W, H);
   drawBand(ctx, W, 360, 70);
   if (logo) { const logoH = 84; ctx.drawImage(logo, (W - logoH * (logo.naturalWidth / logo.naturalHeight)) / 2, 44, logoH * (logo.naturalWidth / logo.naturalHeight), logoH); }
@@ -730,19 +732,6 @@ export async function renderQrPoster(merchant: CatalogMerchant, url: string): Pr
   return canvas;
 }
 
-/** The bare QR as a PNG: white margin, brand-purple modules, ready for stickers and packaging. */
-export function renderQrPng(url: string): HTMLCanvasElement {
-  const matrix = qrMatrix(url);
-  const size = 1024, margin = 96;
-  const canvas = document.createElement('canvas');
-  canvas.width = size; canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Peramban Tidak Mendukung Pembuatan Gambar.');
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, size, size);
-  drawQr(ctx, matrix, margin, margin, size - margin * 2, PURPLE);
-  return canvas;
-}
-
 // ---- Download helpers --------------------------------------------------------------------------
 
 function saveBlob(blob: Blob, filename: string): void {
@@ -760,9 +749,13 @@ function canvasPdf(canvas: HTMLCanvasElement, page: { width: number; height: num
   return new Blob([bytes.slice().buffer], { type: 'application/pdf' });
 }
 
+function canvasPng(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Gambar Tidak Dapat Dibuat.'))), 'image/png'));
+}
+
 // ---- Dialog ------------------------------------------------------------------------------------
 
-/** "Katalog Dan QR Toko": preview, choose what goes in, download the catalog (PDF), the QR (PNG), a QR poster (PDF), or copy the store link. */
+/** "Katalog Dan QR Toko": preview, choose what goes in, download the catalog or the QR poster (each as PDF or PNG), or copy the store link. */
 export function openStoreCatalogDialog(merchant: CatalogMerchant): void {
   const body = h('div', { class: 'ce-stack' }, skeleton(4));
   const dialog = openDialog({ title: 'Katalog Dan QR Toko', body, variant: 'drawer', guard: false });
@@ -820,22 +813,21 @@ function draw(body: HTMLElement, merchant: CatalogMerchant, branches: Branch[], 
   const run = (target: HTMLButtonElement, work: () => Promise<void>): void => {
     void withBusy(target, work, (error) => toast(error.message, 'error')).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gagal Membuat File.', 'error'));
   };
-  const pdfButton = button('Download Katalog PDF', { variant: 'primary', icon: 'download', full: true });
-  pdfButton.addEventListener('click', () => run(pdfButton, async () => {
-    const result = await renderCatalog({ merchant, branch, items: chosen(), showPrice, showQr, url });
-    saveBlob(canvasPdf(result.canvas, A4, 'Katalog ' + merchant.name), 'katalog-' + slugName(merchant.name) + '.pdf');
-    toast('Katalog PDF Diunduh.', 'success');
-  }));
-  const qrButton = button('Download QR (PNG)', { icon: 'download', full: true });
-  qrButton.addEventListener('click', () => run(qrButton, async () => {
-    await new Promise<void>((resolve, reject) => renderQrPng(url).toBlob((blob) => { if (!blob) { reject(new Error('Gambar Tidak Dapat Dibuat.')); return; } saveBlob(blob, 'qr-' + slugName(merchant.name) + '.png'); resolve(); }, 'image/png'));
-    toast('QR Diunduh.', 'success');
-  }));
-  const posterButton = button('Download Poster QR (PDF)', { icon: 'download', full: true });
-  posterButton.addEventListener('click', () => run(posterButton, async () => {
-    saveBlob(canvasPdf(await renderQrPoster(merchant, url), A5, 'Poster QR ' + merchant.name), 'poster-qr-' + slugName(merchant.name) + '.pdf');
-    toast('Poster QR Diunduh.', 'success');
-  }));
+  type Format = 'PDF' | 'PNG';
+  const downloads = (label: string, slug: string, page: { width: number; height: number }, sheet: (scale: number) => Promise<HTMLCanvasElement>): HTMLElement => {
+    const one = (format: Format): HTMLButtonElement => {
+      const target = button(format, { icon: 'download', full: true, variant: format === 'PDF' ? 'primary' : 'secondary', label: 'Download ' + label + ' ' + format });
+      target.addEventListener('click', () => run(target, async () => {
+        const canvas = await sheet(format === 'PDF' ? PDF_SCALE : PNG_SCALE);
+        saveBlob(format === 'PDF' ? canvasPdf(canvas, page, label + ' ' + merchant.name) : await canvasPng(canvas), slug + '-' + slugName(merchant.name) + '.' + format.toLowerCase());
+        toast(label + ' ' + format + ' Diunduh.', 'success');
+      }));
+      return target;
+    };
+    return h('div', { class: 'ce-catalog-row' }, h('strong', null, label), one('PDF'), one('PNG'));
+  };
+  const catalogRow = downloads('Katalog', 'katalog', A4, async (scale) => (await renderCatalog({ merchant, branch, items: chosen(), showPrice, showQr, url, scale })).canvas);
+  const posterRow = downloads('Poster QR', 'poster-qr', A5, (scale) => renderQrPoster(merchant, url, scale));
   const copyButton = button('Salin Tautan Toko', { icon: 'file', full: true });
   copyButton.addEventListener('click', () => {
     void navigator.clipboard.writeText(url).then(() => toast('Tautan Toko Disalin.', 'success'), () => toast(url, 'info'));
@@ -846,7 +838,7 @@ function draw(body: HTMLElement, merchant: CatalogMerchant, branches: Branch[], 
     preview, note,
     h('div', { class: 'ce-stack' }, toggle('Tampilkan Harga', true, (value) => { showPrice = value; }), toggle('Tampilkan QR Di Kop Katalog', true, (value) => { showQr = value; })),
     h('div', { class: 'ce-stack' }, h('strong', null, 'Produk Yang Dimasukkan'), list),
-    h('div', { class: 'ce-stack' }, pdfButton, qrButton, posterButton, copyButton),
+    h('div', { class: 'ce-catalog-actions' }, catalogRow, posterRow, copyButton),
     h('small', { class: 'ce-hint ce-desc-hide' }, 'QR Membuka Toko Ini Di ' + url.replace(/^https?:\/\//, '') + '. QR Tetap Berlaku Walau Menu Atau Harga Berubah.'));
   void loadBranch().catch((error: unknown) => mount(list, errorState(error instanceof Error ? error.message : 'Produk Tidak Dapat Dimuat.')));
 }
