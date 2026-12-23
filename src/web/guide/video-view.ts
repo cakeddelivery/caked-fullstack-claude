@@ -22,25 +22,44 @@ function isTouch(): boolean { return window.matchMedia('(hover: none) and (point
 /** Pemutar satu video, dipasang saat itu juga dengan sampulnya; tautan video datang sesudahnya. Safari di iPhone hanya mengizinkan suara pada
  * elemen yang dimuat di dalam ketukan, karena itu `load()` dipanggil sebelum menunggu tautan. Kegagalan memuat tampil sebagai pesan dengan
  * tombol ulang, bukan kotak hitam. */
-function startPlayer(host: HTMLElement, row: VideoRow, mode: VideoMode, extra: Record<string, unknown>, retry: () => void, actions?: (video: HTMLVideoElement) => HTMLElement): void {
+function startPlayer(host: HTMLElement, row: VideoRow, mode: VideoMode, extra: Record<string, unknown>, retry: () => void, isOpen: () => boolean = () => true): void {
   const video = h('video', { class: 'ce-video is-' + mode, controls: true, playsinline: true, preload: 'auto', poster: thumbUrl(row.id), 'aria-label': row.title, ...extra });
-  // Video yang sudah ditutup atau diganti (tidak lagi terpasang) tidak boleh main di belakang atau menampilkan pesan.
-  const fail = (message: string): void => { if (video.isConnected) mount(host, errorState(message, retry)); };
+  // Video yang sudah ditutup atau diganti tidak boleh main di belakang atau menampilkan pesan.
+  const wanted = (): boolean => video.isConnected && isOpen();
+  const fail = (message: string): void => { if (wanted()) mount(host, errorState(message, retry)); };
   video.addEventListener('error', () => fail(PLAY_FAILED), { once: true });
   video.load();
-  mount(host, video, actions?.(video) ?? null);
+  mount(host, video);
   ask<{ url: string }>('tutorial-videos/' + row.id + '/link', { mode }).then(({ data }) => {
-    if (!video.isConnected) return;
+    if (!wanted()) return;
     video.src = data.url;
     // Bila peramban menolak memutar otomatis (hemat daya di iPhone), sampul dan tombol putar bawaannya tetap tampil.
     video.play().catch(() => undefined);
   }, (error: unknown) => fail(error instanceof ApiError ? error.message : 'Video belum bisa dibuka.'));
 }
 
-function enterFullscreen(video: HTMLVideoElement): void {
-  const legacy = video as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
-  if (typeof video.requestFullscreen === 'function') void video.requestFullscreen().catch(() => undefined);
-  else legacy.webkitEnterFullscreen?.();
+/** Lama perpindahan buka dan tutup pemutar; sama dengan transisi .ce-video-card di ui.css. */
+const MOVE_MS = 320;
+
+/** Membawa kartu ke tengah layar selama pemutarnya membuka. Posisinya dihitung ulang tiap gambar, karena video sebelumnya (mungkin di atasnya)
+ * menutup pada saat yang sama; gulir biasa akan meleset dan melompat. */
+function followIntoView(card: HTMLElement, finalHeight: number): void {
+  let scroller: Element = document.scrollingElement ?? document.documentElement;
+  for (let node = card.parentElement; node && node !== document.body; node = node.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight) { scroller = node; break; }
+  }
+  const from = card.getBoundingClientRect().top;
+  const to = Math.max(72, (window.innerHeight - finalHeight) / 2);
+  const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : MOVE_MS;
+  const began = performance.now();
+  const step = (now: number): void => {
+    if (!card.isConnected || !card.classList.contains('is-open')) return;
+    const part = duration ? Math.min(1, Math.max(0, now - began) / duration) : 1;
+    const eased = 1 - (1 - part) ** 3;
+    scroller.scrollBy({ top: card.getBoundingClientRect().top - (from + (to - from) * eased), behavior: 'instant' });
+    if (part < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 function play(row: VideoRow): void {
@@ -106,41 +125,47 @@ function loadVideos(force = false): Promise<VideoList> {
 
 /** Satu video di daftar bab: thumbnail 1:1 berisi judul, lalu judul dan ringkasan. Thumbnail adalah gambar kecil, bukan elemen video: belasan
  * elemen video dalam satu daftar menahan semua koneksi, sehingga video yang diketuk tampil hitam (22 Des 2026). Di HP diketuk lalu diputar langsung di
- * tempat dengan tombol Layar Penuh; di desktop diketuk lalu terbuka popup pratinjau. */
+ * tempat: thumbnailnya mengecil hilang, judulnya tinggal di atas video, dan mengetuk judul menutup video (Cak Ed, 23 Des 2026). Layar penuh
+ * memakai tombol bawaan pemutar. Di desktop diketuk lalu terbuka popup pratinjau. */
 function videoCard(row: VideoRow): HTMLElement {
   const mode = preferredMode(row);
   const thumb = h('span', { class: 'ce-video-thumb' },
     h('img', { class: 'ce-video-thumb-img', src: thumbUrl(row.id), alt: '', width: 320, height: 320, loading: 'lazy', decoding: 'async' }),
     h('span', { class: 'ce-video-playmark ce-video-thumb-play', 'aria-hidden': 'true' }));
-  const inline = h('div', { class: 'ce-video-inline', hidden: true });
+  const inline = h('div', { class: 'ce-video-inline' });
+  const reveal = h('div', { class: 'ce-video-reveal', inert: true }, inline);
+  const opener = h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-guide-chapter ce-video-open', onClick: () => { if (isTouch()) toggleInline(); else play(row); } },
+    thumb,
+    h('div', null, h('strong', null, row.title), h('small', null, row.summary + (row.modes.length > 1 ? ' · HP dan Laptop' : ''))));
+  const card = h('div', { class: 'ce-video-card' }, opener, reveal);
+  let open = false;
+  function setOpen(value: boolean): void {
+    open = value;
+    card.classList.toggle('is-open', value);
+    reveal.inert = !value;
+    opener.setAttribute('aria-label', (value ? 'Tutup video ' : 'Putar video ') + row.title);
+  }
   function close(): void {
     const video = inline.querySelector('video');
     video?.pause();
-    inline.hidden = true;
-    // Belum sempat main (tautannya belum datang) atau gagal: ketukan berikutnya mulai dari awal.
-    if (!video?.src) mount(inline);
+    setOpen(false);
+    // Belum sempat main (tautannya belum datang) atau gagal: ketukan berikutnya mulai dari awal. Isinya dibuang setelah selesai menutup.
+    if (!video?.src) window.setTimeout(() => { if (!open) mount(inline); }, MOVE_MS);
     if (closeActive === close) closeActive = null;
   }
-  function start(): void {
-    startPlayer(inline, row, mode, { controlslist: 'noremoteplayback' }, start, (video) => h('div', { class: 'ce-video-actions' },
-      button('Layar Penuh', { icon: 'expand', variant: 'secondary', onClick: () => enterFullscreen(video) }),
-      button('Tutup', { variant: 'ghost', onClick: close })));
-  }
+  const start = (): void => startPlayer(inline, row, mode, { controlslist: 'noremoteplayback' }, start, () => open);
   function toggleInline(): void {
-    if (!inline.hidden) { close(); return; }
+    if (open) { close(); return; }
     closeActive?.();
     closeActive = close;
-    inline.hidden = false;
+    setOpen(true);
     const video = inline.querySelector('video');
-    if (video) void video.play().catch(() => undefined);
+    if (video?.src) void video.play().catch(() => undefined);
     else start();
-    inline.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    followIntoView(card, 64 + inline.scrollHeight);
   }
-  return h('div', { class: 'ce-video-card' },
-    h('button', { type: 'button', class: 'ce-list-item ce-tappable-row ce-guide-chapter ce-video-open', 'aria-label': 'Putar video ' + row.title, onClick: () => { if (isTouch()) toggleInline(); else play(row); } },
-      thumb,
-      h('div', null, h('strong', null, row.title), h('small', null, row.summary + (row.modes.length > 1 ? ' · HP dan Laptop' : '')))),
-    inline);
+  setOpen(false);
+  return card;
 }
 
 /** Video yang relevan dengan satu bab, tampil di bawah ringkasan bab. Hanya video yang sudah diunggah; tanpa video atau
