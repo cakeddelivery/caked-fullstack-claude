@@ -61,6 +61,14 @@ describe.skipIf(!databaseUrl)('Audit log viewer', () => {
     expect(((await get('?action=' + marker + '&entity_type=other', owner.token)).json() as { data: unknown[] }).data).toHaveLength(0);
   });
 
+  it('finds an action whose name has an underscore, and matches the underscore literally', async () => {
+    const prefix = 'test.underscore.' + randomUUID().slice(0, 8);
+    const action = prefix + '.reuse_detected';
+    for (const name of [action, prefix + '.reuseXdetected']) await resources.db.insert(auditLogs).values({ actorType: 'USER', actorId: owner.userId, source: 'human', action: name, entityType: 'test_entity', correlationId: randomUUID() });
+    const found = (await get('?action=' + action, owner.token)).json() as { data: { action: string }[] };
+    expect(found.data.map((item) => item.action)).toEqual([action]);
+  });
+
   it('shows one row with secrets masked, and records that it was opened', async () => {
     const list = (await get('?action=' + marker + '&limit=1', owner.token)).json() as { data: { id: string }[] };
     const detail = await get('/' + list.data[0]!.id, owner.token);

@@ -15,7 +15,8 @@ import { authorize } from '../rbac/policy.js';
  * name looks like a secret is masked, so the screen can never become a way to read a password hash, token, PIN or code.
  */
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(value + 'T00:00:00Z')), 'invalid date');
-const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
+/** Escaped, not stripped: action names contain underscores (`session.refresh_reuse_detected`). */
+const like = (value: string) => '%' + value.replace(/[%_\\]/g, '\\$&') + '%';
 const listQuery = pageQuery.extend({
   action: z.string().trim().max(80).optional(), entity_type: z.string().trim().max(60).optional(), actor: z.string().trim().max(80).optional(),
   q: z.string().trim().max(80).optional(), from: isoDate.optional(), to: isoDate.optional(), source: z.enum(['human', 'system', 'ai']).optional(),
