@@ -30,3 +30,12 @@ Memakai `GEMINI_API_KEY` dan `GEMINI_MODEL`; fotonya dikirim ke Google. Tanpa ku
 
 ## Akses jaringan server
 Aplikasi harus bisa menghubungi `noaa-enterprise-rainrate-pds.s3.amazonaws.com` (443). Staging menutup semua alamat luar (`IPAddressDeny=any` di unit `cak-ed-staging`), jadi rentang S3 us-east-1 perlu ditambahkan ke `IPAddressAllow` lewat berkas drop-in. Daftarnya di https://ip-ranges.amazonaws.com/ip-ranges.json (service `S3`, region `us-east-1`). Statusnya tampil di Admin > Monitoring Sistem > Layanan Pihak Ketiga.
+
+Perintah untuk staging (sekali, di VPS yang menjalankan staging; production tidak tersentuh):
+
+```bash
+curl -fsS https://ip-ranges.amazonaws.com/ip-ranges.json | python3 -c 'import json,sys; r=[p["ip_prefix"] for p in json.load(sys.stdin)["prefixes"] if p["service"]=="S3" and p["region"]=="us-east-1"]; assert len(r)>5; print("[Service]"); [print("IPAddressAllow="+x) for x in r]' > /tmp/satelit-hujan.conf \
+  && sudo mkdir -p /etc/systemd/system/cak-ed-staging.service.d \
+  && sudo cp /tmp/satelit-hujan.conf /etc/systemd/system/cak-ed-staging.service.d/satelit-hujan.conf \
+  && sudo systemctl daemon-reload && sudo systemctl restart cak-ed-staging && echo SELESAI
+```
