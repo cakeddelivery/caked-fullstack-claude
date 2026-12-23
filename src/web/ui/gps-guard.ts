@@ -8,11 +8,11 @@ import { locationReporter } from './location-reporter.js';
 /** Shows how to switch the GPS on. Once a position is read, the server is told and new orders of a driver who is ON BID open again; null when closed before that. */
 export async function turnOnGps(): Promise<Position | null> {
   const position = await ensureDevice({ title: 'Nyalakan GPS HP', camera: false });
-  if (position) await locationReporter.accept(position);
+  if (position && !await locationReporter.accept(position)) toast('Posisi Belum Terkirim. Dicoba Lagi Otomatis.', 'error');
   return position;
 }
-/** For a driver who is already ON BID with the GPS off. */
-export const unlockGps = async (): Promise<boolean> => (await turnOnGps()) !== null;
+/** For a driver who is already ON BID with the GPS off: true once new orders are really open again. */
+export const unlockGps = async (): Promise<boolean> => (await turnOnGps()) !== null && locationReporter.gpsLost() === null;
 
 /** Red bar above every driver page while the GPS is off during ON BID. */
 export function gpsBar(): { root: HTMLElement; stop: () => void } {
