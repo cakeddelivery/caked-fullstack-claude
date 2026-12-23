@@ -1,138 +1,75 @@
 import { normalizeWhatsapp } from '../shared/security.js';
-import { rawParseSchema, type OrderParser, type ParserContext, type RawParse } from './order-parser.js';
-import { localOrderDraft } from '../web/ui/order-draft-parser.js';
-import { findDraftWhatsapp } from '../web/ui/whatsapp.js';
+import { readChat, type ChatReading } from '../shared/order-chat/read.js';
+import { regionIndex } from '../shared/order-chat/regions.js';
 import { cleanOutletName } from '../web/ui/outlet-name.js';
-import { detectOrderService, filterServiceDraft } from '../web/ui/order-service-schema.js';
-
-/** Chat filler that follows a place name: a standalone "ya", or a payment or WhatsApp clause after it. */
-const CHAT_TAIL_RE = /(?:,?\s+ya+\b|,\s*(?:bayar|cod|tf|transfer)\b|,?\s*\b(?:wa|whatsapp)\b\s*:?\s*\+?\d).*$/is;
-/** "ke <tempat>" / "menuju <tempat>" / "antar ke <tempat>", stopping at common sentence breaks. */
-const DESTINATION_RE = /\b(?:ke|menuju|antar\s+ke)\s+([^.,!?\n]{2,80})/i;
-/** "dari <tempat>" / "ambil di <tempat>" / "jemput di <tempat>" for the pickup side. */
-const PICKUP_RE = /\b(?:dari|ambil\s+di|jemput\s+di)\s+([^.,!?\n]{2,80})/i;
-const COD_WORDS = /\b(cod|tunai|cash|bayar\s+ditempat)\b/i;
-const TRANSFER_WORDS = /\b(transfer|tf|qris)\b/i;
-
-// The semi-structured "•Label (catatan) : value" template Cak Ed drivers/admins commonly paste from WhatsApp
-// (e.g. "•Nama Pelanggan : Budi", "•Alamat Pengantaran (Lengkap) : Jl. ..."). Reading these labeled lines directly
-// is far more reliable than the generic keyword regexes below, whenever the chat happens to use this template.
-const LABELS = {
-  customerName: /nama\s*pelanggan/i,
-  destinationAddress: /alamat\s*(?:pengantaran|tujuan|antar)/i,
-  pickupAddress: /alamat\s*(?:dan\s*nama\s*)?tempat\s*pembelian|alamat\s*(?:jemput|ambil|pembelian)/i,
-  itemDescription: /detail\s*pesanan/i,
-  notes: /ket(?:erangan)?\.?\s*khusus/i,
-};
-
-/** Pulls the value after a labeled template line, tolerating stray "•"/"*" bullets and bold markers around the
- * label and right after the separator (":" or, for a mis-typed line, "."). Returns null if the label isn't found
- * on any line, or its value is empty. */
-function labeledValue(text: string, label: RegExp): string | null {
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim().replace(/^[•*\-\s]+/, '');
-    const labelMatch = label.exec(line);
-    if (!labelMatch) continue;
-    const rest = line.slice(labelMatch.index + labelMatch[0].length);
-    const valueMatch = /^[^:.\n]{0,40}[:.]\s*\*{0,3}\s*(.+)$/.exec(rest);
-    const value = valueMatch?.[1]?.trim().replace(/[,*]+$/, '').trim();
-    if (value) return value;
-  }
-  return null;
-}
+import { isMarketplaceService } from '../web/ui/order-service-schema.js';
+import { rawParseSchema, type OrderParser, type ParserContext, type RawParse } from './order-parser.js';
 
 const normalizeText = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+const clip = (value: string | null | undefined, max: number): string | null => (value ? value.slice(0, max).trim() || null : null);
 
-function findService(text: string, services: ParserContext['services']): string | null {
-  const normalized = normalizeText(text);
-  for (const service of services) {
-    if (normalizeText(service.code).length >= 3 && normalized.includes(normalizeText(service.code))) return service.code;
-    if (normalizeText(service.name).length >= 3 && normalized.includes(normalizeText(service.name))) return service.code;
-  }
-  return null;
-}
-
-function findRegion(text: string, regions: string[]): string | null {
-  const normalized = normalizeText(text);
-  // Longest name first, so "Lamongan Kota" wins over a shorter region that happens to be a substring of it.
-  const sorted = [...regions].sort((a, b) => b.length - a.length);
-  for (const region of sorted) {
-    if (normalizeText(region).length >= 3 && normalized.includes(normalizeText(region))) return region;
-  }
-  return null;
-}
-
-/** For each catalog product mentioned in the text, look for a standalone number within a few words of it as the quantity. */
-function findItems(text: string, products: ParserContext['products']): { product_id: string; quantity: number }[] {
+/** Catalogue products named in the order lines, with the quantity written on the same line. */
+function findItems(lines: readonly string[], products: ParserContext['products']): { product_id: string; quantity: number }[] {
   const items: { product_id: string; quantity: number }[] = [];
-  const normalized = normalizeText(text);
-  for (const product of products) {
-    const name = normalizeText(product.name);
-    if (name.length < 3) continue;
-    const index = normalized.indexOf(name);
-    if (index < 0) continue;
-    const window = normalized.slice(Math.max(0, index - 12), index + name.length + 12);
-    const match = /\b(\d{1,3})\b/.exec(window);
-    const quantity = match ? Math.max(1, Math.min(999, Number(match[1]))) : 1;
-    items.push({ product_id: product.id, quantity });
+  for (const line of lines) {
+    const text = ' ' + normalizeText(line) + ' ';
+    const product = products.filter((row) => normalizeText(row.name).length >= 3 && text.includes(' ' + normalizeText(row.name) + ' ')).sort((a, b) => b.name.length - a.name.length)[0];
+    if (!product || items.some((item) => item.product_id === product.id)) continue;
+    const quantity = Number(/\b(\d{1,3})\b/.exec(text.replace(normalizeText(product.name), ' '))?.[1] ?? 1);
+    items.push({ product_id: product.id, quantity: Math.max(1, Math.min(999, quantity)) });
   }
-  return items;
+  return items.slice(0, 50);
+}
+
+/** Seberapa lengkap dan pasti hasil bacanya: 1 bila semua isian pokok layanan itu terbaca tanpa keraguan. */
+function confidenceOf(chat: ChatReading): number {
+  const doubtful = new Set(chat.checks.map((check) => check.field));
+  const part = (filled: unknown, ...fields: ChatReading['checks'][number]['field'][]): number => (!filled ? 0 : fields.some((field) => doubtful.has(field)) ? 0.5 : 1);
+  const code = chat.service.code;
+  const parts = [part(code, 'service'), part(chat.destination.address, 'destination'), part(chat.destination.region.name, 'destination_region'), part(chat.customer.phone, 'customer_phone'), part(chat.customer.name, 'customer_name')];
+  if (code !== 'ED_RANDOM') parts.push(part(chat.pickup.outlet ?? chat.pickup.address, 'outlet', 'pickup'));
+  if (code !== 'ED_BIKE' && code !== 'ED_CAR') parts.push(part(chat.items.length, 'items'));
+  return Math.round((parts.reduce((sum, value) => sum + value, 0) / parts.length) * 100) / 100;
+}
+
+/** Hasil pembaca chat dalam bentuk yang sama dengan jawaban AI, supaya pemeriksaan terhadap master data berlaku sama untuk keduanya. */
+export function rawFromReading(chat: ChatReading, context: ParserContext): RawParse {
+  const code = chat.service.code;
+  const market = isMarketplaceService(code) || (!code && chat.pickup.outlet !== null);
+  const ride = code === 'ED_BIKE' || code === 'ED_CAR';
+  const outlet = chat.pickup.outlet ? cleanOutletName(chat.pickup.outlet) : null;
+  const phone = (value: string | null): string | null => (value ? normalizeWhatsapp(value) : null);
+  const items = market ? findItems(chat.items, context.products) : [];
+  // Barang yang dibawa penumpang bukan "Detail Barang": Ed Bike dan Ed Car tidak punya kolomnya, jadi masuk catatan.
+  // Order Manual juga tidak punya kolom Jumlah dan Parkir; yang belum tersebut di pesanannya ikut ke catatan supaya tidak hilang.
+  const { count, unit, parking } = chat.stated;
+  const counted = ride || count === null || count === 1 || new RegExp('(?:^|\\D)' + count + '(?:\\D|$)').test(chat.items.join(' '));
+  const extra = [...(counted ? [] : ['Jumlah: ' + count + (unit ? ' ' + unit : '')]), ...(parking ? ['Parkir: Rp' + String(parking).replace(/\B(?=(\d{3})+$)/g, '.')] : [])];
+  const notes = [...(outlet?.removed ?? []), ...(ride ? chat.items : []), ...extra, ...chat.notes].join('\n');
+  return rawParseSchema.parse({
+    service_code: code,
+    customer_name: clip(chat.customer.name, 120), customer_whatsapp: phone(chat.customer.phone),
+    recipient_name: clip(chat.recipient.name, 120), recipient_whatsapp: phone(chat.recipient.phone),
+    pickup_outlet_name: clip(outlet?.name, 160), pickup_address: clip(chat.pickup.address, 500), pickup_region: chat.pickup.region.name,
+    destination_address: clip(chat.destination.address, 500), destination_region: chat.destination.region.name,
+    ...(items.length ? { items } : {}),
+    item_description: ride ? null : clip(chat.items.join('\n'), 1000),
+    payment_method: chat.payment, delivery_fee_payer: chat.payer, passenger_count: ride ? chat.passengers ?? chat.stated.count : null,
+    scheduled_at: chat.schedule?.at ?? null, schedule_text: clip(chat.schedule?.text, 200), purchase_amount: chat.purchase, map_link: clip(chat.link, 500),
+    notes: clip(notes, 1000),
+    confidence: confidenceOf(chat),
+  });
 }
 
 /**
- * Reads pasted WhatsApp text with plain keyword/regex rules — no AI, no network call, always available. Far less
- * flexible than the Claude parser for unusual phrasing, but free and works the moment a driver pastes a chat,
- * before (or without ever needing) an Anthropic key. Every field it cannot confidently read is left null, exactly
- * like the AI parser, so the same re-validation and "isi manual" fallback in orders/parser.ts applies unchanged.
+ * Pembaca chat lokal: tanpa AI, tanpa jaringan, selalu tersedia. Aturannya ada di `shared/order-chat` dan dipakai juga oleh form Order Baru driver.
+ * Isian yang tidak terbaca dibiarkan null, sama seperti jawaban AI, lalu diperiksa ulang di orders/parser.ts.
  */
 export function createRuleParser(): OrderParser {
   return {
     enabled: true, model: 'rule-based',
     async parse(text, context): Promise<RawParse> {
-      const classified = detectOrderService(text, context.services.map(service => service.code));
-      const service_code = classified.conflict ? null : classified.code ?? findService(text, context.services);
-      const region = findRegion(text, context.regions);
-      const destinationMatch = DESTINATION_RE.exec(text);
-      const pickupMatch = PICKUP_RE.exec(text);
-      const phoneMatch = findDraftWhatsapp(text);
-      const items = findItems(text, context.products);
-      const payment_method = COD_WORDS.test(text) ? 'CASH_COD' as const : TRANSFER_WORDS.test(text) ? 'BANK_TRANSFER' as const : null;
-      const customer_whatsapp = phoneMatch ? normalizeWhatsapp(phoneMatch.phone) : null;
-      const customer_name = labeledValue(text, LABELS.customerName);
-      const labeledDestination = labeledValue(text, LABELS.destinationAddress);
-      const labeledPickup = labeledValue(text, LABELS.pickupAddress);
-      const explicit = service_code ? localOrderDraft(text, service_code) : localOrderDraft(text);
-      // The draft parser reads an unlabeled "ke <tempat>" to the end of the line, so chat filler after the place
-      // ("ya, bayar cod. WA 0812...") rides along. Cut it, and drop what is left when it is only the region:
-      // a region is not a street address (the same rule DESTINATION_RE follows below).
-      const draftDestination = explicit.destination_address?.replace(CHAT_TAIL_RE, '').trim() || null;
-      const destinationAddress = draftDestination && !(region && draftDestination.toLowerCase() === region.toLowerCase()) ? draftDestination : null;
-      const item_description = labeledValue(text, LABELS.itemDescription);
-      const notes = labeledValue(text, LABELS.notes);
-
-      // Only counts matches confirmed against real master data (region, service, catalog items, a plausible phone) —
-      // free-text fields (name, addresses, item description) are a best-effort read, not a verified match, so they
-      // never inflate confidence even when the labeled template above found them cleanly.
-      const filled = [service_code, region, items.length ? 'ok' : null, customer_whatsapp].filter(Boolean).length;
-
-      const raw = {
-        service_code: explicit.service_code ?? service_code,
-        customer_name: explicit.customer_name ?? customer_name,
-        customer_whatsapp: explicit.customer_whatsapp ? normalizeWhatsapp(explicit.customer_whatsapp) : /\bpenerima\b/i.test(text) ? null : customer_whatsapp,
-        recipient_name: explicit.recipient_name ?? null,
-        recipient_whatsapp: explicit.recipient_whatsapp ? normalizeWhatsapp(explicit.recipient_whatsapp) : null,
-        destination_region: region,
-        destination_address: destinationAddress ?? labeledDestination ?? (!region && destinationMatch ? destinationMatch[1]!.trim() : null),
-        pickup_outlet_name: explicit.pickup_outlet_name ? cleanOutletName(explicit.pickup_outlet_name).name || null : null,
-        pickup_address: explicit.pickup_address ?? (explicit.pickup_outlet_name ? null : labeledPickup) ?? (pickupMatch ? pickupMatch[1]!.trim() : null),
-        item_description: explicit.item_description ?? item_description,
-        notes: explicit.notes ?? notes,
-        items: items.length ? items : undefined,
-        payment_method,
-        confidence: Math.round((filled / 4) * 100) / 100,
-      };
-      // Re-validated the same way the Claude parser's output is: rule-based extraction is not exempt from the contract.
-      return rawParseSchema.parse(service_code ? filterServiceDraft(raw, service_code) : raw);
+      return rawFromReading(readChat(text, { regions: regionIndex(context.regions), ...(context.services.length ? { available: context.services.map((service) => service.code) } : {}) }), context);
     },
   };
 }
