@@ -25,6 +25,15 @@ describe('loadConfig: Tahap 5 subdomain origins', () => {
   });
 });
 
+describe('loadConfig: model Gemini', () => {
+  it('memakai model yang masih dilayani Google, juga bila .env masih menulis seri 1.x yang sudah dimatikan', () => {
+    const model = (value?: string) => loadConfig({ ...base, ...(value ? { GEMINI_MODEL: value } : {}) } as unknown as NodeJS.ProcessEnv).geminiModel;
+    expect(model()).toBe('gemini-3.5-flash-lite');
+    expect(model('gemini-1.5-flash')).toBe('gemini-3.5-flash-lite');
+    expect(model('gemini-3.8-flash')).toBe('gemini-3.8-flash');
+  });
+});
+
 describe('loadConfig: TRUST_PROXY', () => {
   it('defaults to false (trust nobody) when unset', () => {
     expect(loadConfig(base as unknown as NodeJS.ProcessEnv).trustProxy).toBe(false);

@@ -14,9 +14,14 @@ describe('layanan dibaca dari kolom form tanpa judul (Cak Ed, 24 Nov 2026)', () 
     expect(result.code).toBe('ED_FOOD');
   });
   it('nama pesanan di luar kosakata tidak ditebak: driver memilih Food atau Shop', () => {
-    for (const [place, item] of [['Seblak Bu Yati', 'Seblak ceker 1'], ['Apotek K24', 'Paracetamol 2'], ['Toko Bangunan Jaya', 'Semen 2 sak']] as const) {
+    for (const [place, item] of [['Bu Yati', 'Zuppa 1'], ['Maju Jaya', 'Paket hemat 2'], ['Jaya Abadi', 'Yang biasa 2']] as const) {
       expect(detectOrderService(marketplace(place, item))).toEqual({ code: null, conflict: false, family: 'MARKETPLACE' });
     }
+  });
+  it('kosakata makanan dan barang sehari-hari sudah dikenal (Cak Ed, 22 Des 2026)', () => {
+    expect(detectOrderService(marketplace('Seblak Bu Yati', 'Seblak ceker 1')).code).toBe('ED_FOOD');
+    expect(detectOrderService(marketplace('Apotek K24', 'Paracetamol 2')).code).toBe('ED_SHOP');
+    expect(detectOrderService(marketplace('Toko Bangunan Jaya', 'Semen 2 sak')).code).toBe('ED_SHOP');
   });
   it('nama pesanan tetap dipakai bila jelas', () => {
     expect(detectOrderService(marketplace('Indomaret Jl Raya', 'Sabun 2')).code).toBe('ED_SHOP');

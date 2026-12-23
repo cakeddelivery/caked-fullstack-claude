@@ -19,6 +19,7 @@ describe('Rapikan nama outlet dari chat', () => {
   it('parser draf membersihkan nama outlet dan memindahkan sisanya ke catatan', () => {
     const draft = localOrderDraft('Nama Outlet: Geprekin Mana Aja Kirim Ke SMP Sabilillah Edy 08974500707\nNama: Budi', 'ED_FOOD');
     expect(draft['pickup_outlet_name']).toBe('Geprekin');
-    expect(draft['notes']).toContain('08974500707');
+    // Nomor di baris itu mengisi WhatsApp, tujuannya mengisi alamat, dan "mana aja" tinggal di catatan.
+    expect(draft).toMatchObject({ customer_name: 'Budi', customer_whatsapp: '08974500707', destination_address: 'SMP Sabilillah Edy', notes: 'Mana Aja' });
   });
 });

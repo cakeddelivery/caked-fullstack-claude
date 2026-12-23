@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { normalizeWhatsapp } from '../shared/security.js';
 
+/** Model Gemini untuk cadangan parser dan penilai foto. Google mematikan seri 1.x (29 Sep 2025) dan menyarankan model ini sebagai penggantinya. */
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().default('127.0.0.1'),
@@ -56,7 +59,8 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
   /** Google AI Studio key for the order parser and the Ed Send item photo check (Owner, 5 Okt 2026). */
   GEMINI_API_KEY: z.string().min(10).optional(),
-  GEMINI_MODEL: z.string().min(3).default('gemini-1.5-flash'),
+  /** Nama model seri 1.x yang masih tertinggal di .env diganti sendiri, karena setiap panggilannya pasti ditolak Google. */
+  GEMINI_MODEL: z.string().min(3).default(DEFAULT_GEMINI_MODEL).transform((model) => (/^gemini-1\./.test(model) ? DEFAULT_GEMINI_MODEL : model)),
   AI_PARSER_MODEL: z.string().min(3).default('claude-haiku-4-5-20251001'),
   /** Only required when ANTHROPIC_API_KEY is an organization-level key not scoped to one workspace (Anthropic then
    * rejects every request with "not scoped to a workspace" unless this header is supplied). */
