@@ -552,11 +552,10 @@ POST /api/v1/driver/deposits/:deposit_id/proof
 Status command:
 
 ```json
-{
-  "state": "STAY",
-  "reason": null
-}
+{ "bid_status": "ON_BID", "latitude": -7.119, "longitude": 112.415, "accuracy_m": 12 }
 ```
+
+`ON_BID` wajib membawa posisi yang baru dibaca dari GPS HP. Tanpa posisi: `422 GPS_REQUIRED`; akurasi lebih buruk dari 1.500 m: `422 GPS_INACCURATE`. `OFF_BID` dan `BREAK` tidak memerlukannya. Absen Masuk (`POST /api/v1/driver/attendance`) memakai aturan posisi yang sama.
 
 Server memvalidasi state transition dan audit actor.
 
@@ -615,10 +614,15 @@ Driver self-input order tetap masuk lifecycle yang sama dan memiliki source `DRI
 
 ```http
 POST /api/v1/driver/location
+POST /api/v1/driver/location/off
 GET  /api/v1/driver/sync/status
 POST /api/v1/driver/sync/retry
 POST /api/v1/driver/offline-actions/sync
 ```
+
+`location/off` (`{ "reason": "DENIED|OFF|INACCURATE|TIMEOUT|UNSUPPORTED" }`) dikirim aplikasi saat GPS HP mati selama ON BID. Sejak itu driver tidak ditawari order baru dan `422 GPS_OFF` untuk menerima atau membuat order; posisi berikutnya ke `driver/location` membukanya lagi. Order yang sedang berjalan tetap bisa diselesaikan.
+
+Riwayat absensi untuk Admin: `GET /api/v1/admin/attendance/daily?date=YYYY-MM-DD`, satu baris per driver per hari.
 
 Live location memiliki retention dan freshness. Offline sync tidak boleh mengubah state final tanpa server validation.
 

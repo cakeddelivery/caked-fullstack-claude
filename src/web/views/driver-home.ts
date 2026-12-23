@@ -10,10 +10,9 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
-import { ensureDevicePermissions } from '../ui/device-permissions.js';
 import { locationReporter } from '../ui/location-reporter.js';
-import { openAttendanceDialog, type Geofence } from './attendance-dialog.js';
-import { ON_BID_MESSAGE } from './driver-bid.js';
+import type { Geofence } from './attendance-dialog.js';
+import { turnOnBid } from './driver-bid.js';
 import type { OrderRow } from './driver-orders.js';
 import type { Wallet } from './driver-wallet.js';
 import { openRatingDialog } from './driver-profile.js';
@@ -106,14 +105,11 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Informasi Dari Admin.') });
   }
 
-  async function setStatus(target: 'ON_BID' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {
+  async function turnOff(trigger: HTMLButtonElement | null): Promise<void> {
     await withBusy(trigger, async () => {
-      await post('driver/status', { bid_status: target });
-      toast(target === 'ON_BID' ? ON_BID_MESSAGE : 'Status OFF BID.', 'success');
+      await post('driver/status', { bid_status: 'OFF_BID' });
+      toast('Status OFF BID.', 'success');
       await load();
-    }, (error) => {
-      toast(error.message, 'error');
-      if (error.code === 'ATTENDANCE_REQUIRED') void load();
     });
   }
 
@@ -122,14 +118,14 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       title: 'Mau OFF BID?', variant: 'sheet',
       body: [
         h('p', { class: 'ce-muted ce-keep' }, 'Status OFF BID Tidak Menerima Order. Hari Ini Anda Masih Bisa ON BID Lagi Kapan Saja.'),
-        button([h('strong', null, 'OFF BID'), h('small', null, 'Berhenti Menerima Order')], { variant: 'primary', icon: 'power', full: true, onClick: (_event, target) => { void setStatus('OFF_BID', target).then(() => sheet.close()); } }),
+        button([h('strong', null, 'OFF BID'), h('small', null, 'Berhenti Menerima Order')], { variant: 'primary', icon: 'power', full: true, onClick: (_event, target) => { void turnOff(target).then(() => sheet.close()); } }),
         button('Batal / Tetap ON BID', { variant: 'ghost', full: true, onClick: () => sheet.close() }),
       ],
     });
   }
 
   function draw(data: Home, activeOrders: OrderRow[], score: number | null, announcements: Announcement[], queue: StayQueue | null, wallet: Wallet | null): void {
-    const { driver, attendance, geofence } = data;
+    const { driver } = data;
     const minBalance = data.min_on_bid_balance;
     const warnAt = Math.max(LOW_BALANCE_WARNING, minBalance);
     locationReporter.sync(driver.bid_status);
@@ -138,20 +134,8 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const unread = announcements.filter((item) => !item.read).length;
 
     function onToggle(control: HTMLButtonElement): void {
-      if (driver.bid_status !== 'ON_BID' && driver.balance < minBalance) {
-        toast('Saldo Anda ' + rupiah(driver.balance) + ' — Saldo Minimal ON BID ' + rupiah(minBalance) + '. Top-up Dulu Sampai Diverifikasi.', 'error');
-        return;
-      }
-      if (driver.bid_status === 'OFF_BID') {
-        // Legacy rule: no check-in, no ON BID. The attendance sheet opens first and ON BID follows it.
-        // Cak Ed, 29 Nov 2026: ON BID needs the camera and location permissions on; the sheet lets the driver switch them on right there.
-        void ensureDevicePermissions().then((ready) => {
-          if (!ready) return;
-          if (!attendance.checked_in) { openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void setStatus('ON_BID', null); } }); return; }
-          void setStatus('ON_BID', control);
-        });
-      } else if (driver.bid_status === 'BREAK') void ensureDevicePermissions().then((ready) => { if (ready) void setStatus('ON_BID', control); });
-      else openOffSheet();
+      if (driver.bid_status === 'ON_BID') openOffSheet();
+      else void turnOnBid(data, control, () => { void load(); }, () => { void load(); });
     }
 
     // Owner, 27 Okt 2026: saldo and rating are compact icon + number buttons beside the bell; the bell opens the information list.
@@ -166,7 +150,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const onBid = driver.bid_status === 'ON_BID';
     const statusCard = h('section', { class: 'ce-dh-status', 'aria-label': 'Status ON/OFF BID' },
       h('div', null, h('small', null, 'Status'), h('strong', null, driver.bid_status === 'ON_BID' ? 'ON BID' : driver.bid_status === 'BREAK' ? 'BREAK' : 'OFF BID'),
-        h('small', null, onBid ? 'Siap Menerima Order' + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count + ' Order Aktif' : '') : driver.bid_status === 'BREAK' ? 'Sedang Istirahat' : 'Belum Menerima Order')),
+        h('small', null, onBid && locationReporter.gpsLost() ? 'Order Baru Dikunci' : onBid ? 'Siap Menerima Order' + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count + ' Order Aktif' : '') : driver.bid_status === 'BREAK' ? 'Sedang Istirahat' : 'Belum Menerima Order')),
       // Owner, 28 Okt 2026: an ON/OFF BID switch (neon orange when ON, grey when OFF) instead of the Aktifkan/Matikan button.
       h('button', { type: 'button', role: 'switch', class: 'ce-dh-switch', 'aria-checked': String(onBid), 'aria-label': 'Status ON BID', onClick: (event: MouseEvent) => onToggle(event.currentTarget as HTMLButtonElement) }, h('span', { class: 'ce-dh-switch-knob' })));
 
@@ -213,12 +197,14 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
   void load();
   void loadRating();
+  // The status line says so while the phone's GPS is off.
+  const stopGps = locationReporter.onGps(() => redraw());
   // Balance, status and the Stay queue change outside this screen (a top-up verified by Finance, an Admin override, another driver
   // joining or leaving the queue). The server signals each change, so this reloads at once; the 5 s timer only runs while the stream is down.
   const stopLive = liveRefresh(host, ['wallet', 'queue', 'orders'], load, 5_000);
   // Same 60s cadence as other slow-changing admin summaries in this app (e.g. the topbar's 20s and Live Tracking's
   // 30s are for genuinely live data; a rating average has no such need).
-  const ratingRefresh = window.setInterval(() => { if (!host.isConnected) { window.clearInterval(ratingRefresh); stopLive(); document.removeEventListener('visibilitychange', onVisible); return; } if (!document.hidden) void loadRating(); }, 60_000);
+  const ratingRefresh = window.setInterval(() => { if (!host.isConnected) { window.clearInterval(ratingRefresh); stopLive(); stopGps(); document.removeEventListener('visibilitychange', onVisible); return; } if (!document.hidden) void loadRating(); }, 60_000);
   const onVisible = (): void => { if (!document.hidden && host.isConnected) void loadRating(); };
   document.addEventListener('visibilitychange', onVisible);
 }

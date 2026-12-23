@@ -4,11 +4,12 @@ import { z } from 'zod';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import { areas, driverDocuments, driverLocations, drivers, driverStatusEvents, geofenceConfigs, orders, outlets, products, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
 import { businessDate } from '../../shared/time.js';
 import { emit, keys } from '../realtime/hub.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
-import { syncDriverState } from '../drivers/operations.js';
+import { MAX_ACCURACY_M, syncDriverState } from '../drivers/operations.js';
 import { dayRange } from '../finance/daily-close.js';
 import { minOnBidBalance } from '../finance/min-balance.js';
 import { authorize } from '../rbac/policy.js';
@@ -21,7 +22,6 @@ const MIN_REPORT_GAP_MS = 8_000;
 /** Staff screens showing the map are told a position changed at most this often, however many drivers report (300 drivers would otherwise flood every admin). */
 const LOCATION_SIGNAL_GAP_MS = 4_000;
 let lastLocationSignal = 0;
-const MAX_ACCURACY_M = 1_500;
 /** Active orders with no progress for this long are surfaced to the operations admin. */
 export const SLOW_ORDER_MINUTES = 30;
 /**
@@ -40,6 +40,8 @@ const SLA_REASON: Record<string, string> = {
 export const locationSchema = z.object({
   latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracy_m: z.number().min(0).max(100_000).optional(),
 }).strict();
+/** Why the app says the phone's position cannot be read; kept in the audit trail only. */
+export const locationOffSchema = z.object({ reason: z.enum(['DENIED', 'OFF', 'INACCURATE', 'TIMEOUT', 'UNSUPPORTED']) }).strict();
 const liveQuery = z.object({ area_id: z.string().uuid().optional(), q: z.string().trim().max(80).optional() }).strict();
 const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
 const minutesSince = (from: Date, now: Date) => Math.max(0, Math.floor((now.getTime() - from.getTime()) / 60_000));
@@ -52,7 +54,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
      * A driver's app reports its position while ON BID or on BREAK. Only the latest position is kept, and it is erased at OFF BID.
      * The server, not the phone, decides whether a report is accepted.
      */
-    async reportLocation(principal: Principal, input: z.infer<typeof locationSchema>) {
+    async reportLocation(principal: Principal, input: z.infer<typeof locationSchema>, requestId: string) {
       const { driver } = await requireOwnDriver(db, principal, 'drivers.location.report.own');
       if (driver.bidStatus === 'OFF_BID') {
         await db.delete(driverLocations).where(eq(driverLocations.driverId, driver.id));
@@ -61,15 +63,37 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       if (input.accuracy_m !== undefined && input.accuracy_m > MAX_ACCURACY_M) return { accepted: false as const, reason: 'LOW_ACCURACY' as const };
       const now = new Date();
       const [previous] = await db.select({ recordedAt: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
-      if (previous && now.getTime() - previous.recordedAt.getTime() < MIN_REPORT_GAP_MS) return { accepted: false as const, reason: 'TOO_FREQUENT' as const };
+      // The report that switches a driver's GPS back on is never "too soon": new orders stay locked until it is accepted.
+      if (!driver.gpsOffAt && previous && now.getTime() - previous.recordedAt.getTime() < MIN_REPORT_GAP_MS) return { accepted: false as const, reason: 'TOO_FREQUENT' as const };
       const values = { latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m === undefined ? null : Math.round(input.accuracy_m), recordedAt: now };
       await db.transaction(async (tx) => {
         await tx.insert(driverLocations).values({ driverId: driver.id, ...values }).onConflictDoUpdate({ target: driverLocations.driverId, set: values });
+        if (driver.gpsOffAt) {
+          await tx.update(drivers).set({ gpsOffAt: null }).where(eq(drivers.id, driver.id));
+          await writeAudit(tx, { correlationId: requestId, actorId: principal.userId, action: 'driver.gps_on', entityType: 'driver', entityId: driver.id, before: { gps_off_at: driver.gpsOffAt }, after: { gps_off_at: null } });
+        }
         // Leaving or re-entering the area geofence flips an idle ON BID driver between ON PROGRESS and STAY (the queue).
         if (driver.bidStatus === 'ON_BID') await syncDriverState(tx, driver.id);
       });
       if (now.getTime() - lastLocationSignal >= LOCATION_SIGNAL_GAP_MS) { lastLocationSignal = now.getTime(); emit('location', [keys.staff]); }
       return { accepted: true as const, recorded_at: now };
+    },
+
+    /**
+     * The driver's app found the phone's GPS off while ON BID (Cak Ed, 22 Des 2026). New orders stop reaching the driver until a position is accepted again;
+     * the status, the queue place and the running orders stay as they are.
+     */
+    async reportGpsOff(principal: Principal, reason: string, requestId: string) {
+      const { driver } = await requireOwnDriver(db, principal, 'drivers.location.report.own');
+      if (driver.bidStatus === 'OFF_BID') return { gps_off: false as const, since: null };
+      if (driver.gpsOffAt) return { gps_off: true as const, since: driver.gpsOffAt };
+      const now = new Date();
+      await db.transaction(async (tx) => {
+        await tx.update(drivers).set({ gpsOffAt: now }).where(and(eq(drivers.id, driver.id), isNull(drivers.gpsOffAt)));
+        await writeAudit(tx, { correlationId: requestId, actorId: principal.userId, action: 'driver.gps_off', entityType: 'driver', entityId: driver.id, before: { gps_off_at: null }, after: { gps_off_at: now, reason } });
+      });
+      emit('location', [keys.staff]);
+      return { gps_off: true as const, since: now };
     },
 
     /** Live picture for the operations admin: who is ON, the STAY queue (first come, first served), who is on which step, who is on BREAK, and where they are. */
@@ -79,7 +103,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       const areaList = await db.select({ id: areas.id, code: areas.code, name: areas.name }).from(areas).where(and(isNull(areas.deletedAt), eq(areas.status, 'ACTIVE'))).orderBy(asc(areas.name));
       const rows = await db.select({
         id: drivers.id, code: drivers.driverCode, name: users.displayName, username: drivers.username, whatsapp: users.whatsappNumber, areaId: drivers.areaId, areaName: areas.name, bid: drivers.bidStatus, state: drivers.currentOperationalState,
-        balance: drivers.balanceAmount, staySince: drivers.staySince, gacorSince: drivers.gacorSince, lastOnlineAt: drivers.lastOnlineAt, latitude: driverLocations.latitude, longitude: driverLocations.longitude, accuracy: driverLocations.accuracyM, recordedAt: driverLocations.recordedAt,
+        balance: drivers.balanceAmount, staySince: drivers.staySince, gacorSince: drivers.gacorSince, gpsOffAt: drivers.gpsOffAt, lastOnlineAt: drivers.lastOnlineAt, latitude: driverLocations.latitude, longitude: driverLocations.longitude, accuracy: driverLocations.accuracyM, recordedAt: driverLocations.recordedAt,
       }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).innerJoin(areas, eq(areas.id, drivers.areaId)).leftJoin(driverLocations, eq(driverLocations.driverId, drivers.id))
         .where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.bidStatus, ['ON_BID', 'BREAK']),
           query.area_id ? eq(drivers.areaId, query.area_id) : undefined, query.q ? or(ilike(users.displayName, like(query.q)), ilike(drivers.driverCode, like(query.q))) : undefined));
@@ -115,7 +139,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
         const age = row.recordedAt ? Math.max(0, Math.round((now.getTime() - row.recordedAt.getTime()) / 1000)) : null;
         return {
           id: row.id, driver_code: row.code, full_name: row.name, username: row.username ?? null, whatsapp_number: row.whatsapp, area_id: row.areaId, area_name: row.areaName, avatar_file_id: selfieOf.get(row.id) ?? null,
-          bid_status: row.bid, operational_state: row.state, queue_position: position.get(row.id) ?? null, gacor: row.gacorSince !== null, group_position: groupPosition.get(row.id) ?? null, low_balance: row.balance < minimum, stay_since: row.state === 'STAY' ? row.staySince : null,
+          bid_status: row.bid, operational_state: row.state, queue_position: position.get(row.id) ?? null, gacor: row.gacorSince !== null, group_position: groupPosition.get(row.id) ?? null, low_balance: row.balance < minimum, gps_off_since: row.gpsOffAt, stay_since: row.state === 'STAY' ? row.staySince : null,
           stay_minutes: row.state === 'STAY' && row.staySince ? minutesSince(row.staySince, now) : null,
           break_since: row.bid === 'BREAK' ? breakSince.get(row.id) ?? null : null, break_minutes: row.bid === 'BREAK' && breakSince.get(row.id) ? minutesSince(breakSince.get(row.id)!, now) : null,
           orders: (ordersOf.get(row.id) ?? []).map((item) => ({
@@ -225,7 +249,8 @@ type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 export function registerOperationRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate, config?: Pick<Config, 'map'>) {
   const service = createOperationsService(db, config);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
-  app.post('/api/v1/driver/location', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => envelope(request, await service.reportLocation(await authenticate(request), locationSchema.parse(request.body))));
+  app.post('/api/v1/driver/location', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => envelope(request, await service.reportLocation(await authenticate(request), locationSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/location/off', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => envelope(request, await service.reportGpsOff(await authenticate(request), locationOffSchema.parse(request.body).reason, request.id)));
   app.get('/api/v1/admin/operations/live', async (request) => envelope(request, await service.live(await authenticate(request), liveQuery.parse(request.query))));
   app.get('/api/v1/admin/operations/dashboard', async (request) => envelope(request, await service.dashboard(await authenticate(request))));
   return service;

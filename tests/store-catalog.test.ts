@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planCatalog, TIERS, type CatalogItem } from '../src/web/ui/catalog-layout.js';
+import { catalogLogo, planCatalog, TIERS, type CatalogItem } from '../src/web/ui/catalog-layout.js';
 import { A4, jpegToPdf } from '../src/web/ui/pdf-image.js';
 import qrcode from '../src/web/vendor/qrcode-generator.cjs';
 
@@ -63,5 +63,14 @@ describe('QR toko', () => {
     const size = code.getModuleCount();
     expect(size).toBeGreaterThanOrEqual(25);
     expect(code.isDark(0, 0)).toBe(true);
+  });
+});
+
+describe('Logo Cak Ed di katalog', () => {
+  it('memakai teks putih di latar gelap, termasuk gaya bawaan, dan teks ungu di latar terang', () => {
+    // Cak Ed, 22 Des 2026: katalog yang diunduh memakai gaya bawaan (tanpa memilih), dan di situlah logo putihnya dulu tidak pernah dimuat.
+    expect(catalogLogo(undefined)).toBe('/brand/logo-cak-ed-putih.png');
+    for (const theme of ['mitra', 'gelombang', 'gelombang-ungu', 'pita', 'blok', 'ungu'] as const) expect(catalogLogo(theme)).toBe('/brand/logo-cak-ed-putih.png');
+    for (const theme of ['putih', 'abu', 'lavender', 'titik', 'klasik'] as const) expect(catalogLogo(theme)).toBe('/brand/logo-cak-ed-ungu.png');
   });
 });
