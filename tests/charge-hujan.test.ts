@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte } from 'drizzle-orm';
 import type { RainPhotoCheck } from '../src/adapters/rain-photo-assessor.js';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
@@ -62,6 +62,7 @@ describe.skipIf(!databaseUrl)('Charge hujan dari satelit (Cak Ed, 22 Des 2026: "
     await resources.db.insert(driverLocations).values({ driverId, ...values }).onConflictDoUpdate({ target: driverLocations.driverId, set: values });
   };
 
+  const startedAt = new Date();
   beforeAll(async () => {
     await prepareDatabase(resources.db);
     areaId = await createArea(resources.db, 'ZHJ');
@@ -84,6 +85,9 @@ describe.skipIf(!databaseUrl)('Charge hujan dari satelit (Cak Ed, 22 Des 2026: "
   });
   afterAll(async () => {
     await app?.close();
+    // Other tests share this database: a region left on the map around Lamongan, or a queue of unsent WhatsApp messages, changes their outcome.
+    await resources.db.delete(regionBoundaries).where(eq(regionBoundaries.areaId, areaId));
+    await resources.db.delete(notificationOutbox).where(gte(notificationOutbox.createdAt, startedAt));
     await resources.client.end();
     rmSync(storageDir, { recursive: true, force: true });
   });
