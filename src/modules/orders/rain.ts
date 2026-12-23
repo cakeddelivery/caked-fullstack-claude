@@ -44,6 +44,9 @@ const SAVE_LIMIT_MS = 4_000;
 /** A photo time further back than this, or in the future, comes from a wrong phone clock. */
 const PHOTO_MAX_AGE_MS = 12 * 3_600_000;
 const KEPT_PHOTO_CHECKS = 200;
+/** Rain once shown to the driver stays valid this long, so the one-tap charge does not fail on a newer, dry picture. */
+const SHOWN_FOR_MS = 30 * 60_000;
+const KEPT_SHOWN = 500;
 
 const finding = (spot: RainSpot | null, reading: RainReading): RainFinding => ({
   ...(reading.available ? { available: true, level: reading.level, raining: reading.raining, mm_per_hour: reading.mm_per_hour, nearest_km: reading.nearest_km, observed_at: reading.observed_at }
@@ -163,6 +166,7 @@ export function createOrderRain(db: Database, satellite: RainSatellite, assessor
     return Promise.all(moments.map(async ({ step, at, spot }) => ({ step, at: at.toISOString(), ...(await read(spot, at)) })));
   }
 
+  const shown = new Map<string, { weather: RainFinding; at: number }>();
   const checks = new Map<string, Promise<RainPhotoCheck | null>>();
   /** What the AI sees on a photo; each photo is sent once. Null when there is no AI or it does not answer. */
   function look(photo: string, checksum: string): Promise<RainPhotoCheck | null> {
@@ -197,7 +201,12 @@ export function createOrderRain(db: Database, satellite: RainSatellite, assessor
     async trip(order: Order, driverId: string, phone: RainPhone | null): Promise<{ weather: RainFinding; step: string | null; step_at: string | null }> {
       const spot = await driverSpot(order, driverId, phone, new Date());
       const [now, before] = await within(READ_LIMIT_MS, Promise.all([spot ? read(spot) : unknown(null), evidence(order.id)]), [unknown(spot), []]);
+      const last = shown.get(order.id);
+      const kept = last && Date.now() - last.at <= SHOWN_FOR_MS ? last.weather : null;
+      if (now.raining) shown.set(order.id, { weather: now, at: Date.now() });
+      for (const old of shown.keys()) { if (shown.size <= KEPT_SHOWN) break; shown.delete(old); }
       const earlier = strongest(before);
+      if (kept && strength(kept) > Math.max(strength(now), earlier ? strength(earlier) : -1)) return { weather: kept, step: null, step_at: null };
       if (!earlier || strength(earlier) <= strength(now)) return { weather: now, step: null, step_at: null };
       const { step, at, ...weather } = earlier;
       return { weather, step, step_at: at };

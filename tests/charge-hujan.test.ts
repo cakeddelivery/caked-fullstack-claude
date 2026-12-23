@@ -186,6 +186,17 @@ describe.skipIf(!databaseUrl)('Charge hujan dari satelit (Cak Ed, 22 Des 2026: "
       expect(after.rain_changes[0]).toMatchObject({ by: 'DRIVER', automatic: true, rain: true, weather: { level: 'HERE', raining: true } });
     });
 
+    it('hujan yang sudah ditampilkan ke driver tetap berlaku walau citra berikutnya sudah kering', async () => {
+      const driver = await newDriver();
+      await ping(driver.driverId, PICKUP);
+      const made = await create(driver.token);
+      await pickedUp(driver.token, made.id);
+      satellite.now = () => sky('HERE', '2026-12-22T07:20:00Z');
+      expect((await check(driver.token, made.id, PICKUP)).json().data).toMatchObject({ raining: true });
+      satellite.now = () => sky('NONE', '2026-12-22T07:30:00Z');
+      expect((await check(driver.token, made.id, { ...PICKUP, apply: true })).json().data).toMatchObject({ applied: true, level: 'HERE', observed_at: '2026-12-22T07:20:00.000Z' });
+    });
+
     it('sebelum pesanan diambil hasil cek tampil sebagai info; mengaktifkannya tetap setelah pesanan diambil', async () => {
       const driver = await newDriver();
       await ping(driver.driverId, PICKUP);

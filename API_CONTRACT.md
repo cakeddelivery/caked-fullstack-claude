@@ -597,6 +597,22 @@ Progress request:
 
 Server menetapkan event time authoritative dan menyimpan GPS sebagai snapshot bila valid. Progress tidak diubah otomatis hanya karena GPS masuk.
 
+Charge hujan (cara kerja lengkap di `docs/CHARGE_HUJAN.md`):
+
+```http
+POST /api/v1/driver/orders/:order_id/rain-check
+POST /api/v1/driver/orders/:order_id/rain-photo-check
+POST /api/v1/driver/orders/:order_id/pickup-details
+GET  /api/v1/admin/orders/:order_id/rain-evidence
+POST /api/v1/admin/orders/:order_id/rain-set
+POST /api/v1/admin/rain-lookup
+```
+
+- `rain-check` menerima `latitude`/`longitude` (opsional) dan `apply`. Jawabannya `available`, `level` (`HERE`/`NEAR`/`NONE`), `raining`, `mm_per_hour`, `nearest_km`, `observed_at`, `basis`, `region_name`, `reason` (`NO_GPS`/`NO_DATA`), `step`, `step_at`, dan `applied`. `apply: true` menyalakan charge hanya bila server sendiri menemukan hujan.
+- `rain-photo-check` menerima `photo` dan menjawab `checked`, `verdict` (`HUJAN`/`TIDAK_HUJAN`/`TIDAK_JELAS`), dan `reason`. Hanya saran; tidak menyimpan apa pun.
+- `pickup-details` menyimpan `rain` bersama `rain_photo` dan `rain_photo_info` (`taken_at`, `latitude`, `longitude`, `accuracy_m`).
+- `rain-evidence` menjawab `rows`: hujan di posisi driver pada tiap langkah order.
+
 ### 7.4 Driver self-input order
 
 ```http
