@@ -333,7 +333,7 @@ try {
   await shot(ownerPhone.page, 'antrean-1-owner-topup');
   await shot(financeDesk.page, 'antrean-2-finance-ringkasan');
 
-  await api('POST', '/driver/leaves', sender.token, { reason: 'SAKIT', start_date: businessDate(), days: 1, note: 'Demam tinggi', photos: [tinyJpeg(6)] });
+  const leave = await api('POST', '/driver/leaves', sender.token, { reason: 'SAKIT', start_date: businessDate(), days: 1, note: 'Demam tinggi', photos: [tinyJpeg(6)] });
   await becomes('tombol menu Owner setelah izin masuk', phoneMenu, start.menu + 1);
   await becomes('grup Driver HRD setelah izin masuk', driverRail, start.driver + 1);
   check(await seen(izinAlert.filter({ hasText: (izinBefore + 1) + ' izin' }), SOON), 'izin baru tidak muncul di Perlu Perhatian HRD');
@@ -356,6 +356,9 @@ try {
   await becomes('tab Verifikasi Owner setelah top-up disetujui orang lain', verifyTab, start.tab);
   await becomes('grup Keuangan Finance setelah top-up disetujui orang lain', moneyRail, start.money);
   check(await gone(topUpRow, SOON), 'top-up yang sudah disetujui masih ada di daftar menunggu Owner');
+  await api('POST', '/admin/driver-leaves/' + leave.id + '/review', approver, { decision: 'REJECT', note: 'Uji antrean' });
+  await becomes('tombol menu Owner setelah izin diputuskan orang lain', phoneMenu, start.menu);
+  await becomes('grup Driver HRD setelah izin diputuskan orang lain', driverRail, start.driver);
   await shot(ownerPhone.page, 'antrean-6-owner-selesai');
   for (const screen of [ownerPhone, hrdDesk, financeDesk]) await screen.context.close();
 } catch (error) {
