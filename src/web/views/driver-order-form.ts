@@ -26,6 +26,7 @@ import { regionQuick } from '../ui/region-quick.js';
 import { unlockGps } from '../ui/gps-guard.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { switchOnBid } from './driver-bid.js';
+import { warmGps } from '../ui/gps.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { addClearButton } from '../ui/clear-button.js';
 import { itemSizeHint, needsDimensions, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
@@ -238,6 +239,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       mount(host, h('div', { class: 'ce-stack' }, backHead('Order Baru', () => navigate('/beranda'))));
       // Redesain 30 Nov 2026: penjelasan singkat dan satu tombol tindakan; pemeriksaan saldo minimal dan absen tetap dijalankan switchOnBid.
       let finished = false;
+      warmGps();
       const turnOn: HTMLButtonElement = button('Aktifkan ON BID', { variant: 'primary', icon: 'power', full: true, onClick: () => {
         void switchOnBid(turnOn, () => { finished = true; dialog.close(); renderDriverOrderForm(host, app, navigate); });
       } });

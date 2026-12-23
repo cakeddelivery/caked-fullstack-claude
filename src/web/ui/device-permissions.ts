@@ -1,6 +1,6 @@
 import { badge, button, card, openDialog, toast, withBusy } from './components.js';
 import { h, mount } from './dom.js';
-import { readGps, type GpsFault, type Position } from './gps.js';
+import { readGps, RECENT_MS, type GpsFault, type Position } from './gps.js';
 import { icon } from './icons.js';
 
 /**
@@ -60,7 +60,7 @@ export function deviceRows(options: { camera: boolean; onChange?: (state: Device
   const changed = (): void => { draw(); options.onChange?.(state()); };
 
   async function read(): Promise<void> {
-    const reading = await readGps();
+    const reading = await readGps(undefined, true, RECENT_MS);
     place = reading.on ? { step: 'ON', position: reading.position } : { step: 'OFF', fault: reading.fault };
     changed();
   }

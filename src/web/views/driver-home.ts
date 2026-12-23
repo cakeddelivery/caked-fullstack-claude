@@ -14,6 +14,7 @@ import { scoreText } from '../ui/rating-text.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import type { Geofence } from './attendance-dialog.js';
 import { turnOnBid } from './driver-bid.js';
+import { warmGps } from '../ui/gps.js';
 import type { OrderRow } from './driver-orders.js';
 import type { Wallet } from './driver-wallet.js';
 import { openRatingDialog } from './driver-profile.js';
@@ -130,6 +131,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const minBalance = data.min_on_bid_balance;
     const warnAt = Math.max(LOW_BALANCE_WARNING, minBalance);
     locationReporter.sync(driver.bid_status);
+    if (driver.bid_status === 'OFF_BID') warmGps();
     const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jakarta' }).format(new Date()));
     const hello = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 18 ? 'Selamat Sore' : 'Selamat Malam';
     const unread = announcements.filter((item) => !item.read).length;
