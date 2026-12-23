@@ -4,29 +4,27 @@ import { merchantBranches, merchants, merchantSettlements, orders } from '../../
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute } from '../../shared/time.js';
+import { attendanceAddDays as addDays, attendanceWeekStart as weekStart } from './attendance-fees.js';
 import { storeSalesSum } from '../orders/store-payable.js';
 
-/** ISO week (Monday-Sunday), Asia/Jakarta — Merchant is billed weekly, not daily like Driver (Owner decision, 27
- * Sep 2026). Reuses the same fixed-offset-day math as daily-close.ts's dayRange, just walked back to Monday. */
-function weekStart(date: string): string {
-  const anchor = new Date(date + 'T00:00:00+07:00');
-  const isoDay = anchor.getUTCDay() === 0 ? 7 : anchor.getUTCDay(); // 1=Mon..7=Sun
-  anchor.setUTCDate(anchor.getUTCDate() - (isoDay - 1));
-  return businessDate(anchor);
-}
-function addDays(date: string, days: number): string {
-  return businessDate(new Date(new Date(date + 'T00:00:00+07:00').getTime() + days * 24 * 60 * 60 * 1000));
-}
+/** Weeks run Monday-Sunday, Asia/Jakarta: Merchant is billed weekly, not daily like Driver (Owner decision, 27 Sep 2026). */
 const weekRange = (weekStartDate: string) => ({ start: new Date(weekStartDate + 'T00:00:00+07:00'), end: new Date(addDays(weekStartDate, 7) + 'T00:00:00+07:00') });
+
+/** Until 23 Des 2026 a week ran Tuesday-Monday and could be posted before it ended. An order those rows already counted is left out here,
+ * so no order is settled twice; one completed after such an early posting still counts. */
+const notYetSettled = (start: string) => sql`not exists (select 1 from ${merchantSettlements} where ${merchantSettlements.merchantId} = ${merchantBranches.merchantId} and ${merchantSettlements.kind} = 'AUTO'
+  and ${merchantSettlements.periodStart} <> ${weekRange(start).start.toISOString()}::timestamptz and ${orders.completedAt} >= ${merchantSettlements.periodStart} and ${orders.completedAt} < least(${merchantSettlements.periodEnd}, ${merchantSettlements.createdAt}))`;
 
 export type SettlementSummary = { week_start: string; merchants_processed: number; total_net_amount: number };
 
 /** Posts one AUTO settlement row per Merchant with at least one COMPLETED order in the given week, adding that
  * week's net amount (gross sales after the store's own promo, minus admin fee) onto merchants.balanceAmount. Idempotent per (merchant, week) via
- * the unique index — a repeated or caught-up run for the same week is a no-op for merchants already posted. */
-export async function runWeeklyMerchantSettlement(db: Database, input: { weekStartDate?: string | undefined; trigger: 'SCHEDULE' | 'MANUAL'; runBy: string | null; requestId: string }): Promise<SettlementSummary> {
-  const start = input.weekStartDate ?? weekStart(businessDate());
-  if (start > weekStart(businessDate())) throw new AppError(422, 'SETTLEMENT_FUTURE', 'Minggu penyelesaian tidak boleh di masa depan.');
+ * the unique index — a repeated or caught-up run for the same week is a no-op for merchants already posted.
+ * Only finished weeks are settled (default: last week): a week has one row, so orders completed after an early run would never be paid out. */
+export async function runWeeklyMerchantSettlement(db: Database, input: { weekStartDate?: string | undefined; now?: Date; trigger: 'SCHEDULE' | 'MANUAL'; runBy: string | null; requestId: string }): Promise<SettlementSummary> {
+  const thisWeek = weekStart(businessDate(input.now));
+  const start = weekStart(input.weekStartDate ?? addDays(thisWeek, -7));
+  if (start >= thisWeek) throw new AppError(422, 'SETTLEMENT_WEEK_OPEN', 'Minggu ini belum selesai. Tagihan dihitung setelah Minggu berakhir.');
   const { start: periodStart, end: periodEnd } = weekRange(start);
 
   // Short-lived lock, same shape as daily-close.ts's own per-driver split (Owner audit 12 Okt 2026 fixed that
@@ -44,7 +42,7 @@ export async function runWeeklyMerchantSettlement(db: Database, input: { weekSta
       merchantId: merchantBranches.merchantId, orderCount: sql<number>`count(*)::int`,
       grossSales: storeSalesSum, adminFeeTotal: sql<number>`coalesce(sum(coalesce(${orders.merchantFeeAmount}, 0)), 0)::int`,
     }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
-      .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, periodStart), lt(orders.completedAt, periodEnd)))
+      .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, periodStart), lt(orders.completedAt, periodEnd), notYetSettled(start)))
       .groupBy(merchantBranches.merchantId);
   });
   if (!stats.length) return { week_start: start, merchants_processed: 0, total_net_amount: 0 };
@@ -96,8 +94,7 @@ export function startWeeklyMerchantSettlementScheduler(db: Database, log: { info
     try {
       const [, minute] = jakartaHourMinute();
       if (minute >= 5) return; // run once shortly after each hour turns over, cheap enough to just gate on the tick itself
-      const currentWeek = weekStart(businessDate());
-      const previousWeek = weekStart(addDays(currentWeek, -1));
+      const previousWeek = addDays(weekStart(businessDate()), -7);
       await runWeeklyMerchantSettlement(db, { weekStartDate: previousWeek, trigger: 'SCHEDULE', runBy: null, requestId: 'merchant-settlement-' + previousWeek });
     } catch (error) {
       log.error('Weekly merchant settlement failed: ' + (error instanceof Error ? error.message : 'unknown'));

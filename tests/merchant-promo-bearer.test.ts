@@ -87,7 +87,7 @@ describe.skipIf(!databaseUrl)('Promo Merchant ditanggung Merchant', () => {
       const summary = (await call('GET', '/merchant/finance-summary', merchant.token)).json().data;
       expect(summary).toMatchObject({ order_count: 1, gross_sales: 25_000 });
       expect(summary.net_amount).toBe(25_000 - summary.admin_fee_total);
-      await runWeeklyMerchantSettlement(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'promo-bearer' });
+      await runWeeklyMerchantSettlement(resources.db, { now: new Date(Date.now() + 7 * 86_400_000), trigger: 'MANUAL', runBy: owner.userId, requestId: 'promo-bearer' });
       const [row] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId));
       expect(row!.balance).toBe(25_000 - summary.admin_fee_total);
     });
