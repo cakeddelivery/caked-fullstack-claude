@@ -2,7 +2,7 @@ import { post } from '../ui/api.js';
 import { button, field, openDialog, toast, withBusy } from '../ui/components.js';
 import { h } from '../ui/dom.js';
 import { compressImage, frameToDataUrl, purpleShare } from '../ui/files.js';
-import { readGps, type Position } from '../ui/gps.js';
+import { readGps, RECENT_MS, type Position } from '../ui/gps.js';
 import { icon } from '../ui/icons.js';
 import { createJacketCheck } from '../ui/jacket.js';
 
@@ -115,7 +115,7 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
     const setText = (text: string) => { locationNote.lastElementChild!.textContent = text; };
     if (!position) {
       relocate.hidden = true; setText('Mengambil Lokasi…');
-      const reading = await readGps();
+      const reading = await readGps(undefined, true, RECENT_MS);
       position = reading.on ? reading.position : null;
     }
     setText(position ? describeDistance(options.geofence, position).text + ' · Akurasi ±' + position.accuracy_m + ' m' : 'Lokasi Belum Terbaca. Nyalakan GPS HP, Lalu Baca Ulang.');

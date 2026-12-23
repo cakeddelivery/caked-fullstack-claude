@@ -2,7 +2,7 @@ import { get, post } from '../ui/api.js';
 import { toast, withBusy } from '../ui/components.js';
 import { ensureDevice } from '../ui/device-permissions.js';
 import { rupiah } from '../ui/format.js';
-import type { Position } from '../ui/gps.js';
+import { warmGps, type Position } from '../ui/gps.js';
 import { openAttendanceDialog, type Geofence } from './attendance-dialog.js';
 
 export const ON_BID_MESSAGE = 'Status ON BID Aktif. Semoga Dalam Setiap Sentimeter Bergeraknya Roda, Ada Rezeki Yang Barokah Untuk Kita Semua. Semangat Ya Buat Hari Ini, Bismillah!!!';
@@ -42,6 +42,8 @@ export async function turnOnBid(state: BidState, trigger: HTMLButtonElement | nu
 
 /** The same from a screen that does not hold the driver's status yet. */
 export async function switchOnBid(trigger: HTMLButtonElement | null, onDone: () => void): Promise<void> {
+  // Looks for the phone's position while the driver's status is being fetched.
+  warmGps();
   // Driver hits unstable connections most often (AGENTS.md notes Driver's limited offline mode) — this read used to
   // run unguarded, so a failure left the toggle stuck with no toast and no re-enabled button at all.
   const result = await withBusy(trigger, () => get<BidState>('driver/home'));

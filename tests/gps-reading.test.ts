@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGpsWatch, readGps, type GpsFault } from '../src/web/ui/gps.js';
 
 type Reply = { latitude: number; longitude: number; accuracy: number } | { code: number };
@@ -20,17 +20,16 @@ describe('Membaca GPS HP', () => {
   it('selalu meminta posisi baru, bukan posisi lama yang tersimpan', async () => {
     const { geolocation, asked } = phone(HERE);
     expect(await readGps(geolocation)).toEqual({ on: true, position: { latitude: -7.119, longitude: 112.415, accuracy_m: 14 } });
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ enableHighAccuracy: true, maximumAge: 0 });
+    expect(asked).toHaveLength(2);
+    expect(asked.map((options) => [options.enableHighAccuracy, options.maximumAge])).toEqual([[true, 0], [false, 0]]);
   });
 
   it('langsung menyatakan mati bila HP menolak (lokasi HP mati atau izin diblokir)', async () => {
-    const { geolocation, asked } = phone({ code: 1 });
+    const { geolocation } = phone({ code: 1 });
     expect(await readGps(geolocation)).toEqual({ on: false, fault: 'DENIED' });
-    expect(asked).toHaveLength(1);
   });
 
-  it('mencoba sekali lagi dengan akurasi biasa sebelum menyatakan mati', async () => {
+  it('akurasi biasa dibaca bersamaan, sehingga di dalam rumah tidak menunggu satelit', async () => {
     const indoor = phone({ code: 3 }, { ...HERE, accuracy: 60 });
     expect(await readGps(indoor.geolocation)).toMatchObject({ on: true });
     expect(indoor.asked[1]).toMatchObject({ enableHighAccuracy: false, maximumAge: 0 });
@@ -41,6 +40,32 @@ describe('Membaca GPS HP', () => {
   it('menolak posisi yang terlalu kasar dan HP tanpa GPS', async () => {
     expect(await readGps(phone({ ...HERE, accuracy: 4000 }).geolocation)).toEqual({ on: false, fault: 'INACCURATE' });
     expect(await readGps(undefined)).toEqual({ on: false, fault: 'UNSUPPORTED' });
+  });
+});
+
+describe('Paling lama dua detik', () => {
+  afterEach(() => vi.useRealTimers());
+  /** HP yang masih mencari: posisi baru tidak pernah datang, hanya posisi yang tersimpan (bila ada). */
+  const searching = (stored: Reply | null) => ({
+    getCurrentPosition(ok: (value: unknown) => void, fail: (error: { code: number }) => void, options: PositionOptions) {
+      if (!options.maximumAge) return;
+      if (stored && !('code' in stored)) ok({ coords: stored }); else fail({ code: 3 });
+    },
+  }) as unknown as Geolocation;
+
+  it('memakai posisi semenit terakhir bila posisi baru belum datang', async () => {
+    vi.useFakeTimers();
+    const reading = readGps(searching(HERE), true, 60_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await reading).toMatchObject({ on: true });
+  });
+
+  it('tanpa posisi tersimpan tetap menunggu posisi baru', async () => {
+    vi.useFakeTimers();
+    let settled = false;
+    void readGps(searching(null), true, 60_000).then(() => { settled = true; });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(settled).toBe(false);
   });
 });
 
