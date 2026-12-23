@@ -15,47 +15,56 @@ type ShiftReport = { id: string; business_date: string; rejected_order_count: nu
 type ShiftSummary = { display_name: string; shift_started_at: string; completed_order_count: number; cancelled_by_reason: { code: string | null; label: string; total: number }[] };
 type PayrollSlip = { id: string; slip_number: string; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; pay_proof_file_id: string | null; paid_at: string | null; created_at: string };
 type PickResult = { id: string; label: string };
-type OrderResult = PickResult & { customer: PickResult; driver: PickResult | null };
+type CustomerResult = { id: string; name: string; whatsapp_number: string };
+type OrderResult = { id: string; order_code: string; created_at: string; driver: PickResult | null };
 type ComplaintTarget = 'DRIVER' | 'ADMIN' | 'SYSTEM';
 const TARGETS: { code: ComplaintTarget; label: string }[] = [{ code: 'DRIVER', label: 'Driver' }, { code: 'ADMIN', label: 'Admin' }, { code: 'SYSTEM', label: 'Sistem' }];
 
 const COMPLAINT_STATUS: Record<string, { label: string; tone: Tone }> = { PROSES: { label: 'Diproses', tone: 'warning' }, CLEAR: { label: 'Selesai', tone: 'success' } };
 const SLIP_STATUS: Record<string, { label: string; tone: Tone }> = { DRAFT: { label: 'Draf', tone: 'neutral' }, PAID: { label: 'Dibayar', tone: 'success' }, VOID: { label: 'Dibatalkan', tone: 'danger' } };
 
-/** Minimal search-and-pick: types a query, taps a result, done — no full autocomplete library needed for a few fields. */
-function pickerField<T extends PickResult>(label: string, hint: string, search: (query: string) => Promise<T[]>, onPick?: (item: T) => void): { root: HTMLElement; value: () => string | undefined; set: (item: PickResult) => void } {
-  let picked: PickResult | null = null;
-  const input = h('input', { type: 'text', placeholder: 'Ketik Untuk Mencari…', 'aria-label': label }) as HTMLInputElement;
-  const results = h('div', { class: 'ce-list' });
-  const chosen = h('div', { class: 'ce-picked', hidden: true });
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const set = (item: PickResult) => {
-    picked = item; input.value = ''; input.hidden = true; mount(results); chosen.hidden = false;
-    chosen.replaceChildren(h('span', null, item.label), button('Ganti', { size: 'sm', variant: 'ghost', onClick: () => { picked = null; input.hidden = false; chosen.hidden = true; } }));
+let comboSeq = 0;
+/**
+ * A field with its choices in a list joined to it (Cak Ed, 24 Des 2026). Typed: choices appear while typing, from
+ * `minLength` digits. Not typed: tapping the field opens the whole list. Editing the text drops what was chosen.
+ */
+function comboField<T>(label: string, options: { placeholder: string; typed?: { minLength: number }; load: (query: string) => Promise<T[]>; text: (item: T) => string; empty: string; onChange: (item: T | null) => void }): { root: HTMLElement; input: HTMLInputElement; value: () => T | null; clear: () => void } {
+  const id = 'combo-' + ++comboSeq;
+  let picked: T | null = null;
+  let timer = 0;
+  let token = 0;
+  const input = h('input', { id, type: 'text', placeholder: options.placeholder, autocomplete: 'off', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': id + '-list',
+    ...(options.typed ? { inputmode: 'numeric' } : { readonly: true }) }) as HTMLInputElement;
+  const dropdown = h('div', { class: 'ce-combo-dropdown ce-combo-attached', id: id + '-list', role: 'listbox', hidden: true });
+  const wrap = h('div', { class: 'ce-combo-wrap' }, input, dropdown);
+  const close = () => { token += 1; dropdown.hidden = true; wrap.classList.remove('is-open'); input.setAttribute('aria-expanded', 'false'); };
+  const pick = (item: T) => { picked = item; input.value = options.text(item); close(); options.onChange(item); };
+  const show = (nodes: HTMLElement[]) => { mount(dropdown, nodes); dropdown.hidden = false; wrap.classList.add('is-open'); input.setAttribute('aria-expanded', 'true'); dropdown.scrollIntoView?.({ block: 'nearest' }); };
+  const open = async () => {
+    const mine = ++token;
+    const items = await options.load(input.value.trim()).catch(() => null);
+    if (mine !== token) return;
+    show(items?.length ? items.map((item) => h('button', { type: 'button', class: 'ce-combo-option', role: 'option', onMouseDown: (event: MouseEvent) => event.preventDefault(), onClick: () => pick(item) }, options.text(item)))
+      : [h('div', { class: 'ce-combo-empty' }, items ? options.empty : 'Data Tidak Dapat Dimuat.')]);
   };
-  input.addEventListener('input', () => {
-    if (timer) clearTimeout(timer);
-    const query = input.value.trim();
-    if (query.length < 2) { mount(results); return; }
-    timer = setTimeout(() => {
-      void search(query).then((items) => {
-        mount(results, items.length ? items.map((item) => h('button', { type: 'button', class: 'ce-tab', onClick: () => { set(item); onPick?.(item); } }, item.label)) : [h('small', { class: 'ce-muted' }, 'Tidak Ditemukan.')]);
-      });
-    }, 300);
-  });
-  return { root: h('div', { class: 'ce-field' }, h('label', null, label), input, results, chosen, h('small', { class: 'ce-hint' }, hint)), value: () => picked?.id, set };
+  if (options.typed) {
+    input.addEventListener('input', () => {
+      window.clearTimeout(timer);
+      if (picked) { picked = null; options.onChange(null); }
+      if (input.value.replace(/\D/g, '').length < options.typed!.minLength) { close(); return; }
+      timer = window.setTimeout(() => { void open(); }, 250);
+    });
+  } else input.addEventListener('click', () => { if (dropdown.hidden) void open(); else close(); });
+  input.addEventListener('blur', close);
+  return { root: h('div', { class: 'ce-field' }, h('label', { for: id }, label), wrap), input, value: () => picked, clear: () => { picked = null; input.value = ''; close(); } };
 }
 
-function searchCustomers(query: string): Promise<PickResult[]> {
-  return get<{ id: string; name: string; whatsapp_number: string }[]>('admin/customers?limit=5&q=' + encodeURIComponent(query)).then((res) => res.data.map((row) => ({ id: row.id, label: row.name + ' · ' + row.whatsapp_number })));
-}
-function searchDrivers(query: string): Promise<PickResult[]> {
-  return get<{ id: string; driver_code: string; full_name: string }[]>('admin/drivers?limit=5&q=' + encodeURIComponent(query)).then((res) => res.data.map((row) => ({ id: row.id, label: row.driver_code + ' · ' + row.full_name })));
-}
-
-function searchOrders(query: string): Promise<OrderResult[]> {
-  return get<OrderResult[]>('staff/attendance/order-search?q=' + encodeURIComponent(query)).then((res) => res.data);
-}
+const localNumber = (whatsapp: string): string => whatsapp.replace(/^\+?62/, '0');
+const readOnlyField = (label: string): { root: HTMLElement; input: HTMLInputElement } => {
+  const id = 'combo-' + ++comboSeq;
+  const input = h('input', { id, type: 'text', disabled: true }) as HTMLInputElement;
+  return { root: h('div', { class: 'ce-field', hidden: true }, h('label', { for: id }, label), input), input };
+};
 
 /** Two fixed shifts (Cak Ed, 15 Nov 2026): a check-in before 12.00 Jakarta time is Shift 1, otherwise Shift 2. */
 const SHIFTS = [{ no: 1, hours: '07.00 - 14.30' }, { no: 2, hours: '14.30 - 22.00' }] as const;
@@ -104,7 +113,7 @@ function complaintRow(row: Complaint, canResolve: boolean, onResolved: () => voi
 }
 
 function openResolveDialog(complaintId: string, onResolved: () => void): void {
-  const proof = photoField('resolution', 'Bukti Penyelesaian', { required: true, hint: 'Foto Atau Tangkapan Layar Bukti Komplain Ini Sudah Selesai Ditangani.' });
+  const proof = photoField('resolution', 'Bukti Penyelesaian', { required: true });
   const submit = button('Simpan', { variant: 'primary', icon: 'check', type: 'submit' });
   const form = h('form', { class: 'ce-form', novalidate: true, onSubmit: (event: Event) => {
     event.preventDefault();
@@ -130,38 +139,48 @@ function shiftReportCard(report: ShiftReport, canResolve: boolean, onResolved: (
   ]);
 }
 
-const searchOnDutyPhone = <T extends PickResult = PickResult>(kind: 'customer' | 'driver' | 'order') => (query: string): Promise<T[]> => get<T[]>('staff/duty/search?kind=' + kind + '&q=' + encodeURIComponent(query)).then((res) => res.data);
+/** Where the Pelanggan and Order fields get their choices: the phone has its own routes, its account may not read the admin data. */
+const complaintSearch = (onDutyPhone: boolean) => ({
+  customers: (query: string): Promise<CustomerResult[]> => get<CustomerResult[]>((onDutyPhone ? 'staff/duty/search?kind=customer&q=' : 'staff/attendance/customer-search?q=') + encodeURIComponent(query.replace(/\D/g, ''))).then((res) => res.data),
+  orders: (customerId: string): Promise<OrderResult[]> => get<OrderResult[]>((onDutyPhone ? 'staff/duty/search?kind=orders&customer_id=' : 'staff/attendance/customer-orders?customer_id=') + encodeURIComponent(customerId)).then((res) => res.data),
+});
 
 let complaintSeq = 0;
 type ComplaintDraft = { reason: string; customer_id?: string; driver_id?: string; order_id?: string; target: ComplaintTarget; evidence: string };
-/** Zero or more complaint tickets, built up before submit — each one expands into its own small form: Order, Target Komplain,
- * then the field of that target (Driver, or the admin on duty filled in by itself), and Alasan Komplain last (Cak Ed, 23 Des 2026). */
+/** Zero or more complaint tickets, built up before submit — each one expands into its own small form: Pelanggan (by
+ * WhatsApp number), their Order, Target Komplain, the Driver of that order or the admin on duty (both filled in by
+ * themselves, not editable), Bukti, and Alasan Komplain last (Cak Ed, 24 Des 2026). */
 function complaintBuilder(onDutyPhone: boolean): { root: HTMLElement; started: () => boolean; setAdmin: (name: string) => void; collect: () => Promise<ComplaintDraft[]> } {
-  type Row = { key: number; target: () => ComplaintTarget | null; admin: HTMLInputElement; order: ReturnType<typeof pickerField>; reason: ReturnType<typeof field>; customerPicker: ReturnType<typeof pickerField>; driverPicker: ReturnType<typeof pickerField>; proof: ReturnType<typeof photoField>; root: HTMLElement };
+  type Row = { key: number; target: () => ComplaintTarget | null; admin: HTMLInputElement; customer: () => CustomerResult | null; order: () => OrderResult | null; reason: ReturnType<typeof field>; proof: ReturnType<typeof photoField>; root: HTMLElement };
   const rows: Row[] = [];
   const list = h('div', { class: 'ce-stack' });
+  const search = complaintSearch(onDutyPhone);
   let adminName = '';
   function addRow(): void {
     const key = complaintSeq++;
     let target: ComplaintTarget | null = null;
-    const customerPicker = pickerField('Pelanggan (Opsional)', 'Cari Dari Data Pelanggan.', onDutyPhone ? searchOnDutyPhone('customer') : searchCustomers);
-    const driverPicker = pickerField('Driver', 'Cari Dari Data Driver.', onDutyPhone ? searchOnDutyPhone('driver') : searchDrivers);
-    const order = pickerField<OrderResult>('Order (Opsional)', 'Cari Dengan ID Order.', onDutyPhone ? searchOnDutyPhone<OrderResult>('order') : searchOrders,
-      (item) => { customerPicker.set(item.customer); if (item.driver) driverPicker.set(item.driver); });
-    const admin = h('input', { type: 'text', readonly: true, value: adminName, 'aria-label': 'Admin OPS Yang Bertugas' }) as HTMLInputElement;
-    const adminField = h('div', { class: 'ce-field', hidden: true }, h('label', null, 'Admin OPS Yang Bertugas'), admin);
-    driverPicker.root.hidden = true;
+    const driver = readOnlyField('Driver');
+    const admin = readOnlyField('Admin OPS Yang Bertugas');
+    admin.input.value = adminName;
+    const paintDriver = () => { const chosen = order.value(); driver.input.value = chosen ? (chosen.driver?.label ?? 'Order Ini Belum Ada Driver') : 'Pilih Order Dulu'; };
+    const customer = comboField<CustomerResult>('Pelanggan', { placeholder: 'Ketik Nomor WhatsApp…', typed: { minLength: 4 }, load: search.customers, empty: 'Nomor Tidak Ditemukan.',
+      text: (item) => localNumber(item.whatsapp_number) + ' - ' + item.name, onChange: () => { order.clear(); paintDriver(); } });
+    const order = comboField<OrderResult>('Order', { placeholder: 'Pilih Order', empty: 'Pelanggan Ini Belum Punya Order.',
+      load: async () => { const chosen = customer.value(); return chosen ? search.orders(chosen.id) : []; },
+      text: (item) => item.order_code + ' - ' + dateTime(item.created_at), onChange: () => paintDriver() });
+    order.input.addEventListener('click', () => { if (!customer.value()) customer.input.focus(); });
+    paintDriver();
     const targets = h('div', { class: 'ce-target-picker', role: 'group', 'aria-label': 'Target Komplain' }, TARGETS.map((item) => h('button', { type: 'button', 'aria-pressed': 'false', onClick: (event: Event) => {
       target = item.code;
       for (const node of Array.from(targets.children)) node.setAttribute('aria-pressed', String(node === event.currentTarget));
-      driverPicker.root.hidden = target !== 'DRIVER';
-      adminField.hidden = target !== 'ADMIN';
+      driver.root.hidden = target !== 'DRIVER';
+      admin.root.hidden = target !== 'ADMIN';
     } }, item.label)));
-    const proof = photoField('evidence-' + key, 'Bukti Komplain', { required: true, hint: 'Foto Atau Tangkapan Layar Bukti Komplain.' });
+    const proof = photoField('evidence-' + key, 'Bukti Komplain', { required: true });
     const reason = field({ name: 'reason-' + key, label: 'Alasan Komplain', required: true, multiline: true, maxlength: 500, capitalize: true });
     const remove = button('Hapus Komplain Ini', { variant: 'ghost', icon: 'cross', size: 'sm', onClick: () => { const index = rows.findIndex((row) => row.key === key); if (index >= 0) { rows[index]!.root.remove(); rows.splice(index, 1); } } });
-    const root = card('Komplain', [order.root, h('div', { class: 'ce-field' }, h('label', null, 'Target Komplain'), targets), driverPicker.root, adminField, customerPicker.root, proof.root, reason.root, remove]);
-    rows.push({ key, target: () => target, admin, order, reason, customerPicker, driverPicker, proof, root });
+    const root = card('Komplain', [customer.root, order.root, h('div', { class: 'ce-field' }, h('label', null, 'Target Komplain'), targets), driver.root, admin.root, proof.root, reason.root, remove]);
+    rows.push({ key, target: () => target, admin: admin.input, customer: customer.value, order: order.value, reason, proof, root });
     list.append(root);
   }
   return {
@@ -172,11 +191,13 @@ function complaintBuilder(onDutyPhone: boolean): { root: HTMLElement; started: (
       const out: ComplaintDraft[] = [];
       for (const row of rows) {
         const target = row.target();
+        const order = row.order();
+        const customer = row.customer();
         if (!target) throw new Error('Pilih Target Komplain Di Setiap Komplain.');
-        if (target === 'DRIVER' && !row.driverPicker.value()) throw new Error('Pilih Driver Yang Dikomplain.');
+        if (target === 'DRIVER' && !order?.driver) throw new Error('Komplain Driver Perlu Order Yang Sudah Ada Drivernya.');
         if (row.reason.value().length < 3) throw new Error('Isi Alasan Setiap Komplain Yang Ditambahkan.');
         if (!row.proof.value()) throw new Error('Unggah Bukti Untuk Setiap Komplain Yang Ditambahkan.');
-        out.push({ reason: row.reason.value(), target, ...(row.order.value() ? { order_id: row.order.value()! } : {}), ...(row.customerPicker.value() ? { customer_id: row.customerPicker.value()! } : {}), ...(target === 'DRIVER' ? { driver_id: row.driverPicker.value()! } : {}), evidence: row.proof.value() });
+        out.push({ reason: row.reason.value(), target, ...(customer ? { customer_id: customer.id } : {}), ...(order ? { order_id: order.id } : {}), ...(target === 'DRIVER' ? { driver_id: order!.driver!.id } : {}), evidence: row.proof.value() });
       }
       return out;
     },

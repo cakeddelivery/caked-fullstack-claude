@@ -499,7 +499,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Di HP Cak Ed buka tab Laporan Shift, lalu ketuk Isi Laporan Akhir Shift. Data order selesai dan batal dari website terisi otomatis.',
         'Isi jumlah Save Contact (isi 0 bila tidak ada), Order Ditolak, dan Order Pending bila ada.',
         'Pilih alasan Cancel (misalnya Tiba-Tiba, Customer Batal, Driver Tidak Ada, Lainnya) lalu isi jumlahnya. Alasan yang sudah dipilih tidak muncul lagi.',
-        'Tambahkan Komplain bila ada: cari Order dengan ID order (opsional, pelanggan dan driver terisi sendiri), pilih Target Komplain (Driver, Admin, atau Sistem), unggah foto atau tangkapan layar bukti, lalu isi Alasan Komplain. Target Driver wajib memilih drivernya; Target Admin terisi nama admin yang bertugas.',
+        'Tambahkan Komplain bila ada: ketik nomor WhatsApp pelanggan lalu pilih dari daftar (muncul mulai angka ke-4), pilih Order pelanggan itu (yang terbaru di atas), pilih Target Komplain (Driver, Admin, atau Sistem), unggah bukti, lalu isi Alasan Komplain. Nama driver (dari order) dan admin yang bertugas terisi sendiri.',
         'Ketuk Kirim Laporan, lalu Salin Laporan WhatsApp dan tempel di grup. Tugas Anda di HP Cak Ed selesai dan petugas berikutnya bisa masuk.',
         'Buka Absensi di akun pribadi. Laporan Shift bertanda "Sudah Dikirim"; ketuk Absen Pulang.',
       ] },

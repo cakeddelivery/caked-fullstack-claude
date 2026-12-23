@@ -2390,9 +2390,11 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-cancel-picker, .ce-target-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 .ce-cancel-picker[hidden] { display: none; }
 .ce-target-picker { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.ce-picked { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.ce-picked[hidden] { display: none; }
-.ce-picked > span { min-width: 0; overflow-wrap: anywhere; }
+/* A short file button, so "Tidak ada file yang dipilih" beside it shows in full on a phone (Cak Ed, 24 Des 2026). */
+.ce-dialog-report .ce-combo-option, .ce-dialog-report input[role='combobox'] { font-size: var(--text-small); }
+.ce-dialog-report input[type='file'] { padding-inline: var(--space-2); font-size: 12px; }
+.ce-dialog-report input[type='file']::file-selector-button { min-height: 28px; margin-right: 6px; padding: 0 8px; font-size: 12px; }
+.ce-dialog-report input:disabled { background: var(--surface-section); color: var(--text-secondary); -webkit-text-fill-color: var(--text-secondary); opacity: 1; }
 .ce-cancel-picker > button, .ce-target-picker > button { min-height: 44px; padding: 6px 8px; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); color: var(--brand-primary); font: inherit; font-weight: 600; cursor: pointer; }
 .ce-cancel-picker > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .ce-target-picker > button[aria-pressed='true'] { border-color: var(--brand-primary); background: var(--brand-primary-soft); }

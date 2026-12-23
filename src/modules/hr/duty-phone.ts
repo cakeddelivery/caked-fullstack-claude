@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, asc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { customers, driverDeposits, drivers, roles, staffAttendance, staffDutySessions, userRoles, users } from '../../db/schema.js';
+import { driverDeposits, roles, staffAttendance, staffDutySessions, userRoles, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { DUTY_ROLE } from '../../shared/duty-phone.js';
 import { AppError } from '../../shared/errors.js';
@@ -13,7 +13,7 @@ import type { Principal } from '../auth/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import type { PermissionKey } from '../rbac/registry.js';
 import { emit, keys } from '../realtime/hub.js';
-import { insertShiftReport, searchComplaintOrders, shiftReportSchema, shiftSummaryFor, storeComplaintEvidence } from './shift-report.js';
+import { complaintOrdersOf, insertShiftReport, searchComplaintCustomers, shiftReportSchema, shiftSummaryFor, storeComplaintEvidence } from './shift-report.js';
 
 type Store = Database | Transaction;
 
@@ -99,7 +99,10 @@ export async function authorizeDepositReview(tx: Transaction, principal: Princip
 }
 
 const startSchema = z.object({ user_id: z.string().uuid(), pin: z.string().regex(/^\d{6}$/, 'PIN terdiri dari 6 digit angka.') }).strict();
-const searchSchema = z.object({ kind: z.enum(['customer', 'driver', 'order']), q: z.string().trim().min(2).max(80) }).strict();
+const searchSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('customer'), q: z.string().trim().min(4).max(30) }).strict(),
+  z.object({ kind: z.literal('orders'), customer_id: z.string().uuid() }).strict(),
+]);
 
 export function createDutyPhoneService(db: Database, storage: FileStorage, pins: Pick<ReturnType<typeof createStepUpPinService>, 'checkPin'>) {
   const endOpen = (tx: Transaction, sessionId: string) => tx.update(staffDutySessions).set({ endedAt: new Date() }).where(and(eq(staffDutySessions.sessionId, sessionId), isNull(staffDutySessions.endedAt))).returning();
@@ -168,17 +171,10 @@ export function createDutyPhoneService(db: Database, storage: FileStorage, pins:
       });
     },
 
-    /** Names for the Order, Pelanggan and Driver fields of a complaint. */
+    /** The Pelanggan and Order fields of a complaint. */
     async search(principal: Principal, query: z.infer<typeof searchSchema>) {
       await db.transaction((tx) => requireOfficer(tx, principal));
-      if (query.kind === 'order') return searchComplaintOrders(db, query.q);
-      const like = '%' + query.q.replace(/[%_\\]/g, '') + '%';
-      if (query.kind === 'customer') {
-        const rows = await db.select({ id: customers.id, name: customers.name, phone: customers.whatsappNumber }).from(customers).where(and(isNull(customers.deletedAt), or(ilike(customers.name, like), ilike(customers.whatsappNumber, like)))).orderBy(asc(customers.name)).limit(5);
-        return rows.map((row) => ({ id: row.id, label: row.name + ' · ' + row.phone }));
-      }
-      const rows = await db.select({ id: drivers.id, code: drivers.driverCode, name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(and(isNull(drivers.deletedAt), or(ilike(users.displayName, like), ilike(drivers.driverCode, like)))).orderBy(asc(users.displayName)).limit(5);
-      return rows.map((row) => ({ id: row.id, label: row.code + ' · ' + row.name }));
+      return query.kind === 'customer' ? searchComplaintCustomers(db, query.q) : complaintOrdersOf(db, query.customer_id);
     },
   };
 }

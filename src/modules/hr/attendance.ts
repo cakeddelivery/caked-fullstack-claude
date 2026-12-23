@@ -13,7 +13,7 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { emit, keys } from '../realtime/hub.js';
 import { dutyPhoneInUse } from './duty-phone.js';
-import { complaintView, complaintsOf, insertShiftReport, reportView, searchComplaintOrders, shiftReportSchema, shiftSummaryFor, storeComplaintEvidence } from './shift-report.js';
+import { complaintOrdersOf, complaintView, complaintsOf, insertShiftReport, reportView, searchComplaintCustomers, shiftReportSchema, shiftSummaryFor, storeComplaintEvidence } from './shift-report.js';
 
 /**
  * Admin Ops attendance (Owner, 12 Okt 2026): a simple clock-in/clock-out (no photo/geofence — office staff, unlike
@@ -92,10 +92,15 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       });
     },
 
-    /** The Order field of a complaint, for the report written together with Absen Pulang. */
-    async searchOrders(principal: Principal, q: string) {
+    /** The Pelanggan and Order fields of a complaint, for the report written together with Absen Pulang. */
+    async searchCustomers(principal: Principal, q: string) {
       await requireSelf(db, principal);
-      return searchComplaintOrders(db, q);
+      return searchComplaintCustomers(db, q);
+    },
+
+    async customerOrders(principal: Principal, customerId: string) {
+      await requireSelf(db, principal);
+      return complaintOrdersOf(db, customerId);
     },
 
     async ownShiftReports(principal: Principal, query: { limit: number; cursor?: string | undefined }) {
@@ -166,7 +171,8 @@ export function registerAttendanceRoutes(app: FastifyInstance, db: Database, sto
     const principal = await authenticate(request);
     reply.code(201).send(envelope(request, await service.checkOut(principal, request.body, request.id)));
   });
-  app.get('/api/v1/staff/attendance/order-search', async (request) => envelope(request, await service.searchOrders(await authenticate(request), z.object({ q: z.string().trim().min(2).max(80) }).strict().parse(request.query).q)));
+  app.get('/api/v1/staff/attendance/customer-search', async (request) => envelope(request, await service.searchCustomers(await authenticate(request), z.object({ q: z.string().trim().min(4).max(30) }).strict().parse(request.query).q)));
+  app.get('/api/v1/staff/attendance/customer-orders', async (request) => envelope(request, await service.customerOrders(await authenticate(request), z.object({ customer_id: z.string().uuid() }).strict().parse(request.query).customer_id)));
   app.get('/api/v1/staff/shift-reports', async (request) => paged(request, await service.ownShiftReports(await authenticate(request), pageQuery.parse(request.query))));
 
   app.get('/api/v1/admin/staff/shift-reports', async (request) => paged(request, await service.adminShiftReports(await authenticate(request), shiftListQuery.parse(request.query))));
