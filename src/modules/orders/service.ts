@@ -6,7 +6,7 @@ import { createCache } from '../../shared/cache.js';
 import { regionKey } from '../master/region.js';
 import { locate } from '../regionmap/service.js';
 import { learnOutletPosition } from '../catalog/outlet-tidy.js';
-import { afterAnswer, arrivedAtPlace, checkRegion, regionCheckExempt, regionFlag, regionPlaceFor, regionPlacesView, settledHere, storedCheck, withCurrentChecks, withPlaceChanged, withRegionCheck, type RegionCheck, type RegionPlace } from './region-check.js';
+import { afterAnswer, arrivedAtPlace, checkRegion, regionCheckExempt, regionFlags, regionPlaceFor, regionPlacesView, settledHere, storedCheck, withCurrentChecks, withPlaceChanged, withRegionCheck, type RegionCheck, type RegionPlace } from './region-check.js';
 import { distanceText, REGION_PIN_MAX_M, type RegionNotMoved, type RegionRepriced } from '../../shared/region-check.js';
 import { pointInside } from '../regionmap/geo.js';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -2647,7 +2647,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const byStatus = await countByColumn(db, orders, orders.status, scope);
       const sum = (keys: readonly string[]) => keys.reduce((total, key) => total + (byStatus[key] ?? 0), 0);
       const all = Object.keys(byStatus).reduce((total, key) => total + (byStatus[key] ?? 0), 0);
-      return withStats(pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_username: row.driverUsername, driver_code: row.driverCode, service_name: row.serviceName, region_flag: regionFlag(row.order) })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { ACTIVE: all - sum(TERMINAL), COMPLETED: sum(['COMPLETED']), CANCELLED: sum(['CANCELLED']), ALL: all } });
+      return withStats(pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_username: row.driverUsername, driver_code: row.driverCode, service_name: row.serviceName, region_flags: regionFlags(row.order) })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { ACTIVE: all - sum(TERMINAL), COMPLETED: sum(['COMPLETED']), CANCELLED: sum(['CANCELLED']), ALL: all } });
     },
 
     async adminDetail(principal: Principal, orderId: string) {

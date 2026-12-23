@@ -14,7 +14,9 @@ import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { enqueue, forOrder, StorageUnavailableError, subscribe as subscribeOfflineQueue, type QueuedKind } from '../ui/offline-queue.js';
 import { readPosition } from './attendance-dialog.js';
-import { bestPosition, stepPosition, type Position } from '../ui/best-position.js';
+import { bestPosition, stepPosition } from '../ui/best-position.js';
+import { type Position } from '../ui/gps.js';
+import { turnOnGps } from '../ui/gps-guard.js';
 import { DRIVER_MERCHANT_QUICK_REPLIES, DRIVER_QUICK_REPLIES } from './chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, pickupWord, stopLabel, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
@@ -195,9 +197,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   async function validateNow(order: Detail, answered?: { here: Position; answer: RegionAnswer }): Promise<void> {
-    let here: Position;
-    try { here = answered?.here ?? await bestPosition(12_000); }
-    catch (error) { toast((error as Error).message, 'error'); return; }
+    // No position: the sheet of GPS HP shows what to switch on, and hands over the position as soon as it works.
+    const here = answered?.here ?? await bestPosition(12_000) ?? await turnOnGps();
+    if (!here) return;
     const { data: check } = await post<RegionCheck & { ask: boolean }>('driver/orders/' + order.id + '/region-check', { ...pointFields(here), ...(answered ? answerFields(answered.answer) : {}) });
     if (check.ask) askRegion(order, check, here, Boolean(check.early), (answer) => validateNow(order, { here, answer }));
     else toast(regionResultText(check, regionPlaceWord(check, order.region_places ?? []), rupiah), check.result === 'SESUAI' ? 'success' : 'info');
@@ -478,7 +480,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       if (!address.value().trim()) { address.setError('Isi Alamat ' + word.toLowerCase() + ' ini.'); return; }
       void withBusy(save, async () => {
         // Charge off = within 25 m: the phone's position goes along so the server can check it against the previous place.
-        const near = far.on() ? null : await bestPosition(6_000).catch(() => null);
+        const near = far.on() ? null : await bestPosition(6_000);
         const result = await sendOrKeep(order, 'driver-add-place', 'driver/orders/' + order.id + '/pickups', { ...(service.value() ? { service_code: service.value() } : {}), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), over_25m: far.on(), ...(near ? { latitude: near.latitude, longitude: near.longitude, accuracy_m: near.accuracy_m } : {}) }, order.order_code + ' — Tambah ' + word);
         if (result === 'failed') return;
         dialog.close();

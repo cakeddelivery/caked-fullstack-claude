@@ -389,8 +389,8 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     expect((await visit(second, inOther, 76)).statusCode).toBe(200);
     expect((await detailOf(second)).region_checks).toMatchObject({ ASAL: { result: 'BERBEDA' }, ASAL_1: { result: 'SESUAI' } });
     const admin = await createActor(resources.db, 'OPS_ADMIN', 'rvl-admin-outlets');
-    const marked = (await call('GET', '/admin/orders?limit=100&region_check=BERBEDA', admin.token)).json().data as { id: string; region_flag: string }[];
-    expect(marked.filter((row) => [swapped.id, still.id, second.id].includes(row.id))).toMatchObject([{ id: second.id, region_flag: 'BERBEDA' }]);
+    const marked = (await call('GET', '/admin/orders?limit=100&region_check=BERBEDA', admin.token)).json().data as { id: string; region_flags: string[] }[];
+    expect(marked.filter((row) => [swapped.id, still.id, second.id].includes(row.id))).toMatchObject([{ id: second.id, region_flags: ['BERBEDA'] }]);
   });
 
   it('moves only the outlet the driver is at', async () => {
@@ -532,13 +532,13 @@ describe.skipIf(!databaseUrl)('Validasi Region driver (Cak Ed, 30 Nov 2026)', ()
     const list = async (filter: string) => {
       const res = await call('GET', '/admin/orders?limit=100' + filter, admin.token);
       expect(res.statusCode, res.body).toBe(200);
-      return (res.json().data as { id: string; region_flag: string | null }[]).filter((row) => ids.has(row.id)).map((row) => [ids.get(row.id), row.region_flag]).sort();
+      return (res.json().data as { id: string; region_flags: string[] }[]).filter((row) => ids.has(row.id)).map((row) => [ids.get(row.id), ...row.region_flags]).sort();
     };
-    expect(await list('')).toEqual([['blank', null], ['confirmed', 'BERBEDA'], ['fine', null], ['replaced', 'DIGANTI']]);
+    expect(await list('')).toEqual([['blank'], ['confirmed', 'BERBEDA'], ['fine'], ['replaced', 'DIGANTI']]);
     expect(await list('&region_check=DIGANTI')).toEqual([['replaced', 'DIGANTI']]);
     expect(await list('&region_check=BERBEDA')).toEqual([['confirmed', 'BERBEDA']]);
-    expect(await list('&region_check=SESUAI')).toEqual([['fine', null]]);
-    expect(await list('&region_check=BELUM')).toEqual([['blank', null], ['confirmed', 'BERBEDA'], ['replaced', 'DIGANTI']]);
+    expect(await list('&region_check=SESUAI')).toEqual([['fine']]);
+    expect(await list('&region_check=BELUM')).toEqual([['blank'], ['confirmed', 'BERBEDA'], ['replaced', 'DIGANTI']]);
     expect((await call('GET', '/driver/orders?region_check=BERBEDA', fine.token)).statusCode).toBe(400);
   });
 });

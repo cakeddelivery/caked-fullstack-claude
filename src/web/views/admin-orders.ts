@@ -21,7 +21,7 @@ import { routeQuery } from '../ui/router.js';
 export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
   created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
-  region_flag?: RegionFlag | null;
+  region_flags?: RegionFlag[];
 };
 type Detail = Row & {
   service_code?: string | null; service_family?: Family | null; pickup_stops?: { total: number; picked: number; names?: (string | null)[] };
@@ -347,13 +347,13 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
           [{ label: 'Kode Order', title: true }, { label: 'Pelanggan' }, { label: 'Layanan' }, { label: 'Tujuan' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Subtotal Ongkir', num: true, wide: true }, { label: 'Pembelian', num: true, wide: true }, { label: 'Total Tagihan', num: true, phone: 'value' }, { label: 'Aksi', action: true }],
           rows.map((row) => [
             // A phone row has room for the status only, so the region mark stands beside the code there.
-            row.region_flag ? h('div', null, h('strong', { class: 'ce-nowrap' }, row.order_code), ' ', h('span', { class: 'ce-phone-only' }, regionBadge(row.region_flag))) : h('strong', null, row.order_code),
+            row.region_flags?.length ? h('div', null, h('strong', { class: 'ce-nowrap' }, row.order_code), row.region_flags.map((flag) => [' ', h('span', { class: 'ce-phone-only' }, regionBadge(flag))])) : h('strong', null, row.order_code),
             row.customer_name,
             row.service_name ?? '—',
             h('span', { class: 'ce-cell-clip' }, row.destination.address),
             // Nama Stay (the driver's login username) in the table, the full name stays in the order detail (Cak Ed, 23 Nov 2026).
             row.driver_username ?? row.driver_name ?? h('span', { class: 'ce-muted' }, 'Tanpa Driver'),
-            h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet'), row.region_flag ? regionBadge(row.region_flag) : null),
+            h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet'), (row.region_flags ?? []).map(regionBadge)),
             rupiah((row.delivery_fee ?? 0) + (row.additional_charge ?? 0)),
             rupiah(row.product_subtotal ?? 0),
             totalCell(row),

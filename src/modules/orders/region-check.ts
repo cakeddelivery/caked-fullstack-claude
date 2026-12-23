@@ -198,11 +198,13 @@ export function withRegionCheck(order: OrderPlaces, check: RegionCheck, known: R
   return withChecks(order.destinationSnapshot, currentChecks({ ...order, destinationSnapshot: added }));
 }
 
-/** The mark of an order in the admin list: a position outside the region that still stands comes before a region the driver replaced. */
-export function regionFlag(order: OrderPlaces): RegionFlag | null {
+/** The marks of an order in the admin list, the same as its filter: a position outside the region that still stands first, then a region the driver replaced. */
+export function regionFlags(order: OrderPlaces): RegionFlag[] {
   const checks = Object.values(currentChecks(order));
-  if (checks.some((check) => check.result === 'BERBEDA' && !check.repriced)) return 'BERBEDA';
-  return checks.some((check) => check.repriced) ? 'DIGANTI' : null;
+  return [
+    ...(checks.some((check) => check.result === 'BERBEDA' && !check.repriced) ? ['BERBEDA' as const] : []),
+    ...(checks.some((check) => check.repriced) ? ['DIGANTI' as const] : []),
+  ];
 }
 
 /** After the regions of an order changed: checks that no longer hold are dropped, the rest is read against the new regions. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterPlaceChange, arrivedAtPlace, currentCheck, judgeRegion, mergeCheck, regionFlag, regionPlaceFor, regionPlaces, regionPlacesView, settledHere, withRegionCheck } from '../src/modules/orders/region-check.js';
+import { afterPlaceChange, arrivedAtPlace, currentCheck, judgeRegion, mergeCheck, regionFlags, regionPlaceFor, regionPlaces, regionPlacesView, settledHere, withRegionCheck } from '../src/modules/orders/region-check.js';
 import { deliveryFeeChangeText, distanceText, regionCheckView, regionEventText, regionPlaceWord, regionQuestionText, regionResultText, type RegionCheck } from '../src/shared/region-check.js';
 
 // Validasi Region (audit 22 Des 2026): aturan murni tanpa database.
@@ -180,7 +180,7 @@ describe('Satu titik hanya terhitung sebagai satu outlet', () => {
   it('Tiba di dua outlet ditekan di titik yang sama: outlet yang tidak pernah didatangi tertulis Berbeda', () => {
     const both = order({ ASAL: swapped, ASAL_1: second() });
     expect(results(both)).toEqual(['BERBEDA', 'SESUAI', null]);
-    expect(regionFlag(both)).toBe('BERBEDA');
+    expect(regionFlags(both)).toEqual(['BERBEDA']);
     expect(regionCheckView(regionPlacesView(both)[0]!.check, 'LEWAT', 'STAFF')).toMatchObject({ label: 'Berbeda', detail: 'Posisi Terbaca Di Sidoharjo, 4,4 km Dari Region Order' });
   });
   it('dua outlet didatangi terbalik tetap Sesuai dua-duanya', () => {
@@ -227,14 +227,14 @@ describe('Tombol yang ditekan di jalan, sebelum driver menekan Tiba', () => {
 
 describe('Tanda di daftar Order Admin', () => {
   const order = (checks: Record<string, RegionCheck>) => ({ status: 'COMPLETED', pricingSnapshot: null, pickupSnapshot: { region_name: 'Sidoharjo' }, destinationSnapshot: { region_name: 'Tanjung', region_checks: checks } });
-  it('Berbeda lebih dulu daripada Diganti, dan order yang wajar tanpa tanda', () => {
+  it('Berbeda lebih dulu, lalu Diganti, dan order yang wajar tanpa tanda', () => {
     const replaced = away({ chosen: 'Sidoharjo', repriced: moved });
     const kept = away({ target: 'TUJUAN', chosen: 'Tanjung' });
-    expect(regionFlag(order({ ASAL: replaced }))).toBe('DIGANTI');
-    expect(regionFlag(order({ TUJUAN: kept }))).toBe('BERBEDA');
-    expect(regionFlag(order({ ASAL: replaced, TUJUAN: kept }))).toBe('BERBEDA');
-    expect(regionFlag(order({ TUJUAN: check({ target: 'TUJUAN' }) }))).toBeNull();
-    expect(regionFlag(order({}))).toBeNull();
+    expect(regionFlags(order({ ASAL: replaced }))).toEqual(['DIGANTI']);
+    expect(regionFlags(order({ TUJUAN: kept }))).toEqual(['BERBEDA']);
+    expect(regionFlags(order({ ASAL: replaced, TUJUAN: kept }))).toEqual(['BERBEDA', 'DIGANTI']);
+    expect(regionFlags(order({ TUJUAN: check({ target: 'TUJUAN' }) }))).toEqual([]);
+    expect(regionFlags(order({}))).toEqual([]);
   });
 });
 

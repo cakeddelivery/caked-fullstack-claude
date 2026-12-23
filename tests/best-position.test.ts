@@ -65,20 +65,19 @@ describe('Membaca posisi driver', () => {
     expect(await reading).toMatchObject({ accuracy_m: 18 });
   });
 
-  it('izin lokasi yang ditolak langsung diberitahukan, tidak menunggu batas waktu', async () => {
+  it('lokasi yang mati atau diblokir langsung selesai tanpa posisi, tidak menunggu batas waktu', async () => {
     const hp = phone();
     const reading = bestPosition(12_000, hp.geolocation);
     hp.error(1);
-    await expect(reading).rejects.toThrow('Izin Lokasi Ditolak');
+    expect(await reading).toBeNull();
     expect(hp.stopped).toEqual([7]);
   });
 
-  it('HP tanpa posisi sampai batas waktu dan HP tanpa GPS diberi keterangan', async () => {
+  it('HP yang diam sampai batas waktu dan HP tanpa GPS tidak memberi posisi', async () => {
     const reading = bestPosition(12_000, phone().geolocation);
-    const outcome = expect(reading).rejects.toThrow('Lokasi Belum Terbaca');
     await vi.advanceTimersByTimeAsync(12_000);
-    await outcome;
-    await expect(bestPosition(12_000, undefined)).rejects.toThrow('Perangkat Ini Tidak Mendukung GPS');
+    expect(await reading).toBeNull();
+    expect(await bestPosition(12_000, undefined)).toBeNull();
   });
 
   it('peramban yang menjawab seketika tetap berhenti membaca GPS', async () => {
