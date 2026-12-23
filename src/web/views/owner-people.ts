@@ -14,7 +14,7 @@ const ROLE_LABEL: Record<string, string> = { DRIVER: 'Driver', OWNER: 'Owner', O
 
 /**
  * Data Pengguna (Owner decision, 5 Okt 2026): the Owner can change every person's details, drivers included. Role and
- * access changes stay on the governed path below this page. Each save needs an elevated (re-verified) Owner session.
+ * access changes stay on the governed path below this page. Saving needs the PIN of the Owner (see api.ts).
  */
 export function renderOwnerPeople(host: HTMLElement, _app: AppContext): void {
   let rows: PersonRow[] = [];

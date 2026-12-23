@@ -157,7 +157,7 @@ export function createAdminTools(options: { can: (permission: string) => boolean
   root.append(muteButton, wrap);
 
   // New activity (a top-up request, an order, a driver joining the queue) refreshes the bell at once; POLL_MS is the fallback while the stream is down.
-  cleanups.push(liveRefresh(wrap, ['finance', 'orders', 'queue', 'wallet'], load, POLL_MS));
+  cleanups.push(liveRefresh(wrap, ['review', 'finance', 'orders', 'queue', 'wallet'], load, POLL_MS));
   void load();
 
   return { root, destroy: () => { for (const cleanup of cleanups) cleanup(); } };

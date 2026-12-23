@@ -170,7 +170,8 @@ describe.skipIf(!databaseUrl)('Google-only sign-in for Driver and Admin (Postgre
 
     googleUserinfo = { sub: 'sub-' + randomUUID(), email, email_verified: true };
     const done = await callback(url.searchParams.get('state')!);
-    expect(done.headers.location).toBe('/#/profil');
+    // The page was reloaded on the way through Google, so the address tells it that the check succeeded.
+    expect(done.headers.location).toBe('/?stepup=ok#/profil');
     expect((await inject({ url: '/api/v1/auth/me', headers: authHeader(actor.token) })).json().data.verification_level).toBe('ELEVATED');
     const changed = await inject({ method: 'PUT', url: '/api/v1/auth/email', headers: authHeader(actor.token), payload: { email: 'baru-' + randomUUID() + '@example.com' } });
     expect(changed.statusCode).toBe(200);
@@ -186,6 +187,29 @@ describe.skipIf(!databaseUrl)('Google-only sign-in for Driver and Admin (Postgre
     expect(res.headers.location).toBe('/?stepup_error=GOOGLE_MISMATCH');
     expect(res.headers['set-cookie']).toBeUndefined();
     expect((await inject({ url: '/api/v1/auth/me', headers: authHeader(actor.token) })).json().data.verification_level).toBe('VERIFIED');
+  });
+
+  // 22 Des 2026: leaving for Google forgets the page, so the way back carries where the person was and what they came to do.
+  it('comes back to the page the check started from, also when it failed or was cancelled', async () => {
+    const email = 'kembali-' + randomUUID() + '@example.com';
+    const actor = await actorWithEmail('FINANCE_ADMIN', email);
+    const page = '#/keuangan?tab=claims';
+    const startState = async () => new URL((await inject({ url: '/api/v1/auth/google/step-up/start?return_to=' + encodeURIComponent(page), headers: authHeader(actor.token) })).json().data.url).searchParams.get('state')!;
+    googleUserinfo = { sub: 'sub-lain-' + randomUUID(), email: 'lain-' + randomUUID() + '@example.com', email_verified: true };
+    expect((await callback(await startState())).headers.location).toBe('/?stepup_error=GOOGLE_MISMATCH' + page);
+    const cancelled = await inject({ url: '/api/v1/auth/google/callback?' + new URLSearchParams({ error: 'access_denied', state: await startState() }).toString() });
+    expect(cancelled.headers.location).toBe('/?stepup_error=google_denied' + page);
+  });
+
+  it('remembers through Google that the person forgot the PIN, so a new one can be made right after', async () => {
+    const email = 'lupa-pin-' + randomUUID() + '@example.com';
+    const actor = await actorWithEmail('OWNER', email);
+    const start = await inject({ url: '/api/v1/auth/google/step-up/start?forgot_pin=1&return_to=' + encodeURIComponent('#/profil'), headers: authHeader(actor.token) });
+    expect(start.statusCode).toBe(200);
+    googleUserinfo = { sub: 'sub-' + randomUUID(), email, email_verified: true };
+    const done = await callback(new URL(start.json().data.url).searchParams.get('state')!);
+    expect(done.headers.location).toBe('/?stepup=ok&forgot_pin=1#/profil');
+    expect((await inject({ method: 'DELETE', url: '/api/v1/auth/step-up-pin', headers: authHeader(actor.token) })).statusCode).toBe(200);
   });
 
   it('does not let a step-up state elevate another session or an unrelated user', async () => {

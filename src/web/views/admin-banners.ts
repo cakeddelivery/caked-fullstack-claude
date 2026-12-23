@@ -1,9 +1,11 @@
 import type { AppContext } from '../session.js';
 import { get, post, patch } from '../ui/api.js';
-import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, field, formDialog, keyValues, openDialog, hubHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, hubHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
+import { createListLoader, type LoadMode } from '../ui/list-loader.js';
+import { liveRefresh } from '../ui/realtime.js';
 import type { HubSection } from './admin-hub.js';
 
 type Placement = { id: string; name: string; description: string | null; price: number; duration_days: number; status: 'ACTIVE' | 'INACTIVE' };
@@ -89,25 +91,29 @@ async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise
   const list = h('div', { class: 'ce-stack' });
   let counts: Record<string, number> = {};
   const drawTabs = () => mount(tabs, (['SUBMITTED', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(); } }, countLabel(STATUS[value].label, tabCount(counts, value)))));
-  async function load(): Promise<void> {
-    mount(list, skeleton(3));
-    const { data, page } = await get<Submission[]>('admin/banner-submissions?status=' + status);
-    if (page?.counts) { counts = page.counts; drawTabs(); }
-    if (!data.length) { mount(list, emptyState('shield', 'Tidak Ada Pengajuan', status === 'SUBMITTED' ? 'Semua Pengajuan Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.')); return; }
-    mount(list, dataTable(
-      [{ label: 'Merchant', title: true }, { label: 'Penempatan' }, { label: 'Harga', num: true }, { label: 'Diajukan' }, { label: 'Aksi', action: true }],
-      data.map((row) => [
-        h('strong', null, row.merchant_name ?? '—'),
-        row.placement_name ?? '—',
-        rupiah(row.price_amount),
-        dateTime(row.created_at),
-        button(row.status === 'SUBMITTED' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'SUBMITTED' && canReview ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openSubmission(row, canReview, () => { void load(); }) }),
-      ]),
-    ));
-  }
+  const load: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => { const { data, page } = await get<Submission[]>('admin/banner-submissions?status=' + status); return { data, page }; },
+    wait: () => { mount(list, skeleton(3)); },
+    draw: ({ data, page }) => {
+      if (page?.counts) { counts = page.counts; drawTabs(); }
+      if (!data.length) { mount(list, emptyState('shield', 'Tidak Ada Pengajuan', status === 'SUBMITTED' ? 'Semua Pengajuan Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.')); return; }
+      mount(list, dataTable(
+        [{ label: 'Merchant', title: true }, { label: 'Penempatan' }, { label: 'Harga', num: true }, { label: 'Diajukan' }, { label: 'Aksi', action: true }],
+        data.map((row) => [
+          h('strong', null, row.merchant_name ?? '—'),
+          row.placement_name ?? '—',
+          rupiah(row.price_amount),
+          dateTime(row.created_at),
+          button(row.status === 'SUBMITTED' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'SUBMITTED' && canReview ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openSubmission(row, canReview, () => { void load('page'); }) }),
+        ]),
+      ));
+    },
+    fail: (error) => { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); },
+  });
   mount(host, hubHead('Banner Dari Merchant. Setujui Setelah Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list);
   drawTabs();
   void load();
+  liveRefresh(list, ['review'], () => load('quiet'), 60_000);
 }
 
 /** Banner placement options and Merchant submissions, as sections of the Master Data hub. */

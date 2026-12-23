@@ -195,7 +195,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     const token = await issueSession(resources.db, driver!.userId);
     expect((await app.inject({ url: '/api/v1/auth/me', headers: authHeader(token) })).json().data.must_change_password).toBe(true);
     const change = (current_password: string, new_password: string) => app.inject({ method: 'POST', url: '/api/v1/auth/password/first-change', headers: authHeader(token), payload: { current_password, new_password } });
-    expect((await change('salahsalah1', 'Baru12345')).statusCode).toBe(401);
+    expect((await change('salahsalah1', 'Baru12345')).statusCode).toBe(422);
     expect((await change('cakeddelivery', 'cakeddelivery')).statusCode).toBe(400);
     expect((await change('cakeddelivery', 'Baru12345')).statusCode).toBe(200);
     expect((await app.inject({ url: '/api/v1/auth/me', headers: authHeader(token) })).json().data.must_change_password).toBe(false);

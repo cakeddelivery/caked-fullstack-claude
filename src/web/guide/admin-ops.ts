@@ -13,6 +13,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'HP: bilah bawah berisi empat tab sesuai peran Anda (misalnya Dashboard, Order, Absensi, dan Live). Menu lainnya ada di drawer: ketuk ikon tiga garis di kiri atas, lalu ketuk sebuah grup untuk membuka daftar halamannya. Halaman yang sudah ada di bilah bawah tidak diulang di drawer.',
         'Di drawer ada kotak pencarian: ketik nama halaman, hasilnya langsung muncul dari semua grup yang boleh Anda buka.',
         'Titik oranye pada ikon Absensi di bilah bawah berarti Anda belum absen hari ini.',
+        'Angka merah pada menu, grup, tab bilah bawah, dan ikon tiga garis adalah jumlah yang menunggu keputusan Anda, misalnya pendaftaran, izin, atau top-up. Angkanya muncul begitu pengajuan masuk dan hilang begitu diputuskan, tanpa memuat ulang halaman.',
       ] },
       { kind: 'list', title: 'Tab filter, pencarian, dan mode gelap', items: [
         'Tab filter di tiap daftar selalu satu baris. Bila lebih lebar dari layar, geser ke samping; tab yang aktif otomatis terlihat.',
@@ -20,9 +21,9 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Mode gelap: ketuk foto profil di kanan atas, lalu geser saklar Mode Gelap. Pilihan tersimpan di perangkat ini.',
       ] },
       { kind: 'list', title: 'Profil Saya (grup Akun Dan Keamanan)', items: [
-        'Verifikasi Tambahan: aksi sensitif meminta PIN 6 digit. Bila belum punya PIN, verifikasi sekali dengan cara lama (Google atau kata sandi), lalu buat PIN. Verifikasi berlaku maksimal lima menit untuk sesi ini.',
-        'Lupa PIN: buka Verifikasi Tambahan, pilih Lupa PIN, verifikasi dengan cara lama, lalu buat PIN baru.',
-        'Email Login: alamat email untuk masuk lewat kode email. Mengubahnya meminta verifikasi tambahan.',
+        'Verifikasi Tambahan: aksi sensitif meminta PIN 6 digit. Permintaannya muncul di atas halaman yang sedang dibuka; masukkan PIN dan aksi tadi langsung lanjut, tidak perlu diulang. PIN cukup sekali untuk 12 jam selama Anda tidak keluar dari akun. Bila belum punya PIN, verifikasi sekali dengan cara lama (Google atau kata sandi), lalu buat PIN.',
+        'Lupa PIN: ketuk Lupa PIN? saat PIN diminta, atau buka Pengaturan lalu PIN Verifikasi. Verifikasi dengan cara lama, lalu buat PIN baru.',
+        'Email Login: alamat email untuk masuk lewat kode email. Mengubah email, kata sandi, PIN, atau akun Google meminta PIN yang baru dimasukkan (paling lama 10 menit), supaya HP yang tertinggal tidak bisa dipakai mengambil alih akun.',
         'Akun Google: hubungkan atau putuskan tautan akun Google. Putuskan hanya bila ingin mengganti akun Google.',
         'Perangkat dan sesi: daftar perangkat dan sesi yang pernah masuk. Ketuk Cabut Perangkat atau Cabut Sesi bila ada yang tidak Anda kenal.',
       ] },
@@ -32,7 +33,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { q: 'Kenapa menu di akun saya tidak sama dengan yang disebut teman?', a: 'Menu mengikuti peran dan izin akun. Admin Operasional dan HRD punya wewenang yang sama, sedangkan menu Keuangan dan Akuntansi hanya untuk Admin Keuangan dan Owner.' },
       { q: 'Muncul "Akses Tidak Tersedia", apa artinya?', a: 'Akun Anda tidak punya izin untuk halaman itu. Hubungi Owner bila Anda memang memerlukannya.' },
       { q: 'Di mana saya mencari sebuah halaman bila lupa grupnya?', a: 'Buka drawer menu (ikon tiga garis di kiri atas, HP) atau kotak Cari Menu di menu samping, lalu ketik namanya, atau gunakan panduan ini: ketuk bab yang sesuai lalu ketuk Buka halaman bila tersedia.' },
-      { q: 'PIN saya salah terus, bagaimana?', a: 'Pakai Lupa PIN di Verifikasi Tambahan: verifikasi dulu dengan cara lama, lalu buat PIN 6 digit yang baru.' },
+      { q: 'PIN saya salah terus, bagaimana?', a: 'Ketuk Lupa PIN? di permintaan PIN: verifikasi dulu dengan cara lama, lalu buat PIN 6 digit yang baru. Setelah lima kali salah, PIN terkunci 15 menit.' },
     ],
   },
   {
@@ -493,14 +494,14 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'masalah', title: 'Bila Ada Masalah', summary: 'Halaman tidak bisa dimuat, akses ditolak, dan cara menghubungi Owner.', routes: [], checked: '2026-11-16',
+    id: 'masalah', title: 'Bila Ada Masalah', summary: 'Halaman tidak bisa dimuat, akses ditolak, dan cara menghubungi Owner.', routes: [], checked: '2026-12-22',
     features: ['Pesan "Tidak Dapat Dimuat"', 'Akses Tidak Tersedia', 'Sesi habis atau perangkat hilang', 'Menghubungi Owner'],
     blocks: [
       { kind: 'list', items: [
         'Pesan "… Tidak Dapat Dimuat": periksa internet lalu muat ulang halaman. Bila berulang, catat halaman dan waktunya lalu laporkan ke Owner.',
         'Akses Tidak Tersedia: akun tidak punya izin untuk halaman itu. Hubungi Owner bila Anda memerlukannya.',
         'Perangkat hilang atau dipakai orang lain: buka Profil Saya lalu Cabut Perangkat atau Cabut Sesi, dan ganti PIN.',
-        'Aksi sensitif meminta Verifikasi Tambahan: masukkan PIN 6 digit, lalu ulangi aksinya.',
+        'Aksi sensitif meminta PIN 6 digit: masukkan PIN dan aksi tadi langsung lanjut. Bila jendela PIN ditutup, aksinya belum dijalankan; tekan tombolnya sekali lagi.',
       ] },
     ],
     faq: [

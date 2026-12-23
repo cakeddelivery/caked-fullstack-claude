@@ -23,7 +23,7 @@ import { postEntry } from './ledger.js';
  */
 export const LEAVE_REASONS = ['ACARA_KELUARGA', 'SAKIT', 'MUSIBAH'] as const;
 export const LEAVE_REASON_LABEL: Record<(typeof LEAVE_REASONS)[number], string> = { ACARA_KELUARGA: 'Acara Keluarga', SAKIT: 'Sakit', MUSIBAH: 'Musibah' };
-const VERIFIER_ROLES = ['HRD', 'FINANCE_ADMIN', 'OWNER'];
+export const LEAVE_VERIFIER_ROLES = ['HRD', 'FINANCE_ADMIN', 'OWNER'];
 const photo = z.string().min(64).max(1_400_000);
 export const leaveSubmitSchema = z.object({
   reason: z.enum(LEAVE_REASONS),
@@ -97,7 +97,7 @@ export function createLeaveService(db: Database, storage: FileStorage) {
   async function assertVerifier(principal: Principal) {
     const actor = await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
     const context = await accessContext(db, actor.user.id, principal.sessionId);
-    if (!context.roleCodes.some((code) => VERIFIER_ROLES.includes(code))) throw new AppError(403, 'FORBIDDEN', 'Izin hanya bisa diverifikasi HRD, Admin Finance, atau Owner.');
+    if (!context.roleCodes.some((code) => LEAVE_VERIFIER_ROLES.includes(code))) throw new AppError(403, 'FORBIDDEN', 'Izin hanya bisa diverifikasi HRD, Admin Finance, atau Owner.');
     return actor;
   }
 
@@ -161,7 +161,7 @@ export function createLeaveService(db: Database, storage: FileStorage) {
       const counts = await db.select({ status: driverLeaves.status, total: sql<number>`count(*)::int` }).from(driverLeaves).where(isNull(driverLeaves.deletedAt)).groupBy(driverLeaves.status);
       return {
         items: rows.map(({ row, ...extra }) => view(row, extra)), rates: await rates(),
-        counts: Object.fromEntries(counts.map((row) => [row.status, row.total])), can_verify: context.roleCodes.some((code) => VERIFIER_ROLES.includes(code)),
+        counts: Object.fromEntries(counts.map((row) => [row.status, row.total])), can_verify: context.roleCodes.some((code) => LEAVE_VERIFIER_ROLES.includes(code)),
       };
     },
     async review(principal: Principal, leaveId: string, input: z.infer<typeof leaveReviewSchema>, requestId: string) {

@@ -6,6 +6,8 @@ import { cameraField, type CameraField } from '../ui/camera-field.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
+import { createListLoader, type LoadMode } from '../ui/list-loader.js';
+import { liveRefresh } from '../ui/realtime.js';
 
 /** Izin driver (Cak Ed, 22 Nov 2026, poin 13): shared by the driver app (Profil > Izin) and the admin portal (Driver > Izin Driver). */
 export type LeaveCharges = { dues: boolean; penalty: boolean; bpjstk: boolean; absence: boolean };
@@ -178,18 +180,22 @@ export function renderDriverLeaves(host: HTMLElement, onBack: () => void): void 
 export function renderAdminLeaves(host: HTMLElement, _app: AppContext): void {
   let status: Leave['status'] = 'PENDING';
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Izin' });
-  const list = h('div', { class: 'ce-stack' }, skeleton(3));
-  const load = async () => {
-    try {
-      const { data } = await get<{ items: Leave[]; rates: LeaveRates; counts: Record<string, number>; can_verify: boolean }>('admin/driver-leaves?status=' + status);
+  const list = h('div', { class: 'ce-stack' });
+  type LeaveList = { items: Leave[]; rates: LeaveRates; counts: Record<string, number>; can_verify: boolean };
+  const load: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => (await get<LeaveList>('admin/driver-leaves?status=' + status)).data,
+    wait: () => { mount(list, skeleton(3)); },
+    draw: (data) => {
       mount(tabs, (Object.keys(LEAVE_STATUS) as Leave['status'][]).map((key) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(key === status), onClick: () => { status = key; void load(); } },
         LEAVE_STATUS[key].label + (data.counts[key] ? ' (' + data.counts[key] + ')' : ''))));
       mount(list, data.items.length ? data.items.map((leave) => leaveRow(leave, data.rates, {
         showDriver: true,
-        actions: data.can_verify && leave.status !== 'REJECTED' ? button(leave.status === 'PENDING' ? 'Verifikasi' : 'Ubah Checklist', { size: 'sm', variant: leave.status === 'PENDING' ? 'primary' : 'secondary', onClick: () => openLeaveReview(leave, data.rates, () => void load()) }) : null,
+        actions: data.can_verify && leave.status !== 'REJECTED' ? button(leave.status === 'PENDING' ? 'Verifikasi' : 'Ubah Checklist', { size: 'sm', variant: leave.status === 'PENDING' ? 'primary' : 'secondary', onClick: () => openLeaveReview(leave, data.rates, () => void load('page')) }) : null,
       })) : emptyState('history', 'Tidak Ada Izin', 'Belum Ada Izin Dengan Status Ini.'));
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Izin Tidak Dapat Dimuat.', () => void load())); }
-  };
+    },
+    fail: (error) => { mount(list, errorState(error instanceof Error ? error.message : 'Izin Tidak Dapat Dimuat.', () => void load())); },
+  });
   mount(host, h('section', { class: 'ce-page ce-stack' }, pageHead('Izin Driver', 'Izin Acara Keluarga, Sakit, Atau Musibah. Ajukan Izin Untuk Driver Dari Halaman Detail Driver.'), tabs, list));
   void load();
+  liveRefresh(list, ['review'], () => load('quiet'), 60_000);
 }

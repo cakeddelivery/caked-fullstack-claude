@@ -3,6 +3,8 @@ import { badge, button, card, confirmDialog, emptyState, errorState, field, keyV
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
+import { createListLoader, type LoadMode } from '../ui/list-loader.js';
+import { liveRefresh } from '../ui/realtime.js';
 import type { AppContext } from '../session.js';
 
 type RoleOption = { code: string; name: string };
@@ -88,20 +90,21 @@ export function renderOwnerStaffInvites(host: HTMLElement, app: AppContext): voi
     mount(tabsHost, [['PENDING', 'Menunggu Verifikasi'], ['APPROVED', 'Sudah Diterima']].map(([key, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === key), onClick: () => { tab = key as Tab; void loadList(); } }, label!)));
   }
 
-  async function loadList(): Promise<void> {
-    paintTabs();
-    mount(listHost, skeleton(2));
-    try {
-      const { data } = await get<Application[]>('owner/staff-applications?status=' + tab);
+  const loadList: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => (await get<Application[]>('owner/staff-applications?status=' + tab)).data,
+    wait: () => { paintTabs(); mount(listHost, skeleton(2)); },
+    draw: (data) => {
       if (!data.length) { mount(listHost, emptyState('users', tab === 'PENDING' ? 'Belum Ada Pelamar' : 'Belum Ada Staf Diterima', tab === 'PENDING' ? 'Pendaftar Dari Link Di Atas Muncul Di Sini Untuk Diverifikasi.' : 'Staf Yang Disetujui Tampil Di Sini; Posisinya Masih Bisa Diubah.')); return; }
       mount(listHost, data.map((row) => h('article', { class: 'ce-list-item' },
         h('div', null, h('strong', null, row.display_name), badge(row.role_name, 'neutral'), h('small', { class: 'ce-block' }, row.whatsapp_number + ' · ' + row.email), h('small', { class: 'ce-block' }, 'Mendaftar ' + dateTime(row.submitted_at))),
         button(tab === 'PENDING' ? 'Verifikasi' : 'Ubah Posisi', { size: 'sm', variant: tab === 'PENDING' ? 'primary' : 'secondary', icon: tab === 'PENDING' ? 'check' : 'sliders', onClick: () => detail(row, tab === 'PENDING' ? 'review' : 'view') }))));
-    } catch (error) { mount(listHost, errorState(error instanceof Error ? error.message : 'Daftar Belum Dapat Dimuat.', () => { void loadList(); })); }
-  }
+    },
+    fail: (error) => { mount(listHost, errorState(error instanceof Error ? error.message : 'Daftar Belum Dapat Dimuat.', () => { void loadList(); })); },
+  });
 
   mount(host, h('div', { class: 'ce-stack' },
     h('p', { class: 'ce-hint ce-desc-hide' }, 'Bagikan Satu Link Ini Ke Calon Staf. Pelamar Memilih Posisi Sendiri Dan Mengisi Data Lengkap; Owner Atau HRD Memverifikasi Lalu Menyetujui; Posisi HRD Dan Admin Keuangan Hanya Owner Yang Menetapkan.'),
     linkHost, card('Pelamar Dan Staf', [tabsHost, listHost])));
   void loadLink(); void loadList();
+  liveRefresh(listHost, ['review'], () => loadList('quiet'), 60_000);
 }

@@ -98,7 +98,10 @@ describe.skipIf(!databaseUrl)('Password sign-in, the fallback when Google is una
     const actor = await accountWithEmail('OWNER', { elevated: true });
     await setPassword(actor.token, 'kata-sandi-panjang1');
     expect((await setPassword(actor.token, 'kata-sandi-baru-1')).json().error.code).toBe('CURRENT_PASSWORD_REQUIRED');
-    expect((await setPassword(actor.token, 'kata-sandi-baru-1', 'bukan-yang-benar')).statusCode).toBe(401);
+    // 422, not 401: someone already signed in made a typing mistake, their session has not ended (the portals sign out on a 401).
+    const wrong = await setPassword(actor.token, 'kata-sandi-baru-1', 'bukan-yang-benar');
+    expect(wrong.statusCode).toBe(422);
+    expect(wrong.json().error).toMatchObject({ code: 'INVALID_CREDENTIALS', message: 'Kata sandi salah.' });
     expect((await setPassword(actor.token, 'kata-sandi-baru-1', 'kata-sandi-panjang1')).statusCode).toBe(200);
     expect((await login(actor.email, 'kata-sandi-panjang1')).statusCode).toBe(401);
     expect((await login(actor.email, 'kata-sandi-baru-1')).statusCode).toBe(200);
@@ -114,7 +117,7 @@ describe.skipIf(!databaseUrl)('Password sign-in, the fallback when Google is una
     const actor = await accountWithEmail('DRIVER', { elevated: true });
     await setPassword(actor.token, 'kata-sandi-panjang1');
     const plain = await issueSession(resources.db, actor.userId);
-    expect((await inject({ method: 'POST', url: '/api/v1/auth/password/step-up', headers: authHeader(plain), payload: { password: 'salah-salah' } })).statusCode).toBe(401);
+    expect((await inject({ method: 'POST', url: '/api/v1/auth/password/step-up', headers: authHeader(plain), payload: { password: 'salah-salah' } })).statusCode).toBe(422);
     expect((await inject({ url: '/api/v1/auth/me', headers: authHeader(plain) })).json().data.verification_level).toBe('VERIFIED');
     const ok = await inject({ method: 'POST', url: '/api/v1/auth/password/step-up', headers: authHeader(plain), payload: { password: 'kata-sandi-panjang1' } });
     expect(ok.statusCode).toBe(200);

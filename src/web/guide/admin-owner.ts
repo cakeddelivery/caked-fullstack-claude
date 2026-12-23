@@ -48,7 +48,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'data-pengguna', title: 'Data Pengguna Dan Akses Owner', summary: 'Akun semua peran, status akun, peran admin, dan persetujuan perubahan akses.', routes: ['/akses-owner'], checked: '2026-11-16', permission: 'owner.users.manage',
+    id: 'data-pengguna', title: 'Data Pengguna Dan Akses Owner', summary: 'Akun semua peran, status akun, peran admin, dan persetujuan perubahan akses.', routes: ['/akses-owner'], checked: '2026-12-22', permission: 'owner.users.manage',
     features: ['Daftar Data Pengguna dengan Cari Nama dan saringan peran serta status', 'Ubah data pengguna dan Simpan Perubahan', 'Akses Owner: Status Akun beserta alasan', 'Peran Admin: Tambahkan dan Cabut Peran', 'Tambah Akun Ops Admin atau Finance Admin langsung', 'Usulan Assignment Role dan Usulan Perubahan Nama Role', 'Tinjau Persetujuan: Setujui & Jalankan dan Tolak dengan bukti'],
     blocks: [
       { kind: 'p', text: 'Menu Data Pengguna ada di grup Akun Dan Keamanan dan hanya terbuka untuk Owner. Di sini Owner melihat seluruh akun (Driver, Owner, Ops Admin, Finance Admin, Merchant, dan Customer), mengubah datanya, mengatur status akun, dan mengelola peran staf.' },
@@ -67,7 +67,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Di Tinjau Persetujuan, masukkan Action Request ID dari usulan, baca rinciannya, lalu pilih Setujui & Jalankan atau Tolak.',
         'Keputusan membutuhkan bukti berupa UUID bukti. Isi bukti lalu kirim; tanpa bukti keputusan tidak diterima.',
       ] },
-      { kind: 'note', tone: 'warn', title: 'Verifikasi Tambahan', text: 'Perubahan akses termasuk tindakan sensitif. Bila muncul permintaan verifikasi, selesaikan Verifikasi Tambahan (PIN 6 digit) lalu ulangi aksinya.' },
+      { kind: 'note', tone: 'warn', title: 'Verifikasi Tambahan', text: 'Perubahan akses termasuk tindakan sensitif dan meminta PIN 6 digit saat dikirim. Masukkan PIN dan perubahan tadi langsung dikirim. PIN cukup sekali untuk 12 jam.' },
     ],
     faq: [
       { q: 'Kenapa alasan wajib diisi saat mengubah status akun?', a: 'Supaya riwayat akun menjelaskan siapa menonaktifkan atau mengaktifkan akun dan mengapa. Alasan tercatat juga di Log Audit.' },
@@ -99,7 +99,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'pantau-rilis', title: 'Pantau Rilis', summary: 'Memantau tes, pemasangan Staging, dan aplikasi asli, lalu memutuskan Deploy Production.', routes: ['/pantau-rilis', '/uji-staging'], checked: '2026-12-14', permission: 'owner.users.manage',
+    id: 'pantau-rilis', title: 'Pantau Rilis', summary: 'Memantau tes, pemasangan Staging, dan aplikasi asli, lalu memutuskan Deploy Production.', routes: ['/pantau-rilis', '/uji-staging'], checked: '2026-12-22', permission: 'owner.users.manage',
     features: ['Kartu proses yang sedang berjalan dengan waktu berjalan dan sisa waktu', 'Menunggu Keputusan: Deploy Production dan Coba Ulang', 'Posisi Antre Dites, Staging, dan Produksi', 'Antrean perubahan, kejadian terbaru, dan arti istilah', 'Uji Staging: empat aplikasi staging dalam satu layar, layar penuh, daftar cek, dan keputusan', 'Terbarui langsung tanpa memuat ulang'],
     blocks: [
       { kind: 'p', text: 'Pantau Rilis menjawab satu pertanyaan: perubahan aplikasi sedang sampai di mana. Halaman terbarui sendiri, jadi cukup dibiarkan terbuka.' },
@@ -110,7 +110,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Lihat rincian: antrean perubahan, kejadian terbaru, dan arti istilah.',
         'Uji Staging: aplikasi Pelanggan, Merchant, Driver, dan Admin staging tampil berdampingan dan sudah login sebagai akun uji. Tiap kotak bisa dibuat layar penuh. Daftar Cek di kanan diambil dari deskripsi tiap perubahan; tandai ✓ atau ✗, lalu putuskan di bagian bawah.',
       ] },
-      { kind: 'note', tone: 'info', title: 'Deploy Production meminta verifikasi', text: 'Menekan Deploy Production atau Coba Ulang meminta verifikasi tambahan dan konfirmasi, lalu tercatat di Log Audit. Semua perubahan yang sudah ada di Staging ikut terpasang bersamaan.' },
+      { kind: 'note', tone: 'info', title: 'Deploy Production meminta verifikasi', text: 'Menekan Deploy Production atau Coba Ulang meminta konfirmasi dan PIN Verifikasi Tambahan (bila belum dimasukkan dalam 12 jam terakhir), lalu tercatat di Log Audit. Semua perubahan yang sudah ada di Staging ikut terpasang bersamaan.' },
     ],
     faq: [
       { q: 'Halaman bertuliskan Pantau Rilis Belum Aktif, kenapa?', a: 'Token GitHub belum dipasang di server. Langkahnya ada di docs/PANTAU_RILIS.md.' },

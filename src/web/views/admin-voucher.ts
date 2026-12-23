@@ -3,6 +3,8 @@ import { get, post, type ApiError } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, friendlyError, openDialog, pageHead, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
+import { createListLoader, type LoadMode } from '../ui/list-loader.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { renderVoucherImage } from '../ui/voucher-image.js';
 import { zipStore } from '../ui/zip-store.js';
 
@@ -61,10 +63,14 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
   const content = h('div', { class: 'ce-stack' });
   let listing: Listing | null = null;
 
-  async function draw(): Promise<void> {
-    mount(content, skeleton(4));
-    try { listing = (await get<Listing>('admin/vouchers/batches')).data; } catch (error) { mount(content, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void draw(); })); return; }
-    const data = listing;
+  const draw: (mode?: LoadMode) => Promise<void> = createListLoader({
+    read: async () => (await get<Listing>('admin/vouchers/batches')).data,
+    wait: () => { mount(content, skeleton(4)); },
+    draw: (data) => { listing = data; paint(data); },
+    fail: (error) => { mount(content, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void draw(); })); },
+  });
+
+  function paint(data: Listing): void {
     const pending = data.items.filter((item) => item.status === 'PENDING_APPROVAL');
     mount(content,
       pending.length && data.can_approve ? h('div', { class: 'ce-inline-notice', role: 'status' }, pending.length + ' batch menunggu persetujuan Anda.') : null,
@@ -90,14 +96,14 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
     formDialog({
       title: (decision === 'APPROVE' ? 'Setujui ' : 'Tolak ') + batch.name, intro: num(batch.quota) + ' voucher × ' + rupiah(batch.amount) + ' = total ' + rupiah(batch.total_cap_amount) + '.',
       fields: [note], submitLabel: decision === 'APPROVE' ? 'Setujui' : 'Tolak', successMessage: decision === 'APPROVE' ? 'Batch Disetujui.' : 'Batch Ditolak.',
-      onSubmit: async () => { await post('admin/vouchers/batches/' + batch.id + '/decision', { decision, ...(note.value().trim() ? { note: note.value().trim() } : {}) }); await draw(); },
+      onSubmit: async () => { await post('admin/vouchers/batches/' + batch.id + '/decision', { decision, ...(note.value().trim() ? { note: note.value().trim() } : {}) }); await draw('page'); },
     });
   }
 
   async function toggle(batch: Batch, enabled: boolean): Promise<void> {
     if (!enabled || await confirmDialog('Nyalakan ' + batch.name + '?', 'Kode di batch ini bisa disimpan pelanggan lagi.', 'Nyalakan')) {
       if (!enabled && !(await confirmDialog('Matikan ' + batch.name + '?', 'Kode yang belum disimpan tidak bisa disimpan lagi. Voucher yang sudah tersimpan di akun pelanggan tetap berlaku.', 'Matikan', true))) return;
-      try { await post('admin/vouchers/batches/' + batch.id + '/enabled', { enabled }); toast(enabled ? 'Batch Dinyalakan.' : 'Batch Dimatikan.', 'success'); await draw(); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal Menyimpan.', 'error'); }
+      try { await post('admin/vouchers/batches/' + batch.id + '/enabled', { enabled }); toast(enabled ? 'Batch Dinyalakan.' : 'Batch Dimatikan.', 'success'); await draw('page'); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal Menyimpan.', 'error'); }
     }
   }
 
@@ -216,11 +222,12 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
         const { data: created } = await post<{ needs_owner_approval: boolean }>('admin/vouchers/batches', payload);
         toast(created.needs_owner_approval ? 'Batch Diajukan Ke Owner.' : 'Batch Voucher Dibuat.', 'success');
         dialog.close();
-        await draw();
+        await draw('page');
       }, (error: ApiError) => fail(friendlyError(error)));
     });
   }
 
   mount(host, h('div', { class: 'ce-stack' }, pageHead('Voucher Ongkir', 'Kartu voucher ber-QR dan kode promo: buat batch, unduh JPG, pantau pemakaian.', button('Buat Batch', { variant: 'primary', icon: 'plus', onClick: () => createDialog() })), content));
   void draw();
+  liveRefresh(content, ['review'], () => draw('quiet'), 60_000);
 }

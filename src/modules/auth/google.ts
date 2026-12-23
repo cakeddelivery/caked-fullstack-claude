@@ -13,6 +13,7 @@ import { accessContext } from '../rbac/policy.js';
 import { originForPortal, PORTAL_ROLE_CODES, portalKindOf, signInRoles } from '../../shared/portal-host.js';
 import { passwordEnabled } from './password.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, refreshCookie } from './cookies.js';
+import { requireRecentVerification } from './elevation.js';
 import type { createAuthService, Principal } from './service.js';
 
 const STATE_PURPOSE = 'google-oauth-state';
@@ -29,7 +30,7 @@ type StatePayload =
   | { purpose: 'link'; userId: string; nonce: string; iat: number }
   | { purpose: 'login'; nonce: string; iat: number }
   | { purpose: 'customer-login'; nonce: string; iat: number }
-  | { purpose: 'stepup'; userId: string; sessionId: string; returnTo: string; nonce: string; iat: number };
+  | { purpose: 'stepup'; userId: string; sessionId: string; returnTo: string; forgotPin: boolean; nonce: string; iat: number };
 
 function signState(config: Config, payload: StatePayload): string {
   return sealValue(JSON.stringify(payload), config.tokenSecret, STATE_PURPOSE);
@@ -43,11 +44,11 @@ function readState(config: Config, raw: string): StatePayload {
   return parsed;
 }
 
-/** Any authenticated non-guest account, with a currently-elevated session (self step-up). No RBAC permission is checked — linking a Google identity is a capability of owning the account, not a resource permission. */
-async function requireElevatedSelf(db: Database, p: Principal): Promise<string> {
+/** Any authenticated non-guest account that verified itself in the last minutes (self step-up). No RBAC permission is checked — linking a Google identity is a capability of owning the account, not a resource permission. */
+async function requireVerifiedSelf(db: Database, p: Principal): Promise<string> {
   if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
   const context = await accessContext(db, p.userId, p.sessionId);
-  if (context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+  requireRecentVerification(context);
   return p.userId;
 }
 
@@ -81,18 +82,18 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
     enabled: Boolean(config.google),
     staffOtpAllowed: staffOtpAllowed(config),
 
-    /** Which flow a callback's state belongs to, or null when unreadable, so the route can pick where a failure goes without throwing. */
-    peekPurpose(rawState: string): StatePayload['purpose'] | null {
-      try { return readState(config, rawState).purpose; } catch { return null; }
+    /** The page a step-up came from, or null when the state is unreadable or belongs to another flow, so the route can send a failure back there without throwing. */
+    stepUpPage(rawState: string): string | null {
+      try { const state = readState(config, rawState); return state.purpose === 'stepup' ? state.returnTo : null; } catch { return null; }
     },
 
-    /** Authenticated: starts a forced Google re-login that elevates the caller's own session when it succeeds. */
-    async stepUpStart(p: Principal, returnTo: string | undefined, origin?: string) {
+    /** Authenticated: starts a forced Google re-login that elevates the caller's own session when it succeeds. `forgotPin` travels along so the page can offer a new PIN on return. */
+    async stepUpStart(p: Principal, input: { returnTo?: string | undefined; forgotPin: boolean }, origin?: string) {
       const cfg = requireEnabled(origin);
       if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
       await accessContext(db, p.userId, p.sessionId);
-      const target = returnTo && RETURN_TO.test(returnTo) ? returnTo : '';
-      return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'stepup', userId: p.userId, sessionId: p.sessionId, returnTo: target, nonce: randomUUID(), iat: Date.now() }), { reauth: true }) };
+      const returnTo = input.returnTo && RETURN_TO.test(input.returnTo) ? input.returnTo : '';
+      return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'stepup', userId: p.userId, sessionId: p.sessionId, returnTo, forgotPin: input.forgotPin, nonce: randomUUID(), iat: Date.now() }), { reauth: true }) };
     },
 
     async status(p: Principal) {
@@ -137,10 +138,10 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
       return authService.completeCustomerSignup(identity, phone, name, otp, { name: 'Google sign-in', platform: 'web' }, requestId);
     },
 
-    /** Requires an elevated session (self step-up): starts the "link my Google account" flow from Profil. */
+    /** Requires a verification from the last minutes (self step-up): starts the "link my Google account" flow from Profil. */
     async linkStart(p: Principal, origin?: string) {
       const cfg = requireEnabled(origin);
-      const userId = await requireElevatedSelf(db, p);
+      const userId = await requireVerifiedSelf(db, p);
       return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'link', userId, nonce: randomUUID(), iat: Date.now() })) };
     },
 
@@ -162,8 +163,8 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
           if (!owner?.email || owner.email.toLowerCase() !== identity.email.toLowerCase()) throw new AppError(403, 'GOOGLE_MISMATCH', 'Akun Google ini berbeda dari email terdaftar akun Cak Ed Anda.');
           await linkByEmail(state.userId, identity, requestId);
         }
-        await authService.elevateSession(state.userId, state.sessionId, requestId);
-        return { outcome: 'stepup' as const, returnTo: state.returnTo };
+        await authService.elevateSession(state.userId, state.sessionId, requestId, 'GOOGLE');
+        return { outcome: 'stepup' as const, returnTo: state.returnTo, forgotPin: state.forgotPin };
       }
 
       if (state.purpose === 'link') {
@@ -214,9 +215,9 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
       return { outcome: 'login' as const, result };
     },
 
-    /** Requires an elevated session. Soft-revokes the link so a login attempt with the same Google account is rejected again afterwards. */
+    /** Requires a verification from the last minutes. Soft-revokes the link so a login attempt with the same Google account is rejected again afterwards. */
     async unlink(p: Principal, requestId: string) {
-      const userId = await requireElevatedSelf(db, p);
+      const userId = await requireVerifiedSelf(db, p);
       const [row] = await db.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.userId, userId), isNull(accountGoogleIdentities.revokedAt)));
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Akun Google belum tertaut.');
       await db.update(accountGoogleIdentities).set({ revokedAt: new Date() }).where(eq(accountGoogleIdentities.id, row.id));
@@ -276,18 +277,18 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   app.get('/api/v1/auth/google/link/start', limit, async (request) => envelope(request, await service.linkStart(await authenticate(request), originOf(request))));
 
   app.get('/api/v1/auth/google/step-up/start', limit, async (request) => {
-    const q = z.object({ return_to: z.string().max(220).optional() }).parse(request.query);
-    return envelope(request, await service.stepUpStart(await authenticate(request), q.return_to, originOf(request)));
+    const q = z.object({ return_to: z.string().max(220).optional(), forgot_pin: z.literal('1').optional() }).parse(request.query);
+    return envelope(request, await service.stepUpStart(await authenticate(request), { returnTo: q.return_to, forgotPin: q.forgot_pin === '1' }, originOf(request)));
   });
 
   app.get('/api/v1/auth/google/callback', limit, async (request, reply) => {
     const q = callbackQuery.parse(request.query);
-    // A failed step-up must not sign the person out: they are still logged in, so the page just reports it.
-    const isStepUp = service.peekPurpose(q.state) === 'stepup';
-    if (q.error || !q.code) return reply.redirect(isStepUp ? '/?stepup_error=google_denied' : '/?error=google_denied');
+    // A failed step-up must not sign the person out: they are still logged in, so the page they came from just reports it.
+    const stepUpPage = service.stepUpPage(q.state);
+    if (q.error || !q.code) return reply.redirect(stepUpPage === null ? '/?error=google_denied' : '/?stepup_error=google_denied' + stepUpPage);
     try {
       const outcome = await service.callback(q.code, q.state, request.id, originOf(request), signInRoles(config, portalKindOf(config, request.headers.host)));
-      if (outcome.outcome === 'stepup') return reply.redirect('/' + outcome.returnTo);
+      if (outcome.outcome === 'stepup') return reply.redirect('/?stepup=ok' + (outcome.forgotPin ? '&forgot_pin=1' : '') + outcome.returnTo);
       if (outcome.outcome === 'linked') return reply.redirect('/');
       if (outcome.outcome === 'customer-needs-phone') return reply.redirect('/?customer_signup=' + encodeURIComponent(outcome.ticket));
       const { refresh } = outcome.result;
@@ -297,7 +298,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
       return reply.redirect('/');
     } catch (error) {
       const code = error instanceof AppError ? error.code : 'GOOGLE_ERROR';
-      if (isStepUp) return reply.redirect('/?stepup_error=' + encodeURIComponent(code));
+      if (stepUpPage !== null) return reply.redirect('/?stepup_error=' + encodeURIComponent(code) + stepUpPage);
       reply.header('set-cookie', [clearRefreshCookie(secureCookie), clearHintCookie(secureCookie)]);
       return reply.redirect('/?error=' + encodeURIComponent(code));
     }

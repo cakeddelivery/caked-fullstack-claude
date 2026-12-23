@@ -175,7 +175,9 @@ export function createRbacService(db: Database) {
         const before = json(await snapshot(tx, command, targetId));
         await protectOwner(tx, command, targetId);
         const id = randomUUID(); const evidenceId = randomUUID();
-        const [row] = await tx.insert(aiActionRequests).values({ id, actorType: 'HUMAN', requesterId: context.user.id, requesterSessionId: principal.sessionId, requesterVersion: context.user.permissionsVersion, actionKey: permission, targetType: targetType(command), targetId, command, targetSnapshot: before, evidenceId, policyVersion: POLICY_VERSION, expiresAt: new Date(Math.min(Date.now() + 15 * 60_000, context.session.elevatedUntil!.getTime(), context.session.expiresAt.getTime())) }).returning();
+        // Not tied to the access token, which the portal renews all day: `decide` checks again that the requester is still signed in and verified.
+        const expiresAt = new Date(Math.min(Date.now() + 15 * 60_000, context.session.elevatedUntil!.getTime()));
+        const [row] = await tx.insert(aiActionRequests).values({ id, actorType: 'HUMAN', requesterId: context.user.id, requesterSessionId: principal.sessionId, requesterVersion: context.user.permissionsVersion, actionKey: permission, targetType: targetType(command), targetId, command, targetSnapshot: before, evidenceId, policyVersion: POLICY_VERSION, expiresAt }).returning();
         await tx.insert(auditLogs).values({ id: evidenceId, actorType: 'USER', actorId: context.user.id, source: 'human', action: 'rbac.proposed', entityType: 'ai_action_request', entityId: id, correlationId, beforeData: before, afterData: { action_key: permission, target: { type: targetType(command), id: targetId }, proposed_changes: redact(command), status: 'PENDING_APPROVAL' }, metadata: { policy_version: POLICY_VERSION, permissions_version: context.user.permissionsVersion, command_fingerprint: fingerprint(command) } });
         const result = json(preview(row!)) as Record<string, unknown>;
         await tx.insert(rbacIdempotency).values({ actorId: context.user.id, path, key, fingerprint: hash, requestId: id, result });
@@ -203,7 +205,9 @@ export function createRbacService(db: Database) {
         if (row.actionKey !== permissionFor(command) || row.targetType !== targetType(command)) fail('INVALID_STATE', 'Kontrak request tidak cocok.');
         if (row.requesterId === approver.user.id || (isAccessChange(command) && row.targetId === approver.user.id)) fail('SEGREGATION_OF_DUTIES', 'Owner approver harus independen dari requester dan akses target.', 403);
         if (row.status !== 'PENDING_APPROVAL' || row.expiresAt <= new Date()) fail('STALE_REQUEST', 'Request sudah diproses atau kedaluwarsa.');
-        const requester = await authorize(tx, row.requesterId, row.requesterSessionId, permissionFor(command), true);
+        // A refusal here is about the requester (signed out, permission gone, verification lapsed). Passed on as is, the approver's portal would sign the approver out or ask for a PIN that cannot help.
+        const requester = await authorize(tx, row.requesterId, row.requesterSessionId, permissionFor(command), true)
+          .catch((error: unknown) => (error instanceof AppError ? fail('STALE_REQUEST', 'Pengaju sudah keluar, izinnya berubah, atau verifikasinya berakhir. Minta pengaju mengirim ulang permintaan ini.') : Promise.reject(error)));
         if (requester.user.permissionsVersion !== row.requesterVersion) fail('STALE_REQUEST', 'Permission requester berubah.');
         if (isAccessChange(command) && row.targetId === row.requesterId) fail('SEGREGATION_OF_DUTIES', 'Requester tidak boleh mengubah akses sendiri.', 403);
         const current = json(await snapshot(tx, command, row.targetId));

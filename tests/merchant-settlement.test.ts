@@ -5,13 +5,17 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { merchants, merchantSettlements, setupCharges } from '../src/db/schema.js';
+import { merchants, merchantSettlements, orders, setupCharges } from '../src/db/schema.js';
+import { attendanceAddDays, attendanceWeekStart } from '../src/modules/finance/attendance-fees.js';
+import { businessDate } from '../src/shared/time.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { runWeeklyMerchantSettlement } from '../src/modules/finance/merchant-settlement.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const DRIVER_PROGRESS_CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
+/** A settlement only covers finished weeks, so orders completed today are settled as seen from next week. */
+const nextWeek = (): Date => new Date(Date.now() + 7 * 86_400_000);
 const shopName = 'Toko Settlement ' + Date.now();
 
 describe.skipIf(!databaseUrl)('Merchant settlement: weekly billing and Admin Keuangan balance corrections', () => {
@@ -66,7 +70,7 @@ describe.skipIf(!databaseUrl)('Merchant settlement: weekly billing and Admin Keu
     for (const step of DRIVER_PROGRESS_CHAIN) await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step });
 
     const [before] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId));
-    const first = await runWeeklyMerchantSettlement(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-settlement-1' });
+    const first = await runWeeklyMerchantSettlement(resources.db, { now: nextWeek(), trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-settlement-1' });
     expect(first.merchants_processed).toBeGreaterThanOrEqual(1);
     expect(first.total_net_amount).toBeGreaterThanOrEqual(30000 - 500); // subtotal 30000 minus the Rp500 admin fee
 
@@ -76,7 +80,7 @@ describe.skipIf(!databaseUrl)('Merchant settlement: weekly billing and Admin Keu
     // Re-running the same week is a no-op for a Merchant already posted (unique index + onConflictDoNothing).
     const rows = await resources.db.select().from(merchantSettlements).where(eq(merchantSettlements.merchantId, merchantId));
     const autoCountBefore = rows.filter((row) => row.kind === 'AUTO').length;
-    await runWeeklyMerchantSettlement(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-settlement-2' });
+    await runWeeklyMerchantSettlement(resources.db, { now: nextWeek(), trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-settlement-2' });
     const rowsAfter = await resources.db.select().from(merchantSettlements).where(eq(merchantSettlements.merchantId, merchantId));
     expect(rowsAfter.filter((row) => row.kind === 'AUTO').length).toBe(autoCountBefore);
     const [stillSame] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId));
@@ -143,7 +147,7 @@ describe.skipIf(!databaseUrl)('Merchant settlement: weekly billing and Admin Keu
 
     // Without the clamp this would try to write -49800 + (100 - 500) = -50200, which the DB constraint rejects —
     // throwing mid-transaction would have rolled back the ENTIRE weekly batch, not just this one merchant.
-    await runWeeklyMerchantSettlement(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-settlement-floor' });
+    await runWeeklyMerchantSettlement(resources.db, { now: nextWeek(), trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-settlement-floor' });
 
     const [floored] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, otherMerchantId));
     expect(floored!.balance).toBe(-50000);
@@ -152,5 +156,61 @@ describe.skipIf(!databaseUrl)('Merchant settlement: weekly billing and Admin Keu
     expect(row).toMatchObject({ balanceBefore: -49800, balanceAfter: -50000, netAmount: 100 - 500 });
     expect(row!.note).toContain('Lantai saldo -Rp50.000');
     expect(row!.note).toContain('Rp200'); // the written-off remainder: -50200 raw vs -50000 clamped
+  });
+
+  it('menghitung minggu Senin sampai Minggu, sekali saja per order, juga setelah minggu lama yang Selasa sampai Senin', async () => {
+    const wib = (value: string): Date => new Date(value + ':00+07:00');
+    const shop = await createActor(resources.db, 'MERCHANT', 'Pemilik Minggu Tagihan');
+    await call('POST', '/merchant/profile', shop.token, { name: 'Toko Minggu ' + Date.now(), merchant_type: 'FOOD', area_id: areaId, address: 'Jl. Minggu No. 1' });
+    const shopId = (await call('GET', '/merchant/profile', shop.token)).json().data.id as string;
+    const shopBranch = (await call('GET', '/merchant/branches', shop.token)).json().data[0].id as string;
+    await call('PATCH', '/admin/merchant-branches/' + shopBranch + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+    const shopProduct = (await call('POST', '/merchant/products', shop.token, { branch_id: shopBranch, name: 'Produk Minggu', price: 10_000 })).json().data.id as string;
+    // A driver runs a limited number of orders at a time, so these are marked completed directly at the time that matters.
+    const completed = async (at: string): Promise<void> => {
+      const checkout = await call('POST', '/customer/orders', await guestToken(), {
+        merchant_branch_id: shopBranch, items: [{ product_id: shopProduct, quantity: 1 }],
+        destination: { address: 'Jl. Minggu Selesai No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+      }, idem());
+      expect(checkout.statusCode).toBe(201);
+      await resources.db.update(orders).set({ status: 'COMPLETED', completedAt: wib(at) }).where(eq(orders.id, checkout.json().data.id as string));
+    };
+    const oldWeek = (start: string, end: string, createdAt: string) => resources.db.insert(merchantSettlements).values({
+      merchantId: shopId, kind: 'AUTO', periodStart: wib(start), periodEnd: wib(end), orderCount: 1, grossSales: 10_000, adminFeeTotal: 500, netAmount: 9_500, balanceBefore: 0, balanceAfter: 9_500, createdAt: wib(createdAt),
+    });
+    const settle = async (now: string) => {
+      const result = await runWeeklyMerchantSettlement(resources.db, { now: wib(now), trigger: 'SCHEDULE', runBy: null, requestId: 'test-minggu' });
+      const rows = await resources.db.select().from(merchantSettlements).where(eq(merchantSettlements.merchantId, shopId));
+      return { week: result.week_start, row: rows.find((row) => row.periodStart?.getTime() === wib(result.week_start + 'T00:00').getTime()) };
+    };
+
+    await completed('2026-11-30T10:00'); // Senin, already in the old Selasa-Senin week below
+    await completed('2026-12-01T00:30'); // Selasa
+    await completed('2026-12-06T23:30'); // Minggu malam
+    await completed('2026-12-07T00:30'); // Senin berikutnya
+    await oldWeek('2026-11-24T00:00', '2026-12-01T00:00', '2026-12-01T00:01');
+
+    const first = await settle('2026-12-07T00:02');
+    expect(first.week).toBe('2026-11-30');
+    expect(first.row).toMatchObject({ orderCount: 2, periodEnd: wib('2026-12-07T00:00') });
+
+    // The old button could post a week that was still running; the orders completed after that moment are not lost.
+    await oldWeek('2026-12-08T00:00', '2026-12-15T00:00', '2026-12-09T10:00');
+    await completed('2026-12-08T09:00');
+    await completed('2026-12-10T09:00');
+    const second = await settle('2026-12-14T00:02');
+    expect(second.week).toBe('2026-12-07');
+    expect(second.row).toMatchObject({ orderCount: 2 }); // Senin 7 and Kamis 10; Selasa 8 was paid
+    expect((await settle('2026-12-20T23:59')).week).toBe('2026-12-07'); // Minggu malam still belongs to the running week
+  });
+
+  it('tombol Finance menagih minggu lalu dan menolak minggu yang belum selesai', async () => {
+    const today = businessDate();
+    const lastWeek = attendanceWeekStart(attendanceAddDays(attendanceWeekStart(today), -1));
+    const run = await call('POST', '/admin/finance/merchant-settlement', finance.token, {});
+    expect(run.json().data.week_start).toBe(lastWeek);
+    const open = await call('POST', '/admin/finance/merchant-settlement', finance.token, { week_start: today });
+    expect(open.statusCode).toBe(422);
+    expect(open.json().error.code).toBe('SETTLEMENT_WEEK_OPEN');
   });
 });
