@@ -8,6 +8,7 @@ import { drivers, orders, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import type { Principal } from '../auth/service.js';
+import { cancelledByDriver } from '../ratings/driver-orders.js';
 import { authorize } from '../rbac/policy.js';
 import { emit, keys } from '../realtime/hub.js';
 import { OPERATIONAL_DRIVER_STATUSES } from './status.js';
@@ -31,7 +32,7 @@ type Stat = { completed: number; fee: number; cancelled: number; ratingCount: nu
 /** Pure verdict for the Performa tab, kept apart from the queries so the rules read in one place. */
 export function assessGacor(stat: Stat): { verdict: 'BAIK' | 'EVALUASI'; flags: GacorFlag[] } {
   const flags: GacorFlag[] = [];
-  if (stat.ratingCount >= GACOR_PERFORMANCE.ratingMinCount && stat.ratingAverage < GACOR_MIN_RATING) flags.push({ code: 'RATING_LOW', label: 'Rating rata-rata ' + stat.ratingAverage.toFixed(1) + ', di bawah ' + GACOR_MIN_RATING.toString().replace('.', ',') });
+  if (stat.ratingCount >= GACOR_PERFORMANCE.ratingMinCount && stat.ratingAverage < GACOR_MIN_RATING) flags.push({ code: 'RATING_LOW', label: 'Rating rata-rata ' + stat.ratingAverage.toFixed(1).replace('.', ',') + ', di bawah ' + GACOR_MIN_RATING.toString().replace('.', ',') });
   if (stat.completed < GACOR_PERFORMANCE.minOrders) flags.push({ code: 'FEW_ORDERS', label: 'Hanya ' + stat.completed + ' order selesai, kurang dari ' + GACOR_PERFORMANCE.minOrders });
   if (stat.cancelled > GACOR_PERFORMANCE.maxCancelled) flags.push({ code: 'CANCELS', label: stat.cancelled + ' order dibatalkan driver' });
   return { verdict: flags.length ? 'EVALUASI' : 'BAIK', flags };
@@ -43,7 +44,7 @@ export async function gacorStats(db: Database, now = new Date()): Promise<Map<st
   const done = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, fee: sql<number>`coalesce(sum(${orders.deliveryFeeAmount}), 0)::int` }).from(orders)
     .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), isNull(orders.deletedAt))).groupBy(orders.assignedDriverId);
   const cancelled = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders)
-    .where(and(eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, since))).groupBy(orders.assignedDriverId);
+    .where(and(cancelledByDriver(), gte(orders.cancelledAt, since))).groupBy(orders.assignedDriverId);
   // Rating = the smoothed summary kept on the driver row (modules/ratings/quality.ts), so Gacor, dispatch and the marketplace judge by the same number.
   const rated = await db.select({ driverId: drivers.id, summary: drivers.ratingSummary }).from(drivers).where(and(isNull(drivers.deletedAt), isNotNull(drivers.ratingSummary)));
   const map = new Map<string, Stat>();

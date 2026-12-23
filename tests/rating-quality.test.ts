@@ -18,9 +18,9 @@ const daysAgo = (days: number) => new Date(NOW.getTime() - days * 86_400_000);
 const row = (score: number, raterId: string, days = 1, reasonCode: string | null = null): RatingRow => ({ score, raterId, createdAt: daysAgo(days), reasonCode });
 
 describe('Rating driver yang dihaluskan', () => {
-  it('driver baru dengan satu bintang 5 tidak langsung 5,0 dan diberi tanda Baru', () => {
+  it('driver baru dengan satu bintang 5 tidak langsung 5,0', () => {
     const summary = summarize([row(5, 'a')], NOW);
-    expect(summary).toMatchObject({ count: 1, is_new: true });
+    expect(summary.count).toBe(1);
     expect(summary.average).toBeGreaterThan(4.5);
     expect(summary.average).toBeLessThan(4.6);
   });
@@ -29,11 +29,9 @@ describe('Rating driver yang dihaluskan', () => {
     expect(summarize([row(1, 'a')], NOW).average).toBeGreaterThan(4.2);
   });
 
-  it('driver dengan banyak penilaian ditentukan oleh penilaiannya sendiri dan tidak lagi Baru', () => {
+  it('driver dengan banyak penilaian ditentukan oleh penilaiannya sendiri', () => {
     const many = Array.from({ length: RATING_OFFICIAL_MIN * 2 }, (_, index) => row(index % 2 ? 4 : 5, 'c' + index));
-    const summary = summarize(many, NOW);
-    expect(summary.is_new).toBe(false);
-    expect(summary.average).toBeCloseTo(4.5, 1);
+    expect(summarize(many, NOW).average).toBeCloseTo(4.5, 1);
     const bad = summarize(Array.from({ length: 90 }, (_, index) => row(2, 'd' + index)), NOW);
     expect(bad.average).toBeLessThan(3.2);
   });

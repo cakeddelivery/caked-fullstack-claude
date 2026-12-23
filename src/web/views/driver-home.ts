@@ -10,6 +10,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
+import { scoreText } from '../ui/rating-text.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import type { Geofence } from './attendance-dialog.js';
 import { turnOnBid } from './driver-bid.js';
@@ -143,7 +144,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       h('div', null, h('small', null, hello), driver.gacor ? h('h1', { class: 'has-badge' }, h('span', { class: 'ce-gold-name' }, driver.full_name), gacorBadge(28)) : h('h1', null, driver.full_name), h('small', { class: 'ce-dh-code' }, driver.driver_code + ' · ' + driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : ''))),
       h('div', { class: 'ce-dh-actions' },
         h('button', { type: 'button', class: 'ce-dh-chip' + (driver.balance <= warnAt ? ' is-low' : ''), 'aria-label': 'Saldo ' + rupiah(driver.balance), onClick: () => navigate('/saldo') }, icon('wallet', { size: 18 }), (() => { const value = h('strong', null, rupiah(driver.balance)); countUp(value, 'driver-balance', driver.balance, rupiah); return value; })()),
-        h('button', { type: 'button', class: 'ce-dh-chip', 'aria-label': score === null ? 'Rating Saya, Belum Ada Rating' : 'Rating Saya ' + score.toFixed(1) + ' Dari 5', onClick: () => openRatingDialog() }, icon('star', { size: 18 }), h('strong', null, score === null ? '–' : score.toFixed(1))),
+        h('button', { type: 'button', class: 'ce-dh-chip', 'aria-label': score === null ? 'Rating Saya, Belum Ada Rating' : 'Rating Saya ' + scoreText(score) + ' Dari 5', onClick: () => openRatingDialog() }, icon('star', { size: 18 }), h('strong', null, score === null ? '–' : scoreText(score))),
         h('button', { type: 'button', class: 'ce-dh-bell', 'aria-label': unread ? 'Informasi, ' + unread + ' Belum Dibaca' : 'Informasi', onClick: () => openInformation(announcements) },
           icon('bell', { size: 20 }), unread ? h('span', { class: 'ce-dh-dot' }) : null)));
 

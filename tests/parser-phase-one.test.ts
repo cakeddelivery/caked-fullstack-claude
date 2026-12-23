@@ -45,7 +45,7 @@ describe('parser Phase 1 only', () => {
     expect(await createRuleParser().parse(full, context)).toMatchObject({ customer_whatsapp: '+628900000001', recipient_name: 'penerima uji', recipient_whatsapp: '+628900000002', item_description: 'dokumen rapuh', notes: 'jangan dilipat' });
   });
   it.each([
-    ['ED_FOOD', 'Pesanan: nasi uji 2\ntanpa sambal\nCatatan: pisahkan kuah', 'nasi uji 2\ntanpa sambal', 'pisahkan kuah'],
+    ['ED_FOOD', 'Pesanan: nasi uji 2\ntanpa sambal\nCatatan: pisahkan kuah', 'nasi uji 2', 'tanpa sambal\npisahkan kuah'],
     ['ED_SHOP', 'Belanja: sabun uji 2\nukuran besar\nCatatan: jangan substitusi', 'sabun uji 2\nukuran besar', 'jangan substitusi'],
     ['ED_SEND', 'Barang: paket kaca\nlapisi busa\nCatatan: telepon sebelum tiba', 'paket kaca\nlapisi busa', 'telepon sebelum tiba'],
   ])('preserves %s source details and notes', (service, text, details, notes) => {

@@ -1,8 +1,10 @@
 import { get, post } from '../ui/api.js';
-import { badge, button, card, field, keyValues, openDialog, showIssues, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, field, keyValues, openDialog, showIssues, toast, withBusy, type Field } from '../ui/components.js';
+import { chatReport, fieldLabel, markFieldChecks } from '../ui/chat-report.js';
 import { h, mount } from '../ui/dom.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { rupiah } from '../ui/format.js';
+import { manualOrderDraft, regionChoices, type ManualValues, type ParsedChat } from '../ui/order-manual-draft.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { regionLocator } from '../ui/region-locator.js';
@@ -12,10 +14,6 @@ import { photoField } from './register.js';
 
 type DriverOption = { id: string; driver_code: string; full_name: string; bid_status: string; operational_state?: string };
 type Created = { status?: string; id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_link: string; portal_message: string; portal_expires_at: string; invoice: { number: string } };
-type Parsed = {
-  service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; pickup: { address: string | null }; destination: { address: string | null; region_name: string | null };
-  item_description: string | null; payment_method: 'CASH_COD' | 'BANK_TRANSFER' | null; notes: string | null; confidence: number | null; warnings: string[]; missing_fields: string[]; assumptions: string[];
-};
 type Quote = { delivery_fee: number; additional_charge: number; product_subtotal: number; reward_discount: number; total_amount: number };
 
 const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_CAR', label: 'Ed Car' }, { value: 'ED_RANDOM', label: 'Ed-Random' }];
@@ -59,32 +57,80 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   // Peta Region tahap B (Cak Ed, 30 Nov 2026, admin dan Owner): Lokasi Saya first, the map as an option, the region field when nothing is found.
   const point = regionLocator(region, { mineHint: 'Lokasi Saya Membaca Posisi Perangkat Ini. Bila Anda Tidak Di Alamat Tujuan, Pilih Di Peta.' });
 
-  // WhatsApp draft (AC-OPS-009): the AI only fills the form below and lists what it could not tell; the order exists only after the admin presses 'Buat order'.
+  // WhatsApp draft (AC-OPS-009): the reader only fills the form below and lists what is unsure; the order exists only after the admin presses 'PROSES ORDER'.
   const chat = field({ name: 'chat', label: 'Chat WhatsApp Pelanggan', multiline: true, maxlength: 4000, placeholder: 'Tempel Chat WhatsApp Pelanggan Di Sini…' });
   const draftReport = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
-  const draftCard = h('div', { class: 'ce-stack', hidden: true }, chat.root,
-    button('Isi Form Otomatis', { icon: 'star', onClick: (_event, target) => {
-      const text = chat.value();
-      chat.setError(null);
-      if (text.length < 10) { chat.setError('Tempel Chat Minimal 10 Karakter.'); return; }
-      void withBusy(target, async () => {
-        const { data } = await post<Parsed>('admin/orders/parse', { text }, { timeoutMs: 40_000 });
-        const set = (part: Field, value: string | null | undefined): void => { if (value) { part.input.value = value; part.input.dispatchEvent(new Event('input', { bubbles: true })); part.input.dispatchEvent(new Event('change', { bubbles: true })); } };
-        set(service, data.service_code); set(name, data.customer_name); set(whatsapp, data.customer_whatsapp); set(pickup, data.pickup.address);
-        set(destination, data.destination.address); set(region, data.destination.region_name); if (data.destination.region_name) point.showManual(); set(item, data.item_description); set(notes, data.notes);
-        set(payment, data.payment_method ?? 'CASH_COD');
-        syncService();
-        const rows: [string, string][] = [];
-        if (data.confidence !== null) rows.push(['Keyakinan AI', Math.round(data.confidence * 100) + '%']);
-        rows.push(['Kolom Terisi', [data.service_code && 'Layanan', data.customer_name && 'Nama', data.customer_whatsapp && 'WhatsApp', data.pickup.address && 'Alamat Asal', data.destination.address && 'Alamat Tujuan', data.destination.region_name && 'Region', data.payment_method && 'Pembayaran'].filter(Boolean).join(', ') || '—']);
-        rows.push(['Belum Terisi', data.missing_fields.join(', ') || '—']);
-        rows.push(['Perlu Dicek', data.warnings.join(' ') || '—']);
-        rows.push(['Asumsi', data.assumptions.join(' ') || '—']);
-        mount(draftReport, h('div', { class: 'ce-stack' }, h('strong', null, 'Draf Dari Chat — Belum Menjadi Order'), keyValues(rows), h('small', { class: 'ce-hint ce-desc-hide' }, 'Periksa Isian Terhadap Chat Di Atas, Lalu Tekan Buat Order. Chat Tidak Disimpan.')));
-        draftReport.hidden = false;
-        toast('Form Terisi Dari Chat. Periksa Sebelum Membuat Order.', 'success');
-      }, (error) => { mount(draftReport, error.message); draftReport.hidden = false; });
-    } }), draftReport);
+  const targets: Record<keyof ManualValues, Field> = { service, customer_whatsapp: whatsapp, customer_name: name, recipient_name: recipientName, recipient_whatsapp: recipientWhatsapp, pickup, pickup_region: pickupRegion, destination, region, item, passengers, schedule, purchase, payment, notes };
+  /** Isian terakhir dari chat; dipakai untuk membedakannya dari yang diketik atau diubah admin. */
+  const filled = new Map<Field, string>();
+  const setField = (part: Field, value: string): void => {
+    part.input.value = value;
+    // Alamat dari chat tidak dicarikan di layanan saran alamat: pencarian itu berkuota dan hanya berguna saat orang mengetik.
+    if (part !== pickup && part !== destination) part.input.dispatchEvent(new Event('input', { bubbles: true }));
+    part.input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const CAPITALIZED: ReadonlySet<keyof ManualValues> = new Set(['customer_name', 'recipient_name', 'pickup', 'destination', 'item', 'notes']);
+
+  let applying = false;
+  const reread = h('div', { class: 'ce-choice-row', hidden: true });
+
+  function applyChat(data: ParsedChat, keepEdits: boolean): void {
+    applying = true;
+    try { fillFromChat(data, keepEdits); } finally { applying = false; }
+  }
+  function fillFromChat(data: ParsedChat, keepEdits: boolean): void {
+    const draft = manualOrderDraft(data);
+    const values = { ...draft.values, payment: draft.values.payment || 'CASH_COD' };
+    const checks = [...draft.checks];
+    // Titik peta milik alamat sebelumnya tidak boleh ikut ke chat pelanggan lain.
+    if (!keepEdits && point.point() && values.destination.toLowerCase() !== destination.value().toLowerCase()) point.clear();
+    for (const [key, part] of Object.entries(targets) as [keyof ManualValues, Field][]) {
+      const value = CAPITALIZED.has(key) ? capitalizeWords(values[key]) : values[key];
+      const current = part.value(); const typed = current !== '' && current.toLowerCase() !== (filled.get(part) ?? '').toLowerCase();
+      if (key === 'service' && !value) continue;
+      if (value === '') {
+        // Sisa chat sebelumnya dibersihkan; yang diketik admin tetap dan disebutkan.
+        if (current && !typed) setField(part, '');
+        else if (current && !part.root.hidden) checks.push({ field: null, label: fieldLabel(part), reason: 'Tidak ada di chat, isian Anda dipertahankan.' });
+        filled.delete(part);
+        continue;
+      }
+      if (keepEdits && typed && key !== 'service') continue;
+      setField(part, value);
+      filled.set(part, part.value());
+    }
+    point.showManual();
+    syncService();
+    markFieldChecks({ service, customer_name: name, customer_phone: whatsapp, recipient_name: recipientName, recipient_phone: recipientWhatsapp, outlet: pickup, pickup, pickup_region: pickupRegion, destination, destination_region: region, items: item.root.hidden ? notes : item, payment, passengers, schedule: schedule.root.hidden ? notes : schedule, purchase }, checks);
+    const regions = regionChoices(data.destination.region_candidates);
+    mount(draftReport, chatReport({
+      title: 'Draf Dari Chat, Belum Menjadi Order', readBy: data.read_by, checks, missing: draft.missing, unread: data.unread, assumptions: data.assumptions,
+      services: data.service_code ? null : { ask: 'Layanan Belum Jelas. Pilih Untuk Membaca Ulang:', options: SERVICES, onPick: (value) => { void readAs(value); } },
+      regions: regions.length ? { ask: values.region ? 'Region Lain Yang Mirip:' : 'Region Belum Pasti. Pilih:', options: regions, onPick: (value) => { setField(region, value); filled.set(region, region.value()); point.showManual(); toast('Region Tujuan Dipilih.', 'success'); } } : null,
+    }));
+    reread.hidden = true; draftReport.append(reread);
+    draftReport.hidden = false;
+  }
+  // Tiap layanan punya kolom sendiri: bila admin mengganti layanannya, chat yang sama bisa dibaca ulang untuk layanan itu.
+  service.input.addEventListener('change', () => {
+    const picked = SERVICES.find((option) => option.value === service.value());
+    if (applying || !filled.size || !picked || chat.value().length < 10) return;
+    reread.hidden = picked.value === filled.get(service);
+    mount(reread, button('Baca Ulang Chat Sebagai ' + picked.label, { size: 'sm', icon: 'star', onClick: () => { void readAs(picked.value); } }));
+  });
+  async function readChat(code: string | null, keepEdits: boolean): Promise<void> {
+    const { data } = await post<ParsedChat>('admin/orders/parse', { text: chat.value(), ...(code ? { service_code: code } : {}) }, { timeoutMs: 40_000 });
+    applyChat(data, keepEdits);
+    toast('Form Terisi Dari Chat. Periksa Sebelum Membuat Order.', 'success');
+  }
+  const readFailed = (error: Error): void => { mount(draftReport, error.message); draftReport.hidden = false; };
+  const readAs = (code: string): Promise<void> => withBusy(readButton, () => readChat(code, true), readFailed);
+  const readButton = button('Isi Form Otomatis', { icon: 'star', onClick: () => {
+    chat.setError(null);
+    if (chat.value().length < 10) { chat.setError('Tempel Chat Minimal 10 Karakter.'); return; }
+    void withBusy(readButton, () => readChat(null, false), readFailed);
+  } });
+  const draftCard = h('div', { class: 'ce-stack', hidden: true }, chat.root, readButton, draftReport);
   void get<{ enabled: boolean }>('admin/order-parser').then(({ data }) => { draftCard.hidden = !data.enabled; }, () => undefined);
 
   // Charge hujan: weather at the pickup region, else the destination point or region; the admin can overrule it (Cak Ed, 29 Nov 2026).

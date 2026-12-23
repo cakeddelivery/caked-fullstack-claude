@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { OrderParserError} from '../src/adapters/order-parser.js';
-import { createGeminiParser, type ParserContext } from '../src/adapters/order-parser.js';
+import { createGeminiParser, type ParserContext, type ParserTelemetry } from '../src/adapters/order-parser.js';
 import { createGeminiItemAssessor } from '../src/adapters/item-photo-assessor.js';
 
 const context: ParserContext = { services: [{ code: 'ED_SEND', name: 'Ed Send' }], regions: ['Lamongan Kota'], outlets: [], products: [] };
@@ -19,6 +19,30 @@ describe('Gemini order parser', () => {
     expect(seen[0]!.headers['x-goog-api-key']).toBe('test-key-1234567890');
     expect(seen[0]!.url).not.toContain('key=');
     expect(JSON.parse(seen[0]!.body).generationConfig.responseMimeType).toBe('application/json');
+  });
+
+  it('knows every form field, the masked phone rule and the service that is already certain', async () => {
+    let body = '';
+    const fetcher = (async (_input: URL | RequestInfo, init?: RequestInit) => { body = String(init?.body); return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{}' }] } }] }), { status: 200 }); }) as typeof fetch;
+    await createGeminiParser({ apiKey: 'test-key-1234567890', model: 'model-uji', fetcher }).parse('x', { ...context, service: 'ED_CAR' });
+    const instruction = JSON.parse(body).systemInstruction.parts[0].text as string;
+    for (const field of ['recipient_name', 'recipient_whatsapp', 'delivery_fee_payer', 'passenger_count', 'NOMOR_1', 'exactly as written']) expect(instruction).toContain(field);
+    expect(instruction).toContain('The service is already known: ED_CAR.');
+  });
+
+  it('reports the model and token use the provider disclosed, also when the answer is unusable', async () => {
+    const seen: ParserTelemetry[] = [];
+    const answer = (text: string) => (async () => new Response(JSON.stringify({ modelVersion: 'model-uji-001', usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 3, totalTokenCount: 12 }, candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 })) as typeof fetch;
+    await createGeminiParser({ apiKey: 'test-key-1234567890', model: 'model-uji', fetcher: answer('{}') }).parse('x', context, (value) => { seen.push(value); });
+    await createGeminiParser({ apiKey: 'test-key-1234567890', model: 'model-uji', fetcher: answer('rusak') }).parse('x', context, (value) => { seen.push(value); }).catch(() => null);
+    const full = { provider: 'google', requested_model: 'model-uji', response_model: 'model-uji-001', underlying_model: 'model-uji-001', disclosure: 'disclosed', usage: { prompt_tokens: 9, completion_tokens: 3, total_tokens: 12 } };
+    expect(seen.filter((value) => value.response_model)).toEqual([expect.objectContaining(full), expect.objectContaining(full)]);
+    expect(JSON.stringify(seen)).not.toContain('test-key');
+  });
+
+  it('ignores a form field with the wrong shape without losing the rest', async () => {
+    const parsed = await createGeminiParser({ apiKey: 'test-key-1234567890', model: 'model-uji', fetcher: reply('{"destination_address":"Jl Uji 1","passenger_count":"empat","scheduled_at":"besok"}') }).parse('x', context);
+    expect(parsed).toMatchObject({ destination_address: 'Jl Uji 1', passenger_count: null, scheduled_at: null });
   });
 
   it('refuses output that is not the expected JSON shape', async () => {

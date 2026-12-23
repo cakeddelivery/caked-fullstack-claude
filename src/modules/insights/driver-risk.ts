@@ -2,18 +2,21 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { driverAttendance, driverBalanceEntries, drivers, driverStatusEvents, orders, ratings, supportRequests, users } from '../../db/schema.js';
+import { driverAttendance, driverBalanceEntries, drivers, driverStatusEvents, orders, supportRequests, users } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { DOCUMENT_URGENT_DAYS, findExpiringDocuments } from '../drivers/document-expiry.js';
 import { DEFAULT_MIN_ON_BID_BALANCE, LOW_BALANCE_WARNING } from '../finance/ledger.js';
 import { minOnBidBalance } from '../finance/min-balance.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
+import { cancelledByDriver } from '../ratings/driver-orders.js';
+import { complaintAboutDriver, periodRatings } from '../ratings/quality.js';
 import { authorize } from '../rbac/policy.js';
 
 /**
  * Driver risk board: one list that joins what the system already knows about each driver (balance, penalties, cancellations, ratings,
- * attendance, complaints) so an admin sees who needs attention without opening five menus. Every number comes from existing tables; the
+ * attendance, complaints) so an admin sees who needs attention without opening five menus. Every number comes from existing tables, and only
+ * what is about the driver counts: ratings, cancellations and complaints follow the rules of modules/ratings (audit Rating Driver, 23 Des 2026). The
  * thresholds below are a first proposal and only label drivers, they never block or penalise anyone.
  */
 export const RISK_WINDOW_DAYS = 30;
@@ -42,8 +45,8 @@ export function assessDriver(input: {
   else if (input.balance <= LOW_BALANCE_WARNING) flags.push({ code: 'BALANCE_LOW', label: 'Saldo menipis', points: 1 });
   if (input.cancelled >= RISK.cancelledHigh) flags.push({ code: 'CANCELS', label: input.cancelled + ' order dibatalkan driver', points: 2 });
   else if (input.cancelled >= RISK.cancelledWarn) flags.push({ code: 'CANCELS', label: input.cancelled + ' order dibatalkan driver', points: 1 });
-  if (input.ratingCount >= RISK.ratingMinCount && input.ratingAverage < RISK.ratingVeryLow) flags.push({ code: 'RATING_LOW', label: 'Rating rata-rata ' + input.ratingAverage.toFixed(1), points: 2 });
-  else if (input.ratingCount >= RISK.ratingMinCount && input.ratingAverage < RISK.ratingLow) flags.push({ code: 'RATING_LOW', label: 'Rating rata-rata ' + input.ratingAverage.toFixed(1), points: 1 });
+  if (input.ratingCount >= RISK.ratingMinCount && input.ratingAverage < RISK.ratingVeryLow) flags.push({ code: 'RATING_LOW', label: 'Rating rata-rata ' + input.ratingAverage.toFixed(1).replace('.', ','), points: 2 });
+  else if (input.ratingCount >= RISK.ratingMinCount && input.ratingAverage < RISK.ratingLow) flags.push({ code: 'RATING_LOW', label: 'Rating rata-rata ' + input.ratingAverage.toFixed(1).replace('.', ','), points: 1 });
   if (input.lowScores >= RISK.lowScoreCount) flags.push({ code: 'LOW_SCORES', label: input.lowScores + ' ulasan bintang 1-2', points: 1 });
   // Training drivers are exempt from dues and fines, so a missing penalty entry is not a sign of anything for them and they never get one.
   if (!input.training && input.penalties >= RISK.penaltyHigh) flags.push({ code: 'PENALTIES', label: input.penalties + ' denda', points: 2 });
@@ -79,22 +82,21 @@ export function createDriverRiskService(db: Database) {
       if (!people.length) return { generated_at: now, window_days: RISK_WINDOW_DAYS, thresholds: RISK, totals: { HIGH: 0, MEDIUM: 0, LOW: 0 }, drivers: [] };
 
       const completed = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since))).groupBy(orders.assignedDriverId);
-      const cancelled = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, since))).groupBy(orders.assignedDriverId);
-      const rated = await db.select({ driverId: ratings.subjectId, total: sql<number>`count(*)::int`, average: sql<number>`coalesce(avg(${ratings.score}), 0)::float`, low: sql<number>`count(*) filter (where ${ratings.score} <= 2)::int` }).from(ratings)
-        .where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.visibility, 'VISIBLE'), gte(ratings.createdAt, since))).groupBy(ratings.subjectId);
+      const cancelled = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders).where(and(cancelledByDriver(), gte(orders.cancelledAt, since))).groupBy(orders.assignedDriverId);
+      const ratedBy = await periodRatings(db, since, now);
       const penalties = await db.select({ driverId: driverBalanceEntries.driverId, total: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::int` }).from(driverBalanceEntries)
         .where(and(inArray(driverBalanceEntries.entryType, ['DAILY_PENALTY', 'WEEKLY_ABSENCE_PENALTY']), gte(driverBalanceEntries.createdAt, since))).groupBy(driverBalanceEntries.driverId);
       const onBidEvents = await db.select({ driverId: driverStatusEvents.driverId, at: driverStatusEvents.occurredAt }).from(driverStatusEvents).where(and(eq(driverStatusEvents.toState, 'ON_BID'), gte(driverStatusEvents.occurredAt, attendanceSince)));
       const checkIns = await db.select({ driverId: driverAttendance.driverId, total: sql<number>`count(distinct ${driverAttendance.businessDate})::int` }).from(driverAttendance)
         .where(and(eq(driverAttendance.attendanceType, 'CHECK_IN'), gte(driverAttendance.businessDate, attendanceSinceDate))).groupBy(driverAttendance.driverId);
       const complaints = await db.select({ driverId: supportRequests.driverId, total: sql<number>`count(*)::int`, open: sql<number>`count(*) filter (where ${supportRequests.status} <> 'RESOLVED')::int` }).from(supportRequests)
-        .where(and(isNull(supportRequests.deletedAt), gte(supportRequests.createdAt, since))).groupBy(supportRequests.driverId);
+        .where(and(complaintAboutDriver(), gte(supportRequests.createdAt, since))).groupBy(supportRequests.driverId);
 
       const docsBy = new Map<string, { type: string; daysLeft: number }[]>();
       for (const doc of await findExpiringDocuments(db, now)) docsBy.set(doc.driverId, [...(docsBy.get(doc.driverId) ?? []), { type: doc.docType, daysLeft: doc.daysLeft }]);
 
       const byDriver = <T extends { driverId: string | null }>(rows: T[]) => new Map(rows.filter((row) => row.driverId).map((row) => [row.driverId as string, row]));
-      const completedBy = byDriver(completed); const cancelledBy = byDriver(cancelled); const ratedBy = byDriver(rated); const penaltyBy = byDriver(penalties); const checkInBy = byDriver(checkIns); const complaintBy = byDriver(complaints);
+      const completedBy = byDriver(completed); const cancelledBy = byDriver(cancelled); const penaltyBy = byDriver(penalties); const checkInBy = byDriver(checkIns); const complaintBy = byDriver(complaints);
       const onBidDaysBy = new Map<string, Set<string>>();
       for (const event of onBidEvents) onBidDaysBy.set(event.driverId, (onBidDaysBy.get(event.driverId) ?? new Set()).add(businessDate(event.at)));
 
@@ -103,12 +105,12 @@ export function createDriverRiskService(db: Database) {
         const rating = ratedBy.get(person.id);
         const daysSinceOnline = person.lastOnlineAt ? Math.floor((now.getTime() - person.lastOnlineAt.getTime()) / 86_400_000) : null;
         const result = assessDriver({
-          balance: person.balance, minBalance, documents: docsBy.get(person.id) ?? [], training: person.status === 'TRAINING', cancelled: cancelledBy.get(person.id)?.total ?? 0, ratingCount: rating?.total ?? 0, ratingAverage: rating?.average ?? 0, lowScores: rating?.low ?? 0,
+          balance: person.balance, minBalance, documents: docsBy.get(person.id) ?? [], training: person.status === 'TRAINING', cancelled: cancelledBy.get(person.id)?.total ?? 0, ratingCount: rating?.count ?? 0, ratingAverage: rating?.average ?? 0, lowScores: rating?.low ?? 0,
           penalties: penaltyBy.get(person.id)?.total ?? 0, onBidDays, checkInDays: checkInBy.get(person.id)?.total ?? 0, daysSinceOnline, daysSinceJoined: Math.floor((now.getTime() - person.joinedAt.getTime()) / 86_400_000), offBid: person.bid === 'OFF_BID', complaints: complaintBy.get(person.id)?.total ?? 0,
         });
         return {
           driver_id: person.id, driver_code: person.code, full_name: person.name, status: person.status, bid_status: person.bid, balance: person.balance, completed_30d: completedBy.get(person.id)?.total ?? 0,
-          cancelled_30d: cancelledBy.get(person.id)?.total ?? 0, rating_average: rating && rating.total ? Math.round(rating.average * 10) / 10 : null, rating_count: rating?.total ?? 0,
+          cancelled_30d: cancelledBy.get(person.id)?.total ?? 0, rating_average: rating?.count ? Math.round(rating.average * 10) / 10 : null, rating_count: rating?.count ?? 0,
           penalty_count: penaltyBy.get(person.id)?.total ?? 0, penalty_amount: penaltyBy.get(person.id)?.amount ?? 0, on_bid_days_14d: onBidDays, check_in_days_14d: checkInBy.get(person.id)?.total ?? 0,
           days_since_online: daysSinceOnline, complaints_30d: complaintBy.get(person.id)?.total ?? 0, open_complaints: complaintBy.get(person.id)?.open ?? 0,
           risk_level: result.level, risk_score: result.score, flags: result.flags,

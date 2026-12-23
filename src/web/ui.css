@@ -2039,6 +2039,14 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-dw-row-side { display: grid; justify-items: end; gap: 4px; flex: none; }
 .ce-dw-row-side .ce-badge { padding: 2px 8px; font-size: 11px; }
 .ce-dw-row-side .ce-badge svg { display: none; }
+/* Rating Saya (23 Des 2026): one card per factor with its share beside the name, its score at the right, and the figures behind it below. */
+.ce-list-item.ce-rate { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.ce-rate > .ce-rate-head { display: flex; align-items: baseline; gap: 8px; }
+.ce-rate-head small { color: var(--text-secondary); font-size: var(--text-caption); }
+.ce-rate-head .ce-rate-score { margin-left: auto; font-size: 18px; }
+.ce-list-item.ce-rate .ce-kv { gap: 4px; margin: 0; font-size: var(--text-small); }
+.ce-rate .ce-kv > div { padding: 0; border: 0; }
+.ce-rate .ce-kv dd { font-weight: 600; }
 
 /* Owner, 1 Nov 2026: short button labels (Top up, Aktifkan, Batal) never split over two lines on narrow phones; full-width buttons may still wrap. */
 .ce-shell-driver .ce-btn:not(.ce-btn-full), .ce-shell-driver .ce-btn-sm { white-space: nowrap; flex-shrink: 0; }
@@ -2595,6 +2603,17 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-zoom-hint { text-align: center; }
 
 .ce-choice-row { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
+/* Hasil baca chat (Cak Ed, 22 Des 2026): dipakai Order Manual dan Order Baru driver. */
+.ce-chatread { display: grid; gap: var(--space-3); min-width: 0; color: var(--text-primary); font-size: var(--text-small); }
+.ce-chatread-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ce-chatread-part { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.ce-chatread-part ul { display: grid; gap: var(--space-1); margin: 0; padding-left: 18px; }
+.ce-chatread-part[data-chat-part="checks"] > strong { color: var(--status-warning); }
+.ce-chatread-part .ce-choice-row { margin-top: 0; }
+.ce-chatread-choice { display: grid; gap: 1px; text-align: left; line-height: 1.25; }
+.ce-btn:has(.ce-chatread-choice) { padding-block: var(--space-2); }
+.ce-chatread-choice small { color: var(--text-tertiary); font-weight: 500; }
+.ce-field > .ce-chat-mark { display: block; color: var(--status-warning); font-weight: 600; }
 
 /* Rombak menu (Cak Ed, 29 Nov 2026): small headings inside a group (Pengaturan, Driver, Mitra) and on the phone Menu lists. */
 .ce-sidebar-subhead, .ce-adm-menu-subhead { display: inline-block; margin: var(--space-3) 0 var(--space-1); padding: 3px 10px; border-radius: 7px; background: #e9e9ef; color: #4b4b57; font-size: var(--text-caption); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { and, asc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
 import { areas, driverApplications, driverDeposits, drivers, fileAssets, payments, transferClaims, users } from './db/schema.js';
-import type { Config } from './config/env.js';
+import { DEFAULT_GEMINI_MODEL, type Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
 import { createAuthService } from './modules/auth/service.js';
@@ -31,7 +31,7 @@ import { registerOutletTidyRoutes } from './modules/catalog/outlet-tidy.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
 import { registerOperationRoutes } from './modules/operations/service.js';
-import { createFallbackParser, createGeminiParser, type OrderParser } from './adapters/order-parser.js';
+import { createGeminiParser, type OrderParser } from './adapters/order-parser.js';
 import { createFinanceAdvisor, type FinanceAdvisor } from './adapters/finance-advisor.js';
 import { registerAdvisorRoutes } from './modules/reports/advisor.js';
 import { createRuleParser } from './adapters/rule-order-parser.js';
@@ -131,7 +131,7 @@ const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch; rainSatellite?: RainSatellite; rainPhotoAssessor?: RainPhotoAssessor };
+export type AppOptions = { orderParser?: OrderParser; orderAssistant?: OrderParser | null; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch; rainSatellite?: RainSatellite; rainPhotoAssessor?: RainPhotoAssessor };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl, config.dbPoolMax);
@@ -436,13 +436,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // Map style for the public registration pin (no login needed; the style itself is public).
   app.get('/api/v1/public/map-config', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request) => ({ data: config.map ? { style_url: config.map.styleUrl, attribution: config.map.attribution } : null, meta: { request_id: request.id } }));
   registerMarketplaceRoutes(app, resources.db);
-  // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
-  // AI extraction is better when it works, but must never be the only way to fill the form: any failure (bad key,
-  // provider outage, timeout) falls back to the rule-based parser instead of leaving the driver stuck.
-  // The order parser runs on Gemini now (Claude is kept only for the finance advisor). Without a Gemini key it uses the rule-based parser.
-  const orderParser = options.orderParser ?? (config.geminiApiKey
-    ? createFallbackParser(createGeminiParser({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }), createRuleParser())
-    : createRuleParser());
+  // Chat WhatsApp selalu dibaca pembaca lokal lebih dulu, jadi form tetap terisi tanpa AI. Gemini hanya melengkapi yang kosong; AI yang disetel Owner
+  // (Pengaturan > Parser Order) dipakai lebih dulu bila aktif. (Claude is kept only for the finance advisor.)
+  const orderParser = options.orderParser ?? createRuleParser();
+  const orderAssistant = options.orderAssistant !== undefined ? options.orderAssistant
+    : config.geminiApiKey && !options.orderParser ? createGeminiParser({ apiKey: config.geminiApiKey, model: config.geminiModel ?? DEFAULT_GEMINI_MODEL }) : null;
   const financeAdvisor = options.financeAdvisor !== undefined ? options.financeAdvisor : (config.aiApiKey ? createFinanceAdvisor({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : null);
   registerAdvisorRoutes(app, resources.db, financeAdvisor, authenticate);
   const orderParserSettings = createOrderParserSettings(resources.db, config.tokenSecret);
@@ -456,16 +454,16 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerCustomerNotificationSwitch(app, resources.db, authenticate);
   registerWhatsappSwitches(app, resources.db, authenticate);
   registerExtraRecipients(app, resources.db, authenticate);
-  registerParserRoutes(app, resources.db, orderParser, authenticate, orderParserSettings);
+  registerParserRoutes(app, resources.db, orderParser, authenticate, orderParserSettings, orderAssistant);
   // Ed Send photo check: advice from Gemini only (Owner, 5 Okt 2026); the driver's own measurement stays the record.
-  const itemAssessor = config.geminiApiKey ? createGeminiItemAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }) : disabledItemAssessor;
+  const itemAssessor = config.geminiApiKey ? createGeminiItemAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? DEFAULT_GEMINI_MODEL }) : disabledItemAssessor;
   registerItemAssessRoutes(app, resources.db, itemAssessor, authenticate);
   registerFinanceRoutes(app, resources.db, storage, authenticate);
   registerClaimRoutes(app, resources.db, storage, authenticate);
   registerLeaveRoutes(app, resources.db, storage, authenticate);
   registerRefundRoutes(app, resources.db, storage, authenticate);
   // Weather photos of the charge hujan: the same Gemini, advice for the driver and Admin (Cak Ed, 22 Des 2026).
-  const rainPhotoAssessor = options.rainPhotoAssessor ?? (config.geminiApiKey ? createGeminiRainPhotoAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }) : disabledRainPhotoAssessor);
+  const rainPhotoAssessor = options.rainPhotoAssessor ?? (config.geminiApiKey ? createGeminiRainPhotoAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? DEFAULT_GEMINI_MODEL }) : disabledRainPhotoAssessor);
   registerOrderRoutes(app, resources.db, storage, config, authenticate, { rainSatellite, rainPhotoAssessor });
   registerRouteSuggestRoutes(app, resources.db, authenticate, options.routeFetcher);
   registerCustomerAddressRoutes(app, resources.db, authenticate);

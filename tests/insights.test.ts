@@ -50,10 +50,10 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
     expect(past.previous_from).toBe('2020-01-01');
   });
 
-  it('has no score at all for a driver with no history (Owner decision, 29 Sep 2026), then scores with neutral values once there is some data', async () => {
+  it('has no score at all for a driver with no history (Owner decision, 29 Sep 2026), nor after a first day of work', async () => {
     const fresh = await createDriver(resources.db, areaId);
     const empty = (await call('GET', '/driver/rating', fresh.token)).json().data;
-    expect(empty).toMatchObject({ customer: null, performance: null, professional: null, score: null, active: true });
+    expect(empty).toMatchObject({ status: 'FEW_ORDERS', customer: null, performance: null, professional: null, score: null, active: true, min_orders: 50, lifetime_orders: 0 });
     expect(empty.counts).toMatchObject({ rating_count: 0, on_bid_days: 0, completed_orders: 0, attendance_days: 0 });
 
     const driver = await createDriver(resources.db, areaId);
@@ -63,36 +63,31 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
       { driverId: driver.driverId, attendanceType: 'CHECK_OUT', businessDate: today(), geofenceStatus: 'DISABLED' },
     ]);
     const own = (await call('GET', '/driver/rating', driver.token)).json().data;
-    expect(own.counts).toMatchObject({ on_bid_days: 1, attendance_days: 1, attendance_complete_days: 1, completed_orders: 0 });
-    // Dresscode is half of Profesionalitas and is neutral (2.5) with no measured photo:
-    // 0.5 * 2.5 (dresscode) + 0.25 * 5 (complete attendance) + 0.25 * 2.5 (no orders) = 3.125
-    expect(own.professional).toBe(3.1);
-    expect(own.counts).toMatchObject({ dresscode_measured_days: 0, dresscode_jacket_days: 0 });
+    expect(own.counts).toMatchObject({ on_bid_days: 1, attendance_days: 1, attendance_complete_days: 1, completed_orders: 0, dresscode_measured_days: 0, dresscode_jacket_days: 0 });
+    // The score waits for 50 finished orders; the parts already show what is there, and one without data has no value instead of a middle one.
+    expect(own).toMatchObject({ status: 'FEW_ORDERS', score: null, professional: null });
+    expect(own.parts.professional).toEqual([
+      { code: 'JACKET', share: 50, value: 0, target: 0, score: null },
+      { code: 'ATTENDANCE', share: 25, value: 1, target: 1, score: 5 },
+      { code: 'COMPLETION', share: 25, value: 0, target: 0, score: null },
+    ]);
     expect((await call('GET', '/driver/rating', ops.token)).statusCode).toBe(403);
   });
 
-  it('scores the dresscode as jacket yes/no over the last 14 days, neutral until 7 days are measured', async () => {
+  it('scores the dresscode as jacket yes/no over the last 14 days, and leaves it out until 7 days are measured', async () => {
     const dayAgo = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(Date.now() - days * 86_400_000));
-    const checkIns = async (driverId: string, percents: number[]) => {
-      await resources.db.insert(driverAttendance).values(percents.map((percent, index) => ({ driverId, attendanceType: 'CHECK_IN', businessDate: dayAgo(index), geofenceStatus: 'DISABLED', dresscodeStatus: 'MEASURED', dresscodePurplePercent: percent })));
+    const checkIns = async (percents: number[]) => {
+      const driver = await createDriver(resources.db, areaId, { joinedAt: new Date(Date.now() - 60 * 86_400_000) });
+      await resources.db.insert(driverAttendance).values(percents.map((percent, index) => ({ driverId: driver.driverId, attendanceType: 'CHECK_IN', businessDate: dayAgo(index), geofenceStatus: 'DISABLED', dresscodeStatus: 'MEASURED', dresscodePurplePercent: percent })));
+      return (await call('GET', '/driver/rating', driver.token)).json().data;
     };
-    const few = await createDriver(resources.db, areaId);
-    const always = await createDriver(resources.db, areaId);
-    const sometimes = await createDriver(resources.db, areaId);
-    await checkIns(few.driverId, [60, 60, 60, 60, 60, 60]); // six days: not enough yet
-    await checkIns(always.driverId, [40, 55, 60, 40, 90, 41, 70]); // seven jacket days
-    await checkIns(sometimes.driverId, [40, 10, 55, 39, 60, 0, 70]); // 4 of 7 reach the 40% threshold
-    // attendance_days 7 / complete 0 -> attendanceScore 0; no orders -> completion 2.5
-    const rating = async (driver: { token: string }) => (await call('GET', '/driver/rating', driver.token)).json().data;
-    const fewRating = await rating(few);
-    const alwaysRating = await rating(always);
-    const sometimesRating = await rating(sometimes);
-    expect(fewRating.counts).toMatchObject({ dresscode_measured_days: 6, dresscode_jacket_days: 6 });
-    expect(fewRating.professional).toBe(round1(0.5 * 2.5 + 0.25 * 0 + 0.25 * 2.5));
-    expect(alwaysRating.counts).toMatchObject({ dresscode_measured_days: 7, dresscode_jacket_days: 7 });
-    expect(alwaysRating.professional).toBe(round1(0.5 * 5 + 0.25 * 0 + 0.25 * 2.5));
-    expect(sometimesRating.counts).toMatchObject({ dresscode_measured_days: 7, dresscode_jacket_days: 4 });
-    expect(sometimesRating.professional).toBe(round1(0.5 * (4 / 7) * 5 + 0.25 * 0 + 0.25 * 2.5));
+    const few = await checkIns([60, 60, 60, 60, 60, 60]); // six days: not enough yet
+    const always = await checkIns([40, 55, 60, 40, 90, 41, 70]); // seven jacket days
+    const sometimes = await checkIns([40, 10, 55, 39, 60, 0, 70]); // 4 of 7 reach the 40% threshold
+    expect(few.counts).toMatchObject({ dresscode_measured_days: 6, dresscode_jacket_days: 6 });
+    expect(few.parts.professional[0]).toEqual({ code: 'JACKET', share: 50, value: 6, target: 6, score: null });
+    expect(always.parts.professional[0]).toEqual({ code: 'JACKET', share: 50, value: 7, target: 7, score: 5 });
+    expect(sometimes.parts.professional[0]).toEqual({ code: 'JACKET', share: 50, value: 4, target: 7, score: round1((4 / 7) * 5) });
   });
 
   it('lists driver scores and customer reviews for admins only, with no score for a brand-new driver', async () => {

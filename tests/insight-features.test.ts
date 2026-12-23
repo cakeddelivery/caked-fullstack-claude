@@ -245,7 +245,7 @@ describe.skipIf(!databaseUrl)('Insight features: risk board, SLA, reward statist
       const order = await place();
       const token = tokenOf(order.portal_url);
       const own = await customerTokenForOrder(db, order.id);
-      for (let index = 0; index < 3; index += 1) expect((await call('POST', '/public/orders/' + token + '/support', own, { category: 'BARANG', message: 'Barang kurang nomor ' + index })).statusCode).toBe(200);
+      for (let index = 0; index < 3; index += 1) expect((await call('POST', '/public/orders/' + token + '/support', own, { category: 'BARANG', target: 'DRIVER', message: 'Barang kurang nomor ' + index })).statusCode).toBe(200);
       const fourth = await call('POST', '/public/orders/' + token + '/support', own, { category: 'BARANG', message: 'Keluhan keempat yang ditolak.' });
       expect(fourth.statusCode).toBe(429);
       expect(fourth.json().error.code).toBe('SUPPORT_LIMIT');

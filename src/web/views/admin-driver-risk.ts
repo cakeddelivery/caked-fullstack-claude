@@ -3,6 +3,7 @@ import { get } from '../ui/api.js';
 import { badge, button, countLabel, dataTable, emptyState, errorState, field, pageHead, skeleton, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { clock, rupiah } from '../ui/format.js';
+import { scoreText } from '../ui/rating-text.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type Flag = { code: string; label: string; points: number };
@@ -40,14 +41,14 @@ export function renderAdminDriverRisk(host: HTMLElement, _app: AppContext, navig
     const needle = search.value().trim().toLowerCase();
     const rows = data.drivers.filter((row) => (level === 'ALL' || row.risk_level === level) && (!needle || row.full_name.toLowerCase().includes(needle) || row.driver_code.toLowerCase().includes(needle)));
     mount(list, rows.length
-      ? dataTable([{ label: 'Driver', title: true }, { label: 'Risiko' }, { label: 'Alasan' }, { label: 'Saldo', num: true }, { label: 'Order ' + data.window_days + ' hari' }, { label: 'Rating' }, { label: 'Aksi', action: true }],
+      ? dataTable([{ label: 'Driver', title: true }, { label: 'Risiko' }, { label: 'Alasan' }, { label: 'Saldo', num: true }, { label: 'Order ' + data.window_days + ' hari' }, { label: 'Rating ' + data.window_days + ' hari' }, { label: 'Aksi', action: true }],
         rows.map((row) => [
           h('div', null, h('strong', null, row.full_name), h('small', { class: 'ce-hint ce-block' }, row.driver_code + (row.status === 'TRAINING' ? ' · Training' : ''))),
           badge(LEVEL[row.risk_level].label, LEVEL[row.risk_level].tone),
           row.flags.length ? h('div', { class: 'ce-badges ce-risk-flags' }, row.flags.map((flag) => badge(flag.label, flag.points >= 2 ? 'danger' : 'warning'))) : h('span', { class: 'ce-muted' }, 'Tidak Ada'),
           rupiah(row.balance),
           row.completed_30d + ' Selesai · ' + row.cancelled_30d + ' batal',
-          row.rating_average === null ? 'Belum Ada' : row.rating_average.toFixed(1) + ' (' + row.rating_count + ')',
+          row.rating_average === null ? 'Belum Ada' : scoreText(row.rating_average) + ' (' + row.rating_count + ')',
           button('Buka Driver', { size: 'sm', icon: 'eye', onClick: () => navigate('/driver?q=' + encodeURIComponent(row.driver_code)) }),
         ]))
       : emptyState('check', 'Tidak Ada Driver Di Sini', needle ? 'Coba Kata Kunci Lain.' : 'Tidak Ada Driver Pada Tingkat Risiko Ini.'));

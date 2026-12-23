@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { desc } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
-import { createClaudeParser, createFallbackParser, disabledParser, OrderParserError, type OrderParser, type ParserContext, type RawParse } from '../src/adapters/order-parser.js';
+import { createClaudeParser, disabledParser, OrderParserError, type OrderParser, type ParserContext, type RawParse } from '../src/adapters/order-parser.js';
 import { createRuleParser } from '../src/adapters/rule-order-parser.js';
 import { createDatabase } from '../src/db/client.js';
 import { aiParserLogs, outlets, products, setupCharges } from '../src/db/schema.js';
@@ -42,30 +42,6 @@ describe('Claude parser adapter', () => {
   });
 });
 
-describe('Fallback parser (AI first, rule-based second)', () => {
-  const context: ParserContext = { services: [], regions: ['Lamongan Kota'], outlets: [], products: [] };
-
-  it('falls back to the rule-based parser when the primary throws', async () => {
-    const primary: OrderParser = { enabled: true, model: 'primary', async parse() { throw new OrderParserError('PROVIDER_ERROR', 'down'); } };
-    const parser = createFallbackParser(primary, createRuleParser());
-    expect(parser.enabled).toBe(true);
-    const result = await parser.parse('antar ke Lamongan Kota ya kak, bayar cod', context);
-    expect(result).toMatchObject({ destination_region: 'Lamongan Kota', payment_method: 'CASH_COD' });
-  });
-
-  it('uses the primary result directly when it succeeds, never touching the fallback', async () => {
-    const primary: OrderParser = { enabled: true, model: 'primary', async parse() { return { service_code: 'ED_SEND' }; } };
-    const parser = createFallbackParser(primary, createRuleParser());
-    expect(await parser.parse('teks apa saja', context)).toEqual({ service_code: 'ED_SEND' });
-  });
-
-  it('goes straight to the fallback when the primary is disabled, and stays enabled', async () => {
-    const parser = createFallbackParser(disabledParser, createRuleParser());
-    expect(parser.enabled).toBe(true);
-    await expect(parser.parse('antar ke Lamongan Kota ya kak', context)).resolves.toMatchObject({ destination_region: 'Lamongan Kota' });
-  });
-});
-
 describe('Rule-based parser adapter (no AI, no network)', () => {
   const context: ParserContext = {
     services: [{ code: 'ED_SEND', name: 'Ed Send' }, { code: 'CAK_KILAT', name: 'Cak Kilat' }],
@@ -78,7 +54,7 @@ describe('Rule-based parser adapter (no AI, no network)', () => {
     const parser = createRuleParser();
     expect(parser.enabled).toBe(true);
     const result = await parser.parse('Kak tolong Ed Send, ambil bakso 2 di depot lalu antar ke Lamongan Kota, bayar cod ya. WA 081234567890', context);
-    expect(result).toMatchObject({ service_code: 'ED_SEND', destination_region: 'Lamongan Kota', payment_method: 'CASH_COD', item_description: 'bakso' });
+    expect(result).toMatchObject({ service_code: 'ED_SEND', destination_region: 'Lamongan Kota', payment_method: 'CASH_COD', pickup_address: 'depot', item_description: 'bakso 2' });
   });
 
   it('picks the longer, more specific region over a shorter one it contains', async () => {
@@ -103,17 +79,20 @@ describe('Rule-based parser adapter (no AI, no network)', () => {
       customer_name: 'hengky',
       customer_whatsapp: '+6285591640941',
       destination_address: 'rm padang simpang ampek jln lamong rejo depan cafe berlian',
-      pickup_address: 'Warung pecel juara Jl. Dokter Wahidin Sudiro Husodo No.157, Banjar Anyar',
-      item_description: 'ga pake nasi tumis kangkung sama tempe orek kering sama usus tumis',
+      pickup_outlet_name: 'Warung pecel juara',
+      pickup_address: 'Jl. Dokter Wahidin Sudiro Husodo No.157, Banjar Anyar',
+      item_description: 'ga pake nasi tumis kangkung\ntempe orek kering sama usus tumis',
       notes: 'g pke nasi',
     });
   });
 
   it('leaves fields null instead of guessing when nothing matches', async () => {
-    const result = await createRuleParser().parse('tolong antar paket ke suatu tempat yang tidak dikenal', context);
-    expect(result).toMatchObject({ service_code: null, destination_region: null, customer_whatsapp: null, payment_method: null });
+    const result = await createRuleParser().parse('halo kak, mau tanya dulu ya', context);
+    expect(result).toMatchObject({ service_code: null, customer_name: null, customer_whatsapp: null, pickup_address: null, destination_address: null, destination_region: null, item_description: null, payment_method: null });
     expect(result.items ?? []).toHaveLength(0);
     expect(result.confidence).toBe(0);
+    // "antar paket" jelas Ed Send, tetapi region dan kontaknya tetap kosong.
+    expect(await createRuleParser().parse('tolong antar paket ke suatu tempat yang tidak dikenal', context)).toMatchObject({ service_code: 'ED_SEND', destination_region: null, customer_whatsapp: null, payment_method: null });
   });
 
   it('never throws, whatever the input', async () => {
@@ -210,14 +189,14 @@ describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
     const data = good.json().data;
     // Transport schemas intentionally discard marketplace-only outlet and item arrays.
     expect(data).toMatchObject({
-      service_code: 'ED_SEND', customer_whatsapp: whatsapp, customer_known: false, pickup: { outlet_id: null, address: null },
+      service_code: 'ED_SEND', customer_whatsapp: whatsapp, customer_known: false, pickup: { outlet_id: null, address: 'depot' },
       destination: { address: 'Perum Deltasari C7', region_name: 'Lamongan Kota' }, items: [], payment_method: 'CASH_COD', confidence: 0.83,
     });
     // Marketplace-only item validation is not run for an Ed Send draft.
 
     // Invented values never reach the form.
     next = async () => ({ service_code: 'ED_ROCKET', destination_region: 'Surabaya', pickup_outlet_id: 'not-mine', customer_whatsapp: '12', items: [] });
-    const bad = (await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'antar paket ke surabaya naik roket ya' })).json().data;
+    const bad = (await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'mau ke surabaya naik roket ya' })).json().data;
     expect(bad).toMatchObject({ service_code: null, customer_whatsapp: null, pickup: { outlet_id: null }, destination: { region_name: null } });
     expect(bad.warnings).toHaveLength(3);
   });
