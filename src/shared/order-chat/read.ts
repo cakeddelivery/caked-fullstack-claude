@@ -1,4 +1,4 @@
-import { readAmount } from './amount.js';
+import { readAmount, readParking } from './amount.js';
 import { cleanChat, type ChatLine } from './clean.js';
 import { peel, type Fact } from './facts.js';
 import { hasQuantity, isGoods, splitItems, type ItemPiece } from './items.js';
@@ -111,7 +111,8 @@ function trim(tokens: readonly Token[]): Token[] {
   // "kak jl basuki rahmat": sapaan di depan alamat, bukan bagian alamatnya.
   if (HONORIFICS.has(tokens[0]?.word ?? '') && STREET.has(tokens[1]?.word ?? '')) from++;
   while (from < to && HEAD.has(tokens[from]!.word) && !negates(tokens[from]!.word, tokens[from + 1]?.word) && !(tokens[from]!.word === 'wr' && HONORIFICS.has(tokens[from + 1]?.word ?? '')) && !(tokens[from]!.word === 'di' && LANDMARKS.has(tokens[from + 1]?.word ?? ''))) from++;
-  while (to > from && TAIL.has(tokens[to - 1]!.word) && !(tokens[to - 2]?.word === 'mana' && /^(?:aja|saja|wae|ae)$/.test(tokens[to - 1]!.word)) && !(to - from <= 3 && HONORIFICS.has(tokens[to - 2]?.word ?? ''))) to--;
+  // Isi kurung ditulis utuh: "(1 pedes 1 gak)".
+  while (to > from && TAIL.has(tokens[to - 1]!.word) && !(tokens[to - 1]!.paren && tokens[to - 2]?.paren === tokens[to - 1]!.paren && to - from > 1) && !(tokens[to - 2]?.word === 'mana' && /^(?:aja|saja|wae|ae)$/.test(tokens[to - 1]!.word)) && !(to - from <= 3 && HONORIFICS.has(tokens[to - 2]?.word ?? ''))) to--;
   return tokens.slice(from, to);
 }
 
@@ -197,6 +198,7 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
     if (fact.kind === 'phone') { phones.push({ value: fact.value, who: fact.who ?? who ?? phoneSide ?? side, piece: pieces.length - 1, sentence, line: lineNumber }); phoneSide = null; }
     if (fact.kind === 'badPhone') check(who === 'recipient' || side === 'recipient' ? 'recipient_phone' : 'customer_phone', 'Nomor "' + fact.text + '" tidak lengkap atau salah ketik.');
     if (fact.kind === 'when') whenTexts.push(fact.text);
+    if (fact.kind === 'parking') stated.parking = fact.value;
   }
 
   function read(source: string, line: ChatLine, start: { slot: Slot | null; labelled?: boolean; phoneLabel?: boolean; whenLabel?: boolean; who?: Side | null }): void {
@@ -664,7 +666,7 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
     const code = value.trim().toUpperCase().replace(/[\s-]+/g, '_');
     if (key === 'count') { const count = /^\d{1,4}$/.test(code) ? Number(code) : 0; if (count < 1) return false; stated.count = count; return true; }
     if (key === 'unit') { if (value.length > 60) return false; stated.unit = value; return true; }
-    if (key === 'parking') { const amount = /^(?:rp\.?\s*)?\d/i.test(value) ? readAmount(value) : null; if (amount === null || amount > 50_000) return false; stated.parking = amount; return true; }
+    if (key === 'parking') { const amount = readParking(value); if (amount === null) return false; stated.parking = amount; return true; }
     if (key === 'tariff') { if (code !== 'LAMKOT' && code !== 'NO_LAMKOT') return false; stated.tariff = code; return true; }
     if (code !== 'BEDA_ARAH' && code !== 'SEARAH' && code !== 'SEJALAN') return false;
     stated.route = code; return true;

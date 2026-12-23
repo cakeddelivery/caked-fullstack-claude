@@ -1,8 +1,10 @@
+import { CHAT_FIELD_LABELS } from '../../shared/order-chat/field-labels.js';
 import { quantityEnd } from '../../shared/order-chat/items.js';
 import { readChat, type ChatReading, type ChatService } from '../../shared/order-chat/read.js';
 import type { RegionIndex } from '../../shared/order-chat/regions.js';
 import { tokenize } from '../../shared/order-chat/tokens.js';
 import { NUMBER_WORDS } from '../../shared/order-chat/words.js';
+import type { ChatCheckItem, RegionCandidate } from './order-manual-draft.js';
 import { cleanOutletName } from './outlet-name.js';
 import { filterServiceDraft, isMarketplaceService } from './order-service-schema.js';
 
@@ -74,6 +76,25 @@ export function readOrderChat(text: string, activeService?: string, options: { r
   notes.push(...reading.notes);
   put('notes', [...new Set(notes)].join('\n'));
   return { fields: code ? filterServiceDraft(fields, code) : fields, reading };
+}
+
+/**
+ * Catatan hasil baca untuk driver: yang perlu dicocokkan, yang tidak ada di chat, dan desa lain yang mirip. Region hanya disebut kurang bila daftar
+ * region sudah dimuat, karena sebelum itu memang belum bisa dicocokkan.
+ */
+export function orderChatSummary({ fields, reading }: OrderChatDraft, service: string, regionsReady: boolean): { checks: ChatCheckItem[]; missing: string[]; regions: RegionCandidate[] } {
+  const send = service === 'ED_SEND'; const ride = service === 'ED_BIKE' || service === 'ED_CAR'; const market = isMarketplaceService(service);
+  const required: [string, string | undefined][] = [
+    ['WhatsApp Pelanggan', fields.customer_whatsapp], ['Nama Pelanggan', fields.customer_name],
+    ...(market ? [['Nama Tempat', fields.pickup_outlet_name ?? fields.pickup_address]] as [string, string | undefined][] : send || ride ? [[send ? 'Alamat Pengambilan' : 'Alamat Jemput', fields.pickup_address]] as [string, string | undefined][] : []),
+    ['Alamat Tujuan', fields.destination_address], ...(regionsReady ? [['Region Tujuan', fields.destination_region]] as [string, string | undefined][] : []),
+    ...(ride ? [] : [[market ? 'Pesanan' : 'Detail Barang', fields.item_description]] as [string, string | undefined][]),
+  ];
+  return {
+    checks: reading.checks.map((check) => ({ field: check.field, label: CHAT_FIELD_LABELS[check.field], reason: check.reason })),
+    missing: required.filter(([, value]) => !value).map(([label]) => label),
+    regions: reading.destination.region.candidates.filter((name) => name !== fields.destination_region).map((name) => ({ name, source: 'CHAT', orders: 0 })),
+  };
 }
 
 /** Hanya isian formnya; dipakai saat catatan "perlu dicek" tidak diperlukan. */

@@ -249,7 +249,8 @@ export type FieldOptions = {
 
 /** Applies title-case on blur only (not on every keystroke) so the cursor never jumps mid-typing. */
 export function capitalizeWords(value: string): string {
-  return value.replace(/\S+/g, (word) => word.charAt(0).toUpperCase() + word.slice(1));
+  // Link tetap seperti aslinya supaya bisa dibuka.
+  return value.replace(/\S+/g, (word) => (/^https?:\/\//.test(word) ? word : word.charAt(0).toUpperCase() + word.slice(1)));
 }
 
 function capitalizeOnBlur(input: HTMLInputElement | HTMLTextAreaElement): void {

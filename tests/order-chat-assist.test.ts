@@ -66,3 +66,13 @@ describe('cadangan AI: menggabungkan hasil', () => {
     expect(merge('pesen nasi goreng 2 di warung barokah', { payment_method: 'CASH_COD' }).raw.payment_method ?? null).toBeNull();
   });
 });
+
+describe('Order Manual: yang tidak punya kolom masuk ke Catatan', () => {
+  it('uang parkir dan jumlah yang ditulis terpisah tidak hilang', () => {
+    expect(rawFromReading(read('beli geprek 2 di depot sari antar jl mawar 2 made, parkir 2000'), context).notes).toBe('Parkir: Rp2.000');
+    expect(rawFromReading(read('Tempat beli: Depot Sari\nPesanan: bakso urat\nJumlah: 3\nAlamat: jl mawar 2 made'), context).notes).toBe('Jumlah: 3');
+  });
+  it('jumlah yang sudah tertulis di pesanan tidak diulang', () => {
+    expect(rawFromReading(read('Tempat beli: Depot Sari\nPesanan: bakso urat 3\nJumlah: 3\nAlamat: jl mawar 2 made'), context).notes ?? null).toBeNull();
+  });
+});

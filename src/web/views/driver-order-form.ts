@@ -2,7 +2,10 @@ import { UNIT_GROUP } from './order-meta.js';
 import { numberStepper } from '../ui/number-stepper.js';
 import { suggestTariffTypeForAddresses } from '../ui/tariff-suggest.js';
 import type { AppContext } from '../session.js';
-import { localOrderDraft, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
+import { regionIndex } from '../../shared/order-chat/regions.js';
+import { chatReport, fieldLabel, markFieldChecks } from '../ui/chat-report.js';
+import { readOrderChat, orderChatSummary, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
+import { regionChoices, type ChatCheckItem } from '../ui/order-manual-draft.js';
 import { driverOrderPartyPayload, PartyFieldError } from '../ui/order-party-form.js';
 import type { CustomerRole, DeliveryFeePayer } from '../../modules/orders/parties.js';
 import { detectOrderService, filterServiceDraft, marketplaceServiceFromOutlets } from '../ui/order-service-schema.js';
@@ -763,6 +766,16 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     const parseText = field({ name: 'chat', label: 'Chat Pelanggan', multiline: true, maxlength: 4000, placeholder: 'Tempel Chat WhatsApp Pelanggan Di Sini…' });
     const parseNote = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
+    const chatTarget = (key: string): Field | undefined => {
+      const stop = stops[0];
+      if (key === 'order_count') return familyNow() === 'MARKETPLACE' ? stop?.quantity : order_count;
+      const elsewhere: Record<string, Field | undefined> = { customer_whatsapp: customerPhone, delivery_fee_payer: deliveryFeePayer, pickup_address: stop?.address, pickup_outlet_name: stop?.outlet, origin_region: stop?.region, purchase_amount: stop?.purchase, parking_amount: parkingChoice };
+      return key in elsewhere ? elsewhere[key] : (f as Record<string, Field>)[key];
+    };
+    /** Isian yang ditulis dari chat dan isi kolomnya sebelum itu, supaya sisa chat pelanggan A tidak ikut ke order pelanggan B. */
+    let fromChat = new Map<Field['input'], { key: string; before: string; written: string }>();
+    let chatRead = false;
+    let pickedRegion: { text: string; value: string } | null = null;
     // Parsing runs by itself once chat is pasted (Owner, 6 Okt 2026): no separate "Isi form otomatis" button.
     const runParse = (): void => {
       const text = parseText.value();
@@ -770,81 +783,106 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const generation = draftGuard.begin();
       pendingRegionApplications = [];
       if (text.length < 10) { parseText.setError('Tempel Chat Minimal 10 Karakter.'); return; }
-      {
-        const detected = detectOrderService(text, form.services.map(service => service.code));
-        // Ed Food and Ed Shop share one template: only a known outlet with a set family settles it (Cak Ed, 24 Nov 2026).
-        const outletService = !detected.code && !detected.conflict && detected.family === 'MARKETPLACE' ? marketplaceServiceFromOutlets(text, extras.outlets) : null;
-        const classification = outletService && form.services.some(service => service.code === outletService) ? { ...detected, code: outletService } : detected;
-        const manuallyEditedService = draftGuard.protected('service_code') ? f.service_code.value() : null;
-        const activeService = manuallyEditedService || classification.code;
-        const applyDraft = (values: Record<string, string>): void => {
-          if (!host.isConnected) return;
-          parserWriting = true;
-          try {
-            const scopedValues = activeService ? filterServiceDraft(values, activeService) : {};
-            const entries = Object.entries(scopedValues).sort(([left], [right]) => Number(right === 'service_code') - Number(left === 'service_code'));
-            for (const [key, value] of entries) {
-              if (!value || !draftGuard.accept(generation, key)) continue;
-              // Poin 1 (Cak Ed, 22 Nov 2026): the order detail from the chat (pesanan, barang, info penumpang) goes into Catatan,
-              // the one field the first form still shows.
-              if (key === 'item_description') {
-                if (!draftGuard.accept(generation, 'notes')) continue;
-                const detail = capitalizeWords(value);
-                const current = f.notes.input.value.trim();
-                if (!current.includes(detail)) { f.notes.input.value = current ? detail + '\n' + current : detail; f.notes.input.dispatchEvent(new Event('input', { bubbles: true })); }
-                continue;
-              }
-              if (key === 'notes' && f.notes.input.value.trim()) {
-                const extra = capitalizeWords(value);
-                if (!f.notes.input.value.includes(extra)) { f.notes.input.value = f.notes.input.value.trim() + '\n' + extra; f.notes.input.dispatchEvent(new Event('input', { bubbles: true })); }
-                continue;
-              }
-              if (key === 'parking_amount') {
-                parkingChoice.input.value = PARKING_OPTIONS.some(option => option.value === value) ? value : 'custom';
-                parkingChoice.input.dispatchEvent(new Event('change', { bubbles: true }));
-                if (parkingChoice.value() === 'custom') { parkingInput.value = value; parkingInput.dispatchEvent(new Event('input', { bubbles: true })); }
-                continue;
-              }
-              const node = key === 'customer_whatsapp' ? customerPhone.input : key === 'delivery_fee_payer' ? deliveryFeePayer.input : key === 'pickup_address' ? stops[0]?.address.input : key === 'pickup_outlet_name' ? stops[0]?.outlet.input : key === 'origin_region' ? stops[0]?.region.input : key === 'order_count' ? (familyNow() === 'MARKETPLACE' ? stops[0]?.quantity.input : order_count.input) : key === 'purchase_amount' ? stops[0]?.purchase.input : (f as Record<string, Field>)[key]?.input;
-              if (!node) continue;
-              if (node instanceof HTMLSelectElement && !Array.from(node.options).some(option => option.value === value)) continue;
-              if ((key === 'destination_region' || key === 'origin_region') && !regionNames.has(value.toLowerCase())) {
-                if (regionLoad.status !== 'ready') pendingRegionApplications.push(() => applyDraft({ [key]: value }));
-                continue;
-              }
-              const capitalize = ['customer_name', 'pickup_outlet_name', 'pickup_address', 'destination_address', 'item_description', 'notes'].includes(key);
-              if ((key === 'customer_whatsapp' || key === 'recipient_whatsapp') && !draftWhatsapp(value)) continue;
-              node.value = key === 'customer_whatsapp' || key === 'recipient_whatsapp' ? draftWhatsapp(value)! : capitalize ? capitalizeWords(value) : value;
-              if (key !== 'customer_whatsapp' && key !== 'pickup_outlet_name') node.dispatchEvent(new Event(node instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
-              if (key === 'pickup_outlet_name') {
-                stops[0]!.resolvedOutletId = extras.outlets.find(outlet => outlet.name.toLowerCase() === value.toLowerCase())?.id ?? null;
-                stops[0]!.outlet.refresh();
-              }
-              if (key === 'destination_region') destinationRegionStatus(true);
-              if (key === 'origin_region') stops[0]!.regionUpdate(true);
-            }
-            scheduleQuote();
-          } finally { parserWriting = false; }
-        };
-        const explicitDraft = activeService ? { ...localOrderDraft(text, activeService), service_code: activeService } : {};
-        if (!activeService) {
-          parseNote.hidden = false;
-          const choices = classification.conflict ? [] : classification.family === 'MARKETPLACE' ? ['ED_FOOD', 'ED_SHOP'] : classification.family === 'RIDE' ? ['ED_BIKE', 'ED_CAR'] : [];
-          const known = choices.map(code => form.services.find(service => service.code === code)).filter((service): service is NonNullable<typeof service> => Boolean(service));
-          const reason = classification.conflict ? 'Jenis Layanan Bertentangan. Pilih Layanan Dulu; Saran Tidak Diterapkan.' : known.length > 1 ? 'Form Ini Dipakai Dua Layanan. Pilih Salah Satu, Isian Chat Langsung Diterapkan.' : 'Jenis Layanan Belum Jelas. Pilih Layanan Dulu Agar Field Sesuai Form Layanan.';
-          mount(parseNote, h('span', {}, reason), ...(known.length > 1 ? [h('div', { class: 'ce-choice-row' }, ...known.map(service => button(service.name, { variant: 'secondary', onClick: () => {
-            f.service_code.input.value = service.code;
-            f.service_code.input.dispatchEvent(new Event('change', { bubbles: true }));
-            runParse();
-          } })))] : []));
-          return;
-        }
-        applyDraft(explicitDraft);
+      const available = form.services.map(service => service.code);
+      const detected = detectOrderService(text, available);
+      // Ed Food and Ed Shop share one template: only a known outlet with a set family settles it (Cak Ed, 24 Nov 2026).
+      const outletService = !detected.code && !detected.conflict && detected.family === 'MARKETPLACE' ? marketplaceServiceFromOutlets(text, extras.outlets) : null;
+      const classification = outletService && available.includes(outletService) ? { ...detected, code: outletService } : detected;
+      const activeService = (draftGuard.protected('service_code') ? f.service_code.value() : null) || classification.code;
+      if (!activeService) { chatRead = false; askService(classification); return; }
+
+      const applyChat = (): void => {
+        if (!host.isConnected || !draftGuard.accept(generation, '')) return;
+        const regionsReady = form.regions.length > 0;
+        const draft = readOrderChat(text, activeService, { available, regions: regionsReady ? regionIndex(form.regions.map(region => region.name), form.regions.filter(region => region.tariff_types.includes('LAMKOT')).map(region => region.name)) : null });
+        if (pickedRegion?.text === text) draft.fields.destination_region = pickedRegion.value;
+        const { item_description: detail, notes, ...rest } = draft.fields;
+        // Poin 1 (Cak Ed, 22 Nov 2026): the order detail from the chat (pesanan, barang, info penumpang) goes into Catatan, the one field the first form still shows.
+        const values: Record<string, string> = { ...rest, service_code: activeService, notes: [detail, notes].filter((part): part is string => Boolean(part)).map(capitalizeWords).join('\n').slice(0, 1000) };
+        if (!regionsReady) { delete values.destination_region; delete values.origin_region; }
+        const summary = orderChatSummary(draft, activeService, regionsReady);
+        parserWriting = true;
+        try { writeChat(values, summary.checks, generation); } finally { parserWriting = false; }
+        chatRead = true;
+        const stop = stops[0];
+        markFieldChecks({ customer_name: f.customer_name, customer_phone: customerPhone, recipient_name: recipientName, recipient_phone: recipientPhone, outlet: stop?.outlet, pickup: stop?.address, pickup_region: stop?.region,
+          destination: f.destination_address, destination_region: f.destination_region, items: f.notes, schedule: f.notes, payment: f.payment_method, payer: deliveryFeePayer, purchase: stop?.purchase }, summary.checks);
+        const regions = regionChoices(summary.regions);
         parseNote.hidden = false;
-        mount(parseNote, h('span', {}, 'Saran Agent Cak Ed Diterima. Periksa Semua Isian Dan Lengkapi Yang Belum Pasti Sebelum Membuat Order.'));
+        mount(parseNote, chatReport({ title: 'Saran Agent Cak Ed Diterima. Periksa Sebelum Membuat Order.', readBy: 'LOCAL', checks: summary.checks, missing: summary.missing, unread: draft.reading.unread,
+          regions: regions.length ? { ask: f.destination_region.value() ? 'Region Lain Yang Mirip:' : 'Region Belum Pasti. Pilih:', options: regions, onPick: (value) => {
+            // Pilihan ini milik chat ini: bertahan saat chat yang sama dibaca ulang, tidak ikut ke chat pelanggan berikutnya.
+            pickedRegion = { text, value };
+            const node = f.destination_region.input;
+            parserWriting = true;
+            try { fromChat.set(node, { key: 'destination_region', before: fromChat.get(node)?.before ?? node.value, written: value }); putChat(node, 'destination_region', value); } finally { parserWriting = false; }
+            scheduleQuote(); toast('Region Tujuan Dipilih.', 'success');
+          } } : null }));
+      };
+      applyChat();
+      // Daftar region dimuat menyusul; begitu ada, chat yang sama dicocokkan sekali lagi.
+      if (!form.regions.length) pendingRegionApplications.push(applyChat);
+    };
+    function writeChat(values: Record<string, string>, checks: ChatCheckItem[], generation: number): void {
+      const written: typeof fromChat = new Map();
+      const { service_code: service, ...rest } = filterServiceDraft(values, values.service_code!);
+      const entries = Object.entries(rest).filter(([, value]) => value);
+      // Layanan lebih dulu karena menentukan kolomnya, lalu sisa chat sebelumnya dibersihkan (mengosongkan nama tempat ikut mengosongkan alamatnya), baru isian baru ditulis.
+      if (service && draftGuard.accept(generation, 'service_code')) putChat(f.service_code.input, 'service_code', service);
+      const targets = new Set(entries.map(([key]) => chatTarget(key)?.input));
+      for (const [node, old] of fromChat) if (!targets.has(node) && node.isConnected && node.value === old.written && draftGuard.accept(generation, old.key)) putChat(node, old.key, old.before);
+      for (const [key, value] of entries) {
+        const target = chatTarget(key);
+        if (!target) continue;
+        const node = target.input;
+        const capitalize = ['customer_name', 'recipient_name', 'pickup_outlet_name', 'pickup_address', 'destination_address'].includes(key);
+        const phone = key === 'customer_whatsapp' || key === 'recipient_whatsapp';
+        const next = phone ? draftWhatsapp(value) : capitalize ? capitalizeWords(value) : value;
+        if (!next) continue;
+        if (!draftGuard.accept(generation, key)) {
+          // Ketikan driver selalu menang, tetapi bedanya dengan chat disebutkan.
+          const same = phone ? phoneDigits(node.value) === phoneDigits(next) : node.value.trim().toLowerCase() === next.toLowerCase();
+          if (!(node instanceof HTMLSelectElement) && node.value.trim() && !same) checks.push({ field: null, label: fieldLabel(target), reason: 'Isian Anda dipertahankan. Di chat: "' + next + '".' });
+          continue;
+        }
+        if (key !== 'parking_amount' && node instanceof HTMLSelectElement && !Array.from(node.options).some(option => option.value === next)) continue;
+        const before = fromChat.get(node)?.before ?? node.value;
+        putChat(node, key, next);
+        written.set(node, { key, before, written: node.value });
+      }
+      fromChat = written;
+      scheduleQuote();
+    }
+    function putChat(node: Field['input'], key: string, value: string): void {
+      if (key === 'parking_amount') {
+        parkingChoice.input.value = PARKING_OPTIONS.some(option => option.value === value) ? value : 'custom';
+        parkingChoice.input.dispatchEvent(new Event('change', { bubbles: true }));
+        if (parkingChoice.value() === 'custom') { parkingInput.value = value; parkingInput.dispatchEvent(new Event('input', { bubbles: true })); }
         return;
       }
-    };
+      node.value = value;
+      if (key !== 'customer_whatsapp' && key !== 'pickup_outlet_name') node.dispatchEvent(new Event(node instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+      if (key === 'pickup_outlet_name') {
+        stops[0]!.resolvedOutletId = extras.outlets.find(outlet => outlet.name.toLowerCase() === value.toLowerCase())?.id ?? null;
+        stops[0]!.outlet.refresh();
+      }
+      if (key === 'destination_region') destinationRegionStatus(value ? true : undefined);
+      if (key === 'origin_region') stops[0]!.regionUpdate(value ? true : undefined);
+    }
+    /** Layanan belum jelas: driver memilih sekali, lalu chat yang sama langsung dibaca untuk layanan itu. */
+    function askService(guess: ReturnType<typeof detectOrderService>): void {
+      const codes = guess.conflict ? null : guess.family === 'MARKETPLACE' ? ['ED_FOOD', 'ED_SHOP'] : guess.family === 'RIDE' ? ['ED_BIKE', 'ED_CAR'] : null;
+      const known = form.services.filter(service => !codes || codes.includes(service.code));
+      const reason = guess.conflict ? 'Jenis Layanan Bertentangan. Pilih Layanan, Isian Chat Langsung Diterapkan.' : codes ? 'Form Ini Dipakai Dua Layanan. Pilih Salah Satu, Isian Chat Langsung Diterapkan.' : 'Jenis Layanan Belum Jelas. Pilih Layanan, Isian Chat Langsung Diterapkan.';
+      parseNote.hidden = false;
+      mount(parseNote, h('span', {}, reason), h('div', { class: 'ce-choice-row' }, ...(known.length ? known : form.services).map(service => button(service.name, { variant: 'secondary', onClick: () => {
+        f.service_code.input.value = service.code;
+        f.service_code.input.dispatchEvent(new Event('change', { bubbles: true }));
+        runParse();
+      } }))));
+    }
+    // Tiap layanan punya kolom sendiri: driver mengganti layanan setelah chat terbaca, chat yang sama dibaca ulang untuk layanan itu.
+    f.service_code.input.addEventListener('change', () => { if (!parserWriting && chatRead && parseText.value().length >= 10) setTimeout(runParse, 0); });
     // Tempel sits to the right of the chat box: it pastes the clipboard into the box (Owner, 5 Okt 2026).
     const pasteChat = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel Chat Dari Papan Klip', onClick: () => {
       if (!navigator.clipboard?.readText) { toast('Tidak Dapat Membaca Papan Klip. Tekan Lama Pada Kotak Chat Lalu Pilih Tempel.', 'info'); return; }

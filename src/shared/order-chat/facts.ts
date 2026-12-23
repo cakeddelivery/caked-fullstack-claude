@@ -1,5 +1,5 @@
 import { findDraftWhatsapp } from '../draft-whatsapp.js';
-import { findPurchaseTotal } from './amount.js';
+import { findPurchaseTotal, readParking } from './amount.js';
 import { SHORT_TITLE } from './service.js';
 import { findWhen } from './when.js';
 import { NUMBER_WORDS } from './words.js';
@@ -13,7 +13,9 @@ export type Fact =
   | { kind: 'badPhone' | 'link' | 'when' | 'title'; text: string }
   | { kind: 'payment'; value: 'CASH_COD' | 'BANK_TRANSFER'; text: string }
   | { kind: 'payer'; value: 'SENDER' | 'RECIPIENT'; text: string }
-  | { kind: 'people' | 'total'; value: number; text: string };
+  | { kind: 'people' | 'total' | 'parking'; value: number; text: string };
+
+const PARKING = /\b(?:(?:biaya|uang|ongkos)\s+)?parkir(?:nya|e)?\s*[:=]?\s*((?:rp\.?\s*)?\d[\d.,]*\s*(?:rb|rbu|ribu|rebu|k)?)(?![\p{L}\p{N}])/giu;
 
 /** Satu karakter dari area pribadi Unicode mewakili satu fakta; cleanChat() sudah membuang karakter itu dari teks pelanggan. */
 const MARK = 0xe100; const MAX_FACTS = 400;
@@ -95,6 +97,7 @@ export function peel(source: string, facts: Fact[], options: PeelOptions): strin
   text = text.replace(TRANSFER, (all) => mark({ kind: 'payment', value: 'BANK_TRANSFER', text: all.trim() }));
   text = text.replace(CASH, (all) => mark({ kind: 'payment', value: 'CASH_COD', text: all.trim() }));
 
+  text = text.replace(PARKING, (all: string, value: string) => { const amount = readParking(value); return amount === null ? all : mark({ kind: 'parking', value: amount, text: all.trim() }); });
   const total = findPurchaseTotal(text);
   if (total) text = text.slice(0, total.start) + mark({ kind: 'total', value: total.amount, text: text.slice(total.start, total.end) }) + text.slice(total.end);
 

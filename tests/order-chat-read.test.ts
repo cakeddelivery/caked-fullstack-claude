@@ -375,6 +375,13 @@ describe('pembaca chat: format resmi dan isian yang meragukan', () => {
   });
 });
 
+describe('pembaca chat: keterangan dalam kurung', () => {
+  it('ditulis utuh seperti aslinya, termasuk kata penolakan di ujungnya', () => {
+    expect(read('pesen nasi goreng 2 (1 pedes 1 gak) sama es teh 1 di warung barokah').items).toEqual(['nasi goreng 2 (1 pedes 1 gak)', 'es teh 1']);
+    expect(read('Pesanan:\n- nasi goreng 2 (1 pedes 1 enggak)\n- es teh 1 (gulanya dikit ya)\nBeli di: Warung Barokah').items).toEqual(['nasi goreng 2 (1 pedes 1 enggak)', 'es teh 1 (gulanya dikit ya)']);
+  });
+});
+
 describe('pembaca chat: "buat" dan "untuk"', () => {
   it('orang dan alamat sesudah "buat" tidak menempel ke nama tempat beli', () => {
     const chat = read('pesen nasi goreng 2 di warung barokah buat Rina di jl mawar 2');
