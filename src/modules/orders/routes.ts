@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, placeChangeSchema, outletApprovalSchema, outletSetSchema, completedCorrectionSchema, correctionReviewSchema, rainCheckSchema, rainRequestSchema, rainReviewSchema, rainSetSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, adminRainLookupSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceCartOrderSchema, marketplaceCartQuoteSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, placeChangeSchema, outletApprovalSchema, outletSetSchema, completedCorrectionSchema, correctionReviewSchema, rainCheckSchema, rainPhotoCheckSchema, rainRequestSchema, rainReviewSchema, rainSetSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, adminRainLookupSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceCartOrderSchema, marketplaceCartQuoteSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, regionCheckSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 import { createDispatchService, registerDispatchRoutes } from './dispatch.js';
 
@@ -14,8 +14,8 @@ type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
 /** Public price and driver lookups: counted per address (the Bearer header is not checked on these), audit 15 Nov, S6. */
 const publicQuoteLimit = { config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: (request: FastifyRequest) => request.ip } } };
-export function registerOrderRoutes(app: FastifyInstance, db: Database, storage: FileStorage, config: Config, authenticate: Authenticate): OrderService {
-  const service = createOrderService(db, storage, config);
+export function registerOrderRoutes(app: FastifyInstance, db: Database, storage: FileStorage, config: Config, authenticate: Authenticate, sources: Parameters<typeof createOrderService>[3]): OrderService {
+  const service = createOrderService(db, storage, config, sources);
   const dispatch = createDispatchService(db, service.assignFromOffer);
   registerDispatchRoutes(app, db, dispatch, authenticate);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
@@ -101,11 +101,10 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     void queued;
     return idempotent(request, reply, principal, '/driver/orders/' + orderId + '/progress', fingerprint, 200, false, () => service.progress(principal, orderId, input, request.id));
   });
-  // Validasi Region (Cak Ed, 30 Nov 2026): the driver checks on the spot that the place lies in the order's region.
+  // Validasi Region (Cak Ed, 30 Nov 2026): the driver checks on the spot that the place lies in the order's region, and may answer which region is right.
   app.post('/api/v1/driver/orders/:order_id/region-check', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
     const principal = await authenticate(request);
-    const input = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracy_m: z.number().min(0).max(100_000).optional() }).strict().parse(request.body);
-    return envelope(request, await service.regionCheck(principal, id(request.params), input));
+    return envelope(request, await service.regionCheck(principal, id(request.params), regionCheckSchema.parse(request.body), request.id));
   });
   app.post('/api/v1/driver/orders/:order_id/cancel', async (request, reply) => {
     const principal = await authenticate(request);
@@ -173,7 +172,10 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   app.post('/api/v1/admin/orders/:order_id/cancel', async (request) => envelope(request, await service.adminCancel(await authenticate(request), id(request.params), cancelSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/correct-completed', async (request) => envelope(request, await service.correctCompleted(await authenticate(request), id(request.params), completedCorrectionSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/correction-review', async (request) => envelope(request, await service.reviewCorrection(await authenticate(request), id(request.params), correctionReviewSchema.parse(request.body), request.id)));
-  app.post('/api/v1/driver/orders/:order_id/rain-check', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (request) => envelope(request, await service.checkRain(await authenticate(request), id(request.params), rainCheckSchema.parse(request.body), request.id)));
+  // The order page reads the rain by itself, at every visit and every ten minutes, so the budget covers a busy driver with several orders.
+  app.post('/api/v1/driver/orders/:order_id/rain-check', { config: { rateLimit: { max: 60, timeWindow: '10 minutes' } } }, async (request) => envelope(request, await service.checkRain(await authenticate(request), id(request.params), rainCheckSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/orders/:order_id/rain-photo-check', { bodyLimit: 1_200_000, config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } }, async (request) => envelope(request, await service.checkRainPhoto(await authenticate(request), id(request.params), rainPhotoCheckSchema.parse(request.body).photo)));
+  app.get('/api/v1/admin/orders/:order_id/rain-evidence', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => envelope(request, await service.rainEvidence(await authenticate(request), id(request.params))));
   app.post('/api/v1/driver/orders/:order_id/rain-request', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.requestRain(await authenticate(request), id(request.params), rainRequestSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/rain-set', async (request) => envelope(request, await service.adminSetRain(await authenticate(request), id(request.params), rainSetSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/rain-review', async (request) => envelope(request, await service.reviewRain(await authenticate(request), id(request.params), rainReviewSchema.parse(request.body), request.id)));

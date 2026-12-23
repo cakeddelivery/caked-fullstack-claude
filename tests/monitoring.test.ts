@@ -26,6 +26,7 @@ const healthy = (): Snapshot => ({
   docker: { available: false, error: null, generated_at: null, age_hours: null, images_count: null, images_bytes: null, reclaimable_bytes: null, containers_running: null, host_disk_total_bytes: null, host_disk_used_bytes: null },
   renewals: { domain: null, vps: null, fonnte: null, kelontong_token: null }, manual_dates: { domain: null, vps: null, fonnte: null, kelontong_token: null },
   kelontong: { configured: false, last_24h: { requests: 0, errors: 0 }, last_30d: { requests: 0, errors: 0 } },
+  rain: { newest_at: new Date().toISOString(), error: null },
   alerts: [],
 });
 
@@ -98,6 +99,13 @@ describe('monitoring: alerts', () => {
     snapshot.fonnte = { ...snapshot.fonnte!, subscription: { package: 'x', quota: 20, expires_on: null } };
     snapshot.kelontong = { configured: true, last_24h: { requests: 20, errors: 15 }, last_30d: { requests: 20, errors: 15 } };
     expect(evaluateAlerts(snapshot).map((alert) => alert.key).sort()).toEqual(['fonnte-quota', 'kelontong-errors']);
+  });
+  it('says so when the rain satellite cannot be reached (Cak Ed, 22 Des 2026): without it no rain is ever detected', () => {
+    const snapshot = healthy();
+    snapshot.rain = { newest_at: null, error: 'Satelit tidak bisa dihubungi.' };
+    const alerts = evaluateAlerts(snapshot);
+    expect(alerts).toMatchObject([{ key: 'rain-satellite', severity: 'warning' }]);
+    expect(alerts[0]!.detail).toContain('Satelit tidak bisa dihubungi.');
   });
 });
 

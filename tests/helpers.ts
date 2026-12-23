@@ -3,12 +3,13 @@ import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import type { Config } from '../src/config/env.js';
 import type { Database } from '../src/db/client.js';
-import { areas, customers, orders, devices, drivers, permissions, rolePermissions, roles, sessions, userRoles, users } from '../src/db/schema.js';
+import { areas, customers, orders, devices, drivers, notificationOutbox, permissions, rolePermissions, roles, sessions, userRoles, users } from '../src/db/schema.js';
 import { nextDriverCode } from '../src/modules/drivers/codes.js';
 import { STEP_UP_WINDOW_MS } from '../src/modules/auth/elevation.js';
 import { ensureFinanceDefaults } from '../src/modules/finance/service.js';
 import { ensureMasterDefaults } from '../src/modules/master/defaults.js';
 import { PERMISSION_KEYS, REGISTRY } from '../src/modules/rbac/registry.js';
+import type { RainReading } from '../src/modules/weather/rain-satellite.js';
 import { hashToken } from '../src/shared/security.js';
 
 export const TOKEN_SECRET = 'test-only-secret-longer-than-thirty-two-characters';
@@ -21,6 +22,11 @@ export function requireTestDatabase(): string | undefined {
   const url = process.env.TEST_DATABASE_URL;
   if (url && !new URL(url).pathname.endsWith('_auth_test')) throw new Error('Integration tests require a dedicated auth_test database');
   return url;
+}
+
+/** An outbox run takes the oldest 500 messages first. The files before this one leave hundreds waiting, which would push this file's own messages out of the run. */
+export async function expireWaitingMessages(db: Database): Promise<void> {
+  await db.update(notificationOutbox).set({ status: 'EXPIRED' }).where(eq(notificationOutbox.status, 'PENDING'));
 }
 
 /** Applies migrations and the canonical RBAC registry exactly like scripts/seed.ts does. */
@@ -147,4 +153,26 @@ export async function customerTokenForOrder(db: Database, orderId: string): Prom
   await db.insert(devices).values({ id: deviceId, userId, customerId: customer!.id, name: 'test', platform: 'test' });
   await db.insert(sessions).values({ id: randomUUID(), userId, customerId: customer!.id, deviceId, tokenHash: hashToken(token, TOKEN_SECRET), kind: 'ACCOUNT', verificationLevel: 'VERIFIED', expiresAt: new Date(Date.now() + 3_600_000) });
   return token;
+}
+
+type Sky = 'HERE' | 'NEAR' | 'NONE' | null;
+/** What the rain satellite says at one place; null: no picture. */
+export function sky(level: Sky, at: Date | string = new Date(Date.now() - 20 * 60_000), over: { mm_per_hour?: number; nearest_km?: number } = {}): RainReading {
+  if (level === null) return { available: false, reason: 'NO_DATA' };
+  const seen = { HERE: { mm_per_hour: 3.2, nearest_km: 1.4 }, NEAR: { mm_per_hour: 0, nearest_km: 8.3 }, NONE: { mm_per_hour: 0, nearest_km: null } }[level];
+  return { available: true, level, raining: level === 'HERE', ...seen, ...over, observed_at: new Date(at).toISOString() };
+}
+
+/** A rain satellite for tests: `now` answers read() and `past` answers readAt(); both get the place, so a test can make it rain in one spot. */
+export function fakeSatellite() {
+  const calls: { latitude: number; longitude: number; at?: Date }[] = [];
+  const fake = {
+    calls,
+    now: (_latitude: number, _longitude: number): RainReading | Promise<RainReading> => sky('NONE'),
+    past: (_latitude: number, _longitude: number, _at: Date): RainReading | Promise<RainReading> => sky(null),
+    async read(latitude: number, longitude: number) { calls.push({ latitude, longitude }); return fake.now(latitude, longitude); },
+    async readAt(latitude: number, longitude: number, at: Date) { calls.push({ latitude, longitude, at }); return fake.past(latitude, longitude, at); },
+    async check() { return { newest_at: null as string | null, error: null as string | null }; },
+  };
+  return fake;
 }

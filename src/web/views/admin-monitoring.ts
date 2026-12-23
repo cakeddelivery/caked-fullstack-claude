@@ -24,6 +24,7 @@ type Snapshot = {
   renewals: Record<RenewalKey, Renewal>;
   manual_dates: Record<RenewalKey, string | null>;
   kelontong: { configured: boolean; last_24h: { requests: number; errors: number }; last_30d: { requests: number; errors: number } };
+  rain: { newest_at: string | null; error: string | null };
   alerts: { key: string; severity: 'critical' | 'warning'; title: string; detail: string }[];
 };
 
@@ -128,6 +129,7 @@ function servicesCard(data: Snapshot): HTMLElement {
   const f = data.fonnte;
   const sub = f?.subscription;
   const k = data.kelontong;
+  const rain = data.rain;
   const fonnteTone: Tone = f?.state === 'CONNECTED' ? 'success' : f?.state === 'UNREACHABLE' || f?.state === 'NOT_CONFIGURED' ? 'warning' : 'danger';
   return card('Layanan Pihak Ketiga', h('div', { class: 'ce-stack' },
     h('strong', null, 'Fonnte (WhatsApp)'),
@@ -143,7 +145,14 @@ function servicesCard(data: Snapshot): HTMLElement {
       ['Pemakaian 30 Hari', k.last_30d.requests + ' Permintaan · ' + k.last_30d.errors + ' Gagal'],
       ['Masa Aktif Token', data.renewals.kelontong_token ? dateOnly(data.renewals.kelontong_token.expires_on) : 'Isi Manual Di Bawah'],
     ]),
-    h('small', { class: 'ce-muted ce-desc-hide' }, 'Pemakaian KelontongAI Dihitung Dari Log Parser Aplikasi Ini, Bukan Dari Dasbor KelontongAI.')));
+    h('small', { class: 'ce-muted ce-desc-hide' }, 'Pemakaian KelontongAI Dihitung Dari Log Parser Aplikasi Ini, Bukan Dari Dasbor KelontongAI.'),
+    h('strong', null, 'Satelit Hujan (NOAA Himawari-9)'),
+    keyValues([
+      ['Status', badge(rain.error ? 'Tidak Tersedia' : 'Terhubung', rain.error ? 'warning' : 'success')],
+      ['Citra Terbaru', rain.newest_at ? dateTime(rain.newest_at) : '-'],
+      ...(rain.error ? [['Keterangan', rain.error] as const] : []),
+    ]),
+    h('small', { class: 'ce-muted ce-desc-hide' }, 'Dipakai Untuk Mengecek Charge Hujan. Citra Baru Terbit Setiap 10 Menit Dan Terlambat Sekitar 20 Menit.')));
 }
 
 function sslDockerCard(data: Snapshot): HTMLElement {

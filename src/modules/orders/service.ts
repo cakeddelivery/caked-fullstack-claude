@@ -6,10 +6,11 @@ import { createCache } from '../../shared/cache.js';
 import { regionKey } from '../master/region.js';
 import { locate } from '../regionmap/service.js';
 import { learnOutletPosition } from '../catalog/outlet-tidy.js';
-import { checkRegion, regionCheckExempt, regionTargetFor, regionTargetForStatus, withRegionCheck, type RegionCheck } from './region-check.js';
-import { pointInside } from '../regionmap/geo.js';
+import { afterAnswer, arrivedAtPlace, checkRegion, regionCheckExempt, regionFlags, regionPlaceFor, regionPlacesView, settledHere, storedCheck, withCurrentChecks, withPlaceChanged, withRegionCheck, type RegionCheck, type RegionPlace } from './region-check.js';
+import { distanceText, REGION_PIN_MAX_M, type RegionNotMoved, type RegionRepriced } from '../../shared/region-check.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import type { RainPhotoAssessor } from '../../adapters/rain-photo-assessor.js';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -24,6 +25,7 @@ import { countByColumn, decodeCursor, pageOf, withStats, pageOffset } from '../.
 import { hashToken, normalizeWhatsapp, openValue, phoneSearchDigits, sealValue } from '../../shared/security.js';
 import { businessDate, isClosedDay, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
+import type { RainSatellite } from '../weather/rain-satellite.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { assertGpsOn, syncDriverState } from '../drivers/operations.js';
 import { accessContext, authorize } from '../rbac/policy.js';
@@ -38,20 +40,18 @@ import { pushOrderProgress } from '../notifications/customer-push.js';
 import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned, queueOutletPriceRise, queueOutletSecondChange } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { distanceMeters } from '../../shared/geo.js';
-/** Pilih Di Peta: the pin may be at most this far from the driver's reported position (audit N24, 5 Des 2026). */
-const REGION_PIN_MAX_METERS = 1500;
 import { isSelfOrder } from '../rewards/service.js';
 import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAIR_THRESHOLD } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
 import { combineGoodsSizes, computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, extraPlaceAmount, outletChangeCharge, OUTLET_CHANGE_FEE, OUTLET_CHANGE_FREE, rateInfo, type PricingRules, type QuoteInput, type QuotePart, type Rate, type RouteType } from '../pricing/quote.js';
-import { readRain } from './rain.js';
+import { createOrderRain, latestRainIdentified, rainChanges, rainText, type RainPhone, type RainProof } from './rain.js';
 import { placesPricing } from './places-pricing.js';
 import { autoRoute, regionPoint } from './auto-route.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
 import { storePayable } from './store-payable.js';
 import { OUTLET_CHANGE_REASONS, type OutletSetInput, type PlaceChangeInput, type RoutePlanInput } from './contracts.js';
-import { orderFilterSql, type OrderFilter } from './list-filter.js';
+import { orderFilterSql, regionFilterSql, type OrderFilter, type RegionFilter } from './list-filter.js';
 import type { AdminOrderRequest, AdminQuoteRequest, AdminRainLookupRequest, ShippingCheckRequest, MarketplaceCartOrderRequest, MarketplaceCartQuoteRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 import type { DeliveryFeePayer } from './parties.js';
 import { resolveDriverOrderParties } from './parties.js';
@@ -67,11 +67,15 @@ import { cancelPreview, cancelStage, isNoLamkotOrder, positionRegions } from './
 import { closeDispatch, hasLiveOffer, startDispatch } from './dispatch.js';
 import { eligibleDrivers, genderLabel, listRequestableDrivers, type GenderCode } from './driver-request.js';
 
-/** Keeps the latest Validasi Region result per side on the order, read fresh so a step that also rewrote the snapshot is not undone. */
-async function keepRegionCheck(store: Store, orderId: string, check: RegionCheck): Promise<void> {
-  const [row] = await store.select({ destination: orders.destinationSnapshot }).from(orders).where(eq(orders.id, orderId));
-  await store.update(orders).set({ destinationSnapshot: withRegionCheck(row?.destination, check) }).where(eq(orders.id, orderId));
+/** Keeps the Validasi Region result of one place on the order, read fresh so a step that also rewrote the snapshot is not undone. */
+async function keepRegionCheck(store: Store, orderId: string, check: RegionCheck, known: RegionCheck | null): Promise<void> {
+  const [row] = await store.select({ status: orders.status, pickupSnapshot: orders.pickupSnapshot, destinationSnapshot: orders.destinationSnapshot, pricingSnapshot: orders.pricingSnapshot }).from(orders).where(eq(orders.id, orderId));
+  if (row) await store.update(orders).set({ destinationSnapshot: withRegionCheck(row, check, known) }).where(eq(orders.id, orderId));
 }
+/** Validasi Region without a position from the phone: a location ping this fresh and this accurate may stand in, but only to confirm the region. */
+const REGION_PING_MAX_AGE_MS = 60_000;
+const REGION_PING_MAX_ACCURACY_M = 100;
+type RegionInput = { latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; queued?: boolean | undefined; region_choice?: string | undefined; region_point?: { latitude: number; longitude: number } | undefined };
 
 const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' | 'destination_quantity'>, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
@@ -81,11 +85,8 @@ const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' 
   waiting_minutes: 0, night: false, rain: input.rain, out_of_operation: false, round_trip: input.round_trip, parking_amount: input.parking_amount,
 });
 
-/** N11: the position sent for the rain check must be within this distance of the last GPS ping, and the ping at most this old (Cak Ed, 22 Nov 2026: 300 m, 10 menit). */
-const RAIN_POSITION_TOLERANCE_METERS = 300;
 /** A Tambah Tempat place with its charge switched off must be within this distance of the previous place (Cak Ed, 22 Nov 2026). */
 const PLACE_FREE_RADIUS_METERS = 25;
-const RAIN_PING_MAX_AGE_MS = 10 * 60_000;
 
 export type OrderService = ReturnType<typeof createOrderService>;
 
@@ -121,7 +122,8 @@ async function flagCompletion(tx: Transaction, order: typeof orders.$inferSelect
 export const BONCENGAN_MULTIPLIER = 2.5;
 export const BONCENGAN_MAIN_PERCENT = 60;
 
-export function createOrderService(db: Database, storage: FileStorage, config: Config) {
+export function createOrderService(db: Database, storage: FileStorage, config: Config, sources: { rainSatellite: RainSatellite; rainPhotoAssessor: RainPhotoAssessor }) {
+  const rain = createOrderRain(db, sources.rainSatellite, sources.rainPhotoAssessor);
   const requestableDriversCache = createCache<Awaited<ReturnType<typeof listRequestableDrivers>>>(config.nodeEnv === 'test' ? 1 : 20_000);
   /** Customer invoices always live on the customer host (app.), whichever portal the creator is signed in on — a link
    * built from window.location.origin came out as driver.caked.id/portal/… (Owner, 20 Okt 2026). */
@@ -422,29 +424,6 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return routeFareBasis(db, areaId, serviceCode, context.rates, { pickup: { latitude: pickup.latitude, longitude: pickup.longitude, region_name: pickup.region_name }, destination: { latitude: destination.latitude, longitude: destination.longitude, region_name: destination.region_name } });
   }
 
-  /**
-   * Charge hujan for Admin and Owner (Cak Ed, 29 Nov 2026): the weather is read at the pickup point; with no point it falls back to the
-   * centre of the pickup region, then to the destination point or region. Regions come from Peta Region; a region without a boundary has no weather.
-   */
-  async function rainReading(store: Store, input: { pickup_region?: string | undefined; destination_region?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }) {
-    type Basis = 'POINT' | 'PICKUP_REGION' | 'DESTINATION_REGION';
-    const candidates: { basis: Basis; name: string | null; at: [number, number] | null }[] = [];
-    if (input.latitude !== undefined && input.longitude !== undefined) candidates.push({ basis: 'POINT', name: null, at: [input.latitude, input.longitude] });
-    for (const [basis, name] of [['PICKUP_REGION', input.pickup_region], ['DESTINATION_REGION', input.destination_region]] as const) {
-      if (!name || name.trim().length < 2) continue;
-      const [row] = await store.select({ geometry: regionBoundaries.geometry, regionName: regionBoundaries.regionName }).from(regionBoundaries)
-        .where(and(eq(regionBoundaries.regionKey, regionKey(name)), isNull(regionBoundaries.deletedAt), inArray(regionBoundaries.status, ['ACTIVE', 'PENDING'])))
-        .orderBy(asc(regionBoundaries.status)).limit(1);
-      if (row) { const [lng, lat] = pointInside(row.geometry); candidates.push({ basis, name: row.regionName, at: [lat, lng] }); }
-    }
-    for (const candidate of candidates) {
-      if (!candidate.at) continue;
-      const reading = await readRain(candidate.at[0], candidate.at[1]);
-      if (reading.available) return { available: true as const, raining: reading.raining, mm: reading.mm, mm_per_hour: reading.mm_per_hour, basis: candidate.basis, region_name: candidate.name };
-    }
-    return { available: false as const, raining: false, mm: null, mm_per_hour: null, basis: candidates[0]?.basis ?? null, region_name: candidates[0]?.name ?? null };
-  }
-
   /** Ed Send "Validasi Barang": the server recomputes the size/weight charge, the client never supplies an amount. */
   async function itemSizeFor(store: Store, serviceCode: string, check: { length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined): Promise<ItemSizeResult | null> {
     if (!check) return null;
@@ -550,8 +529,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const unitNow = goods?.unit ?? change.order_unit ?? (snapshot as { order_unit?: string } | null)?.order_unit ?? null;
     const context = await loadPricingContext(tx, order.areaId, serviceCode, unitNow);
 
-    const [arrived] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'ARRIVED_PICKUP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
-    const [picked] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'PICKED_UP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+    // Only the step itself: a region, Rute or charge hujan changed while waiting also carries the status of that moment, and would start the waiting time over.
+    const stepAt = (step: string) => tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.progress'), eq(orderEvents.toStatus, step))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+    const [arrived] = await stepAt('ARRIVED_PICKUP');
+    const [picked] = await stepAt('PICKED_UP');
     const waitingEnd = picked ? new Date(picked.at) : now;
     // Ed-Random measures the length of the work (Mulai Mengerjakan to Selesai), counted only when the order is finished (Cak Ed, 9 Des 2026).
     const waitingMinutes = serviceCode === 'ED_RANDOM'
@@ -757,40 +738,90 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   }
 
   /**
+   * Validasi Region, driver memilih region posisi (Cak Ed, 30 Nov 2026): the place being reached takes the chosen region and the order is priced
+   * again through the Rute plan, like Ganti Alamat without a new address. Ed-Random is one place kept on both sides, so both move. A region without a
+   * tariff, or a destination shared by several recipients, cannot be moved: the choice is then only recorded.
+   */
+  async function moveToChosenRegion(tx: Transaction, order: typeof orders.$inferSelect, place: RegionPlace, choice: string, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string): Promise<{ moved: RegionRepriced; total_after: number } | { not_moved: RegionNotMoved }> {
+    type Place = { region_name?: string | null; additional?: Place[]; route_plan?: RoutePlan; history?: unknown[] } & Record<string, unknown>;
+    const pickup = { ...(order.pickupSnapshot as Place) };
+    const destination = { ...(order.destinationSnapshot as Place) };
+    if (place.target === 'TUJUAN' && destination.additional?.length) return { not_moved: 'BANYAK_PENERIMA' };
+    // The map and the Master Ongkir may spell a region differently; the order carries the spelling of the tariff.
+    const region = (await routePlanOf(tx, order)).view.region_options.find((option) => regionKey(option.name) === regionKey(choice))?.name;
+    if (!region) return { not_moved: 'BELUM_ADA_TARIF' };
+    const now = new Date();
+    const moved = (item: Place): Place => ({ ...item, region_name: region, history: [...(item.history ?? []), { region_name: item.region_name ?? null, reason: 'REGION_DIPILIH_DRIVER', at: now.toISOString(), by: by.type }] });
+    const both = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code === 'ED_RANDOM';
+    const at = place.place_index;
+    if (place.target === 'TUJUAN' || both) Object.assign(destination, moved(destination));
+    if (place.target === 'ASAL' && at === 0) Object.assign(pickup, moved(pickup));
+    else if (place.target === 'ASAL') pickup.additional = pickup.additional!.map((item, index) => (index === at - 1 ? moved(item) : item));
+    const plan = normalizePlan(pickup.route_plan, stopKeys(pickup as PlanPickup, destination as PlanDestination));
+    const changed = { ...order, pickupSnapshot: { ...pickup, route_plan: plan }, destinationSnapshot: destination };
+    const input = { order: plan.order, links: plan.links, regions: { ...(place.target === 'ASAL' ? { ['P' + at]: region } : {}), ...(place.target === 'TUJUAN' || both ? { D0: region } : {}) } };
+    // Another place of the order may have lost its tariff: the ongkir can then not be priced again, and the choice is only recorded.
+    try { await saveRoutePlan(tx, changed, { ...input, dry_run: true }, by, requestId, now); }
+    catch (error) { if (error instanceof AppError && error.code === 'REGION_NOT_PRICED') return { not_moved: 'BELUM_ADA_TARIF' }; throw error; }
+    await tx.update(orders).set({ pickupSnapshot: changed.pickupSnapshot, destinationSnapshot: destination, updatedAt: now }).where(eq(orders.id, order.id));
+    await saveRoutePlan(tx, changed, input, by, requestId, now);
+    const [after] = await tx.select({ total: orders.totalAmount, fee: orders.deliveryFeeAmount }).from(orders).where(eq(orders.id, order.id));
+    return { moved: { from: place.regions[0] ?? null, to: region, delivery_fee_before: order.deliveryFeeAmount, delivery_fee_after: after?.fee ?? order.deliveryFeeAmount }, total_after: after?.total ?? order.totalAmount };
+  }
+
+  /** The region the driver answered with: the order's own, one the position reads as, or the one at their pin (Pilih Di Peta). */
+  async function answeredRegion(tx: Transaction, place: RegionPlace, check: RegionCheck, input: RegionInput): Promise<{ region: string; point?: { latitude: number; longitude: number } } | null> {
+    if (!input.region_choice) return null;
+    const pick = (list: readonly string[]) => list.find((name) => regionKey(name) === regionKey(input.region_choice!));
+    const read = pick([...place.regions, ...check.found]);
+    if (read) return { region: read };
+    const pin = input.region_point;
+    if (!pin || distanceMeters({ lat: pin.latitude, lng: pin.longitude }, { lat: check.latitude!, lng: check.longitude! }) > REGION_PIN_MAX_M) return null;
+    const atPin = pick((await locate(tx, pin.latitude, pin.longitude)).regions.map((item) => item.region_name));
+    return atPin ? { region: atPin, point: pin } : null;
+  }
+
+  /**
+   * Validasi Region of one place, the same for a progress step and for the button (audit 22 Des 2026). A position in another region is a question to
+   * the driver, never a block (Cak Ed, 30 Nov 2026): their answer replaces the region of the order or confirms it, and is kept in the history either way.
+   * `ask`: the answer is still missing. `known` is the check the place had before.
+   */
+  async function validateRegion(tx: Transaction, order: typeof orders.$inferSelect, place: RegionPlace, input: RegionInput, step: string | null, driver: { id: string; userId: string }, requestId: string): Promise<{ check: RegionCheck; known: RegionCheck | null; ask: boolean }> {
+    const known = storedCheck(order, place);
+    const via = step === null ? 'TOMBOL' as const : 'PROGRESS' as const;
+    const point = input.latitude !== undefined && input.longitude !== undefined ? { latitude: input.latitude, longitude: input.longitude, accuracy_m: input.accuracy_m } : null;
+    let check = await checkRegion(tx, place, point, via, step);
+    if (!point && !input.queued) {
+      const [ping] = await tx.select({ lat: driverLocations.latitude, lng: driverLocations.longitude, accuracy: driverLocations.accuracyM, at: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
+      if (ping && Date.now() - new Date(ping.at).getTime() <= REGION_PING_MAX_AGE_MS && ping.accuracy !== null && ping.accuracy <= REGION_PING_MAX_ACCURACY_M) {
+        const seen = await checkRegion(tx, place, { latitude: Number(ping.lat), longitude: Number(ping.lng), accuracy_m: ping.accuracy, source: 'LAST_PING' }, via, step);
+        if (seen.result === 'SESUAI') check = seen;
+      }
+    }
+    if (step === null && !arrivedAtPlace(order)) check.early = true;
+    if (check.result !== 'BERBEDA') return { check, known, ask: false };
+    const answer = await answeredRegion(tx, place, check, input);
+    if (!answer) return { check, known, ask: step === null || (!input.queued && !settledHere(known, point)) };
+    check.chosen = answer.region;
+    if (answer.point) check.chosen_point = answer.point;
+    const kept = place.regions.some((name) => regionKey(name) === regionKey(answer.region));
+    const move = kept ? null : await moveToChosenRegion(tx, order, place, answer.region, { userId: driver.userId, type: 'DRIVER' }, requestId);
+    const moved = move && 'moved' in move ? move : null;
+    if (moved) { check.repriced = moved.moved; check.chosen = moved.moved.to; }
+    if (move && 'not_moved' in move) check.not_moved = move.not_moved;
+    const details = { from: place.regions[0] ?? null, to: check.chosen, found: check.found, distance_m: check.distance_m ?? null };
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.region_chosen', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: driver.userId, source: 'DRIVER', occurredAt: new Date(),
+      metadata: { target: place.target, place_index: place.place_index, ...details, ...(kept ? { kept: true } : {}), ...(check.not_moved ? { not_moved: check.not_moved } : {}),
+        ...(moved ? { delivery_fee_before: moved.moved.delivery_fee_before, delivery_fee_after: moved.moved.delivery_fee_after, total_before: order.totalAmount, total_after: moved.total_after } : {}) } });
+    // N19 (audit 28 Nov): a region the driver replaces prices the order again, so it is marked "Perlu Dicek" like Ganti Alamat.
+    if (moved) await raiseFraudFlag(tx, { kind: 'PICKUP_REGION_CHANGED', requestId, actorId: driver.userId, entityType: 'order', entityId: order.id, driverId: driver.id, details: { order_code: order.orderCode, via: 'VALIDASI_REGION', target: place.target === 'ASAL' ? 'PICKUP' : 'DESTINATION', place_index: place.place_index, before: details.from, after: details.to, distance_m: details.distance_m, total_before: order.totalAmount, total_after: moved.total_after } });
+    return { check, known, ask: false };
+  }
+
+  /**
    * Saves the order of the places, their regions and the Rute of each NO LAMKOT link, then re-prices the order. The driver may do it
    * until the order ends; Ops Admin also after it is completed, when the commission difference is settled on the driver's saldo.
    */
-  /**
-   * Validasi Region, driver memilih region posisi (Cak Ed, 30 Nov 2026): the place being reached takes the chosen region and the order is priced
-   * again through the Rute plan, like Ganti Alamat without a new address. Only a side with one current place is moved: the pickup now being
-   * visited, or a single destination. Returns the totals before and after, or null when nothing could be moved.
-   */
-  async function moveToChosenRegion(tx: Transaction, order: typeof orders.$inferSelect, target: 'ASAL' | 'TUJUAN', region: string, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string) {
-    type Place = { region_name?: string | null; additional?: Place[]; picked_stops?: number; route_plan?: RoutePlan; history?: unknown[] } & Record<string, unknown>;
-    const pickup = { ...(order.pickupSnapshot as Place) };
-    const destination = { ...(order.destinationSnapshot as Place) };
-    const holder = target === 'ASAL' ? pickup : destination;
-    const index = target === 'ASAL' ? Math.min(pickup.picked_stops ?? 0, (pickup.additional ?? []).length) : (destination.additional?.length ? -1 : 0);
-    if (index < 0) return null;
-    const place = index === 0 ? holder : holder.additional![index - 1]!;
-    const from = place.region_name ?? null;
-    const now = new Date();
-    const moved: Place = { ...place, region_name: region, history: [...(place.history ?? []), { region_name: from, reason: 'REGION_DIPILIH_DRIVER', at: now.toISOString(), by: by.type }] };
-    if (index === 0) Object.assign(holder, moved); else holder.additional = holder.additional!.map((item, at) => (at === index - 1 ? moved : item));
-    const plan = normalizePlan(pickup.route_plan, stopKeys(pickup as PlanPickup, destination as PlanDestination));
-    const changed = { ...order, pickupSnapshot: { ...pickup, route_plan: plan }, destinationSnapshot: destination };
-    const regions = { [(target === 'ASAL' ? 'P' : 'D') + index]: region };
-    // A region outside the Master Ongkir cannot be priced: the choice is then only recorded and the ongkir stays.
-    try { await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, regions, dry_run: true }, by, requestId, now); }
-    catch (error) { if (error instanceof AppError && error.code === 'REGION_NOT_PRICED') return null; throw error; }
-    await tx.update(orders).set({ pickupSnapshot: changed.pickupSnapshot, destinationSnapshot: destination, updatedAt: now }).where(eq(orders.id, order.id));
-    await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, regions }, by, requestId, now);
-    const [after] = await tx.select({ total: orders.totalAmount, fee: orders.deliveryFeeAmount }).from(orders).where(eq(orders.id, order.id));
-    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.region_chosen', fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now,
-      metadata: { target, place_index: index, from, to: region, delivery_fee_before: order.deliveryFeeAmount, delivery_fee_after: after?.fee ?? null, total_before: order.totalAmount, total_after: after?.total ?? null } });
-    return { from, to: region, delivery_fee_before: order.deliveryFeeAmount, delivery_fee_after: after?.fee ?? order.deliveryFeeAmount };
-  }
-
   async function saveRoutePlan(tx: Transaction, order: typeof orders.$inferSelect, input: RoutePlanInput, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date) {
     if (by.type === 'ADMIN') assertCorrectionWindow(order, now);
     const keys = stopKeys(order.pickupSnapshot as PlanPickup, order.destinationSnapshot as PlanDestination);
@@ -807,7 +838,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       if (stop.region_name && !next.view.region_options.some((option) => option.name === stop.region_name)) throw new AppError(422, 'REGION_NOT_PRICED', 'Region ' + stop.region_name + ' tidak ada di Master Ongkir.', { region: stop.region_name });
     }
     if (input.dry_run) return { view: next.view, saved: false };
-    const { pickup, destination } = applyAmounts(next.pickup, next.destination, next.plan, next.view.amounts, next.view.base_region);
+    const { pickup, destination: priced } = applyAmounts(next.pickup, next.destination, next.plan, next.view.amounts, next.view.base_region);
+    // A Validasi Region result holds for the region it was measured against: after a change it is read against the new one, or dropped.
+    const destination = withCurrentChecks({ ...order, pickupSnapshot: pickup, destinationSnapshot: priced });
     const snapshot = order.pricingSnapshot as { inputs?: Partial<QuoteInput> } & Record<string, unknown>;
     const inputs = { ...(snapshot.inputs ?? {}), ...(toMainRoute ? { route: toMainRoute } : {}), ...(regions['P0'] ? { origin_region: regions['P0'] } : {}), ...(regions['D0'] ? { destination_region: regions['D0'] } : {}) };
     const pricingSnapshot = { ...snapshot, inputs };
@@ -911,8 +944,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const priorChanges = ((order.pricingSnapshot as { inputs?: { outlet_change_count?: number } } | null)?.inputs?.outlet_change_count) ?? 0;
     const changeCount = outletChanged ? priorChanges + 1 : priorChanges;
     const pricingBefore = (order.pricingSnapshot ?? {}) as { inputs?: Record<string, unknown> } & Record<string, unknown>;
-    const changed = { ...order, pickupSnapshot: { ...pickup, route_plan: plan }, destinationSnapshot: destination, ...(outletChanged ? { pricingSnapshot: { ...pricingBefore, inputs: { ...(pricingBefore.inputs ?? {}), outlet_change_count: changeCount } } } : {}) };
-    await tx.update(orders).set({ pickupSnapshot: changed.pickupSnapshot, destinationSnapshot: destination, updatedAt: now }).where(eq(orders.id, order.id));
+    // Validasi Region starts over at the new place. All recipients count as one place, and so do both sides of Ed-Random.
+    const atPickup = input.target === 'PICKUP';
+    const checked = withPlaceChanged(destination, atPickup || serviceCode === 'ED_RANDOM' ? 'ASAL' : 'TUJUAN', atPickup ? input.place_index : 0, atPickup && Boolean(input.remove));
+    const changed = { ...order, pickupSnapshot: { ...pickup, route_plan: plan }, destinationSnapshot: checked, ...(outletChanged ? { pricingSnapshot: { ...pricingBefore, inputs: { ...(pricingBefore.inputs ?? {}), outlet_change_count: changeCount } } } : {}) };
+    await tx.update(orders).set({ pickupSnapshot: changed.pickupSnapshot, destinationSnapshot: checked, updatedAt: now }).where(eq(orders.id, order.id));
     const priced = await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, ...(Object.keys(regions).length ? { regions } : {}) }, by, requestId, now);
     const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
     const eventType = input.remove ? 'order.place_removed' : 'order.place_changed';
@@ -1042,49 +1078,38 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return assigned;
   }
 
-  /** The weather reading kept when the order was processed (Cak Ed, 23 Nov 2026), newest first; null when none was taken. */
-  type RainIdentified = { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: Date };
-  async function latestRainIdentified(store: Store, orderId: string): Promise<RainIdentified | null> {
-    const [row] = await store.select({ at: orderEvents.occurredAt, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.eventType, 'order.rain_identified'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
-    if (!row) return null;
-    const meta = (row.metadata ?? {}) as { available?: boolean; raining?: boolean; mm?: number | null; mm_per_hour?: number | null };
-    return { available: Boolean(meta.available), raining: Boolean(meta.raining), mm: meta.mm ?? null, mm_per_hour: meta.mm_per_hour ?? null, at: row.at };
+  type RainPhoto = { uploaded: Awaited<ReturnType<typeof uploadOrderImage>>; photo: string; proof: RainProof };
+  /** A driver's rain photo, stored and with its proof (time, place, satellite, AI). Called before the transaction: it waits on the network. */
+  async function takeRainPhoto(orderId: string, driverId: string, details: PickupDetails | undefined): Promise<RainPhoto | null> {
+    if (!details?.rain_photo) return null;
+    const uploaded = await uploadOrderImage(details.rain_photo, 'rain_photo');
+    return { uploaded, photo: details.rain_photo, proof: await rain.proof(orderId, driverId, details.rain_photo_info, uploaded.checksum) };
   }
-
-  /**
-   * Right after PROSES ORDER the server reads the rain at the driver's last GPS ping and keeps it on the order as the identification
-   * the driver and Admin see as a hint (Cak Ed, 23 Nov 2026). It never blocks or fails the order.
-   */
-  async function identifyRain(orderId: string, driverId: string, status: string): Promise<void> {
-    try {
-      const [ping] = await db.select({ lat: driverLocations.latitude, lng: driverLocations.longitude, at: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driverId));
-      const reading = ping && Date.now() - new Date(ping.at).getTime() <= RAIN_PING_MAX_AGE_MS ? await readRain(Number(ping.lat), Number(ping.lng)) : ({ available: false } as const);
-      const metadata = reading.available ? { available: true, raining: reading.raining, mm: reading.mm, mm_per_hour: reading.mm_per_hour } : { available: false, raining: false, mm: null, mm_per_hour: null };
-      await db.insert(orderEvents).values({ orderId, eventType: 'order.rain_identified', fromStatus: status, toStatus: status, actorType: 'SYSTEM', actorId: null, source: 'SYSTEM', occurredAt: new Date(), metadata });
-    } catch { /* the hint is optional */ }
-  }
-
-  const rainIdentifiedText = (found: RainIdentified | null) => !found || !found.available ? 'data cuaca tidak tersedia'
-    : (found.raining ? 'hujan terdeteksi' : 'tidak hujan') + ' (' + String(found.mm_per_hour ?? 0).replace('.', ',') + ' mm/jam)';
 
   /**
    * Charge hujan changed by the driver (Cak Ed, 22 and 23 Nov 2026): switching it on OR off needs a live camera photo, kept on the order with the
-   * event `order.rain_manual`. Each such change counts as an anomalous order, so HRD, Ops Admin and Owner get a WhatsApp to check it.
+   * event `order.rain_manual` and its proof. Each such change counts as an anomalous order, so HRD, Ops Admin and Owner get a WhatsApp to check it.
+   * Returns the photo's file id, or null when nothing changed.
    */
-  async function recordManualRain(tx: Transaction, order: typeof orders.$inferSelect, details: PickupDetails, uploaded: Awaited<ReturnType<typeof uploadOrderImage>> | null, driver: { id: string; username: string | null; driverCode: string }, actorId: string, requestId: string, now: Date) {
-    if (details.rain === undefined) return;
+  async function recordManualRain(tx: Transaction, order: typeof orders.$inferSelect, details: PickupDetails, taken: RainPhoto | null, driver: { id: string; username: string | null; driverCode: string }, actorId: string, requestId: string, now: Date): Promise<string | null> {
+    if (details.rain === undefined) return null;
     const current = Boolean(((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain);
-    if (details.rain === current) return;
-    if (!uploaded) throw new AppError(422, 'RAIN_PHOTO_REQUIRED', 'Ambil foto kondisi cuaca dari kamera untuk mengubah charge hujan.');
-    const assetId = await insertOrderImage(tx, uploaded, order.id, actorId, requestId);
-    const identified = await latestRainIdentified(tx, order.id);
-    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_manual', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId, source: 'DRIVER', occurredAt: now, metadata: { asset_id: assetId, rain: details.rain, identified: identified ? { available: identified.available, raining: identified.raining, mm_per_hour: identified.mm_per_hour } : null } });
+    if (details.rain === current) return null;
+    if (!taken) throw new AppError(422, 'RAIN_PHOTO_REQUIRED', 'Ambil foto kondisi cuaca dari kamera untuk mengubah charge hujan.');
+    const assetId = await insertOrderImage(tx, taken.uploaded, order.id, actorId, requestId);
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_manual', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId, source: 'DRIVER', occurredAt: now, metadata: { asset_id: assetId, rain: details.rain, ...taken.proof } });
     await queueAdminNotice(tx, {
       permission: 'orders.correct', template: 'ADMIN_RAIN_ANOMALY', pushTitle: 'Order Anomali: Charge Hujan', pushBody: 'Order ' + order.orderCode + ' charge hujan diubah driver.',
       path: '/order?q=' + encodeURIComponent(order.orderCode), dedupeKey: 'rain-anomaly:' + order.id + ':' + now.getTime(), entityType: 'order', entityId: order.id,
-      values: { nama: driver.username ?? driver.driverCode, kode_order: order.orderCode, arah: details.rain ? 'menyalakan' : 'mematikan', identifikasi: rainIdentifiedText(identified) },
+      values: { nama: driver.username ?? driver.driverCode, kode_order: order.orderCode, arah: details.rain ? 'menyalakan' : 'mematikan', identifikasi: rainText(taken.proof.weather, taken.proof.photo_check) },
     });
+    return assetId;
   }
+  /** After the commit: a photo the AI has not looked at yet is looked at now, without a waiting driver. */
+  const checkRainPhoto = (order: { id: string; status: string }, assetId: string | null, taken: RainPhoto | null): void => {
+    if (assetId && taken && !taken.proof.photo_check) void rain.checkSaved(order.id, order.status, assetId, taken.photo, taken.uploaded.checksum);
+  };
+  const phoneOf = (input: { latitude?: number | undefined; longitude?: number | undefined }): RainPhone | null => (input.latitude !== undefined && input.longitude !== undefined ? { latitude: input.latitude, longitude: input.longitude } : null);
 
   /** Seconds the driver still has to wait before the next progress step of this order (0 = may go on). */
   async function progressWaitSeconds(store: Store, order: typeof orders.$inferSelect, step: string | undefined): Promise<number> {
@@ -1108,10 +1133,13 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, key.endsWith('whatsapp') && typeof item === 'string' ? '' : withoutPhones(item)])) as T;
   };
 
+  /** The Validasi Region results hold the driver's position: they are sent as `region_checks` of the order detail to the driver and staff, never with the destination itself. */
+  const withoutRegionChecks = (destination: unknown): Record<string, unknown> => { const { region_checks: checks, ...rest } = (destination ?? {}) as Record<string, unknown>; void checks; return rest; };
+
   const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
     id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: nextProgressFor(row) ?? null,
     customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
-    pickup: row.pickupSnapshot, destination: row.destinationSnapshot, item_description: row.itemDescription, notes: row.notes,
+    pickup: row.pickupSnapshot, destination: withoutRegionChecks(row.destinationSnapshot), item_description: row.itemDescription, notes: row.notes,
     payment_method: row.paymentMethod, payment_status: row.paymentStatus,
     delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, product_subtotal: row.subtotalAmount, total_amount: row.totalAmount, store_payable: storePayable(row),
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
@@ -1275,7 +1303,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const pickupStopAmounts = route.stop_amounts.slice(0, input.extra_pickups.length);
         const destinationStopAmounts = route.stop_amounts.slice(input.extra_pickups.length);
         const quote = computeQuote({
-          ...toQuoteInput({ ...input, order_count: route.order_count, extra_stops: totalExtraStops, destination_region: input.destination.region_name }, pickupRegion),
+          // Charge hujan is switched on in the order detail, with the satellite reading or a photo; the form cannot skip that.
+          ...toQuoteInput({ ...input, rain: false, order_count: route.order_count, extra_stops: totalExtraStops, destination_region: input.destination.region_name }, pickupRegion),
           ...(input.extra_pickups.length > 0 || input.extra_destinations.length > 0 ? { extra_stop_amount: route.extra_stop_amount, base_region: route.base_region ?? undefined } : {}), ...(route.parts ? { parts: route.parts } : {}),
           ...sizesCharge(sizes), ...serviceWindow(context.hours, new Date()),
         }, context.rates, route.partTiers ? { ...context.rules, partTiers: route.partTiers } : context.rules);
@@ -1355,7 +1384,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await queueDriverAssigned(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order!.id, orderCode, customerName: order!.customerNameSnapshot, customerWhatsapp: order!.customerWhatsappSnapshot, driverId: driver.id });
         return { ...summary(createdOrder, { number: invoiceNumber, status: 'DRAFT' }), lines: createdLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
       });
-      await identifyRain(created.id, preflight.id, created.status);
+      void rain.identify(created.id, preflight.id, 'CREATED');
       return created;
     },
 
@@ -1647,7 +1676,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     /** Weather check for Cek Ongkir and Order Manual: a recommendation the admin can overrule. */
     async adminRainLookup(principal: Principal, input: AdminRainLookupRequest) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
-      return rainReading(db, input);
+      return rain.lookup(input);
     },
 
     async adminQuote(principal: Principal, input: AdminQuoteRequest) {
@@ -1667,11 +1696,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
       const point = await destinationPoint(db, input.destination);
       // Charge hujan (Cak Ed, 29 Nov 2026): the server reads the weather itself; switching the charge on against the reading needs a reason.
-      let rainReadingFound: Awaited<ReturnType<typeof rainReading>> | null = null;
+      let weather: Awaited<ReturnType<typeof rain.lookup>> | null = null;
       if (input.rain) {
         await authorize(db, principal.userId, principal.sessionId, 'orders.correct');
-        rainReadingFound = await rainReading(db, { pickup_region: input.pickup.region_name, destination_region: input.destination.region_name, ...(input.destination.latitude !== undefined && input.destination.longitude !== undefined ? { latitude: input.destination.latitude, longitude: input.destination.longitude } : {}) });
-        if (!(rainReadingFound.available && rainReadingFound.raining) && !input.rain_reason) throw new AppError(422, 'RAIN_REASON_REQUIRED', 'Data cuaca ' + (rainReadingFound.available ? 'tidak mencatat hujan' : 'tidak tersedia') + '. Isi alasan untuk menyalakan charge hujan.', { available: rainReadingFound.available });
+        weather = await rain.lookup({ pickup_region: input.pickup.region_name, destination_region: input.destination.region_name, ...(input.destination.latitude !== undefined && input.destination.longitude !== undefined ? { latitude: input.destination.latitude, longitude: input.destination.longitude } : {}) });
+        if (!weather.raining && !input.rain_reason) throw new AppError(422, 'RAIN_REASON_REQUIRED', (weather.available ? 'Satelit tidak mencatat hujan di lokasi order' : 'Data hujan satelit tidak tersedia') + '. Isi alasan untuk menyalakan charge hujan.', { available: weather.available });
       }
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
@@ -1720,7 +1749,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (purchase > 0) await tx.insert(orderItems).values({ orderId: order!.id, productId: null, nameSnapshot: 'Total pembelian', productType: 'PURCHASE', quantity: 1, unitPrice: purchase, subtotal: purchase });
 
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code } });
-        if (input.rain) await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.rain_admin', fromStatus: 'WAITING_ADMIN', toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: new Date(), metadata: { rain: true, reason: input.rain_reason ?? null, identified: rainReadingFound ? { available: rainReadingFound.available, raining: rainReadingFound.raining, mm_per_hour: rainReadingFound.mm_per_hour, basis: rainReadingFound.basis } : null } });
+        if (input.rain) await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.rain_admin', fromStatus: 'WAITING_ADMIN', toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: new Date(), metadata: { rain: true, reason: input.rain_reason ?? null, weather } });
         const link = await issuePortalLink(tx, order!.id);
         // A driver chosen in the form is assigned in the same step (same checks as Tugaskan Driver); otherwise the order waits or is offered by dispatch.
         let placed = order!;
@@ -2039,18 +2068,20 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async updatePickupDetails(principal: Principal, orderId: string, details: PickupDetails, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploadedItemCheck = details.item_check ? await uploadOrderImage(details.item_check.photo, 'item_check') : null;
-      const uploadedRain = details.rain_photo ? await uploadOrderImage(details.rain_photo, 'rain_photo') : null;
-      return db.transaction(async (tx) => {
+      const rainPhoto = await takeRainPhoto(orderId, driver.id, details);
+      const { order, rainAsset } = await db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rincian charge hanya bisa diubah setelah pesanan diambil.', { current_status: order.status });
         const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
         if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
         const now = new Date();
-        await recordManualRain(tx, order, details, uploadedRain, driver, actor.user.id, requestId, now);
+        const rainAsset = await recordManualRain(tx, order, details, rainPhoto, driver, actor.user.id, requestId, now);
         if (details.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
         await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, item_count: details.item_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, goods: details.goods, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases }, uploadedItemCheck);
-        return { order_id: order.id };
+        return { order, rainAsset };
       });
+      checkRainPhoto(order, rainAsset, rainPhoto);
+      return { order_id: order.id };
     },
 
     /** Food and Shop: the driver corrects where the goods are bought, e.g. another branch or stall (Cak Ed, 16 Nov 2026, poin 17). The ongkir is not re-priced here; a change of region goes through Rute & Ongkir Tempat. */
@@ -2187,8 +2218,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploaded = input.evidence_photo ? await uploadOrderImage(input.evidence_photo, 'evidence_photo') : null;
       const uploadedPickupItemCheck = input.pickup_details?.item_check ? await uploadOrderImage(input.pickup_details.item_check.photo, 'item_check') : null;
-      const uploadedPickupRain = input.pickup_details?.rain_photo ? await uploadOrderImage(input.pickup_details.rain_photo, 'rain_photo') : null;
-      return db.transaction(async (tx) => {
+      const rainPhoto = await takeRainPhoto(orderId, driver.id, input.pickup_details);
+      const { view, rainAsset } = await db.transaction(async (tx) => {
+        let rainAsset: string | null = null;
         let order = await ownOrder(tx, orderId, driver.id, true);
         if (input.expected_version !== undefined && input.expected_version !== order.stateVersion) throw new AppError(409, 'ORDER_VERSION_CONFLICT', 'Order sudah berubah. Muat ulang lalu coba lagi.', { current_version: order.stateVersion });
         const expected = nextProgressFor(order);
@@ -2204,34 +2236,20 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           const wait = await progressWaitSeconds(tx, order, input.progress_type);
           if (wait > 0) throw new AppError(422, 'PROGRESS_TOO_SOON', 'Sesuaikan progress dengan kondisi lapangan.', { retry_after_seconds: wait });
         }
-        // Validasi Region (Cak Ed, 30 Nov 2026): Tiba and Selesai pressed outside the order's region are refused. A step saved offline is
-        // only recorded (its position was read on the phone without signal), and no GPS or an unmapped place never blocks.
+        // Validasi Region (Cak Ed, 30 Nov 2026): Tiba, Pesanan Diambil and Selesai pressed in another region ask the driver which region is right; the answer
+        // carries on and stays recorded for Admin. A step saved offline is only recorded, and no GPS or an unmapped place never asks.
         // Akun Uji Coba (Cak Ed, 30 Nov 2026): Owner, Admin OPS and HRD test orders from the office, so no region is checked for them.
-        const regionTarget = regionCheckExempt(actor.roleCodes, driver) ? null : regionTargetFor(input.progress_type);
-        const regionCheck = regionTarget ? await checkRegion(tx, order, regionTarget, input.latitude !== undefined && input.longitude !== undefined ? { latitude: input.latitude, longitude: input.longitude } : null, 'PROGRESS', input.progress_type) : null;
-        // A different region asks the driver to confirm (Cak Ed, 30 Nov 2026, 20.06 WIB: a confirmation, not a block); the confirmed step
-        // carries on and stays marked Berbeda for Admin.
-        // The choice is the order's region, a region read from the position, or the region at the pin the driver placed (Pilih Di Peta).
-        // Audit N24: the pin must lie near the driver's own reported position, so a pin cannot be dropped in a dearer region far away.
-        const pinNearDriver = !input.region_point || input.latitude === undefined || input.longitude === undefined
-          || distanceMeters({ lat: input.region_point.latitude, lng: input.region_point.longitude }, { lat: input.latitude, lng: input.longitude }) <= REGION_PIN_MAX_METERS;
-        const atPin = regionCheck?.result === 'BERBEDA' && input.region_choice && input.region_point && pinNearDriver
-          ? (await locate(tx, input.region_point.latitude, input.region_point.longitude)).regions.map((item) => item.region_name) : [];
-        const choice = regionCheck?.result === 'BERBEDA' && input.region_choice
-          ? [...regionCheck.order_regions, ...regionCheck.found, ...atPin].find((name) => regionKey(name) === regionKey(input.region_choice!)) : undefined;
-        if (regionCheck && choice) {
-          regionCheck.chosen = choice;
-          if (atPin.includes(choice) && input.region_point) regionCheck.chosen_point = input.region_point;
-          // The driver says the place lies in the region read from the position: the place takes it and the ongkir is priced again at once.
-          // Admin only watches this (Cak Ed, 30 Nov 2026, 20.14 WIB); the change is in the order history and the audit.
-          if (!regionCheck.order_regions.some((name) => regionKey(name) === regionKey(choice))) {
-            const repriced = await moveToChosenRegion(tx, order, regionCheck.target, choice, { userId: actor.user.id, type: 'DRIVER' }, requestId);
-            if (repriced) { regionCheck.repriced = repriced; order = await ownOrder(tx, orderId, driver.id, true); }
-          }
+        const regionPlace = regionPlaceFor(order, input.progress_type);
+        const region = regionPlace && !regionCheckExempt(actor.roleCodes, driver) ? await validateRegion(tx, order, regionPlace, input, input.progress_type, { id: driver.id, userId: actor.user.id }, requestId) : null;
+        if (region?.ask) {
+          const { order_regions: own, found, distance_m, accuracy_m } = region.check;
+          throw new AppError(422, 'REGION_MISMATCH', 'Posisi Anda terbaca di ' + found.join(' / ') + (distance_m ? ', ' + distanceText(distance_m) : '') + ' dari region order (' + own.join(' / ') + '). Pilih region yang benar untuk melanjutkan.',
+            { target: regionPlace!.target, place_index: regionPlace!.place_index, order_regions: own, found, distance_m: distance_m ?? null, accuracy_m: accuracy_m ?? null });
         }
-        if (regionCheck?.result === 'BERBEDA' && !input.queued && !choice) {
-          throw new AppError(422, 'REGION_MISMATCH', 'Posisi Anda masuk region ' + regionCheck.found.join(' / ') + ', bukan region order (' + regionCheck.order_regions.join(' / ') + '). Progress tidak bisa dilanjutkan.', { target: regionCheck.target, order_regions: regionCheck.order_regions, found: regionCheck.found });
-        }
+        // A replaced region priced the order again; the step goes on from the order as it is now.
+        if (region?.check.repriced) order = await ownOrder(tx, orderId, driver.id, true);
+        const regionNow = region && afterAnswer(region.check);
+        const regionNote = regionNow ? { region_check: regionNow.result, ...(regionNow.result === 'BERBEDA' && regionNow.distance_m && !regionNow.repriced ? { region_distance_m: regionNow.distance_m } : {}) } : regionPlace ? { region_check: 'DIKECUALIKAN' } : {};
         const now = new Date();
         const isRandomOrder = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code === 'ED_RANDOM';
         // Ed-Random: the photo of the result is required to finish (Cak Ed, 9 Des 2026).
@@ -2248,7 +2266,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
         if (completed) emit('cue_order_completed', [keys.driver(order.assignedDriverId ?? ''), keys.staff]);
         if (input.progress_type in PROGRESS_PHRASES) emit('cue_driver_progress', [keys.staff], { key: input.progress_type, text: 'Driver ' + (driver.username ?? driver.driverCode) + ' ' + PROGRESS_PHRASES[input.progress_type as keyof typeof PROGRESS_PHRASES] });
-        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...(regionCheck ? { region_check: regionCheck.result } : {}), ...(multiStop ? { stop: pickupNames(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...regionNote, ...(multiStop ? { stop: pickupNames(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
         // Cak Ed, 23 Nov 2026: every progress press keeps the driver's position for Admin to check; the driver is never told and a missing GPS never blocks the step.
         // No fix from the phone: the last location ping (5 minutes at most) stands in, else the row is kept without a point ("lokasi tidak tersedia").
         let spot: { lat: string; lng: string; accuracy: number | null; source: string } | null = input.latitude !== undefined && input.longitude !== undefined ? { lat: input.latitude.toFixed(6), lng: input.longitude.toFixed(6), accuracy: input.accuracy_m ?? null, source: 'DRIVER' } : null;
@@ -2271,7 +2289,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(driverProgressSnapshots).values({ orderId: order.id, driverId: driver.id, progressType: input.progress_type, latitude: spot?.lat ?? null, longitude: spot?.lng ?? null, accuracyM: spot?.accuracy ?? null, evidenceAssetId: evidence, source: spot?.source ?? 'UNAVAILABLE', recordedAt: now });
         if (input.progress_type === 'PICKED_UP') {
           const details = input.pickup_details;
-          if (details) await recordManualRain(tx, order, details, uploadedPickupRain, driver, actor.user.id, requestId, now);
+          if (details) rainAsset = await recordManualRain(tx, order, details, rainPhoto, driver, actor.user.id, requestId, now);
           if (details?.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
           await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, item_count: details?.item_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, goods: details?.goods, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
         }
@@ -2282,9 +2300,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           await tx.update(payments).set({ status: 'VERIFIED', updatedAt: now }).where(eq(payments.orderId, order.id));
           await tx.update(orders).set({ paymentStatus: 'VERIFIED' }).where(eq(orders.id, order.id));
         }
-        if (regionCheck) await keepRegionCheck(tx, order.id, regionCheck);
+        if (region) await keepRegionCheck(tx, order.id, region.check, region.known);
         // Titik dan region outlet dari order yang berjalan (Cak Ed, 30 Nov 2026): the position pressed at the pickup fills an outlet that has none yet.
-        if ((input.progress_type === 'ARRIVED_PICKUP' || input.progress_type === 'PICKED_UP') && input.latitude !== undefined && input.longitude !== undefined && !input.queued) {
+        // Not from a position outside the region of the outlet, nor from an Akun Uji Coba that presses its steps in the office.
+        if ((input.progress_type === 'ARRIVED_PICKUP' || input.progress_type === 'PICKED_UP') && input.latitude !== undefined && input.longitude !== undefined && !input.queued && regionNow && regionNow.result !== 'BERBEDA') {
           await learnOutletPosition(tx, order.pickupSnapshot, { latitude: input.latitude, longitude: input.longitude, accuracy_m: input.accuracy_m }, { userId: actor.user.id, driverId: driver.id }, order.id);
         }
         await pushOrderProgress(tx, order, input.progress_type);
@@ -2305,20 +2324,33 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
           await flagCompletion(tx, order, driver.id, actor.user.id, input, requestId);
         }
-        return summary(updated!, null);
+        return { view: summary(updated!, null), rainAsset };
       });
+      checkRainPhoto(view, rainAsset, rainPhoto);
+      if (input.progress_type === 'GOING_TO_PICKUP') void rain.identify(orderId, driver.id, 'GOING_TO_PICKUP', phoneOf(input));
+      return view;
     },
 
-    /** Validasi Region button: the driver checks on the spot that the place lies in the order's region (Cak Ed, 30 Nov 2026). */
-    async regionCheck(principal: Principal, orderId: string, input: { latitude: number; longitude: number }) {
+    /**
+     * Validasi Region button: the driver checks on the spot that the place lies in the order's region (Cak Ed, 30 Nov 2026), and may answer or correct
+     * the region there. Pressed on the road, a position elsewhere is only told to the driver, not kept: they are simply not there yet.
+     */
+    async regionCheck(principal: Principal, orderId: string, input: RegionInput & { latitude: number; longitude: number }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       if (regionCheckExempt(actor.roleCodes, driver)) throw new AppError(422, 'REGION_CHECK_EXEMPT', 'Akun uji coba tidak perlu validasi region.');
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
-        if (TERMINAL.includes(order.status as never)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai.', { current_status: order.status });
-        const check = await checkRegion(tx, order, regionTargetForStatus(order.status), input, 'TOMBOL');
-        await keepRegionCheck(tx, order.id, check);
-        return check;
+        const place = TERMINAL.includes(order.status as never) ? null : regionPlaceFor(order, null);
+        if (!place) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai.', { current_status: order.status });
+        // Outlet Menyusul: no outlet yet, or Admin OPS is still weighing the ongkir of its region.
+        if (outletPending(order.pickupSnapshot)) throw new AppError(422, 'OUTLET_PENDING', 'Tetapkan outlet dulu sebelum validasi region.', { current_status: order.status });
+        if (outletAwaitingApproval(order.pickupSnapshot)) throw new AppError(422, 'OUTLET_APPROVAL_PENDING', 'Outlet menunggu persetujuan Admin OPS karena ongkir naik. Tunggu atau hubungi Admin.', { current_status: order.status });
+        const { check, known, ask } = await validateRegion(tx, order, place, input, null, { id: driver.id, userId: actor.user.id }, requestId);
+        if (!(ask && check.early)) {
+          await keepRegionCheck(tx, order.id, check, known);
+          emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
+        }
+        return { ...afterAnswer(check), ask };
       });
     },
 
@@ -2372,36 +2404,47 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     /**
-     * Charge hujan from weather data (Cak Ed, 16 Nov 2026, poin 16; 22 Nov 2026): the newest 15-minute rain at the driver's position is a
-     * recommendation. `apply` switches the charge on when the reading says rain; otherwise the driver switches it on by hand with a photo.
+     * Charge hujan from the weather satellite (Cak Ed, 16, 22 and 29 Nov 2026; audit 22 Des 2026): the rain on this trip so far, shown to the driver at any
+     * step. `apply` switches the charge on in one tap, once the order is picked up and only when the satellite saw rain; otherwise a photo is needed.
      */
-    async checkRain(principal: Principal, orderId: string, input: { latitude: number; longitude: number; apply?: boolean | undefined }, requestId: string) {
+    async checkRain(principal: Principal, orderId: string, input: { latitude?: number | undefined; longitude?: number | undefined; apply?: boolean | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
-      // N11 (audit 21 Nov): the position is only trusted when it matches the driver's last GPS ping on the server, so a driver cannot ask about a rainy place elsewhere.
-      const [ping] = await db.select({ lat: driverLocations.latitude, lng: driverLocations.longitude, at: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
-      if (!ping || Date.now() - new Date(ping.at).getTime() > RAIN_PING_MAX_AGE_MS) return { order_id: orderId, available: false, reason: 'NO_GPS' as const, raining: false, mm: null, mm_per_hour: null, applied: false };
-      if (distanceMeters({ lat: input.latitude, lng: input.longitude }, { lat: Number(ping.lat), lng: Number(ping.lng) }) > RAIN_POSITION_TOLERANCE_METERS) throw new AppError(422, 'POSITION_MISMATCH', 'Posisi tidak cocok dengan lokasi GPS Anda. Nyalakan GPS lalu coba lagi.');
-      const reading = await readRain(Number(ping.lat), Number(ping.lng));
+      const running = await ownOrder(db, orderId, driver.id);
+      if ((TERMINAL as readonly string[]).includes(running.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai.', { current_status: running.status });
+      const assertOpen = (order: typeof running) => { if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Charge hujan bisa diaktifkan setelah pesanan diambil.', { current_status: order.status }); };
+      if (input.apply) assertOpen(running);
+      const { weather, step, step_at } = await rain.trip(running, driver.id, phoneOf(input));
+      const found = { order_id: orderId, ...weather, reason: weather.available ? null : weather.basis ? 'NO_DATA' as const : 'NO_GPS' as const, step, step_at, applied: false };
+      if (!input.apply) return found;
+      if (!found.available) throw new AppError(422, 'RAIN_DATA_UNAVAILABLE', 'Data hujan satelit sedang tidak tersedia. Nyalakan charge hujan dengan foto.');
+      if (!found.raining) throw new AppError(422, 'NOT_RAINING', 'Satelit tidak mencatat hujan di perjalanan ini. Nyalakan charge hujan dengan foto.', { level: found.level, nearest_km: found.nearest_km });
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
-        if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Charge hujan bisa diajukan setelah pesanan diambil.', { current_status: order.status });
+        assertOpen(order);
         const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
         if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
-        if (!reading.available) {
-          if (input.apply) throw new AppError(422, 'RAIN_DATA_UNAVAILABLE', 'Data cuaca sedang tidak tersedia. Nyalakan charge hujan dengan foto.');
-          return { order_id: order.id, available: false, reason: 'WEATHER_DOWN' as const, raining: false, mm: null, mm_per_hour: null, applied: false };
-        }
+        if (((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain) return found;
         const now = new Date();
-        const already = Boolean(((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain);
-        if (input.apply && !reading.raining) throw new AppError(422, 'NOT_RAINING', 'Data cuaca tidak mencatat hujan di lokasi Anda. Nyalakan charge hujan dengan foto.', { mm: reading.mm, mm_per_hour: reading.mm_per_hour });
-        const apply = Boolean(input.apply) && reading.raining && !already;
-        if (apply) {
-          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, rain: true }, null);
-          await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_auto', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'SYSTEM', occurredAt: now, metadata: { mm: reading.mm, mm_per_hour: reading.mm_per_hour, latitude: input.latitude, longitude: input.longitude } });
-          emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
-        }
-        return { order_id: order.id, available: true, reason: null, raining: reading.raining, mm: reading.mm, mm_per_hour: reading.mm_per_hour, applied: apply };
+        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, rain: true }, null);
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_auto', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'SYSTEM', occurredAt: now, metadata: { weather, step, step_at, latitude: input.latitude ?? null, longitude: input.longitude ?? null } });
+        emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
+        return { ...found, applied: true };
       });
+    },
+
+    /** The AI's advice on a rain photo before the driver sends it; it never blocks the photo. */
+    async checkRainPhoto(principal: Principal, orderId: string, photo: string) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      await ownOrder(db, orderId, driver.id);
+      return rain.checkPhoto(photo);
+    },
+
+    /** Admin looks up the rain at every step of an order, also long after it is finished. */
+    async rainEvidence(principal: Principal, orderId: string) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      const [order] = await db.select({ id: orders.id }).from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt)));
+      if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+      return { rows: await rain.evidence(order.id) };
     },
 
     /** Fallback: the driver asks for the rain charge with a photo and the position; Ops Admin and HRD decide. */
@@ -2571,23 +2614,23 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     // ---- Admin reads --------------------------------------------------------------------------------
-    async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | undefined; driver_id?: string | undefined; customer_id?: string | undefined; q?: string | undefined; limit: number; cursor?: string | undefined; page?: number | undefined } & OrderFilter) {
+    async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | undefined; driver_id?: string | undefined; customer_id?: string | undefined; q?: string | undefined; region_check?: RegionFilter | undefined; limit: number; cursor?: string | undefined; page?: number | undefined } & OrderFilter) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       const statusFilter = query.status === 'ACTIVE' ? notInArray(orders.status, [...TERMINAL]) : query.status ? eq(orders.status, query.status) : undefined;
       const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, driverName: users.displayName, driverUsername: drivers.username, driverCode: drivers.driverCode, serviceName: serviceTypes.name })
         .from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(drivers, eq(drivers.id, orders.assignedDriverId)).leftJoin(users, eq(users.id, drivers.userId))
-        .where(and(isNull(orders.deletedAt), statusFilter, orderFilterSql(query), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined,
+        .where(and(isNull(orders.deletedAt), statusFilter, orderFilterSql(query), regionFilterSql(query.region_check), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined,
           term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined,
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1).offset(pageOffset(query));
       const finance = await seesFinance(db, actor.user.id, principal.sessionId);
-      const scope = and(isNull(orders.deletedAt), orderFilterSql(query), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined, term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined);
+      const scope = and(isNull(orders.deletedAt), orderFilterSql(query), regionFilterSql(query.region_check), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined, term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined);
       const byStatus = await countByColumn(db, orders, orders.status, scope);
       const sum = (keys: readonly string[]) => keys.reduce((total, key) => total + (byStatus[key] ?? 0), 0);
       const all = Object.keys(byStatus).reduce((total, key) => total + (byStatus[key] ?? 0), 0);
-      return withStats(pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_username: row.driverUsername, driver_code: row.driverCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { ACTIVE: all - sum(TERMINAL), COMPLETED: sum(['COMPLETED']), CANCELLED: sum(['CANCELLED']), ALL: all } });
+      return withStats(pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_username: row.driverUsername, driver_code: row.driverCode, service_name: row.serviceName, region_flags: regionFlags(row.order) })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { ACTIVE: all - sum(TERMINAL), COMPLETED: sum(['COMPLETED']), CANCELLED: sum(['CANCELLED']), ALL: all } });
     },
 
     async adminDetail(principal: Principal, orderId: string) {
@@ -2596,7 +2639,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
       const detail = await orderDetail(db, order, await seesFinance(db, actor.user.id, principal.sessionId));
       const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
-      return { ...detail, driver_name: driver?.name ?? null, driver_code: driver?.code ?? null, progress_locations: await progressLocations(db, order) };
+      return { ...detail, driver_name: driver?.name ?? null, driver_code: driver?.code ?? null, progress_locations: await progressLocations(db, order),
+        region_check_exempt: detail.events.some((event) => (event.metadata as { region_check?: string } | null)?.region_check === 'DIKECUALIKAN') };
     },
   };
 
@@ -2636,7 +2680,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       ? await store.select({ name: orderItems.nameSnapshot, quantity: orderItems.quantity, amount: orderItems.subtotal }).from(orderItems).where(and(eq(orderItems.orderId, order.id), ne(orderItems.productType, 'PURCHASE')))
       : [];
     const events = await store.select({ id: orderEvents.id, event_type: orderEvents.eventType, from_status: orderEvents.fromStatus, to_status: orderEvents.toStatus, actor_type: orderEvents.actorType, occurred_at: orderEvents.occurredAt, metadata: orderEvents.metadata })
-      .from(orderEvents).where(and(eq(orderEvents.orderId, order.id), ne(orderEvents.eventType, 'order.rain_identified'))).orderBy(orderEvents.occurredAt);
+      .from(orderEvents).where(and(eq(orderEvents.orderId, order.id), notInArray(orderEvents.eventType, ['order.rain_identified', 'order.rain_photo_checked']))).orderBy(orderEvents.occurredAt);
     const [payment] = await store.select({ status: payments.status, method: payments.method, proof_file_id: payments.proofAssetId, claim_status: payments.claimStatus }).from(payments).where(eq(payments.orderId, order.id));
     const [service] = await store.select({ service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
     const base = summary(order, invoice ? { number: invoice.invoiceNumber, status: invoice.status } : null);
@@ -2657,11 +2701,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const routePlan = planCode === 'ED_BIKE' || planCode === 'ED_CAR' || planCode === 'ED_RANDOM' ? null : await routePlanOf(store, order).then(({ view }) => view, () => null);
     const feeTrail = [...events].reverse().find((entry) => ['order.correction_requested', 'order.correction_approved', 'order.correction_rejected'].includes(entry.event_type));
     const pendingFee = feeTrail?.event_type === 'order.correction_requested' ? { ...(feeTrail.metadata as { delivery_fee: number; current_fee: number; reason: string }), at: feeTrail.occurred_at } : null;
+    // Validasi Region: every place with its check, read against the region it has now. `region_checks` is what an app opened before this release reads.
+    const regionPlaceViews = regionPlacesView(order);
     const rainRequest = await latestRainRequest(store, order.id);
     const rainIdentified = await latestRainIdentified(store, order.id);
-    const rainChangeRows = await store.select({ at: orderEvents.occurredAt, type: orderEvents.eventType, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), inArray(orderEvents.eventType, ['order.rain_manual', 'order.rain_admin']))).orderBy(desc(orderEvents.occurredAt)).limit(10);
-    const rainChanges = rainChangeRows.map((row) => { const meta = (row.metadata ?? {}) as { asset_id?: string | null; rain?: boolean; reason?: string | null }; return { by: row.type === 'order.rain_admin' ? 'ADMIN' as const : 'DRIVER' as const, rain: Boolean(meta.rain), photo_file_id: meta.asset_id ?? null, reason: meta.reason ?? null, at: row.at }; });
-    return { ...shaped, rain_identified: rainIdentified, rain_changes: rainChanges, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, pending_fee_correction: pendingFee, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, region_checks: ((order.destinationSnapshot as { region_checks?: Record<string, RegionCheck> } | null)?.region_checks ?? {}), item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    return { ...shaped, rain_identified: rainIdentified, rain_changes: await rainChanges(store, order.id), route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, pending_fee_correction: pendingFee, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, region_checks: Object.fromEntries(regionPlaceViews.flatMap((place) => (place.check ? [[place.key, place.check]] : []))), region_places: regionPlaceViews, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }
 

@@ -5,7 +5,7 @@ import { disabledPushSender } from '../src/adapters/push.js';
 import { createDatabase } from '../src/db/client.js';
 import { notificationOutbox, pushSubscriptions, users } from '../src/db/schema.js';
 import { enqueueMessage, runOutboxOnce } from '../src/modules/notifications/outbox.js';
-import { createArea, createDriver, prepareDatabase, requireTestDatabase } from './helpers.js';
+import { createArea, createDriver, expireWaitingMessages, prepareDatabase, requireTestDatabase } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const broken: MessageSender = { enabled: true, async sendText() { throw new MessageError('INVALID_TARGET', 'device disconnected'); } };
@@ -24,6 +24,7 @@ describe.skipIf(!databaseUrl)('Jalur cadangan saat WhatsApp gagal', () => {
 
   beforeAll(async () => {
     await prepareDatabase(db);
+    await expireWaitingMessages(db);
     // Other test files leave queued messages behind; start from an empty queue so one pass reaches the messages below.
     await db.delete(notificationOutbox);
     const areaId = await createArea(db, 'FBK');

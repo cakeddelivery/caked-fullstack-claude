@@ -9,30 +9,33 @@ import { dateTime, lineLabel, lineMoney, rupiah } from '../ui/format.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusLabel, statusTone } from './order-meta.js';
 import { orderProgressCard, progressSteps } from './order-progress.js';
 import { isProgressEvent } from '../../shared/order-progress.js';
+import { deliveryFeeChangeText, distanceText, regionCheckView, regionEventText, regionPlaceWord, type RegionChosenEvent, type RegionFlag, type RegionPlaceView } from '../../shared/region-check.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
 import { pager } from '../ui/pager.js';
 import { orderFilterBar } from '../ui/order-filter.js';
+import { RAIN_EVENT_LABEL, rainCard, type RainChangeView, type RainOrderView } from './admin-rain-card.js';
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
+import { mapLink } from '../ui/map-link.js';
 import { routeQuery } from '../ui/router.js';
 
 export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
   created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
+  region_flags?: RegionFlag[];
 };
-type RegionCheckView = { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; order_regions: string[]; found: string[]; at: string; via: 'PROGRESS' | 'TOMBOL'; chosen?: string; distance_m?: number; repriced?: { from: string | null; to: string; delivery_fee_before: number; delivery_fee_after: number } };
 type Detail = Row & {
   service_code?: string | null; service_family?: Family | null; pickup_stops?: { total: number; picked: number; names?: (string | null)[] };
-  region_checks?: Partial<Record<'ASAL' | 'TUJUAN', RegionCheckView>>;
+  region_places?: RegionPlaceView[]; region_check_exempt?: boolean;
   customer_whatsapp: string; pickup: { goods?: { count: number; unit: string }; address: string; region_name: string | null; additional?: ExtraPlace[]; outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
   commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
-  lines: { kind: string; label: string; amount: number }[]; events: { id: string; from_status?: string | null; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
+  lines: { kind: string; label: string; amount: number }[]; events: { id: string; from_status?: string | null; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null; region_distance_m?: number; delivery_fee_before?: number | null; delivery_fee_after?: number | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
   route_plan?: RoutePlanView | null;
   progress_locations?: { id: string; progress_type: string; recorded_at: string; latitude: number | null; longitude: number | null; accuracy_m: number | null; source: string; reference: { label: string; latitude: number; longitude: number } | null; distance_m: number | null }[];
   completed_at?: string | null; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pending_fee_correction?: { delivery_fee: number; current_fee: number; reason: string; at: string } | null; rain_request?: { status: 'PENDING' | 'REVIEWED'; photo_file_id: string | null; requested_at: string } | null;
-  rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; rain_changes?: { by: 'DRIVER' | 'ADMIN'; rain: boolean; photo_file_id: string | null; reason: string | null; at: string }[];
+  rain_identified?: RainOrderView['rain_identified']; rain_changes?: RainChangeView[];
 };
 
 type Reason = { code: string; label: string; fee_percent: number };
@@ -131,32 +134,6 @@ function rainRequestCard(detail: Detail, canDecide: boolean, onDone: () => void)
     h('small', { class: 'ce-hint' }, 'Diajukan Driver ' + dateTime(request.requested_at) + ' Karena Data Cuaca Tidak Mendeteksi Hujan. Cek Foto Berikut.'),
     request.photo_file_id ? authImage(request.photo_file_id, 'Foto Hujan Dari Driver') : null,
     canDecide ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => decide(true) }), button('Tolak', { variant: 'secondary', icon: 'x', onClick: () => decide(false) })) : null));
-}
-
-/**
- * Charge hujan on a running order (Cak Ed, 23 Nov 2026): the identification taken at PROSES ORDER, the driver's changes with their photos,
- * and a switch for HRD, Ops Admin and Owner (anyone who may correct orders) with a reason. Finished orders use Koreksi Order Selesai.
- */
-function rainCard(detail: Detail, canChange: boolean, onDone: () => void): HTMLElement | null {
-  const found = detail.rain_identified;
-  const changes = detail.rain_changes ?? [];
-  const flags = detail.charge_flags ?? { rain: false, round_trip: false, parking_amount: 0 };
-  const running = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(detail.status) || (detail.status !== 'COMPLETED' && !['CANCELLED', 'FAILED'].includes(detail.status) && flags.rain);
-  if (!found && !changes.length && !running) return null;
-  const mm = (value: number | null) => String(value ?? 0).replace('.', ',');
-  const change = () => {
-    const turnOn = !flags.rain;
-    const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, maxlength: 300, minlength: 3, capitalize: true, hint: 'Tercatat Di Riwayat Order Dan Log Audit; Driver Diberi Tahu.' });
-    formDialog({ title: (turnOn ? 'Nyalakan' : 'Matikan') + ' Charge Hujan', fields: [reason], submitLabel: turnOn ? 'Nyalakan' : 'Matikan', successMessage: 'Charge Hujan Diubah.',
-      onSubmit: async () => { await post('admin/orders/' + detail.id + '/rain-set', { rain: turnOn, reason: reason.value() }); onDone(); } });
-  };
-  return card('Charge Hujan', h('div', { class: 'ce-stack' },
-    h('small', { class: 'ce-hint' }, 'Status: ' + (flags.rain ? 'Aktif' : 'Tidak Aktif') + '.'),
-    h('small', { class: 'ce-hint' }, found ? 'Identifikasi Saat Order Diproses (' + dateTime(found.at) + '): ' + (found.available ? (found.raining ? 'Hujan' : 'Tidak Hujan') + ', ' + mm(found.mm_per_hour) + ' mm/Jam.' : 'Data Cuaca Tidak Tersedia.') : 'Belum Ada Identifikasi Cuaca Untuk Order Ini.'),
-    ...changes.map((entry) => h('div', { class: 'ce-stack' },
-      h('small', { class: 'ce-hint' }, dateTime(entry.at) + ' · ' + (entry.by === 'DRIVER' ? 'Driver ' : 'Admin ') + (entry.rain ? 'Menyalakan' : 'Mematikan') + ' Charge Hujan' + (entry.reason ? ': ' + entry.reason : '.')),
-      entry.photo_file_id ? authImage(entry.photo_file_id, 'Foto Cuaca Dari Driver') : null)),
-    canChange && running ? h('div', { class: 'ce-actions-row' }, button(flags.rain ? 'Matikan Charge Hujan' : 'Nyalakan Charge Hujan', { variant: 'secondary', icon: 'radar', onClick: change })) : null));
 }
 
 /** N12: an ongkir change above Rp10.000 or 20% waits here for Admin Finance or Owner. */
@@ -275,7 +252,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
         merchantChatCard(data.id),
         outletCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
         rainRequestCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
-        rainCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
+        rainCard(data, { canChange: app.identity.permissions.includes('orders.correct'), stepName: (step) => statusLabel(step, data.service_family, data.service_code), onDone: () => { dialog.close(); onChanged(); } }),
         // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Ops Admin checks the driver's order of places and Rute, and can change it, finished or not.
         data.route_plan && data.route_plan.stops.length > 2
           ? routePlanCard({ view: data.route_plan, endpoint: 'admin/orders/' + data.id + '/route-plan', editable: app.identity.permissions.includes('orders.correct') && !['CANCELLED', 'FAILED'].includes(data.status), chargeToggle: true, onSaved: () => { dialog.close(); onChanged(); },
@@ -304,10 +281,10 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
             h('small', null, dateTime(row.recorded_at) + (row.source === 'LAST_PING' ? ' · Dari Ping Terakhir' : '')),
             row.latitude === null || row.longitude === null
               ? h('small', { class: 'ce-muted' }, 'Lokasi Tidak Tersedia')
-              : h('small', null, h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + row.latitude + ',' + row.longitude, target: '_blank', rel: 'noopener noreferrer' }, row.latitude.toFixed(5) + ', ' + row.longitude.toFixed(5)), row.accuracy_m !== null ? ' · ±' + row.accuracy_m + ' m' : ''),
+              : h('small', null, mapLink(row.latitude, row.longitude), row.accuracy_m !== null ? ' · ±' + row.accuracy_m + ' m' : ''),
             row.distance_m !== null && row.reference ? h('div', { class: 'ce-badges' }, badge(row.distance_m + ' m Dari ' + row.reference.label, near ?? 'info')) : null));
         }))) : null,
-        card('Riwayat', h('div', { class: 'ce-list' }, data.events.map((event) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, event.to_status ? (STATUS_LABEL[event.to_status] ?? event.to_status) : event.event_type), h('small', null, dateTime(event.occurred_at) + ' · ' + event.actor_type), event.metadata.note ? h('small', null, event.metadata.note) : null))))));
+        card('Riwayat', h('div', { class: 'ce-list' }, data.events.map((event) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, eventTitle(event, data.region_places)), h('small', null, dateTime(event.occurred_at) + ' · ' + event.actor_type), ...eventNotes(event).map((note) => h('small', null, note))))))));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.')); }
   })();
 }
@@ -319,7 +296,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   const search = field({ name: 'q', label: 'Cari Kode Order Atau Pelanggan', type: 'search', placeholder: 'Ketik Kata Kunci…', value: initialQuery });
   const list = h('div', { class: 'ce-stack' });
   // Halaman bernomor dan filter tanggal/layanan/driver (Cak Ed, 22 Nov 2026, poin 11).
-  const filter = orderFilterBar({ name: 'admin-orders', driver: true, onChange: () => { pages.reset(); void load(); } });
+  const filter = orderFilterBar({ name: 'admin-orders', driver: true, region: true, onChange: () => { pages.reset(); void load(); } });
   const pages = pager(() => 'admin-orders:' + status + ':' + search.value() + filter.query(), () => { void load(); });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Order' });
   const options = [['ACTIVE', 'Aktif'], ['COMPLETED', 'Selesai'], ['CANCELLED', 'Dibatalkan'], ['', 'Semua']] as const;
@@ -345,13 +322,14 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
         mount(list, dataTable(
           [{ label: 'Kode Order', title: true }, { label: 'Pelanggan' }, { label: 'Layanan' }, { label: 'Tujuan' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Subtotal Ongkir', num: true, wide: true }, { label: 'Pembelian', num: true, wide: true }, { label: 'Total Tagihan', num: true, phone: 'value' }, { label: 'Aksi', action: true }],
           rows.map((row) => [
-            h('strong', null, row.order_code),
+            // A phone row has room for the status only, so the region mark stands beside the code there.
+            row.region_flags?.length ? h('div', null, h('strong', { class: 'ce-nowrap' }, row.order_code), row.region_flags.map((flag) => [' ', h('span', { class: 'ce-phone-only' }, regionBadge(flag))])) : h('strong', null, row.order_code),
             row.customer_name,
             row.service_name ?? '—',
             h('span', { class: 'ce-cell-clip' }, row.destination.address),
             // Nama Stay (the driver's login username) in the table, the full name stays in the order detail (Cak Ed, 23 Nov 2026).
             row.driver_username ?? row.driver_name ?? h('span', { class: 'ce-muted' }, 'Tanpa Driver'),
-            h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet')),
+            h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet'), (row.region_flags ?? []).map(regionBadge)),
             rupiah((row.delivery_fee ?? 0) + (row.additional_charge ?? 0)),
             rupiah(row.product_subtotal ?? 0),
             totalCell(row),
@@ -373,14 +351,46 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   liveRefresh(host, ['orders'], () => load(true), 20_000);
 }
 
-/** Validasi Region (Cak Ed, 30 Nov 2026): where the driver's GPS stood when the region of Asal/Tujuan was checked. */
+/**
+ * Validasi Region (Cak Ed, 30 Nov 2026; audit 22 Des 2026): what was found at every place, with the position it rests on, so Admin can judge it without
+ * asking the driver.
+ */
 function regionCheckCard(data: Detail): HTMLElement | null {
-  const saved = data.region_checks ?? {};
-  const rows = (['ASAL', 'TUJUAN'] as const).flatMap((target) => {
-    const check = saved[target];
-    if (!check) return [];
-    const label = check.result === 'SESUAI' ? 'Sesuai' : check.result === 'BERBEDA' ? 'Berbeda' : check.result === 'TIDAK_DI_PETA' ? 'Tidak Di Peta' : 'Belum Divalidasi';
-    return [[target === 'ASAL' ? 'Region Asal' : 'Region Tujuan', label + (check.found.length ? ' · Posisi ' + check.found.join(' / ') : '') + (check.chosen ? ' · Dipilih Driver: ' + check.chosen : '') + (check.repriced ? ' · Ongkir ' + rupiah(check.repriced.delivery_fee_before) + ' → ' + rupiah(check.repriced.delivery_fee_after) : '') + ' · ' + dateTime(check.at) + (check.via === 'TOMBOL' ? ' (Tombol)' : ' (Progress)')] as const];
-  });
-  return rows.length ? card('Validasi Region', keyValues(rows)) : null;
+  const places = data.region_places ?? [];
+  if (data.region_check_exempt) return card('Validasi Region', h('small', { class: 'ce-hint' }, 'Dikerjakan Akun Uji Coba, Region Tidak Divalidasi.'));
+  // Nothing to say before the driver sets off, nor on an order from before the validation existed.
+  if (!places.some((place) => place.check || place.phase === 'SEKARANG')) return null;
+  const severalOutlets = places.filter((place) => place.target === 'ASAL').length > 1;
+  return card('Validasi Region', h('div', { class: 'ce-list' }, places.map((place) => {
+    const { check } = place;
+    const { label, tone, detail } = regionCheckView(check, place.phase, 'STAFF');
+    const name = regionPlaceWord(place, places) + (severalOutlets && place.name ? ' — ' + place.name : '');
+    // The region found is written once: next to the position, unless the line above names it already.
+    const found = check?.found.join(' / ') ?? '';
+    return h('article', { class: 'ce-list-item' },
+      h('div', { class: 'ce-region-row' }, h('strong', null, name + ': ' + (place.regions.join(' / ') || 'Region Belum Diisi')), badge(label, tone)),
+      check ? h('div', null,
+        detail ? h('small', null, detail) : null,
+        check.repriced ? h('small', null, deliveryFeeChangeText(check.repriced.delivery_fee_before, check.repriced.delivery_fee_after, rupiah)) : null,
+        check.latitude !== undefined && check.longitude !== undefined
+          ? h('small', null, mapLink(check.latitude, check.longitude), check.accuracy_m === undefined ? null : [' · ', h('span', { class: 'ce-nowrap' }, '±' + distanceText(check.accuracy_m))], found && !detail?.includes(found) ? ' · ' + found : null) : null,
+        h('small', { class: 'ce-muted' }, dateTime(check.at) + ' · ' + (check.via === 'TOMBOL' ? 'Tombol Validasi Region' : STATUS_LABEL[check.progress ?? ''] ?? 'Progress') + (check.source === 'LAST_PING' ? ' · Dari Ping Terakhir' : ''))) : null);
+  })));
+}
+
+const regionBadge = (flag: RegionFlag): HTMLElement => (flag === 'BERBEDA' ? badge('Region Berbeda', 'danger', 'pin') : badge('Region Diganti', 'warning', 'pin'));
+
+/** A region, Rute or charge hujan change carries the status of that moment: its own words say what happened, instead of repeating the step. */
+function eventTitle(event: Detail['events'][number], places: RegionPlaceView[] = []): string {
+  if (event.event_type === 'order.region_chosen') return regionEventText(event.metadata as unknown as RegionChosenEvent, places);
+  if (event.event_type === 'order.route_plan') return 'Rute Dan Ongkir Tempat Diperbarui';
+  return RAIN_EVENT_LABEL[event.event_type] ?? (event.to_status ? (STATUS_LABEL[event.to_status] ?? event.to_status) : event.event_type);
+}
+function eventNotes(event: Detail['events'][number]): string[] {
+  const { note, region_distance_m: away, delivery_fee_before: before, delivery_fee_after: after } = event.metadata;
+  return [
+    ...(note ? [note] : []),
+    ...(typeof before === 'number' && typeof after === 'number' ? [deliveryFeeChangeText(before, after, rupiah)] : []),
+    ...(away ? ['Ditekan ' + distanceText(away) + ' Dari Region Order'] : []),
+  ];
 }

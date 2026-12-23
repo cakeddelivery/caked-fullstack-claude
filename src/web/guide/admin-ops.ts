@@ -84,12 +84,20 @@ export const adminOpsChapters: readonly Chapter[] = [
   },
   {
     id: 'order', title: 'Order Dan Invoice', summary: 'Daftar order, order manual, menugaskan driver, mengoreksi, dan membatalkan.', routes: ['/order'], checked: '2026-11-16', permission: 'orders.read.all',
-    features: ['Daftar order dengan saringan Aktif, Selesai, Dibatalkan, Semua', 'Cari kode order atau pelanggan', 'Order Manual (Ed Food, Ed Bike, Ed Send, Ed Shop, Ed Car)', 'Isi Form Otomatis dari chat WhatsApp', 'Estimasi tagihan sebelum dibuat', 'Link invoice ke pelanggan', 'Detail order, tagihan, pembayaran, bukti transfer, riwayat', 'Tugaskan Driver', 'Koreksi Data Order', 'Batalkan Order', 'Selesai Otomatis dan Driver Dipilih Pelanggan'],
+    features: ['Daftar order dengan saringan Aktif, Selesai, Dibatalkan, Semua', 'Cari kode order atau pelanggan', 'Order Manual (Ed Food, Ed Bike, Ed Send, Ed Shop, Ed Car)', 'Isi Form Otomatis dari chat WhatsApp', 'Estimasi tagihan sebelum dibuat', 'Link invoice ke pelanggan', 'Detail order, tagihan, pembayaran, bukti transfer, riwayat', 'Tugaskan Driver', 'Koreksi Data Order', 'Batalkan Order', 'Validasi Region: kartu, tanda, dan saringan', 'Selesai Otomatis dan Driver Dipilih Pelanggan'],
     blocks: [
       { kind: 'list', title: 'Daftar order', items: [
         'Saring dengan Aktif, Selesai, Dibatalkan, atau Semua. Cari dengan kode order atau nama pelanggan. Ketuk nomor halaman di bawah daftar untuk pindah halaman. Buka Filter untuk menyaring menurut tanggal, layanan, atau driver.',
         'Kartu order memuat kode, status, pelanggan, tujuan, dan nama driver. Tanda "Tanpa Driver" berarti order belum punya driver.',
         'Ketuk Detail untuk melihat progress, ringkasan, tagihan, pembayaran, bukti transfer, dan riwayat order. Progress menampilkan paling banyak lima langkah dengan jamnya; ketuk panahnya untuk semua langkah lengkap dengan nama outlet.',
+      ] },
+      { kind: 'list', title: 'Membaca Validasi Region', items: [
+        'Saat driver menekan Tiba, Pesanan Diambil, dan Selesai, posisi HP dicocokkan dengan region tempat itu, dengan toleransi 500 meter di perbatasan. Hasilnya ada di kartu Validasi Region pada detail order, satu baris per tempat.',
+        'Sesuai: driver terbaca di region order. Berbeda: driver terbaca di region lain. Dikonfirmasi Driver: posisi di region lain, tetapi driver memastikan region order benar.',
+        'Diganti Driver: driver memilih region lain dan ongkir sudah dihitung ulang. Kartu menulis region lama, region baru, dan perubahan ongkirnya.',
+        'Belum Divalidasi dan Tidak Di Peta berarti belum ada bukti: GPS tidak terbaca, GPS kurang akurat, atau region belum ada di Peta Region. Ini bukan kesalahan driver.',
+        'Ketuk titik koordinat untuk membuka posisi driver di Google Maps. Angka ± adalah ketepatan GPS.',
+        'Daftar order memberi tanda Region Berbeda atau Region Diganti. Buka saringan di samping tanggal, lalu pilih Validasi Region untuk menampilkan yang perlu dicek saja.',
       ] },
       { kind: 'demo', id: 'order-manual' },
       { kind: 'steps', title: 'Membuat order manual', items: [
@@ -111,6 +119,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Batalkan Order: pilih Alasan Pembatalan (alasan Lain wajib diberi catatan). Pembatalan tidak bisa dibatalkan kembali dan driver dibebaskan dari order itu.',
         'Label "Selesai Otomatis" dan "Driver Dipilih Pelanggan" menunjukkan cara order itu terselesaikan atau cara driver didapat.',
         'Bila rute berubah pada order yang sudah selesai, selisih komisi tercatat di saldo driver.',
+        'Kartu Charge Hujan: siapa yang menyalakan atau mematikan, jamnya, foto driver, titik lokasinya, catatan satelit di titik itu, dan penilaian AI atas fotonya. Ketuk Cek Hujan Di Tiap Langkah untuk melihat hujan di posisi driver pada setiap langkah order, juga untuk order lama. Nyalakan atau Matikan Charge Hujan wajib diberi alasan.',
       ] },
     ],
     faq: [
@@ -118,6 +127,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { q: 'Apakah pembatalan bisa dikembalikan?', a: 'Tidak. Pastikan alasan dan catatan benar sebelum mengetuk Batalkan.' },
       { q: 'Kapan harus menugaskan driver manual?', a: 'Untuk order bertanda Tanpa Driver dengan status Menunggu Admin, misalnya order manual atau order yang ditolak atau diabaikan driver sampai diserahkan ke Admin.' },
       { q: 'Pelanggan belum menerima invoice, bagaimana?', a: 'Salin link invoice dari layar Order Dibuat dan kirim manual. Cek juga halaman Pesan WhatsApp: pesan yang gagal bisa dikirim ulang dari sana.' },
+      { q: 'Kenapa sebuah order tidak punya hasil Validasi Region?', a: 'Driver belum tiba di tempat itu, atau order dikerjakan Akun Uji Coba (Owner, Admin OPS, HRD, atau driver yang ditandai Akun Uji Coba) yang memang tidak divalidasi.' },
       { q: 'Tombol Buat Order tidak bisa diketuk?', a: 'Lengkapi semua kolom yang ditandai merah. Region Tujuan harus dipilih dari daftar supaya estimasi tagihan muncul.' },
     ],
   },
@@ -128,7 +138,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'steps', items: [
         'Pilih Layanan, lalu ketik Region Tujuan dan pilih dari daftar.',
         'Untuk tarif NO LAMKOT isi juga Region Asal dan pilih Rute: Beda Arah, Searah, atau Sejalan.',
-        'Isi detail barang bila ada (Jumlah Item untuk Ed Shop, Satuan, Panjang, Lebar, Tinggi, Berat) serta Charge Hujan dan Pulang-pergi (PP).',
+        'Isi detail barang bila ada (Jumlah Item untuk Ed Shop, Satuan, Panjang, Lebar, Tinggi, Berat) serta Charge Hujan dan Pulang-pergi (PP). Info Cuaca di bawah Charge Hujan dibaca dari satelit untuk region yang diisi; Charge Hujan tetap Anda pilih sendiri.',
         'Rincian muncul otomatis: komponen, nominal, dan Total Tagihan Pelanggan. Ketuk Hapus Isian untuk mengulang.',
       ] },
       { kind: 'note', tone: 'info', title: 'Jam malam', text: 'Tampil keterangan "Jam Malam Berlaku" atau "Bukan Jam Malam", dan "Di Luar Jam Operasional" atau "Dalam Jam Operasional", karena keduanya memengaruhi charge.' },

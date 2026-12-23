@@ -5,7 +5,7 @@ import { ApiError, get, getObjectUrl, isUnreachable, post } from '../ui/api.js';
 import { cachedUnder, getCached } from '../ui/offline-cache.js';
 import { effectiveNext } from '../ui/offline-logic.js';
 import { cameraField } from '../ui/camera-field.js';
-import { backHead, badge, button, capitalizeWords, card, confirmDialog, errorState, field, keyValues, openDialog, quickChips, skeleton, toast, withBusy } from '../ui/components.js';
+import { backHead, badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, quickChips, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { celebrate } from '../ui/motion.js';
 import { authImage } from '../ui/files.js';
@@ -13,16 +13,20 @@ import { dateTime, lineLabel, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { enqueue, forOrder, StorageUnavailableError, subscribe as subscribeOfflineQueue, type QueuedKind } from '../ui/offline-queue.js';
-import { readPosition, type Position } from './attendance-dialog.js';
+import { bestPosition, stepPosition } from '../ui/best-position.js';
+import { type Position } from '../ui/gps.js';
+import { turnOnGps } from '../ui/gps-guard.js';
 import { DRIVER_MERCHANT_QUICK_REPLIES, DRIVER_QUICK_REPLIES } from './chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, pickupWord, stopLabel, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
+import { driverRain } from './driver-rain.js';
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
 import { suggestField } from './driver-order-form.js';
 import { openSetOutletDialog, searchMinutesLeft } from './driver-outlet-set.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
 import { pickRegionOnMap } from '../ui/region-quick.js';
+import { rainSummary, type RainFinding } from '../ui/rain-text.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
@@ -31,6 +35,7 @@ import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_I
 import { orderProgressCard, progressSteps } from './order-progress.js';
 import { copyLink, whatsappUrl } from './order-share.js';
 import { isProgressEvent } from '../../shared/order-progress.js';
+import { regionCheckView, regionPlaceWord, regionQuestionText, regionResultText, type RegionCheck, type RegionPlaceView, type RegionPoint } from '../../shared/region-check.js';
 
 type Detail = {
   correction?: { at: string; reason?: string; total_difference?: number; commission_difference?: number; before?: { total_amount: number }; after?: { total_amount: number }; confirmed_at: string | null } | null;
@@ -39,7 +44,7 @@ type Detail = {
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null; goods?: { count: number; unit: string }; goods_total?: { weight_kg: number; volumetric_kg: number; longest_side_cm: number; incomplete: boolean }; goods_size?: { name: string; quantity: number; length_cm: number | null; width_cm: number | null; height_cm: number | null; weight_gram: number | null }[]; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
   region_check_exempt?: boolean;
-  region_checks?: Partial<Record<'ASAL' | 'TUJUAN', { result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; found: string[]; at: string }>>;
+  region_places?: RegionPlaceView[];
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; promo_discount?: number; store_payable?: number | null; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
@@ -49,7 +54,7 @@ type Detail = {
   boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number; promo?: number }; partner: { gross: number; commission: number; net: number; promo?: number } } | null;
   route_plan?: RoutePlanView | null;
   my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
-  purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
+  purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; rain_identified?: (RainFinding & { at: string }) | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
 const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car', ED_RANDOM: 'Layanan Ed-Random' };
@@ -64,11 +69,6 @@ function needsPhotoDialog(next: string, family: Family | null): boolean {
 
 function pickupPhotoLabel(family: Family | null): string {
   return family === 'MARKETPLACE' ? 'Foto Nota' : 'Foto Bukti Pengambilan';
-}
-
-/** GPS is supporting evidence only (AGENTS.md §5.4): never block a progress step waiting for it. */
-async function tryPosition(): Promise<Position | null> {
-  return Promise.race([readPosition().catch(() => null), new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2500))]);
 }
 
 /** Himbauan progress (Cak Ed, 22 Nov 2026), shown under the step button and when a step comes too soon. */
@@ -126,8 +126,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const idempotencyKey = crypto.randomUUID();
     const keep = async (): Promise<'queued' | 'failed'> => {
       try {
-        // A progress step kept on the phone carries `queued`: the server then skips the jeda rule, since the steps are sent back to back.
-        await enqueue(kind, 'POST', path, kind === 'driver-progress' ? { ...(body as Record<string, unknown>), queued: true } : body, label, { idempotencyKey, ...options });
+        await enqueue(kind, 'POST', path, body, label, { idempotencyKey, ...options });
         toast('Tidak Ada Sinyal. Tersimpan Di HP Dan Terkirim Otomatis Saat Online.', 'info');
         draw(order);
         return 'queued';
@@ -160,71 +159,78 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     return effectiveNext(stepsOf(order), order.next_progress, (waiting[waiting.length - 1]!.body as { progress_type: string }).progress_type);
   }
 
-  // ---- Validasi Region (Cak Ed, 30 Nov 2026): the server checks that the driver stands in the order's region --------------------------
-  // The card button checks on demand; a progress step checks again with its own GPS read. A different region refuses the step, while no
-  // GPS, a queued (offline) step or a point outside the map lets it through as Belum Divalidasi, so a driver is never stuck.
-  type Target = 'ASAL' | 'TUJUAN';
-  type ServerCheck = { target: Target; result: 'SESUAI' | 'BERBEDA' | 'TIDAK_DI_PETA' | 'BELUM'; order_regions: string[]; found: string[]; at: string };
-  // Ed-Random has one place only (Lokasi Bantuan): no Asal and Tujuan (Cak Ed, 14 Des 2026).
-  let randomPlace = false;
-  const targetOf = (order: Detail): Target => (order.service_code === 'ED_RANDOM' ? 'ASAL' : ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status) ? 'TUJUAN' : 'ASAL');
-  const wordOf = (target: Target): string => (randomPlace ? 'Lokasi Bantuan' : target === 'ASAL' ? 'Asal' : 'Tujuan');
-  const regionOf = (order: Detail, target: Target): string => (target === 'ASAL' ? order.pickup.region_name : order.destination.region_name) ?? '';
-  const checkText = (check: ServerCheck): string => check.result === 'SESUAI' ? 'Region ' + wordOf(check.target) + ' Sesuai: ' + check.found.join(' / ')
-    : check.result === 'TIDAK_DI_PETA' ? 'Lokasi Ini Belum Ada Di Peta Region. Tetap Tercatat.' : 'Region ' + wordOf(check.target) + ' Belum Divalidasi.';
-  /**
-   * Region berbeda (Cak Ed, 30 Nov 2026): not a block. The driver picks which region this place really is: the order's region, or the
-   * region the position reads as. The step then carries on and the choice is kept for Admin. Without `carryOn` it only informs.
-   */
-  function regionBlocked(order: Detail, target: Target, orderRegions: string[], found: string[], carryOn?: (choice: string, point?: { latitude: number; longitude: number }) => Promise<void>): void {
-    const word = wordOf(target);
-    const own = orderRegions.length ? orderRegions : [regionOf(order, target)].filter(Boolean);
-    const options = [...own.map((name) => ({ name, note: 'Region Order' })), ...found.filter((name) => !own.includes(name)).map((name) => ({ name, note: 'Terbaca Dari Posisi Anda' }))];
-    const choices = carryOn ? options.map((option) => button(h('span', { class: 'ce-stack' }, h('strong', null, option.name), h('small', null, option.note)), {
-      variant: 'secondary', full: true, onClick: () => { dialog.close(); void carryOn(option.name); } })) : [];
-    const dialog = openDialog({ title: 'Region ' + word + ' Berbeda', variant: 'sheet', guard: false, body: [
-      h('div', { class: 'ce-inline-notice ce-tone-warning', role: 'status' }, 'Posisi Anda Terbaca Di Region Lain.'),
-      carryOn ? h('p', null, 'Pilih Region Yang Benar Untuk Lokasi ' + word + ' Ini:') : keyValues([['Region Order', own.join(' / ') || '—'], ['Posisi Anda', found.join(' / ') || '—']]),
-      ...choices,
-      carryOn ? button('Pilih Di Peta', { variant: 'ghost', icon: 'route', full: true, onClick: () => {
-        dialog.close();
-        void pickRegionOnMap('Region ' + word + ' Di Peta').then((picked) => { if (picked) void carryOn(picked.region, picked.point); });
-      } }) : null,
-      h('small', { class: 'ce-hint' }, carryOn ? 'Progress Lanjut Setelah Anda Memilih. Bila Memilih Region Posisi, Region Order Diganti Dan Ongkir Dihitung Ulang Otomatis.' : 'Saat Menekan Progress, Anda Akan Diminta Memilih Region Yang Benar.'),
-    ], footer: [button(carryOn ? 'Batal' : 'Tutup', { variant: 'ghost', full: true, onClick: () => dialog.close() })] });
-  }
-  async function validateNow(order: Detail, target: Target): Promise<void> {
-    const position = await readPosition().catch(() => null);
-    if (!position) { toast('Lokasi Belum Bisa Dibaca. Aktifkan GPS Lalu Coba Lagi.', 'error'); return; }
-    const { data: check } = await post<ServerCheck>('driver/orders/' + order.id + '/region-check', { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m });
-    await load();
-    if (check.result === 'BERBEDA') regionBlocked(order, target, check.order_regions, check.found); else toast(checkText(check), check.result === 'SESUAI' ? 'success' : 'info');
-  }
-  function validationCard(order: Detail): HTMLElement | null {
-    // Akun Uji Coba (Owner, Admin OPS, HRD testing from the office): no region is validated, so the card stays away.
-    if (order.region_check_exempt) return null;
-    randomPlace = order.service_code === 'ED_RANDOM';
-    if (!['ACCEPTED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status)) return null;
-    const target = targetOf(order);
-    const saved = order.region_checks ?? {};
-    const row = (which: Target) => {
-      const check = saved[which];
-      const result = check?.result ?? 'BELUM';
-      const tone = result === 'SESUAI' ? 'success' : result === 'BERBEDA' ? 'danger' : 'neutral';
-      const label = result === 'SESUAI' ? 'Sesuai' : result === 'BERBEDA' ? 'Berbeda' : result === 'TIDAK_DI_PETA' ? 'Tidak Di Peta' : 'Belum Divalidasi';
-      return h('div', { class: 'ce-row-between' }, h('span', null, h('small', { class: 'ce-hint' }, wordOf(which)), h('br', null), h('strong', null, regionOf(order, which) || '—')), badge(label, tone as never));
+  // ---- Validasi Region (Cak Ed, 30 Nov 2026; audit 22 Des 2026) ------------------------------------------------------------------------
+  // The server judges the position, on the button and again with every step pressed at a place. A different region is a question, never a block:
+  // the driver picks the right one, there and then, and the answer goes to Admin. No GPS or a place outside the map never asks anything.
+  type RegionAnswer = { region: string; point?: RegionPoint };
+  type AskedRegion = Pick<RegionCheck, 'target' | 'place_index' | 'order_regions' | 'found' | 'distance_m'>;
+  const pointFields = (here: Position | null) => (here ? { latitude: here.latitude, longitude: here.longitude, accuracy_m: here.accuracy_m } : {});
+  const answerFields = (answer: RegionAnswer) => ({ region_choice: answer.region, ...(answer.point ? { region_point: { latitude: answer.point.latitude, longitude: answer.point.longitude } } : {}) });
+
+  /** `road`: asked by the button before the driver pressed Tiba. Being elsewhere is normal then, so closing is the first choice. */
+  function askRegion(order: Detail, asked: AskedRegion, here: Position, road: boolean, send: (answer: RegionAnswer) => Promise<void>): void {
+    const word = regionPlaceWord(asked, order.region_places ?? []);
+    let sending = false;
+    const answer = (value: RegionAnswer, target: HTMLButtonElement | null): void => {
+      if (sending) return;
+      sending = true;
+      void withBusy(target, async () => { await send(value); dialog.close(); }).finally(() => { sending = false; });
     };
-    const done = saved[target]?.result === 'SESUAI';
-    const go = button('Validasi Region ' + wordOf(target), { icon: 'pin', variant: done ? 'secondary' : 'primary', full: true, onClick: () => { void withBusy(go, () => validateNow(order, target)); } });
-    return card('Validasi Region', [row('ASAL'), ...(randomPlace ? [] : [row('TUJUAN')]), h('small', { class: 'ce-hint ce-desc-hide' }, 'Tekan Saat Sudah Di Lokasi ' + wordOf(target) + '. Bila Lupa, Region Ikut Divalidasi Saat Menekan Progress. Region Berbeda Perlu Konfirmasi Anda.'), go]);
+    const choice = (name: string, note: string) => {
+      const option = button([h('strong', null, name), h('small', null, note)], { full: true, onClick: (_event, target) => answer({ region: name }, target) });
+      option.classList.add('ce-region-choice');
+      return option;
+    };
+    const dialog = openDialog({ title: 'Region ' + word + ' Berbeda', variant: 'sheet', guard: false, body: h('div', { class: 'ce-region-ask' },
+      h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, h('span', null, regionQuestionText(asked))),
+      h('p', null, 'Belum Sampai? Tutup Saja, Tidak Ada Yang Berubah.'),
+      h('p', null, 'Sudah Di Lokasi? Pilih Region ' + word + ' Yang Benar:'),
+      ...asked.order_regions.map((name) => choice(name, 'Region Order')),
+      ...asked.found.filter((name) => !asked.order_regions.includes(name)).map((name) => choice(name, 'Terbaca Dari Posisi Anda')),
+      button('Pilih Di Peta', { variant: 'ghost', icon: 'route', full: true, onClick: () => {
+        if (sending) return;
+        dialog.close();
+        // Leaving the map without a region returns to the question, so the step is never lost on the way.
+        void pickRegionOnMap('Region ' + word + ' Di Peta', here).then((picked) => { if (picked) answer(picked, null); else askRegion(order, asked, here, road, send); });
+      } }),
+      h('small', { class: 'ce-hint' }, 'Bila Region Order Diganti, Ongkir Dihitung Ulang Otomatis. Jawaban Anda Dicatat Untuk Admin.')),
+    footer: [button('Belum Sampai', { variant: road ? 'primary' : 'ghost', full: true, onClick: () => dialog.close() })] });
   }
 
-  async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails, regionChoice = '', regionPoint?: { latitude: number; longitude: number }): Promise<void> {
-    const position = await tryPosition();
+  async function validateNow(order: Detail, answered?: { here: Position; answer: RegionAnswer }): Promise<void> {
+    // No position: the sheet of GPS HP shows what to switch on, and hands over the position as soon as it works.
+    const here = answered?.here ?? await bestPosition(12_000) ?? await turnOnGps();
+    if (!here) return;
+    const { data: check } = await post<RegionCheck & { ask: boolean }>('driver/orders/' + order.id + '/region-check', { ...pointFields(here), ...(answered ? answerFields(answered.answer) : {}) });
+    if (check.ask) askRegion(order, check, here, Boolean(check.early), (answer) => validateNow(order, { here, answer }));
+    else toast(regionResultText(check, regionPlaceWord(check, order.region_places ?? []), rupiah), check.result === 'SESUAI' ? 'success' : 'info');
+    await load();
+  }
+
+  function validationCard(order: Detail): HTMLElement | null {
+    const places = order.region_places ?? [];
+    const current = places.find((place) => place.phase === 'SEKARANG');
+    // Akun Uji Coba (Owner, Admin OPS, HRD testing from the office) is never validated, and an outlet still being chosen has no region yet.
+    if (!current || order.region_check_exempt || order.pickup.outlet_pending || order.pickup.outlet_approval?.status === 'PENDING') return null;
+    const severalOutlets = places.filter((place) => place.target === 'ASAL').length > 1;
+    const row = (place: RegionPlaceView) => {
+      const { label, tone, detail } = regionCheckView(place.check, place.phase, 'DRIVER');
+      const name = regionPlaceWord(place, places) + (severalOutlets && place.name ? ' — ' + place.name : '');
+      return h('div', { class: 'ce-region-row' },
+        h('div', null, h('small', { class: 'ce-hint' }, name), h('strong', null, place.regions.join(' / ') || 'Region Belum Diisi'), detail ? h('small', { class: 'ce-hint' }, detail) : null),
+        badge(label, tone));
+    };
+    const settled = current.check?.result === 'SESUAI' || Boolean(current.check?.chosen);
+    const go = button('Validasi Region ' + regionPlaceWord(current, places), { icon: 'pin', variant: settled ? 'secondary' : 'primary', full: true, onClick: () => { void withBusy(go, () => validateNow(order)); } });
+    return card('Validasi Region', [h('div', { class: 'ce-region-rows' }, places.map(row)), go]);
+  }
+
+  async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails, answered?: { asked: AskedRegion; here: Position; answer: RegionAnswer }): Promise<void> {
+    // The answer goes with the position that raised the question, not with a new one: the driver may have walked on, or the GPS may have jumped.
+    const here = answered?.here ?? await stepPosition(next);
     const body = {
-      progress_type: next, expected_version: order.state_version,
-      ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(photo ? { evidence_photo: photo } : {}),
-      ...(details ? { pickup_details: details } : {}), ...(regionChoice ? { region_choice: regionChoice } : {}), ...(regionChoice && regionPoint ? { region_point: { latitude: regionPoint.latitude, longitude: regionPoint.longitude } } : {}),
+      progress_type: next, expected_version: order.state_version, ...pointFields(here), ...(photo ? { evidence_photo: photo } : {}),
+      ...(details ? { pickup_details: details } : {}), ...(answered ? answerFields(answered.answer) : {}),
     };
     // A step behind another waiting step of this order asks the server for the then-current version just before it is sent.
     const label = order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code);
@@ -241,17 +247,20 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         result = await sendOrKeep(fresh, 'driver-progress', progressPath(fresh), { ...body, expected_version: fresh.state_version }, label);
       }
     } catch (error) {
-      // The GPS read with the step lies in another region than the place reached (anti Tiba before arriving, Cak Ed 30 Nov 2026).
-      if (!(error instanceof ApiError) || error.code !== 'REGION_MISMATCH') throw error;
-      const info = (error.details ?? {}) as { target?: Target; order_regions?: string[]; found?: string[] };
-      const target = info.target ?? (next === 'ARRIVED_PICKUP' || next === 'PICKED_UP' ? 'ASAL' : 'TUJUAN');
-      regionBlocked(order, target, info.order_regions ?? [], info.found ?? [], (choice, point) => submitProgress(order, next, photo, details, choice, point));
+      // The position read with the step lies in another region than the place reached: the driver answers, then the same step goes on.
+      if (!(error instanceof ApiError) || error.code !== 'REGION_MISMATCH' || !here) throw error;
+      const asked: AskedRegion = { target: 'ASAL', order_regions: [], found: [], ...(error.details as Partial<AskedRegion>) };
+      askRegion(order, asked, here, false, (answer) => submitProgress(order, next, photo, details, { asked, here, answer }));
       return;
     }
     if (result !== 'sent') return;
     toast(next === 'COMPLETED' ? 'Pesanan Selesai. Invoice Difinalisasi.' : 'Progress Diperbarui.', 'success');
     if (next === 'COMPLETED') celebrate();
     await load();
+    // What the answer did to the region and the ongkir, read from the order as it is now.
+    const places: RegionPlaceView[] = currentOrder?.region_places ?? [];
+    const check = answered && places.find((place) => place.target === answered.asked.target && place.place_index === (answered.asked.place_index ?? 0))?.check;
+    if (check) toast(regionResultText(check, regionPlaceWord(check, places), rupiah), 'info');
   }
 
   /** Pembelian and the charge card can change from Pesanan Diambil until the order completes (Owner, 6 Okt 2026). */
@@ -262,11 +271,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   /** Saves a change to the pickup charges on an order that is already picked up. The server re-prices it. */
-  async function saveCharges(order: Detail, details: PickupDetails): Promise<void> {
+  async function saveCharges(order: Detail, details: PickupDetails): Promise<'sent' | 'queued' | 'failed'> {
     const result = await sendOrKeep(order, 'driver-pickup-details', 'driver/orders/' + order.id + '/pickup-details', details, order.order_code + ' — Rincian Charge');
-    if (result !== 'sent') return;
-    toast('Rincian Charge Diperbarui.', 'success');
-    await load();
+    if (result === 'sent') { toast('Rincian Charge Diperbarui.', 'success'); await load(); }
+    return result;
   }
 
   /** Pesanan diambil opens the nota popup (mode 'pickup'); Ubah pembelian reuses it after pickup without a new nota (mode 'edit'). */
@@ -275,7 +283,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // Every satuan goes to the popup; each place lists only its own service's satuan (Owner, 2 Nov 2026). Filtering by the order's
     // family here left Food/Shop orders with no satuan at all, so new satuan never showed on an active order.
     openPickupDialog({ order: { ...order, units: context.units, purchases: order.purchases ?? [], fixed_items: order.fixed_items ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
-      onConfirm: (details, photo) => (mode === 'edit' ? saveCharges(order, details) : submitProgress(order, 'PICKED_UP', photo, details)) });
+      onConfirm: (details, photo) => (mode === 'edit' ? saveCharges(order, details).then(() => undefined) : submitProgress(order, 'PICKED_UP', photo, details)) });
   }
 
   /** Pembelian card: one block per outlet or shop on the route (a new outlet shows up here as soon as it is added). */
@@ -312,98 +320,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     ]);
   }
 
-  type RainCheck = { available: boolean; reason: 'NO_GPS' | 'WEATHER_DOWN' | null; raining: boolean; mm: number | null; mm_per_hour: number | null; applied: boolean };
-  /** One weather reading per order and page visit, so a redraw does not ask the weather service again. */
-  const rainChecks = new Map<string, RainCheck | 'pending'>();
-  const mmText = (value: number | null) => String(value ?? 0).replace('.', ',');
-
-  /** What the weather reading means for the driver, in words (Cak Ed, 22 Nov 2026: "0 mm" alone was unclear). */
-  function rainMessage(check: RainCheck): string {
-    if (!check.available) {
-      return check.reason === 'NO_GPS'
-        ? 'Lokasi GPS Anda Belum Terkirim Ke Server Dalam 10 Menit Terakhir, Jadi Cuaca Belum Bisa Dicek. Pastikan GPS Menyala Lalu Cek Lagi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.'
-        : 'Data Cuaca Sedang Tidak Bisa Dihubungi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
-    }
-    if (check.raining) return 'Hujan Terdeteksi Di Lokasi Anda: ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam, Dari Data Setengah Jam Terakhir Dan Kode Cuaca). Disarankan Mengaktifkan Charge Hujan.';
-    if (!check.mm) return 'Data Cuaca: Tidak Ada Hujan Di Lokasi Anda Dalam 15 Menit Terakhir (0 mm). Charge Hujan Berlaku Mulai 0,1 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
-    return 'Data Cuaca: Gerimis Ringan ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam), Belum Mencapai 0,1 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
-  }
-
-  async function readRainCheck(order: Detail, apply = false): Promise<RainCheck | null> {
-    const position = await readPosition().catch(() => null);
-    if (!position) return null;
-    const { data } = await post<RainCheck>('driver/orders/' + order.id + '/rain-check', { latitude: position.latitude, longitude: position.longitude, ...(apply ? { apply: true } : {}) });
-    return data;
-  }
-
-  /**
-   * Charge hujan (Cak Ed, 22 Nov 2026): the weather at the driver's position is read once by itself and shown as a recommendation.
-   * When it says rain the driver switches the charge on with one tap; otherwise the Charge Hujan switch asks for a camera photo.
-   */
-  function rainBlock(order: Detail): HTMLElement {
-    const pending = order.rain_request?.status === 'PENDING';
-    const note = h('small', { class: 'ce-hint' }, pending ? 'Pengajuan Charge Hujan Menunggu Keputusan Admin.' : 'Mengecek Cuaca Di Lokasi Anda…');
-    const apply = button('Aktifkan Charge Hujan', { variant: 'primary', icon: 'check', onClick: () => {
-      void withBusy(apply, async () => {
-        const data = await readRainCheck(order, true);
-        if (!data) { note.textContent = 'Lokasi Belum Tersedia. Aktifkan GPS Lalu Coba Lagi.'; return; }
-        toast('Charge Hujan Diaktifkan.', 'success');
-        rainChecks.delete(order.id);
-        await load();
-      }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Charge Hujan Belum Aktif.', 'error'));
-    } });
-    const again = button('Cek Ulang Cuaca', { variant: 'secondary', icon: 'radar', onClick: () => { rainChecks.delete(order.id); void run(true); } });
-    apply.hidden = true;
-    const show = (check: RainCheck | null) => {
-      if (!check) { note.textContent = 'Lokasi Belum Tersedia. Aktifkan GPS Lalu Coba Lagi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.'; apply.hidden = true; return; }
-      note.textContent = rainMessage(check);
-      apply.hidden = !(check.available && check.raining);
-    };
-    async function run(busy = false): Promise<void> {
-      const known = rainChecks.get(order.id);
-      if (known && known !== 'pending') { show(known); return; }
-      if (known === 'pending') return;
-      rainChecks.set(order.id, 'pending');
-      const work = async () => {
-        const check = await readRainCheck(order).catch((error: unknown) => { note.textContent = error instanceof Error ? error.message : 'Cuaca Belum Bisa Dicek.'; return undefined; });
-        if (check === undefined) { rainChecks.delete(order.id); return; }
-        if (check) rainChecks.set(order.id, check); else rainChecks.delete(order.id);
-        show(check);
-      };
-      if (busy) await withBusy(again, work); else await work();
-    }
-    if (!pending) void run();
-    again.hidden = pending;
-    return h('div', { class: 'ce-stack' }, note, h('div', { class: 'ce-actions-row' }, apply, again));
-  }
-
-  /**
-   * Charge hujan changed by hand, on or off (Cak Ed, 22 and 23 Nov 2026): the driver confirms first, then takes a live camera photo.
-   * HRD, Ops Admin and Owner get a WhatsApp about the change. Resolves false when the driver cancels.
-   */
-  async function openManualRain(order: Detail, turnOn: boolean): Promise<boolean> {
-    const found = order.rain_identified;
-    const hint = found?.available ? 'Hasil Identifikasi Saat Order Diproses: ' + (found.raining ? 'Hujan' : 'Tidak Hujan') + ' (' + mmText(found.mm_per_hour) + ' mm/Jam).' : 'Hasil Identifikasi Cuaca Saat Order Diproses Tidak Tersedia.';
-    const word = turnOn ? 'Menyalakan' : 'Mematikan';
-    const sure = await confirmDialog('Yakin ' + word + ' Charge Hujan?', hint + ' Perubahan Ini Dikirim Ke HRD, Admin OPS, Dan Owner Sebagai Order Anomali Untuk Dicek, Dan Wajib Disertai Foto Dari Kamera.', 'Ya, Lanjut Ambil Foto');
-    if (!sure) return false;
-    return new Promise((resolve) => {
-      let done = false;
-      const finish = (value: boolean) => { if (!done) { done = true; resolve(value); } };
-      const photo = cameraField({ label: 'Foto Kondisi Cuaca', hint: 'Ambil Foto Kondisi Cuaca Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
-      const send = button(turnOn ? 'Nyalakan Charge Hujan' : 'Matikan Charge Hujan', { variant: 'primary', icon: 'check', full: true });
-      const dialog = openDialog({ title: 'Charge Hujan', variant: 'sheet', onClose: () => { photo.stop(); finish(false); }, body: [h('p', { class: 'ce-muted ce-desc-hide' }, 'Foto Ini Disimpan Di Order Sebagai Bukti Dan Dicek HRD, Admin OPS, Dan Owner.'), photo.root], footer: [photo.shutter ?? null, send] });
-      send.addEventListener('click', () => {
-        void withBusy(send, async () => {
-          const value = photo.value();
-          if (!value) { toast('Ambil Foto Dulu.', 'error'); return; }
-          await saveCharges(order, { rain: turnOn, rain_photo: value });
-          finish(true);
-          photo.stop(); dialog.close();
-        }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Charge Hujan Belum Tersimpan.', 'error'));
-      });
-    });
-  }
+  /** One for the whole visit, so a redraw keeps the reading (see driver-rain.ts). */
+  const rainTools = driverRain(orderId, {
+    canChange: () => currentOrder !== null && chargesEditable(currentOrder),
+    stepName: (step) => (step === 'CREATED' ? 'Order Diproses' : step === 'PHOTO' ? 'Foto Cuaca Diambil' : statusLabel(step, currentOrder?.service_family, currentOrder?.service_code)),
+    save: (details) => saveCharges(currentOrder!, details),
+    changed: load,
+  });
 
   /** Rincian Charge: the charge lines, and the two switches the driver can change here (charge hujan, PP). */
   function chargeCard(order: Detail): HTMLElement {
@@ -413,22 +336,21 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const roundTrip = switchRow('Pulang-pergi (PP)', flags.round_trip);
     const save = (details: PickupDetails) => { saveCharges(order, details).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Rincian Belum Tersimpan.', 'error')); };
     const found = order.rain_identified;
-    const identifiedHint = found?.available ? h('small', { class: 'ce-hint ce-keep' }, 'Cuaca Saat Order Diproses: ' + (found.raining ? 'Hujan' : 'Tidak Hujan') + ' (' + mmText(found.mm_per_hour) + ' mm/Jam)') : null;
+    const identifiedHint = found?.available ? h('small', { class: 'ce-hint ce-keep' }, 'Cuaca Saat Order Diproses: ' + rainSummary(found) + '.') : null;
     rain.button.disabled = !editable;
     roundTrip.button.disabled = !editable;
     // Any change of the rain charge, on or off, asks for confirmation and a camera photo (Cak Ed, 23 Nov 2026).
     rain.button.addEventListener('click', () => {
       const turnOn = rain.on();
-      void openManualRain(order, turnOn).then((saved) => { if (!saved) rain.button.setAttribute('aria-checked', String(!turnOn)); });
+      void rainTools.changeByHand(turnOn).then((saved) => { if (!saved) rain.button.setAttribute('aria-checked', String(!turnOn)); });
     });
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
-    const rainTools = editable && !flags.rain ? rainBlock(order) : null;
     return card('Rincian Charge Dan Biaya Tambahan', [
       // The discounts have their own rows: a reward below, a Merchant's promo with the shopping it lowers.
       keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT' && line.kind !== 'DISCOUNT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const, ...(order.boncengan_driver ? [] : [['Diganti Ke Saldo Anda', '+ ' + rupiah(order.reward_discount)] as const])] : [])]),
       h('div', { class: 'ce-two' }, rain.root, roundTrip.root),
       identifiedHint,
-      rainTools,
+      rainTools.tools,
       editable ? h('small', { class: 'ce-hint ce-desc-hide' }, 'Mengubah Charge Hujan Wajib Konfirmasi Dan Foto Kamera, Lalu Dilaporkan Ke HRD, Admin OPS, Dan Owner.') : ['COMPLETED', 'CANCELLED'].includes(order.status) ? null : h('small', { class: 'ce-hint ce-keep' }, 'Charge Hujan Dan PP Bisa Diubah Setelah Pesanan Diambil.'),
     ]);
   }
@@ -472,7 +394,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       if (!address.value().trim()) { address.setError('Isi Alamat ' + word.toLowerCase() + ' ini.'); return; }
       void withBusy(save, async () => {
         // Charge off = within 25 m: the phone's position goes along so the server can check it against the previous place.
-        const near = far.on() ? null : await tryPosition();
+        const near = far.on() ? null : await bestPosition(6_000);
         const result = await sendOrKeep(order, 'driver-add-place', 'driver/orders/' + order.id + '/pickups', { ...(service.value() ? { service_code: service.value() } : {}), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), over_25m: far.on(), ...(near ? { latitude: near.latitude, longitude: near.longitude, accuracy_m: near.accuracy_m } : {}) }, order.order_code + ' — Tambah ' + word);
         if (result === 'failed') return;
         dialog.close();
@@ -1011,6 +933,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       next && !needsReview && !searching && !awaitingApproval ? h('small', { class: 'ce-hint ce-progress-appeal' }, PROGRESS_APPEAL) : null,
       h('div', { class: 'ce-sticky-action-row' }, cancelBtn, nextControl));
 
+    rainTools.show(order);
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
       orderHead(order, (SERVICE_LABEL[order.service_code ?? ''] ?? order.service_code ?? '').replace(/^Layanan /, '')),
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya Pembatalan', rupiah(order.cancellation_fee)]])) : null,
@@ -1020,6 +943,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('p', null, 'Total Pelanggan Berubah Dari ' + rupiah(order.correction.before?.total_amount ?? 0) + ' Menjadi ' + rupiah(order.correction.after?.total_amount ?? 0) + (order.correction.reason ? ' (' + order.correction.reason + ')' : '') + '. Selisihnya Diselesaikan Langsung Dengan Pelanggan; Setoran Di Saldo Anda Sudah Disesuaikan.'),
         button('Konfirmasi Koreksi', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => { void withBusy(target, async () => { await post('driver/orders/' + order.id + '/correction-confirm', {}); toast('Koreksi Dikonfirmasi.', 'success'); await load(); }); } }))) : null,
       order.cancel_requested_at && !terminal ? card('Pelanggan Minta Batal', h('div', { class: 'ce-stack' }, h('p', null, 'Pelanggan Meminta Pembatalan. Konfirmasi Dengan Memilih Posisi Terakhir Anda; Pelanggan Ditagih Menurut Region Itu.'), button('Konfirmasi Pembatalan', { variant: 'danger', icon: 'cross', full: true, onClick: () => openCancel(order, 'CUSTOMER_CHANGED_MIND') }))) : null,
+      rainTools.notice,
       outletSearchCard(order),
       progressCard(order),
       card('Pelanggan', [
