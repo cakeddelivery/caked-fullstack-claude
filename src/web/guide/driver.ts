@@ -40,14 +40,14 @@ export const driverGuide: Guide = {
       ],
     },
     {
-      id: 'beranda', title: 'Mengenal Beranda', summary: 'Arti setiap kartu dan tombol di layar utama.', routes: ['/beranda'], checked: '2026-12-22',
+      id: 'beranda', title: 'Mengenal Beranda', summary: 'Arti setiap kartu dan tombol di layar utama.', routes: ['/beranda'], checked: '2026-12-23',
       features: ['Sapaan, nama, kode driver, area, kendaraan', 'Badge dan nama emas Driver Gacor', 'Chip Saldo', 'Chip Rating', 'Lonceng Informasi dan penanda belum dibaca', 'Kartu Status dan saklar ON BID', 'Peringatan saldo rendah', 'Kartu Order Aktif dan Lanjutkan Order', 'Menunggu Sinkron', 'Kartu Hari Ini', 'Antrian Stay', 'Tanda tidak ada sinyal', 'Pembaruan otomatis'],
       blocks: [
         { kind: 'p', text: 'Beranda adalah layar yang pertama terbuka. Isinya dari atas ke bawah:' },
         { kind: 'list', title: 'Bagian atas', items: [
           'Sapaan sesuai jam, nama Anda, lalu kode driver, area, dan kendaraan. Driver Gacor mendapat nama emas dan lencana di sebelah nama.',
           'Chip dompet: saldo Anda saat ini. Ketuk untuk membuka halaman Saldo. Chip berubah warna peringatan bila saldo hampir habis.',
-          'Chip bintang: rating Anda. Ketuk untuk melihat rinciannya. Tanda "–" berarti belum ada rating.',
+          'Chip bintang: Skor Gabungan Anda. Ketuk untuk melihat rinciannya. Tanda "–" berarti skor belum tampil.',
           'Lonceng: Informasi dari Admin. Titik merah berarti ada yang belum dibaca. Ketuk satu informasi untuk membukanya dan menandainya sudah dibaca.',
         ] },
         { kind: 'list', title: 'Kartu-kartu', items: [
@@ -424,12 +424,13 @@ export const driverGuide: Guide = {
       ],
     },
     {
-      id: 'profil', title: 'Profil Dan Pengaturan', summary: 'Data diri, ajukan perubahan, foto profil, rating, pengaturan akun, resign.', routes: ['/profil'], checked: '2026-12-22',
+      id: 'profil', title: 'Profil Dan Pengaturan', summary: 'Data diri, ajukan perubahan, foto profil, rating, pengaturan akun, resign.', routes: ['/profil'], checked: '2026-12-23',
       features: ['Kartu profil', 'Rating Saya', 'Data Driver', 'Kendaraan', 'Dokumen', 'Ajukan Perubahan', 'Ganti Foto Profil', 'Mode Gelap', 'Pengaturan', 'Notifikasi push', 'Kata Sandi', 'PIN Verifikasi', 'Email Login', 'Akun Google', 'Perangkat', 'Sesi Aktif dan riwayat', 'Resign dan Refund Saldo', 'Pasang aplikasi', 'Pindah portal', 'Keluar'],
       blocks: [
         { kind: 'list', title: 'Isi halaman Profil', items: [
           'Kartu profil: nama, kode driver, area, status (Aktif atau Training), dan Terverifikasi.',
-          'Rating Saya: skor gabungan dari Penilaian Pelanggan, Performa (hari ON BID, order selesai, hari reward), dan Profesionalitas (jaket, absensi lengkap, order tidak dibatalkan driver). Tanpa penilaian pelanggan, nilainya netral 3,0.',
+          'Rating Saya: Skor Gabungan dari Penilaian Pelanggan, Performa (ON BID, order selesai, hari reward), dan Profesionalitas (jaket, absensi lengkap, order tidak dibatalkan). Porsi, hasil, dan target tiap bagian tertulis di layar.',
+          'Dilihat Pelanggan: rating yang tampil saat pelanggan memilih driver. Semua driver mulai dari 4,5, lalu bergerak mengikuti penilaian yang masuk. Bintang rendah karena merchant lama, cuaca, alamat, atau ongkir tidak dihitung.',
           'Data Driver: data pribadi, kendaraan, dan dokumen (selfie, SIM, STNK, motor, KTP) beserta masa berlaku. Rekening tampil sebagian saja demi keamanan.',
           'Ganti Foto Profil: selfie otomatis diberi jaket Cak Ed.',
           'Pengaturan: Notifikasi Push, Kata Sandi, PIN Verifikasi, Email Login, Akun Google, Perangkat, Sesi Aktif Dan Riwayat, serta Resign Dan Refund Saldo.',
@@ -454,8 +455,9 @@ export const driverGuide: Guide = {
       faq: [
         { q: 'Bagaimana mengganti nomor WhatsApp atau rekening?', a: 'Lewat Profil, Data Driver, Ajukan Perubahan. Perubahan baru berlaku setelah Admin memverifikasi.' },
         { q: 'Bagaimana cara resign dan mengambil saldo?', a: 'Profil, Pengaturan, Resign Dan Refund Saldo. Setelah diverifikasi, saldo ditransfer. Saldo minus harus dilunasi dulu.' },
-        { q: 'Kenapa rating saya turun?', a: 'Rating menggabungkan penilaian pelanggan, performa, dan profesionalitas. Buka Rating Saya untuk melihat bagian mana yang rendah, misalnya hari berjaket atau order yang dibatalkan driver.' },
-        { q: 'Rating saya kosong?', a: 'Rating mulai dihitung setelah Anda punya riwayat ON BID, order, atau absensi. Bila tertulis dinonaktifkan, Admin sedang mematikan penilaian.' },
+        { q: 'Kenapa rating saya turun?', a: 'Buka Rating Saya dan lihat bagian mana yang di bawah target, misalnya hari ON BID, hari reward, atau jaket. Order yang batal karena toko, produk, alamat, atau pelanggan tidak menurunkan skor.' },
+        { q: 'Rating saya kosong?', a: 'Skor tampil setelah Anda menyelesaikan 50 order dan tujuh hari berjalan sejak mulai. Yang masih kurang tertulis di Rating Saya. Bila tertulis dinonaktifkan, Admin sedang mematikan penilaian.' },
+        { q: 'Apakah pelanggan melihat Skor Gabungan saya?', a: 'Tidak. Pelanggan hanya melihat rating di baris Dilihat Pelanggan. Skor Gabungan hanya untuk Anda dan Admin.' },
         { q: 'Bagaimana mengaktifkan notifikasi?', a: 'Profil, Pengaturan, Notifikasi Push, lalu Aktifkan Notifikasi Di Perangkat Ini.' },
       ],
     },

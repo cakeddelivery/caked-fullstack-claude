@@ -5,6 +5,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { driverDocuments, drivers, orderOffers, orders, setupCharges, users } from '../../db/schema.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 import { regionKey } from '../master/region.js';
+import { customerView } from '../ratings/quality.js';
 
 type Store = Database | Transaction;
 
@@ -98,7 +99,7 @@ const nickname = (row: { username: string | null; displayName: string }): string
 const asGender = (value: string | null): GenderCode | null => (value === 'L' || value === 'P' ? value : null);
 
 export type RequestableDriver = {
-  id: string; name: string; gender: GenderCode | null; photo_url: string | null; is_gacor: boolean; rating: { average: number; count: number; is_new: boolean } | null;
+  id: string; name: string; gender: GenderCode | null; photo_url: string | null; is_gacor: boolean; is_new: boolean; rating: { average: number; count: number } | null;
   status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null;
 };
 
@@ -115,8 +116,8 @@ export async function listRequestableDrivers(store: Store, input: { areaId: stri
     .from(orders).where(and(inArray(orders.assignedDriverId, busy.map((row) => row.id)), notInArray(orders.status, ['COMPLETED', 'CANCELLED', 'FAILED', 'WAITING_ADMIN']), isNull(orders.deletedAt))) : [];
   const photos = shown.length ? new Set((await store.select({ driverId: driverDocuments.driverId }).from(driverDocuments).where(and(inArray(driverDocuments.driverId, shown.map((row) => row.id)), eq(driverDocuments.docType, 'SELFIE')))).map((row) => row.driverId)) : new Set<string>();
   const list: RequestableDriver[] = shown.map((row) => {
-    const rating = (row.ratingSummary ?? null) as { average: number; count: number; is_new?: boolean } | null;
-    const base = { id: row.id, name: nickname(row), gender: asGender(row.gender), photo_url: photos.has(row.id) ? '/api/v1/public/drivers/' + row.id + '/photo' : null, is_gacor: row.gacorSince !== null, rating: rating && rating.count > 0 ? { average: rating.average, count: rating.count, is_new: rating.is_new ?? false } : null, active_orders: row.active };
+    const { is_new, average, count } = customerView(row.ratingSummary);
+    const base = { id: row.id, name: nickname(row), gender: asGender(row.gender), photo_url: photos.has(row.id) ? '/api/v1/public/drivers/' + row.id + '/photo' : null, is_gacor: row.gacorSince !== null, is_new, rating: average === null ? null : { average, count }, active_orders: row.active };
     if (row.state === 'STAY' && row.active === 0) return { ...base, status: 'READY' as const, wait_minutes: 0, wait_region: null };
     // The driver finishes when the slowest of the running orders does; each one is judged by the usual time in its own region.
     let longest: { minutes: number; region: string | null } | null = null;

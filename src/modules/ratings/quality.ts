@@ -1,10 +1,11 @@
 // Driver rating and quality score (Cak Ed, 16 Nov 2026). One place for the rules so dispatch, Gacor, the marketplace driver list and the monthly reward agree.
-//  Stage 1  smoothed rating: new drivers start at a fair middle value, the last 90 days weigh more, fewer than 30 ratings = "Baru".
+//  Stage 1  smoothed rating: drivers start at a fair 4,5, the last 90 days weigh more, and from 30 ratings on the driver's own ratings decide.
 //  Stage 2  guard rails: one customer counts at most their latest 3 ratings per driver, admins can hide a rating, suspicious patterns are flagged.
 //  Stage 3  reasons for 1-3 stars (reasons outside the driver's control do not count) and a 0-100 quality score: rating 50, punctuality + completion 30, complaints + declined offers 20.
 import { and, eq, gte, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { drivers, orderOffers, orders, ratings, supportRequests } from '../../db/schema.js';
+import { cancelledByDriver, finishedOrderTotals } from './driver-orders.js';
 import { driverDurationStats } from './duration.js';
 
 type Store = Database | Transaction;
@@ -12,6 +13,8 @@ type Store = Database | Transaction;
 /** Rating that a driver without ratings starts from, and how many ratings it takes before the driver's own ratings decide (Cak Ed: 30). */
 export const RATING_PRIOR = 4.5;
 export const RATING_OFFICIAL_MIN = 30;
+/** Customers see "Driver Baru" until the driver has finished this many orders (Cak Ed, 16 Nov 2026: "30 order"). It used to wait for 30 ratings, which hid the rating of every driver. */
+export const NEW_DRIVER_ORDERS = 30;
 /** Ratings from the last RATING_RECENT_DAYS weigh 1, older ones RATING_OLD_WEIGHT. */
 export const RATING_RECENT_DAYS = 90;
 export const RATING_OLD_WEIGHT = 0.4;
@@ -38,7 +41,15 @@ export const RATING_REASON_MAX_SCORE = 3;
 const reasonOf = (code: string | null) => RATING_REASONS.find((reason) => reason.code === code);
 
 export type RatingRow = { score: number; createdAt: Date; raterId: string; reasonCode: string | null };
-export type RatingSummary = { average: number; count: number; raw_average: number; is_new: boolean };
+export type RatingSummary = { average: number; count: number; raw_average: number };
+/** What `drivers.rating_summary` holds. */
+export type StoredRating = RatingSummary & { is_new: boolean };
+
+/** The rating a customer sees of a driver, also shown to the driver and Admin: no number while nobody has rated the driver. */
+export function customerView(stored: unknown): { is_new: boolean; average: number | null; count: number } {
+  const summary = stored as Partial<StoredRating> | null;
+  return { is_new: summary?.is_new ?? true, average: summary?.count ? summary.average ?? null : null, count: summary?.count ?? 0 };
+}
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -66,7 +77,7 @@ export function summarize(rows: RatingRow[], now = new Date(), options: { recenc
   const weight = counted.reduce((sum, row) => sum + row.weight, 0);
   const total = counted.reduce((sum, row) => sum + row.weight * row.score, 0);
   const raw = counted.length ? counted.reduce((sum, row) => sum + row.score, 0) / counted.length : 0;
-  return { average: round2((RATING_PRIOR * RATING_OFFICIAL_MIN + total) / (RATING_OFFICIAL_MIN + weight)), count: counted.length, raw_average: round2(raw), is_new: counted.length < RATING_OFFICIAL_MIN };
+  return { average: round2((RATING_PRIOR * RATING_OFFICIAL_MIN + total) / (RATING_OFFICIAL_MIN + weight)), count: counted.length, raw_average: round2(raw) };
 }
 
 export type QualityInput = {
@@ -90,6 +101,10 @@ export function qualityScore(input: QualityInput): number {
   return round1(Math.min(100, Math.max(0, score)));
 }
 
+/** Complaints that count against a driver (Cak Ed, 16 Nov 2026): aimed at the driver, and not closed by an admin as "Tidak Terbukti". */
+export const complaintAboutDriver = (): SQL => and(eq(supportRequests.complaintTarget, 'DRIVER'), isNull(supportRequests.deletedAt),
+  sql`(${supportRequests.status} <> 'RESOLVED' or ${supportRequests.driverFault} is distinct from false)`)!;
+
 /** Recomputes rating summary and quality score of the given drivers (all drivers when none are given) and stores them on the driver row. A driver in Training gets no quality score. */
 export async function refreshDriverQuality(store: Store, driverIds?: string[], now = new Date()): Promise<number> {
   const people = await store.select({ id: drivers.id, status: drivers.status }).from(drivers).where(and(isNull(drivers.deletedAt), driverIds ? inArray(drivers.id, driverIds) : undefined));
@@ -98,26 +113,24 @@ export async function refreshDriverQuality(store: Store, driverIds?: string[], n
   const since = new Date(now.getTime() - QUALITY_WINDOW_DAYS * 86_400_000);
   const ratingRows = await store.select({ driverId: ratings.subjectId, score: ratings.score, createdAt: ratings.createdAt, raterId: ratings.raterId, reasonCode: ratings.reasonCode }).from(ratings)
     .where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.visibility, 'VISIBLE'), inArray(ratings.subjectId, ids)));
-  const done = await store.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders)
-    .where(and(inArray(orders.assignedDriverId, ids), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), isNull(orders.deletedAt))).groupBy(orders.assignedDriverId);
+  const doneBy = await finishedOrderTotals(store, ids, since);
+  const lifetimeBy = await finishedOrderTotals(store, ids);
   const cancelled = await store.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders)
-    .where(and(inArray(orders.assignedDriverId, ids), eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, since))).groupBy(orders.assignedDriverId);
+    .where(and(inArray(orders.assignedDriverId, ids), cancelledByDriver(), gte(orders.cancelledAt, since))).groupBy(orders.assignedDriverId);
   const offered = await store.select({ driverId: orderOffers.driverId, total: sql<number>`count(*)::int`, declined: sql<number>`count(*) filter (where ${orderOffers.status} in ('DECLINED', 'EXPIRED'))::int` }).from(orderOffers)
     .where(and(inArray(orderOffers.driverId, ids), gte(orderOffers.offeredAt, since), sql`${orderOffers.status} <> 'PENDING'`, sql`${orderOffers.status} <> 'CANCELLED'`)).groupBy(orderOffers.driverId);
   const complaintSince = new Date(now.getTime() - RATING_RECENT_DAYS * 86_400_000);
   const complained = await store.select({ driverId: supportRequests.driverId, total: sql<number>`count(*)::int` }).from(supportRequests)
-    .where(and(eq(supportRequests.complaintTarget, 'DRIVER'), inArray(supportRequests.driverId, ids), isNull(supportRequests.deletedAt), gte(supportRequests.createdAt, complaintSince),
-      sql`(${supportRequests.status} <> 'RESOLVED' or ${supportRequests.driverFault} is distinct from false)`)).groupBy(supportRequests.driverId);
+    .where(and(complaintAboutDriver(), inArray(supportRequests.driverId, ids), gte(supportRequests.createdAt, complaintSince))).groupBy(supportRequests.driverId);
   const complaintsBy = new Map(complained.map((row) => [row.driverId as string, row.total]));
   const durations = await driverDurationStats(store, now);
   const byDriver = new Map<string, RatingRow[]>();
   for (const row of ratingRows) (byDriver.get(row.driverId) ?? byDriver.set(row.driverId, []).get(row.driverId)!).push(row);
-  const doneBy = new Map(done.map((row) => [row.driverId as string, row.total]));
   const cancelledBy = new Map(cancelled.map((row) => [row.driverId as string, row.total]));
   const offeredBy = new Map(offered.map((row) => [row.driverId, row]));
   for (const person of people) {
     const rows = byDriver.get(person.id) ?? [];
-    const summary = summarize(rows, now);
+    const summary: StoredRating = { ...summarize(rows, now), is_new: (lifetimeBy.get(person.id) ?? 0) < NEW_DRIVER_ORDERS };
     const counted = weightedRatings(rows, now);
     const offers = offeredBy.get(person.id);
     const score = person.status === 'TRAINING' ? null : qualityScore({
@@ -140,6 +153,18 @@ export async function monthlyRatingAverages(store: Store, driverIds: string[], f
   for (const row of rows) (byDriver.get(row.driverId) ?? byDriver.set(row.driverId, []).get(row.driverId)!).push(row);
   for (const id of driverIds) result.set(id, summarize(byDriver.get(id) ?? [], to, { recencyWeights: false }));
   return result;
+}
+
+/** Plain average of the ratings given in a period, by the same rules as the smoothed one (reasons outside the driver's control and more than 3 ratings of one customer do not count). For Papan Risiko and Laporan Performa. */
+export async function periodRatings(store: Store, from: Date, to = new Date()): Promise<Map<string, { average: number; count: number; low: number }>> {
+  const rows = await store.select({ driverId: ratings.subjectId, score: ratings.score, createdAt: ratings.createdAt, raterId: ratings.raterId, reasonCode: ratings.reasonCode }).from(ratings)
+    .where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.visibility, 'VISIBLE'), gte(ratings.createdAt, from), lt(ratings.createdAt, to)));
+  const byDriver = new Map<string, RatingRow[]>();
+  for (const row of rows) (byDriver.get(row.driverId) ?? byDriver.set(row.driverId, []).get(row.driverId)!).push(row);
+  return new Map([...byDriver].map(([id, list]) => {
+    const counted = weightedRatings(list, to, { recencyWeights: false });
+    return [id, { average: counted.length ? round2(counted.reduce((sum, row) => sum + row.score, 0) / counted.length) : 0, count: counted.length, low: counted.filter((row) => row.score <= 2).length }];
+  }));
 }
 
 const rowsOf = async <T>(db: Database, query: SQL): Promise<T[]> => (await db.execute(query)) as unknown as T[];

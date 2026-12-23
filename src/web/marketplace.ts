@@ -20,6 +20,7 @@ import { customerLoginPanel } from './ui/customer-login.js';
 import { installTile } from './ui/install-app.js';
 import { customerPushCard } from './ui/push-card.js';
 import { gacorBadge, gacorInfoButton } from './ui/gacor-badge.js';
+import { customerRating } from './ui/rating-text.js';
 import { openCustomerCatalogDialog } from './ui/store-catalog.js';
 import { idleReveal } from './ui/idle-reveal.js';
 import { cartKey, linesOfProduct, setLineQuantity } from './ui/store-cart.js';
@@ -817,7 +818,7 @@ async function ensureCustomerSession(name: Field, phone: Field): Promise<void> {
 // ---- Pilih driver (Cak Ed, 13 Nov 2026) --------------------------------------------------------
 
 type Gender = 'L' | 'P';
-type DriverChoice = { id: string; name: string; gender: Gender | null; photo_url: string | null; is_gacor: boolean; rating: { average: number; count: number; is_new?: boolean } | null; status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null };
+type DriverChoice = { id: string; name: string; gender: Gender | null; photo_url: string | null; is_gacor: boolean; is_new: boolean; rating: { average: number; count: number } | null; status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null };
 type DriverList = { drivers: DriverChoice[]; gender_counts: { all: number; L: number; P: number } };
 type RequestResult = { name: string | null; offer: 'SENT' | 'FALLBACK' | null };
 
@@ -864,12 +865,15 @@ function driverChoiceCard(branchId: string, region: Field) {
     notice.textContent = message;
     listHead.hidden = !shown.length;
     mount(listHead, h('strong', { class: 'ce-mp-picker-label' }, 'Driver ON BID'), shown.some((driver) => driver.is_gacor) ? h('span', { class: 'ce-mp-gacor-legend' }, gacorBadge(22), gacorInfoButton()) : null);
-    mount(list, shown.map((driver) => h('button', { type: 'button', class: 'ce-mp-driver', 'aria-pressed': String(chosen?.id === driver.id), onClick: () => pick(driver) },
-      h('span', { class: 'ce-mp-driver-av', 'aria-hidden': 'true' }, driver.photo_url ? h('img', { src: driver.photo_url, alt: '', loading: 'lazy' }) : driver.name.slice(0, 2).toUpperCase()),
-      h('span', { class: 'ce-mp-driver-text' },
-        h('strong', null, driver.name, driver.is_gacor ? h('span', { class: 'ce-mp-driver-gacor' }, gacorBadge(20)) : null),
-        h('small', { class: 'ce-mp-driver-rate' }, driver.rating && !driver.rating.is_new ? [icon('star', { size: 12, filled: true }), ' ' + driver.rating.average.toFixed(1).replace('.', ',') + ' (' + driver.rating.count + ')'] : 'Driver Baru')),
-      h('span', { class: 'ce-mp-driver-state', 'data-state': driver.status }, waitText(driver)))));
+    mount(list, shown.map((driver) => {
+      const seen = customerRating({ is_new: driver.is_new, average: driver.rating?.average ?? null, count: driver.rating?.count ?? 0 });
+      return h('button', { type: 'button', class: 'ce-mp-driver', 'aria-pressed': String(chosen?.id === driver.id), onClick: () => pick(driver) },
+        h('span', { class: 'ce-mp-driver-av', 'aria-hidden': 'true' }, driver.photo_url ? h('img', { src: driver.photo_url, alt: '', loading: 'lazy' }) : driver.name.slice(0, 2).toUpperCase()),
+        h('span', { class: 'ce-mp-driver-text' },
+          h('strong', null, driver.name, driver.is_gacor ? h('span', { class: 'ce-mp-driver-gacor' }, gacorBadge(20)) : null),
+          h('small', { class: 'ce-mp-driver-rate' }, seen.rated ? [icon('star', { size: 12, filled: true }), ' ' + seen.text] : seen.text)),
+        h('span', { class: 'ce-mp-driver-state', 'data-state': driver.status }, waitText(driver)));
+    }));
     picked.hidden = !chosen;
     if (chosen) mount(picked, icon('check', { size: 16 }), h('div', null, h('strong', null, 'Driver Pilihan: ' + chosen.name), chosen.status === 'BUSY' ? h('small', null, chosen.wait_minutes === null ? 'Bersedia Menunggu' : 'Bersedia Menunggu ± ' + chosen.wait_minutes + ' Menit') : h('small', null, 'Siap Menerima Pesanan'))); else mount(picked, []);
   }

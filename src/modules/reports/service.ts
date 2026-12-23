@@ -2,12 +2,13 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq, gte, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { driverBalanceEntries, driverDeposits, drivers, orders, ratings, transferClaims, users } from '../../db/schema.js';
+import { driverBalanceEntries, driverDeposits, drivers, orders, transferClaims, users } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
 import { orderOmsetSql, mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
+import { periodRatings } from '../ratings/quality.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { trialBalance } from '../accounting/journal.js';
 import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, promoExpenseOf, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, saveCompanyProfile, loadTaxScheme, saveTaxScheme, taxRecapOf } from './accounting.js';
@@ -163,9 +164,8 @@ export function createReportService(db: Database) {
         .where(and(isNotNull(orders.boncenganDriverId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(orders.boncenganDriverId);
       const partnerOmset = new Map(partnerRows.map((row) => [row.driver_id, row]));
 
-      const ratingRows = await db.select({ driver_id: ratings.subjectId, average: sql<number>`coalesce(avg(${ratings.score}), 0)::float`, count: sql<number>`count(*)::int` })
-        .from(ratings).where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.visibility, 'VISIBLE'), gte(ratings.createdAt, since), lt(ratings.createdAt, end))).groupBy(ratings.subjectId);
-      const ratingOf = new Map(ratingRows.map((row) => [row.driver_id, row]));
+      // Same rules as the rating customers see: a rating for a reason outside the driver's control does not count.
+      const ratingOf = await periodRatings(db, since, end);
 
       return {
         days,

@@ -2037,6 +2037,14 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-dw-row-side { display: grid; justify-items: end; gap: 4px; flex: none; }
 .ce-dw-row-side .ce-badge { padding: 2px 8px; font-size: 11px; }
 .ce-dw-row-side .ce-badge svg { display: none; }
+/* Rating Saya (23 Des 2026): one card per factor with its share beside the name, its score at the right, and the figures behind it below. */
+.ce-list-item.ce-rate { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.ce-rate > .ce-rate-head { display: flex; align-items: baseline; gap: 8px; }
+.ce-rate-head small { color: var(--text-secondary); font-size: var(--text-caption); }
+.ce-rate-head .ce-rate-score { margin-left: auto; font-size: 18px; }
+.ce-list-item.ce-rate .ce-kv { gap: 4px; margin: 0; font-size: var(--text-small); }
+.ce-rate .ce-kv > div { padding: 0; border: 0; }
+.ce-rate .ce-kv dd { font-weight: 600; }
 
 /* Owner, 1 Nov 2026: short button labels (Top up, Aktifkan, Batal) never split over two lines on narrow phones; full-width buttons may still wrap. */
 .ce-shell-driver .ce-btn:not(.ce-btn-full), .ce-shell-driver .ce-btn-sm { white-space: nowrap; flex-shrink: 0; }

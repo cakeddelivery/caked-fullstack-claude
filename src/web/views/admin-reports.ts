@@ -11,6 +11,7 @@ import { STATUS_LABEL, statusTone } from './order-meta.js';
 import { columnChart, lineChart, type ChartPoint } from '../ui/report-charts.js';
 import { h, mount } from '../ui/dom.js';
 import { rangePicker } from '../ui/range-picker.js';
+import { scoreText } from '../ui/rating-text.js';
 import type { IconName } from '../ui/icons.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 
@@ -197,7 +198,7 @@ async function performaTab(host: HTMLElement, days: number): Promise<void> {
         data.drivers.map((row, index) => [
           h('strong', null, (index + 1) + '. ' + row.full_name),
           row.driver_code,
-          row.rating_count ? '★ ' + row.rating_average.toFixed(1) + ' (' + row.rating_count + ')' : 'Belum Ada Rating',
+          row.rating_count ? '★ ' + scoreText(row.rating_average) + ' (' + row.rating_count + ')' : 'Belum Ada Rating',
           String(row.completed),
           rupiah(row.omset),
           progressBar((row.completed / peak) * 100, row.full_name + ' ' + row.completed + ' order'),
@@ -615,7 +616,7 @@ async function ringkasanTab(host: HTMLElement): Promise<void> {
         ].map(([name, delta, format]) => {
           const d = delta as Delta; const f = format as (value: number) => string;
           return { name: String(name), value: f(d.current), sub: 'Sebelumnya ' + f(d.previous) + (d.change === 0 ? '' : ' · ' + (d.change > 0 ? '+' : '−') + f(Math.abs(d.change)) + (d.change_percent !== null ? ' (' + Math.abs(d.change_percent) + '%)' : '')) };
-        }).concat([{ name: 'Rating Driver (Rata-rata)', value: data.rating.current === null ? '—' : data.rating.current.toFixed(1), sub: 'Dari ' + data.rating.count + ' ulasan · Sebelumnya ' + (data.rating.previous === null ? '—' : data.rating.previous.toFixed(1)) }]))),
+        }).concat([{ name: 'Rating Driver (Rata-rata)', value: data.rating.current === null ? '—' : scoreText(data.rating.current), sub: 'Dari ' + data.rating.count + ' ulasan · Sebelumnya ' + (data.rating.previous === null ? '—' : scoreText(data.rating.previous)) }]))),
         card(mode === 'harian' ? 'Order Selesai 7 Hari Terakhir' : 'Order Selesai 8 Minggu Terakhir', h('div', { class: 'ce-stack' }, (() => {
           const peak = Math.max(1, ...data.series.map((point) => point.completed));
           return data.series.map((point) => { const text = (mode === 'harian' ? dateOnly(point.from) : dateOnly(point.from) + ' – ' + dateOnly(point.to)) + ' · ' + point.completed + ' Order · ' + rupiah(point.omset); return h('div', null, h('small', null, text), progressBar(Math.round((point.completed / peak) * 100), text)); });

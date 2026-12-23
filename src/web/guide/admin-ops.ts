@@ -277,12 +277,12 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'pantau-driver', title: 'Papan Risiko Dan Anomali', summary: 'Driver yang perlu perhatian dan pola janggal yang perlu diperiksa.', routes: ['/driver/risiko', '/driver/anomali'], checked: '2026-11-16', permission: 'drivers.read.all',
+    id: 'pantau-driver', title: 'Papan Risiko Dan Anomali', summary: 'Driver yang perlu perhatian dan pola janggal yang perlu diperiksa.', routes: ['/driver/risiko', '/driver/anomali'], checked: '2026-12-23', permission: 'drivers.read.all',
     features: ['Papan Risiko Driver (Tinggi, Sedang, Aman)', 'Alasan risiko: saldo, denda, pembatalan, ulasan, absen, keluhan', 'Buka Driver', 'Peringatan Anomali: Bukti TF Dobel, Order Terlalu Cepat, Pelanggan Berulang', 'Muat Ulang'],
     blocks: [
       { kind: 'list', title: 'Papan Risiko', items: [
         'Saring Tingkat Risiko: Tinggi (perlu ditindak segera), Sedang (pantau minggu ini), atau Aman.',
-        'Tiap baris menampilkan Alasan, Saldo, Order, Rating, dan tombol Buka Driver.',
+        'Tiap baris menampilkan Alasan, Saldo, Order, Rating, dan tombol Buka Driver. Penilaian, pembatalan, dan keluhan yang bukan tentang driver tidak dihitung.',
         'Gunakan untuk menghubungi driver sebelum masalah membesar, misalnya saldo hampir habis atau banyak pembatalan.',
       ] },
       { kind: 'list', title: 'Peringatan Anomali', items: [
@@ -299,7 +299,7 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'gacor', title: 'Gacor Dan Rating Driver', summary: 'Driver pilihan yang ditawari order lebih dulu, rekomendasi, dan skor rating.', routes: ['/driver/gacor', '/driver/rating'], checked: '2026-11-16', permission: 'drivers.read.all',
+    id: 'gacor', title: 'Gacor Dan Rating Driver', summary: 'Driver pilihan yang ditawari order lebih dulu, rekomendasi, dan skor rating.', routes: ['/driver/gacor', '/driver/rating'], checked: '2026-12-23', permission: 'drivers.read.all',
     features: ['Tab Daftar, Rekomendasi, Performa di Gacor', 'Tambah Driver Gacor dan Jadikan Gacor', 'Hapus Dari Gacor', 'Terima dan Abaikan rekomendasi', 'Turunkan dengan penilaian (Baik, Perlu Evaluasi) dan catatan', 'Rating Driver: skor gabungan dan ulasan pelanggan'],
     blocks: [
       { kind: 'p', text: 'Driver Gacor ditawari order lebih dulu (untuk ongkir di atas batas tertentu). Admin Operasional dapat menambahkan driver Gacor; penurunan selalu keputusan admin.' },
@@ -309,18 +309,21 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Performa: nilai driver Gacor. Pilih Penilaian (Baik atau Perlu Evaluasi), tulis Catatan, lalu Turunkan bila kurang baik.',
       ] },
       { kind: 'list', title: 'Rating Driver', items: [
-        'Skor Driver: skor gabungan dari penilaian pelanggan, performa (hari ON BID, order selesai, hari reward), dan profesionalitas (absensi lengkap, order tidak dibatalkan driver).',
+        'Skor Driver: Skor Gabungan dari Penilaian Pelanggan, Performa (ON BID, order selesai, hari reward), dan Profesionalitas (jaket, absensi lengkap, order tidak dibatalkan). Driver melihat angka yang sama di Rating Saya.',
+        'Kolom Pelanggan adalah rating yang dilihat pelanggan. Kolom Skor Mutu (0 sampai 100) menentukan urutan di Pilih Driver dan di ronde rating dispatch.',
+        'Target driver yang baru mulai mengikuti jumlah harinya, dan hari yang masih berjalan tidak menurunkan skor.',
+        'Order yang dibatalkan driver karena toko tutup, outlet tidak ditemukan, produk kosong, merchant menolak, alamat tidak ditemukan, atau pelanggan berubah pikiran atau tidak merespons tidak menurunkan skor. Alasan lain dihitung sebagai pembatalan driver.',
         'Ulasan Pelanggan: ulasan dari halaman invoice beserta nilai, tanggal, dan order terkait. Ketuk Sembunyikan pada penilaian yang tidak wajar: rating driver dihitung ulang. Ketuk Tampilkan untuk mengembalikannya.',
         'Perlu Dicek: pola bintang 5 yang janggal dalam 30 hari terakhir. Cek ulasan driver lalu sembunyikan bila perlu.',
         'Alasan penilaian rendah di luar kendali driver (Merchant Lama, Cuaca Atau Jalan, Alamat Kurang Jelas, Ongkir Mahal) tidak dihitung. Yang dihitung: Driver Lambat, Driver Kurang Ramah, dan Masalah Lain Dari Driver.',
-        'Bobot dan periode skor gabungan diatur Owner di Master Data bagian Pengaturan Rating.',
+        'Porsi, target, dan periode Skor Gabungan diatur Owner di menu Pengaturan, Pengaturan Rating.',
       ] },
-      { kind: 'note', tone: 'info', title: 'Rating resmi dan label Baru', text: 'Rating dihaluskan: dimulai dari 4,5 dengan bobot 30, penilaian 90 hari terakhir lebih berat, dan satu pelanggan dihitung maksimal 3 penilaian terbaru per driver. Rating resmi baru tampil setelah 30 penilaian; sebelum itu driver berlabel Baru. Ronde rating dispatch hanya memilih driver ACTIVE dengan 30 penilaian atau lebih dan rating halus 4,5 atau lebih, diurutkan menurut skor mutu (50% rating, 30% ketepatan dan order selesai, 20% komplain dan penolakan penawaran). Driver Training tidak memiliki skor mutu.' },
+      { kind: 'note', tone: 'info', title: 'Rating yang dilihat pelanggan', text: 'Rating dihaluskan: dimulai dari 4,5 dengan bobot 30, penilaian 90 hari terakhir lebih berat, dan satu pelanggan dihitung maksimal 3 penilaian terbaru per driver. Di Pilih Driver tertulis Driver Baru sampai driver menyelesaikan 30 order, setelah itu angka rating dan jumlah penilaiannya, atau Belum Ada Penilaian. Ronde rating dispatch hanya memilih driver ACTIVE dengan 30 penilaian atau lebih dan rating 4,5 atau lebih, diurutkan menurut Skor Mutu (50% rating, 30% ketepatan dan order selesai, 20% komplain dan penolakan penawaran). Driver Training tidak memiliki Skor Mutu.' },
     ],
     faq: [
       { q: 'Apa untungnya driver Gacor?', a: 'Driver Gacor ditawari order lebih dulu sehingga peluang mendapat order bernilai lebih besar.' },
       { q: 'Apakah driver otomatis turun dari Gacor bila performanya buruk?', a: 'Tidak. Penurunan selalu keputusan admin lewat tombol Turunkan dengan catatan.' },
-      { q: 'Skor rating driver baru kosong, kenapa?', a: 'Skor muncul setelah driver terverifikasi dan punya aktivitas pada periode penilaian. Di marketplace driver dengan kurang dari 30 penilaian berlabel Driver Baru.' },
+      { q: 'Skor rating driver baru kosong, kenapa?', a: 'Skor Gabungan tampil setelah 50 order selesai dan tujuh hari berjalan sejak driver mulai. Kolom Skor Gabungan menulis berapa order yang sudah selesai atau tanggal skor mulai tampil.' },
       { q: 'Kapan saya perlu menyembunyikan sebuah penilaian?', a: 'Bila penilaian jelas tidak wajar, misalnya pola bintang 5 yang janggal di tab Perlu Dicek. Penyembunyian bisa dibatalkan dengan Tampilkan.' },
     ],
   },

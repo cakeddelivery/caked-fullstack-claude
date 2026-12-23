@@ -110,7 +110,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan Ubah Data Driver', icon: 'file', permission: 'drivers.changes.review' },
       { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen Dan Jaket Driver', icon: 'history', permission: 'drivers.attendance.read.all', heading: 'Absensi Dan Izin' },
       { path: '/driver/izin', label: 'Izin Driver', hint: 'Izin Acara Keluarga, Sakit, Atau Musibah', icon: 'file', permission: 'drivers.read.all' },
-      { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian Driver Dari Pelanggan', icon: 'star', permission: 'drivers.read.all', heading: 'Performa' },
+      { path: '/driver/rating', label: 'Rating Driver', hint: 'Skor Gabungan Driver Dan Ulasan Pelanggan', icon: 'star', permission: 'drivers.read.all', heading: 'Performa' },
       { path: '/driver/gacor', label: 'Gacor', hint: 'Driver Pilihan, Rekomendasi, Dan Performa', icon: 'star', permission: 'drivers.read.all' },
       { path: '/driver/klasemen', label: 'Klasemen Dan Hadiah', hint: 'Juara Order Dan Ongkir Terbanyak Tiap Bulan', icon: 'chart', permission: 'drivers.read.all' },
       { path: '/driver/risiko', label: 'Papan Risiko', hint: 'Driver Yang Perlu Perhatian', icon: 'alert', permission: 'drivers.read.all' },
