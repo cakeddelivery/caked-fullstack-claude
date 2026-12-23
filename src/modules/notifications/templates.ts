@@ -165,7 +165,7 @@ export const MESSAGE_TEMPLATES = {
   ADMIN_RAIN_ANOMALY: {
     label: 'Order anomali: driver mengubah charge hujan dengan foto (ke HRD, Ops Admin, Owner, untuk dicek)',
     placeholders: ['nama', 'kode_order', 'arah', 'identifikasi', 'link', 'usaha'] as const,
-    body: 'ORDER ANOMALI: {nama} {arah} charge hujan pada order {kode_order}. Hasil identifikasi cuaca saat order diproses: {identifikasi}. Mohon cek foto bukti dan ubah charge hujan bila perlu.\nBuka order: {link}\n— {usaha}',
+    body: 'ORDER ANOMALI: {nama} {arah} charge hujan pada order {kode_order}. Cuaca menurut data: {identifikasi}. Mohon cek foto bukti dan ubah charge hujan bila perlu.\nBuka order: {link}\n— {usaha}',
   },
   ADMIN_SAME_SPOT: {
     label: 'Order anomali: dua progress berurutan di lokasi yang sama (ke HRD, Ops Admin, Owner, untuk dicek)',

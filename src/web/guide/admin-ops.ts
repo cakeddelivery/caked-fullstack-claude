@@ -118,6 +118,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Batalkan Order: pilih Alasan Pembatalan (alasan Lain wajib diberi catatan). Pembatalan tidak bisa dibatalkan kembali dan driver dibebaskan dari order itu.',
         'Label "Selesai Otomatis" dan "Driver Dipilih Pelanggan" menunjukkan cara order itu terselesaikan atau cara driver didapat.',
         'Bila rute berubah pada order yang sudah selesai, selisih komisi tercatat di saldo driver.',
+        'Kartu Charge Hujan: siapa yang menyalakan atau mematikan, jamnya, foto driver, titik lokasinya, catatan satelit di titik itu, dan penilaian AI atas fotonya. Ketuk Cek Hujan Di Tiap Langkah untuk melihat hujan di posisi driver pada setiap langkah order, juga untuk order lama. Nyalakan atau Matikan Charge Hujan wajib diberi alasan.',
       ] },
     ],
     faq: [
@@ -136,7 +137,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'steps', items: [
         'Pilih Layanan, lalu ketik Region Tujuan dan pilih dari daftar.',
         'Untuk tarif NO LAMKOT isi juga Region Asal dan pilih Rute: Beda Arah, Searah, atau Sejalan.',
-        'Isi detail barang bila ada (Jumlah Item untuk Ed Shop, Satuan, Panjang, Lebar, Tinggi, Berat) serta Charge Hujan dan Pulang-pergi (PP).',
+        'Isi detail barang bila ada (Jumlah Item untuk Ed Shop, Satuan, Panjang, Lebar, Tinggi, Berat) serta Charge Hujan dan Pulang-pergi (PP). Info Cuaca di bawah Charge Hujan dibaca dari satelit untuk region yang diisi; Charge Hujan tetap Anda pilih sendiri.',
         'Rincian muncul otomatis: komponen, nominal, dan Total Tagihan Pelanggan. Ketuk Hapus Isian untuk mengulang.',
       ] },
       { kind: 'note', tone: 'info', title: 'Jam malam', text: 'Tampil keterangan "Jam Malam Berlaku" atau "Bukan Jam Malam", dan "Di Luar Jam Operasional" atau "Dalam Jam Operasional", karena keduanya memengaruhi charge.' },

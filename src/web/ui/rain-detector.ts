@@ -1,24 +1,19 @@
 import { post } from './api.js';
 import { field } from './components.js';
 import { h } from './dom.js';
+import { RAIN_SOURCE, rainPlace, rainSummary, type RainFinding } from './rain-text.js';
 
-type Reading = {
-  available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null;
-  basis: 'POINT' | 'PICKUP_REGION' | 'DESTINATION_REGION' | null; region_name: string | null;
-};
+type Reading = RainFinding & { /** Regions that are not on Peta Region, so nobody knows where to look for their rain. */ unmapped: string[] };
 export type RainDetector = { root: HTMLElement; on(): boolean; reason(): string; refresh(): void; setError(message: string | null): void };
 
-const BASIS: Record<string, string> = { POINT: 'titik lokasi', PICKUP_REGION: 'region asal', DESTINATION_REGION: 'region tujuan' };
-const decimal = (value: number): string => String(value).replace('.', ',');
-
 /**
- * Charge hujan detector for Admin and Owner (Cak Ed, 29 Nov 2026): after the region (or map point) is known the server reads the weather at the
- * pickup, falling back to the destination, and the switch follows the reading ("Otomatis"). The admin can overrule it; switching it on while the
+ * Charge hujan detector for Admin and Owner (Cak Ed, 29 Nov 2026): after the region (or map point) is known the server reads the rain at the
+ * pickup and at the destination (the strongest counts), and the switch follows the reading ("Otomatis"). The admin can overrule it; switching it on while the
  * reading says dry or is missing asks for a reason, which the server keeps with the order.
  */
 export function rainDetector(options: { pickupRegion: () => string; destinationRegion: () => string; point?: () => { latitude: number; longitude: number } | null; onChange: () => void; /** false: the reading is shown as information only and never moves the switch (Cek Ongkir). Default true. */ auto?: boolean }): RainDetector {
   const rain = field({ name: 'rain', label: 'Charge Hujan', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
-  const reason = field({ name: 'rain_reason', label: 'Alasan Menyalakan Charge Hujan', required: true, multiline: true, maxlength: 300, capitalize: true, hint: 'Data Cuaca Tidak Mencatat Hujan; Alasan Disimpan Di Riwayat Order.' });
+  const reason = field({ name: 'rain_reason', label: 'Alasan Menyalakan Charge Hujan', required: true, multiline: true, maxlength: 300, capitalize: true, hint: 'Satelit Tidak Mencatat Hujan; Alasan Disimpan Di Riwayat Order.' });
   const status = h('small', { class: 'ce-hint ce-ship-keep', 'aria-live': 'polite' }, 'Isi Region Untuk Cek Cuaca Otomatis.');
   reason.root.hidden = true;
   let reading: Reading | null = null;
@@ -43,10 +38,10 @@ export function rainDetector(options: { pickupRegion: () => string; destinationR
       });
       if (mine !== token) return;
       reading = data;
-      if (!data.available) status.textContent = 'Otomatis: Data Cuaca Tidak Tersedia. Pilih Manual.';
+      const missing = data.unmapped.length ? ' Region ' + data.unmapped.join(' Dan ') + ' Belum Ada Di Peta Region.' : '';
+      if (!data.available) status.textContent = (options.auto === false ? 'Info Cuaca: ' : 'Otomatis: ') + 'Data Satelit Tidak Tersedia.' + missing + ' Pilih Manual.';
       else {
-        const where = data.basis ? ' (' + (BASIS[data.basis] ?? '') + (data.region_name ? ' ' + data.region_name : '') + ')' : '';
-        status.textContent = (options.auto === false ? 'Info Cuaca: ' : 'Otomatis: ') + (data.raining ? 'Hujan Terdeteksi' : 'Tidak Hujan') + ' · ' + decimal(data.mm_per_hour ?? 0) + ' mm/jam' + where + '.' + (options.auto === false ? ' Pilih Charge Hujan Manual.' : '');
+        status.textContent = (options.auto === false ? 'Info Cuaca: ' : 'Otomatis: ') + rainSummary(data) + ' · ' + rainPlace(data) + '.' + missing + (options.auto === false ? ' Pilih Charge Hujan Manual.' : '') + ' ' + RAIN_SOURCE;
         // The reading drives the switch until the admin touches it by hand.
         if (options.auto !== false && !touched) setSwitch(data.raining ? 'yes' : 'no');
       }
@@ -55,7 +50,7 @@ export function rainDetector(options: { pickupRegion: () => string; destinationR
     } catch {
       if (mine !== token) return;
       reading = null;
-      status.textContent = 'Otomatis: Data Cuaca Tidak Tersedia. Pilih Manual.';
+      status.textContent = 'Data Satelit Tidak Tersedia. Pilih Manual.';
       syncReason();
     }
   }

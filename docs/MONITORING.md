@@ -13,6 +13,7 @@ Halaman: portal admin > Pengaturan > **Monitoring Sistem** (`/monitoring`, izin 
 | Cloudflare (zona, proxy DNS, pemakaian R2) | API Cloudflare | Token read-only, lihat di bawah |
 | Fonnte (status perangkat, paket, sisa kuota, masa aktif) | API Fonnte `/device` | Token Fonnte yang sudah dipakai aplikasi |
 | KelontongAI | Log parser di database (permintaan dan gagal) | Tidak ada. Pemakaian dihitung dari log aplikasi ini, bukan dasbor KelontongAI |
+| Satelit hujan (NOAA Himawari-9) | Citra terbaru di bucket publik NOAA | Tidak ada. Server harus boleh menghubungi `noaa-enterprise-rainrate-pds.s3.amazonaws.com`; lihat `docs/CHARGE_HUJAN.md` |
 | SSL tiap domain | Koneksi TLS dari aplikasi | Atur `MONITOR_DOMAINS` bila perlu |
 | Image Docker dan disk VPS | `deploy/host-stats.sh` di VPS | Lihat di bawah |
 | Domain, VPS, token KelontongAI (Fonnte otomatis bila API memberi tanggal) | Tanggal yang Owner isi di halaman | Isi di kartu "Langganan Dan Masa Aktif" |
@@ -26,6 +27,7 @@ Ke nomor `HEALTH_ALERT_WHATSAPP` (atau `DAILY_REPORT_OWNER_WHATSAPP`). Dicek tia
 - Arsip WAL: container `wal` diam lebih dari 10 menit, antrean segmen tertahan lebih dari 20 menit, cadangan dasar lebih dari 32 jam, atau segmen konflik; peringatan juga bila belum aktif (isi `WAL_ARCHIVE=off` di `.env.production` bila memang tidak dipakai)
 - Zona Cloudflare bermasalah; R2 mencapai 80% batas gratis
 - Fonnte terputus / token ditolak / kuota di bawah 100
+- Data hujan satelit tidak bisa dibaca (Charge Hujan tetap bisa dinyalakan dengan foto)
 - SSL kurang dari 14 hari
 - Image Docker 40 buah atau 20 GB; statistik VPS tidak diperbarui 36 jam
 - **Langganan (domain, VPS, Fonnte, token KelontongAI): WA pada H-7, H-3, H-1, hari H, lalu tiap hari bila terlewat**
