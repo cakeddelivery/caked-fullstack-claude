@@ -110,9 +110,12 @@ export const CHAT_SERVICES: readonly ChatService[] = ['ED_FOOD', 'ED_BIKE', 'ED_
 
 export const SHORT_TITLE = /^\W*(?:(?:order|orderan|layanan|jasa|pesan)\s+)?(food|bike|send|shop|car|random)\W*$/i;
 
+/** Nama jalan bukan petunjuk layanan: "Jl Kopi 2" bukan pesanan kopi. */
+const STREET_NAME = /\b(jl|jln|jalan|gg|gang)\.?\s+(?:raya\s+)?[a-z]+/g;
+
 export function guessService(text: string, available: readonly string[] = CHAT_SERVICES): ServiceGuess {
   // "ke Babat" adalah kecamatan, bukan soto babat.
-  const value = text.slice(0, 4000).toLowerCase().replace(/[_*-]/g, ' ').replace(/\s+/g, ' ').replace(/\b(ke|dari|ds|desa|kec|kecamatan|pasar|stasiun|terminal|daerah|arah)\s+babat\b/g, '$1');
+  const value = text.slice(0, 4000).toLowerCase().replace(/[_*-]/g, ' ').replace(/\s+/g, ' ').replace(/\b(ke|dari|ds|desa|kec|kecamatan|pasar|stasiun|terminal|daerah|arah)\s+babat\b/g, '$1').replace(STREET_NAME, '$1');
   const declared = [...new Set([...value.matchAll(/\bed\s?(food|bike|send|shop|car|random)\b/g)].map((match) => 'ED_' + match[1]!.toUpperCase()))];
   // Judul singkat di baris sendiri: "Order send", "Food".
   if (!declared.length) for (const line of text.slice(0, 4000).split(/\r?\n/)) { const match = SHORT_TITLE.exec(line); if (match) declared.push('ED_' + match[1]!.toUpperCase()); }

@@ -1,5 +1,5 @@
 import { sliceOf, type Token } from './tokens.js';
-import { FILLERS, FOOD_WORDS, GOODS_WORDS, MODIFIERS, NUMBER_WORDS, PARCEL_WORDS, UNITS } from './words.js';
+import { FILLERS, FOOD_WORDS, GOODS_WORDS, MODIFIERS, negates, NUMBER_WORDS, PARCEL_WORDS, UNITS } from './words.js';
 
 /**
  * Memecah pesanan menjadi satu barang per baris: menurut koma, baris, kata sambung ("sama", "dan", "karo"), atau jumlah yang langsung diikuti nama
@@ -73,7 +73,7 @@ const LEAD = new Set([...EDGE, 'bisa', 'minta', 'mnta', 'boleh', 'beliin', 'beli
 const isGeneric = (tokens: readonly Token[]): boolean => tokens[0]!.word === 'total' || (GENERIC.has(tokens[0]!.word) && tokens.length <= 5 && !hasQuantity(tokens) && tokens.slice(1).every((token) => GENERIC.has(token.word) || !isGoods(token.word)) && (tokens.length <= 2 ? tokens.every((token) => GENERIC.has(token.word)) : tokens.some((token) => /^(?:buat|untuk|siang|malam|pagi|sore)$/.test(token.word))));
 const trimEdges = (tokens: readonly Token[]): Token[] => {
   let from = 0; let to = tokens.length;
-  while (from < to && !tokens[from]!.paren && (LEAD.has(tokens[from]!.word) || JOIN.has(tokens[from]!.word) || tokens[from]!.word === '=')) from++;
+  while (from < to && !tokens[from]!.paren && !negates(tokens[from]!.word, tokens[from + 1]?.word) && (LEAD.has(tokens[from]!.word) || JOIN.has(tokens[from]!.word) || tokens[from]!.word === '=')) from++;
   while (to > from && !tokens[to - 1]!.paren && (EDGE.has(tokens[to - 1]!.word) || JOIN.has(tokens[to - 1]!.word) || tokens[to - 1]!.word === '=')) to--;
   return tokens.slice(from, to);
 };

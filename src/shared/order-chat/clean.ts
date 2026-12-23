@@ -66,7 +66,7 @@ function plain(value: string): string {
 function unformat(line: string): string {
   let value = line.replace(/'{3}/g, ' ');
   for (let guard = 0; guard < 3; guard++) {
-    value = value.replace(/(^|[^\p{L}\p{N}])([*_~])(?=\S)([^*_~\n]*[^*_~\s])\2(?![\p{L}\p{N}])/gu, '$1$3').replace(/(^|\s)\*+(?=\p{L})/gu, '$1').replace(/([\p{L}\p{N}:)])\*+(?=\s|$|:)/gu, '$1');
+    value = value.replace(/(^|[^\p{L}\p{N}])([*_~])(?=\S)([^*_~\n]*[^*_~\s])\2(?![\p{L}\p{N}])/gu, '$1$3').replace(/(^|[\s:=])\*+(?=[\p{L}\p{N}])/gu, '$1').replace(/([\p{L}\p{N}:)])\*+(?=\s|$|:)/gu, '$1');
   }
   return value;
 }

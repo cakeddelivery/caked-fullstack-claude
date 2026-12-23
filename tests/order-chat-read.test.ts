@@ -10,6 +10,7 @@ const nameOf = ([desa, kecamatan, kabupaten]: string[]): string => `${desa}, ${k
 const names = rows.map(nameOf);
 const regions = regionIndex(names, rows.filter((row) => row[3] === 'L').map(nameOf));
 const read = (text: string, service?: ChatService): ChatReading => readChat(text, { now: CHAT_NOW, regions, ...(service ? { service } : {}) });
+const reasons = (chat: ChatReading, field: string): string[] => chat.checks.filter((check) => check.field === field).map((check) => check.reason);
 
 describe('pembaca chat: isian berlabel', () => {
   it('membaca label biasa', () => {
@@ -266,7 +267,6 @@ describe('pembaca chat: bukan pesanan', () => {
 });
 
 describe('pembaca chat: yang perlu dicek admin', () => {
-  const reasons = (chat: ChatReading, field: string): string[] => chat.checks.filter((check) => check.field === field).map((check) => check.reason);
   it('desa yang tidak pasti disebut alasannya', () => {
     const chat = read('Nama: Tono\nAlamat: Jl Mawar 2 desa sidomulyo\nPesanan: bakso 2');
     expect(chat.destination.region.name).toBeNull();
@@ -294,6 +294,84 @@ describe('pembaca chat: yang perlu dicek admin', () => {
   it('bagian yang tidak terbaca ditunjukkan, tidak hilang', () => {
     const chat = read('Nama: Tono\nAlamat: Jl Mawar 2\nPesanan: bakso 2\nqwerty zxcvb asdfg hjkl');
     expect([...chat.notes, ...chat.unread].join(' ')).toContain('qwerty zxcvb asdfg hjkl');
+  });
+});
+
+describe('pembaca chat: format resmi dan isian yang meragukan', () => {
+  it('jumlah sesudah kurung tetap menempel pada pesanannya', () => {
+    const chat = read('*ED FOOD REGULER*\n*•Nama Pelanggan :* Rina\n*•Detail pesanan (Nama Pesanan+Jumlah) :*\n1. Paket Kenyang (Nasi Goreng Geprek + Es Teh) = 1\n2. Es Jeruk (tanpa gula) 2\n*Ket. Khusus (optional):*\n_____');
+    expect(chat.items).toEqual(['Paket Kenyang (Nasi Goreng Geprek + Es Teh) = 1', 'Es Jeruk (tanpa gula) 2']);
+  });
+  it('kata "ga" dan "tidak" di depan pesanan tidak pernah hilang', () => {
+    expect(read('Pesanan: ga pake nasi tumis kangkung 1').items.join(' ')).toContain('ga pake nasi tumis kangkung');
+    expect(read('Detail pesanan: tidak pedas ayam geprek 2').items.join(' ') + read('Detail pesanan: tidak pedas ayam geprek 2').notes.join(' ')).toContain('tidak pedas');
+  });
+  it('tanda tebal yang tertinggal tidak ikut masuk nama', () => {
+    expect(read('*•Nama Pelanggan :*hengky\n•No. WA : 081200000130').customer.name).toBe('hengky');
+  });
+  it('nomor pendek di label WA bukan pesanan', () => {
+    const chat = read('Nama: Sari\nWA: 1234\nAlamat: Jl Mawar 2');
+    expect(chat.items).toEqual([]);
+    expect(chat.customer.phone).toBeNull();
+    expect(reasons(chat, 'customer_phone')[0]).toMatch(/1234/);
+  });
+  it('baris kedua dari "Barang:" tidak dibaca sebagai nama orang', () => {
+    const chat = read('Barang: paket kaca\nlapisi busa\nCatatan: telepon sebelum tiba', 'ED_SEND');
+    expect(chat.customer.name).toBeNull();
+    expect([...chat.items, ...chat.notes].join('\n')).toContain('lapisi busa');
+  });
+  it('isi label nama dipakai utuh walau memuat kata "pengirim"', () => {
+    const chat = read('Nama pengirim: Toko Pengirim Jaya\nNama penerima: penerima uji\nBarang: dokumen', 'ED_SEND');
+    expect(chat.customer.name).toBe('Toko Pengirim Jaya');
+    expect(chat.recipient.name).toBe('penerima uji');
+  });
+  it('label "Alamat jemput" menang atas label tempat beli bila layanannya antar orang', () => {
+    const chat = read('Nama resto: Warung Uji\nAlamat jemput: Jl Mawar 1\nAlamat tujuan: Jl Melati 2\nJumlah penumpang: 3', 'ED_CAR');
+    expect(chat.pickup.address).toBe('Jl Mawar 1');
+    expect(chat.unread.join(' ')).toContain('Warung Uji');
+  });
+  it('"Nama Penumpang" di Ed Send tidak dijadikan nama pengirim', () => {
+    const chat = read('ED SEND\nNama Penumpang: Andini\nBarang: dokumen');
+    expect(chat.customer.name).toBeNull();
+    expect(chat.unread.join(' ')).toContain('Andini');
+  });
+  it('dua pilihan yang dipisah "atau" diminta dicek', () => {
+    const chat = read('Belikan nasi 2 porsi di Warung Uji atau Warung Lain. Antar ke Jl Mawar 1 atau Jl Melati 2');
+    expect(reasons(chat, 'outlet')).toHaveLength(1);
+    expect(reasons(chat, 'destination')).toHaveLength(1);
+  });
+  it('alamat yang hanya tertulis "rumah" tidak dianggap alamat', () => {
+    const chat = read('tolong beli nasi goreng 2 dan antar ke rumah');
+    expect(chat.destination.address).toBeNull();
+    expect(reasons(chat, 'destination')[0]).toMatch(/rumah/);
+  });
+  it('patokan dalam kurung sesudah nama tempat menjadi alamatnya', () => {
+    const chat = read('Alamat dan Nama tempat pembelian : Ayam Uji Basrah (Depannya Pegadaian)\nDetail pesanan: ayam goreng 1');
+    expect(chat.pickup.outlet).toBe('Ayam Uji Basrah');
+    expect(chat.pickup.address).toBe('Depannya Pegadaian');
+  });
+  it('pesanan yang ditulis di kolom tempat beli dipindah ke pesanan', () => {
+    const chat = read('Alamat dan Nama tempat pembelian : restu bundo - rendang daging(4)');
+    expect(chat.pickup.outlet).toBe('restu bundo');
+    expect(chat.items).toEqual(['rendang daging(4)']);
+    expect(read('Tempat beli: Warung Pecel Jl Mawar 5, Banjar Anyar\nPesanan: pecel 2').pickup.address).toBe('Jl Mawar 5, Banjar Anyar');
+  });
+  it('"Alamat ambil" tetap alamat ambil walau layanannya belum jelas', () => {
+    expect(read('Alamat ambil: Jalan Uji').pickup.address).toBe('Jalan Uji');
+    expect(read('Alamat ambil: Jalan Uji').destination.address).toBeNull();
+  });
+  it('keterangan di bawah pesanan tidak hilang', () => {
+    const chat = read('Belanja: sabun uji 2\nukuran besar\nCatatan: jangan ganti', 'ED_SHOP');
+    expect(chat.items.join(' ') + chat.notes.join(' ')).toContain('ukuran besar');
+  });
+  it('kode operator dalam kurung tetap satu nomor', () => {
+    const chat = read('atas nama Rina (0812) 0000-0131');
+    expect(chat.customer).toEqual({ name: 'Rina', phone: '081200000131' });
+  });
+  it('nama jalan tidak menentukan jenis layanan', () => {
+    expect(read('Ojek jemput di Jalan Kopi 1, antar ke Jalan Contoh 2, 1 orang').service.code).toBe('ED_BIKE');
+    expect(read('Mobil jemput di Jalan Uji 1, antar ke Jalan Contoh 2, 3 penumpang').service.code).toBe('ED_CAR');
+    expect(read('antar ke Jalan Contoh 2').service.code).toBeNull();
   });
 });
 

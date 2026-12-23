@@ -52,7 +52,7 @@ export type PeelOptions = { now: Date; ride: boolean; label?: boolean; phoneLabe
 
 /** "(hp 0812...)" dan "0812...." tetap nomor yang utuh: kurung berpasangan dan titik akhir kalimat dipisahkan dulu dari angkanya. */
 function loosen(text: string): string {
-  return text.replace(/\(([^()]*)\)/g, '( $1 )').replace(/(\d)\.(?=\s|$)/g, '$1 .').replace(/(\d{9,14})\s*\/\s*(?=(?:\+?62|0)8\d)/g, '$1 , ');
+  return text.replace(/\((?!\s*\d{2,4}\s*\))([^()]*)\)/g, '( $1 )').replace(/(\d)\.(?=\s|$)/g, '$1 .').replace(/(\d{9,14})\s*\/\s*(?=(?:\+?62|0)8\d)/g, '$1 , ');
 }
 
 /** Mencabut fakta dari teks. `facts` bertambah; teks yang dikembalikan memuat satu tanda di tempat tiap fakta. */

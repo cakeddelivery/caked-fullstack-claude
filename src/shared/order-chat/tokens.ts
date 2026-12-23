@@ -86,5 +86,5 @@ function balance(value: string): string {
     kept += char;
   }
   while (depth-- > 0) { const at = kept.lastIndexOf('('); kept = kept.slice(0, at) + kept.slice(at + 1); }
-  return kept.replace(/\s+/g, ' ').trim();
+  return kept.replace(/\s*,(?:\s*,)+/g, ',').replace(/\s+/g, ' ').trim();
 }
