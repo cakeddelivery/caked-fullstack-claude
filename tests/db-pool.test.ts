@@ -8,9 +8,10 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { createAuthService } from '../src/modules/auth/service.js';
 import { runHealthChecks } from '../src/modules/health/checks.js';
+import { invalidatePricingCache, loadPricingContext } from '../src/modules/pricing/context.js';
 import { errorTrace } from '../src/shared/error-trace.js';
 import { within } from '../src/shared/within.js';
-import { createActor, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+import { createActor, createArea, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -45,6 +46,27 @@ describe.skipIf(!databaseUrl)('A small or busy database pool', () => {
       expect(answer, 'every sign-in finished').not.toBeNull();
       expect(answer!.every((session) => session.roles.some((role) => role.role === 'OPS_ADMIN'))).toBe(true);
     } finally { await pool.client.end({ timeout: 0 }); }
+  });
+
+  it('prices inside a transaction without waiting for prices another request is still fetching', async () => {
+    const areaId = await createArea(resources.db, 'DP');
+    const pool = createDatabase(databaseUrl!, 2);
+    invalidatePricingCache();
+    try {
+      let bothOpen = () => {};
+      const open = new Promise<void>((resolve) => { bothOpen = resolve; });
+      let taken = 0;
+      let outside: Promise<unknown> = Promise.resolve();
+      const orders = [1, 2].map(() => pool.db.transaction(async (tx) => {
+        await tx.execute(sql`select 1`);
+        // The second one finds the pool full, starts the shared read that now has to queue, and lets both go on.
+        if (++taken === 2) { outside = loadPricingContext(pool.db, areaId, 'ED_SEND'); bothOpen(); }
+        await open;
+        return (await loadPricingContext(tx, areaId, 'ED_SEND')).rules.service.code;
+      }));
+      expect(await within<string[] | null>(5_000, Promise.all(orders), null)).toEqual(['ED_SEND', 'ED_SEND']);
+      await outside;
+    } finally { invalidatePricingCache(); await pool.client.end({ timeout: 0 }); }
   });
 
   it('says the process is alive while the database is locked, so the proxy does not take every portal offline', async () => {
