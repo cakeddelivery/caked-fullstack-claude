@@ -1,6 +1,6 @@
 import qrcode from '../vendor/qrcode-generator.cjs';
 import { get } from './api.js';
-import { planCatalog, FOOTER_HEIGHT, GAP, HEADER_HEIGHT, SHEET, SIDE, BODY_TOP, CATEGORY_GAP, CATEGORY_HEIGHT, SECTION_GAP, itemWidth, nameFont, photoHeight, rowHeight, type CatalogItem } from './catalog-layout.js';
+import { catalogLogo, DEFAULT_THEME, LOGO_WHITE_URL, planCatalog, FOOTER_HEIGHT, GAP, HEADER_HEIGHT, SHEET, SIDE, BODY_TOP, CATEGORY_GAP, CATEGORY_HEIGHT, SECTION_GAP, itemWidth, nameFont, photoHeight, rowHeight, type CatalogItem, type CatalogTheme } from './catalog-layout.js';
 import { button, errorState, openDialog, skeleton, toast, withBusy } from './components.js';
 import { h, mount } from './dom.js';
 import { rupiah } from './format.js';
@@ -24,8 +24,6 @@ const INK = '#2b2740';
 const LINE = '#e6e2ee';
 const MUTED = '#7a7390';
 const FONT = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
-const LOGO_URL = '/brand/logo-wide.png';
-const LOGO_WHITE_URL = '/brand/logo-cak-ed-putih.png';
 const TAGLINE_URL = '/brand/tagline-adacaked.png';
 /** Canvas pixels per sheet unit. The PDF uses 1.25 (about 150 dpi on A4: sharp text, small file for old phones); the on-screen preview uses 0.6. */
 export const PDF_SCALE = 1.25;
@@ -184,12 +182,12 @@ function drawBand(ctx: Ctx, width: number, height: number, radius: number): void
 // ---- Print-style sheets (for Art Paper): stronger colour, square edges, label-style prices ---------
 
 const MUSTARD = '#f4c13d';
-type PrintArgs = { theme: 'blok' | 'klasik' | 'ungu'; merchant: CatalogMerchant; branch: Branch; url: string; plan: ReturnType<typeof planCatalog<Item>>; photoOf: Map<string, HTMLImageElement | null>; logoStore: HTMLImageElement | null; logoWide: HTMLImageElement | null; logoWhite?: HTMLImageElement | null; tagline?: HTMLImageElement | null; showPrice: boolean; showQr: boolean };
+type PrintArgs = { theme: 'blok' | 'klasik' | 'ungu'; merchant: CatalogMerchant; branch: Branch; url: string; plan: ReturnType<typeof planCatalog<Item>>; photoOf: Map<string, HTMLImageElement | null>; logoStore: HTMLImageElement | null; logo: HTMLImageElement | null; tagline?: HTMLImageElement | null; showPrice: boolean; showQr: boolean };
 
 function spaced(ctx: Ctx, value: string): void { try { ctx.letterSpacing = value; } catch { /* engines without letter spacing print the text unspaced */ } }
 
 function drawPrintSheet(ctx: Ctx, a: PrintArgs): void {
-  const { theme, merchant, branch, plan, photoOf, logoStore, logoWide } = a;
+  const { theme, merchant, branch, plan, photoOf, logoStore, logo } = a;
   const W = SHEET.width, H = SHEET.height;
   const solid = theme === 'blok', night = theme === 'ungu', classic = theme === 'klasik';
   const onDark = solid || night;
@@ -292,10 +290,9 @@ function drawPrintSheet(ctx: Ctx, a: PrintArgs): void {
   const footTop = H - FOOTER_HEIGHT;
   if (onDark) { ctx.fillStyle = solid ? PURPLE : '#3b0d73'; ctx.fillRect(0, footTop, W, FOOTER_HEIGHT); }
   else { ctx.fillStyle = PURPLE; ctx.fillRect(SIDE, footTop, W - SIDE * 2, 4); ctx.fillStyle = '#cdbd98'; ctx.fillRect(SIDE, footTop + 8, W - SIDE * 2, 1.5); }
-  if (logoWide) {
-    const logoH = 38, logoW = logoH * (logoWide.naturalWidth / logoWide.naturalHeight);
-    if (onDark) { ctx.fillStyle = '#ffffff'; roundPath(ctx, SIDE - 4, footTop + 14, logoW + 22, FOOTER_HEIGHT - 28, 8); ctx.fill(); }
-    ctx.drawImage(logoWide, onDark ? SIDE + 7 : SIDE, footTop + (FOOTER_HEIGHT - logoH) / 2 + (onDark ? 0 : 3), logoW, logoH);
+  if (logo) {
+    const logoH = 40, logoW = logoH * (logo.naturalWidth / logo.naturalHeight);
+    ctx.drawImage(logo, SIDE, footTop + (FOOTER_HEIGHT - logoH) / 2 + (onDark ? 0 : 3), logoW, logoH);
   }
   ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
   ctx.font = '800 17px ' + FONT; ctx.fillStyle = onDark ? '#ffffff' : INK;
@@ -333,7 +330,7 @@ function waveShape(ctx: Ctx, base: number, amplitude: number, length: number, ph
 }
 
 function drawFestiveSheet(ctx: Ctx, a: FestiveArgs): void {
-  const { theme, merchant, branch, plan, photoOf, logoStore, logoWide, logoWhite, tagline } = a;
+  const { theme, merchant, branch, plan, photoOf, logoStore, logo, tagline } = a;
   const W = SHEET.width, H = SHEET.height;
   const ribbon = theme === 'pita', night = theme === 'gelombang-ungu', mitra = theme === 'mitra';
   const AMBER = '#f59e0b', ORANGE = '#ea580c';
@@ -542,15 +539,11 @@ function drawFestiveSheet(ctx: Ctx, a: FestiveArgs): void {
     ctx.fillStyle = MUSTARD; for (let cx = 22; cx < W + 30; cx += 44) { ctx.beginPath(); ctx.arc(cx, footTop + 12, 3, 0, Math.PI * 2); ctx.fill(); }
   }
   const footMid = footTop + (ribbon ? 56 : 52);
-  if (mitra && logoWhite) {
-    // White logo straight on the purple footer, with the #AdaCakEd tagline icon beside it.
-    const logoH = 44, logoW = logoH * (logoWhite.naturalWidth / logoWhite.naturalHeight);
-    ctx.drawImage(logoWhite, SIDE, footMid - logoH / 2 - 4, logoW, logoH);
+  if (logo) {
+    // White logo straight on the purple footer; the usual style has the #AdaCakEd tagline icon beside it.
+    const logoH = 44, logoW = logoH * (logo.naturalWidth / logo.naturalHeight);
+    ctx.drawImage(logo, SIDE, footMid - logoH / 2 - 4, logoW, logoH);
     if (tagline) { const tagH = 50, tagW = tagH * (tagline.naturalWidth / tagline.naturalHeight); ctx.drawImage(tagline, SIDE + logoW + 34, footMid - tagH / 2 - 4, tagW, tagH); }
-  } else if (logoWide) {
-    const logoH = 38, logoW = logoH * (logoWide.naturalWidth / logoWide.naturalHeight);
-    ctx.fillStyle = '#ffffff'; roundPath(ctx, SIDE - 4, footMid - 26, logoW + 22, 52, 10); ctx.fill();
-    ctx.drawImage(logoWide, SIDE + 7, footMid - logoH / 2, logoW, logoH);
   }
   const textRight = ribbon && a.showQr ? W - SIDE - 72 - 18 : W - SIDE;
   if (ribbon && a.showQr) { ctx.fillStyle = '#ffffff'; roundPath(ctx, W - SIDE - 58, footTop + 22, 58, 58, 8); ctx.fill(); drawQr(ctx, qrMatrix(a.url), W - SIDE - 54, footTop + 26, 50, PURPLE); }
@@ -568,7 +561,6 @@ function drawFestiveSheet(ctx: Ctx, a: FestiveArgs): void {
   ctx.font = '500 14px ' + FONT; ctx.fillStyle = '#dccaf3'; ctx.fillText(a.url.replace(/^https?:\/\//, ''), textRight, footMid + 18);
 }
 
-export type CatalogTheme = 'putih' | 'abu' | 'lavender' | 'titik' | 'blok' | 'klasik' | 'ungu' | 'gelombang' | 'gelombang-ungu' | 'pita' | 'mitra';
 export type CatalogOptions = {
   theme?: CatalogTheme;
   merchant: CatalogMerchant; branch: Branch; items: Item[]; showPrice: boolean; showQr: boolean; url: string; scale?: number;
@@ -580,19 +572,19 @@ export async function renderCatalog(options: CatalogOptions): Promise<{ canvas: 
   await ensureFonts();
   const plan = planCatalog(options.items);
   const shownItems = plan.groups.flatMap((entry) => entry.items);
-  const [logoWide, logoStore, logoWhite, tagline, ...photos] = await Promise.all([loadImage(LOGO_URL), loadImage(merchant.logo_url ?? null), loadImage(options.theme === 'mitra' ? LOGO_WHITE_URL : null), loadImage(options.theme === 'mitra' ? TAGLINE_URL : null), ...shownItems.map((item) => loadImage(item.photoUrl))]);
+  const theme = options.theme ?? DEFAULT_THEME;
+  const [logo, logoStore, tagline, ...photos] = await Promise.all([loadImage(catalogLogo(theme)), loadImage(merchant.logo_url ?? null), loadImage(theme === 'mitra' ? TAGLINE_URL : null), ...shownItems.map((item) => loadImage(item.photoUrl))]);
   const photoOf = new Map(shownItems.map((item, index) => [item.id, photos[index] ?? null]));
   const { canvas, ctx } = newSheet(SHEET.width, SHEET.height, options.scale ?? PDF_SCALE);
 
-  const theme = options.theme ?? 'mitra';
   const centered = theme === 'titik';
   ctx.fillStyle = theme === 'abu' ? '#f3f1f7' : '#ffffff'; ctx.fillRect(0, 0, SHEET.width, SHEET.height);
   if (theme === 'gelombang' || theme === 'gelombang-ungu' || theme === 'pita' || theme === 'mitra') {
-    drawFestiveSheet(ctx, { theme, merchant, branch, url: options.url, plan, photoOf, logoStore, logoWide, logoWhite, tagline, showPrice, showQr });
+    drawFestiveSheet(ctx, { theme, merchant, branch, url: options.url, plan, photoOf, logoStore, logo, tagline, showPrice, showQr });
     return { canvas, cut: plan.cut, shown: plan.shown };
   }
   if (theme === 'blok' || theme === 'klasik' || theme === 'ungu') {
-    drawPrintSheet(ctx, { theme, merchant, branch, url: options.url, plan, photoOf, logoStore, logoWide, showPrice, showQr });
+    drawPrintSheet(ctx, { theme, merchant, branch, url: options.url, plan, photoOf, logoStore, logo, showPrice, showQr });
     return { canvas, cut: plan.cut, shown: plan.shown };
   }
   if (theme === 'titik') {
@@ -679,9 +671,9 @@ export async function renderCatalog(options: CatalogOptions): Promise<{ canvas: 
   if (theme !== 'titik') { ctx.fillStyle = theme === 'abu' ? '#f3f1f7' : '#ffffff'; ctx.fillRect(0, footTop - 2, SHEET.width, FOOTER_HEIGHT + 2); }
   else { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, footTop, SHEET.width, FOOTER_HEIGHT); }
   ctx.fillStyle = LINE; ctx.fillRect(SIDE, footTop, SHEET.width - SIDE * 2, 1.5);
-  if (logoWide) {
-    const logoH = 38, logoW = logoH * (logoWide.naturalWidth / logoWide.naturalHeight);
-    ctx.drawImage(logoWide, SIDE, footTop + (FOOTER_HEIGHT - logoH) / 2, logoW, logoH);
+  if (logo) {
+    const logoH = 40, logoW = logoH * (logo.naturalWidth / logo.naturalHeight);
+    ctx.drawImage(logo, SIDE, footTop + (FOOTER_HEIGHT - logoH) / 2, logoW, logoH);
   }
   const textRight = centered && showQr ? SHEET.width - SIDE - 70 - 18 : SHEET.width - SIDE;
   if (centered && showQr) drawQr(ctx, qrMatrix(options.url), SHEET.width - SIDE - 70, footTop + 7, 70, PURPLE);
@@ -698,11 +690,11 @@ export async function renderCatalog(options: CatalogOptions): Promise<{ canvas: 
 export async function renderQrPoster(merchant: CatalogMerchant, url: string): Promise<HTMLCanvasElement> {
   await ensureFonts();
   const W = 1000, H = 1420;
-  const [logoWide, logoStore] = await Promise.all([loadImage(LOGO_URL), loadImage(merchant.logo_url ?? null)]);
+  const [logo, logoStore] = await Promise.all([loadImage(LOGO_WHITE_URL), loadImage(merchant.logo_url ?? null)]);
   const { canvas, ctx } = newSheet(W, H, PDF_SCALE);
   ctx.fillStyle = '#fbf9ff'; ctx.fillRect(0, 0, W, H);
   drawBand(ctx, W, 360, 70);
-  if (logoWide) { const logoH = 84; ctx.drawImage(logoWide, (W - logoH * (logoWide.naturalWidth / logoWide.naturalHeight)) / 2, 44, logoH * (logoWide.naturalWidth / logoWide.naturalHeight), logoH); }
+  if (logo) { const logoH = 84; ctx.drawImage(logo, (W - logoH * (logo.naturalWidth / logo.naturalHeight)) / 2, 44, logoH * (logo.naturalWidth / logo.naturalHeight), logoH); }
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
   drawChip(ctx, 'Pesan Online ' + KIND_LABEL[merchant.merchant_type], W / 2 - 150, 164, 20, ORANGE, '#4a2705', 22, 40, 'center', 300);
   ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';

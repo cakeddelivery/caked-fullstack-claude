@@ -332,23 +332,30 @@ export const adminOpsChapters: readonly Chapter[] = [
   },
   {
     id: 'absensi-driver', title: 'Riwayat Absensi Driver', summary: 'Absen masuk dan pulang driver, lokasi, dan foto berjaket.', routes: ['/driver/absensi'], checked: '2026-11-16', permission: 'drivers.attendance.read.all',
-    features: ['Pilih Tanggal', 'Jenis Masuk atau Pulang dan Waktu', 'Status lokasi (Dalam Jangkauan, Di Luar Jangkauan, Lokasi Tidak Diketahui, Geofence Nonaktif)', 'Dresscode Berjaket atau Tanpa Jaket', 'Selfie Absensi'],
+    features: ['Pilih Tanggal', 'Satu baris per driver dengan jam Masuk dan Pulang', 'Status lokasi (Dalam Jangkauan, Di Luar Jangkauan, Tanpa Lokasi)', 'Dresscode Berjaket atau Tanpa Jaket', 'Popup detail dengan foto absen dan foto profil', 'Ukur Ulang Jaket 14 Hari'],
     blocks: [
       { kind: 'steps', items: [
         'Pilih Tanggal di bagian atas.',
-        'Tiap baris menampilkan Driver, Kode, Jenis (Masuk atau Pulang), Waktu, Lokasi, Dresscode, dan Foto selfie.',
-        'Ketuk foto untuk memperbesar dan memeriksa apakah driver berjaket.',
+        'Tiap baris adalah satu driver: foto absen, nama, jam Masuk dan Pulang, status lokasi, dan jaket.',
+        'Ketuk baris untuk membuka detail. Bandingkan Foto Absen Masuk dengan Foto Profil untuk memastikan wajahnya sama dan jaketnya dipakai. Ketuk foto untuk memperbesar.',
+        'Ketuk Lihat Lokasi Di Peta di dalam detail untuk melihat tempat driver absen.',
       ] },
       { kind: 'list', title: 'Arti status lokasi', items: [
         'Dalam Jangkauan: absen dilakukan di area yang diizinkan.',
         'Di Luar Jangkauan: posisi di luar area geofence.',
-        'Lokasi Tidak Diketahui: izin lokasi belum diberikan atau posisi tidak terbaca.',
-        'Geofence Nonaktif: pembatasan lokasi sedang dimatikan oleh pengaturan.',
+        'Tanpa Lokasi: absen lama sebelum GPS diwajibkan. Sekarang absen masuk ditolak bila GPS HP mati.',
+        'Tidak ada tanda lokasi: area driver tidak memakai batas lokasi.',
+        'Pulang Otomatis Saat OFF BID: dicatat aplikasi tanpa foto saat driver mematikan ON BID.',
+      ] },
+      { kind: 'list', title: 'Arti tanda jaket', items: [
+        'Berjaket: jaket ungu Cak Ed terbaca di foto absen masuk.',
+        'Tanpa Jaket: jaket tidak terbaca setelah foto ulang. Menurunkan nilai Profesionalitas di Rating.',
+        'Hari libur tidak punya absen, jadi tidak dihitung.',
       ] },
     ],
     faq: [
       { q: 'Driver tidak muncul di tanggal tertentu, kenapa?', a: 'Driver belum absen pada tanggal itu. Tidak ada baris berarti tidak ada catatan absensi.' },
-      { q: 'Apakah absensi tanpa jaket menimbulkan denda?', a: 'Halaman ini hanya mencatat dan menampilkan. Aturan denda ditetapkan oleh Owner; tanyakan Owner bila ada keraguan.' },
+      { q: 'Apakah absensi tanpa jaket menimbulkan denda?', a: 'Tidak ada denda otomatis. Hari Tanpa Jaket menurunkan rating driver. Aturan denda ditetapkan oleh Owner; tanyakan Owner bila ada keraguan.' },
     ],
   },
   {

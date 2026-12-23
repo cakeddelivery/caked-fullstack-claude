@@ -90,7 +90,7 @@ export function eligibleDrivers(store: Store, areaId: string, commissionAmount: 
   return store.select({ id: drivers.id, userId: drivers.userId, username: drivers.username, displayName: users.displayName, gender: drivers.gender, gacorSince: drivers.gacorSince, ratingSummary: drivers.ratingSummary, quality: drivers.qualityScore,
     state: drivers.currentOperationalState, active: drivers.currentActiveOrderCount })
     .from(drivers).innerJoin(users, eq(users.id, drivers.userId))
-    .where(and(eq(drivers.areaId, areaId), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt),
+    .where(and(eq(drivers.areaId, areaId), eq(drivers.bidStatus, 'ON_BID'), isNull(drivers.gpsOffAt), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt),
       inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} >= ${commissionAmount}`, notInArray(drivers.id, deciding)));
 }
 

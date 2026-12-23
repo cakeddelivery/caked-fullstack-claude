@@ -124,11 +124,11 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
   it('stops ON BID below the Rp8.500 minimum and takes an ON BID driver to BREAK when a posting reaches the limit', async () => {
     const blocked = await createDriver(resources.db, areaId, { balanceAmount: 8499 });
     await resources.db.insert(driverAttendance).values({ driverId: blocked.driverId, attendanceType: 'CHECK_IN', businessDate: today(), geofenceStatus: 'DISABLED' });
-    const refused = await call('POST', '/driver/status', blocked.token, { bid_status: 'ON_BID' });
+    const refused = await call('POST', '/driver/status', blocked.token, { bid_status: 'ON_BID', latitude: -7.12, longitude: 112.415 });
     expect(refused.statusCode).toBe(422);
     expect(refused.json().error.code).toBe('BALANCE_TOO_LOW');
     await resources.db.update(drivers).set({ balanceAmount: 8500 }).where(eq(drivers.id, blocked.driverId));
-    expect((await call('POST', '/driver/status', blocked.token, { bid_status: 'ON_BID' })).statusCode).toBe(200);
+    expect((await call('POST', '/driver/status', blocked.token, { bid_status: 'ON_BID', latitude: -7.12, longitude: 112.415 })).statusCode).toBe(200);
 
     // A debit that lands on the limit takes the driver off the road at once, and the live board marks them.
     const [before] = await resources.db.select().from(drivers).where(eq(drivers.id, blocked.driverId));
@@ -147,21 +147,25 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
 
   it('stores the purple share of a check-in photo with the attendance record', async () => {
     const driver = await createDriver(resources.db, areaId, { balanceAmount: 500_000 });
-    const response = await call('POST', '/driver/attendance', driver.token, { type: 'CHECK_IN', photo: tinyJpeg(9), dresscode_purple_percent: 55 }, idem());
+    const response = await call('POST', '/driver/attendance', driver.token, { type: 'CHECK_IN', latitude: -7.12, longitude: 112.415, photo: tinyJpeg(9), dresscode_purple_percent: 55 }, idem());
     expect(response.statusCode).toBe(201);
     expect(response.json().data).toMatchObject({ type: 'CHECK_IN', dresscode_purple_percent: 55 });
     const [row] = await resources.db.select().from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.driverId), eq(driverAttendance.attendanceType, 'CHECK_IN')));
     expect(row).toMatchObject({ dresscodePurplePercent: 55, dresscodeStatus: 'MEASURED' });
-    expect((await call('POST', '/driver/attendance', (await createDriver(resources.db, areaId)).token, { type: 'CHECK_IN', photo: tinyJpeg(9), dresscode_purple_percent: 120 }, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/driver/attendance', (await createDriver(resources.db, areaId)).token, { type: 'CHECK_IN', latitude: -7.12, longitude: 112.415, photo: tinyJpeg(9), dresscode_purple_percent: 120 }, idem())).statusCode).toBe(400);
   });
 
   it('lets Admin re-measure stored check-in photos and updates the jacket percent', async () => {
     const driver = await createDriver(resources.db, areaId, { balanceAmount: 500_000 });
-    expect((await call('POST', '/driver/attendance', driver.token, { type: 'CHECK_IN', photo: tinyJpeg(9), dresscode_purple_percent: 22 }, idem())).statusCode).toBe(201);
+    expect((await call('POST', '/driver/attendance', driver.token, { type: 'CHECK_IN', latitude: -7.12, longitude: 112.415, photo: tinyJpeg(9), dresscode_purple_percent: 22 }, idem())).statusCode).toBe(201);
     const list = await call('GET', '/admin/attendance/jacket-remeasure', ops.token);
     expect(list.statusCode).toBe(200);
     const [row] = await resources.db.select().from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.driverId), eq(driverAttendance.attendanceType, 'CHECK_IN')));
     expect(list.json().data.some((item: { id: string }) => item.id === row!.id)).toBe(true);
+    // Hundreds of photos are read one after another, so files have their own budget instead of the session's 100 calls a minute (Cak Ed, 22 Des 2026).
+    const photo = await call('GET', '/files/' + row!.photoAssetId, ops.token);
+    expect(photo.statusCode).toBe(200);
+    expect(photo.headers['x-ratelimit-limit']).toBe('300');
     const applied = await call('POST', '/admin/attendance/jacket-remeasure', ops.token, { items: [{ id: row!.id, percent: 58 }] });
     expect(applied.statusCode).toBe(200);
     expect(applied.json().data.updated).toBe(1);

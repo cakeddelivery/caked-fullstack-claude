@@ -323,7 +323,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     // a training driver can log in and works like an Active one: ON BID is not refused for their status
     const token = await issueSession(resources.db, driver!.userId);
     expect((await app.inject({ url: '/api/v1/driver/profile', headers: authHeader(token) })).statusCode).toBe(200);
-    const bid = await app.inject({ method: 'POST', url: '/api/v1/driver/status', headers: { ...authHeader(token), ...idem() }, payload: { bid_status: 'ON_BID' } });
+    const bid = await app.inject({ method: 'POST', url: '/api/v1/driver/status', headers: { ...authHeader(token), ...idem() }, payload: { bid_status: 'ON_BID', latitude: -7.12, longitude: 112.415 } });
     expect(bid.json().error?.code).not.toBe('DRIVER_NOT_ACTIVE');
 
     const activate = await app.inject({ method: 'PATCH', url: '/api/v1/admin/drivers/' + driverId, headers: { ...authHeader(ops.token), ...idem() }, payload: { status: 'ACTIVE', reason: 'Training selesai' } });

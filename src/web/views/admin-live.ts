@@ -13,7 +13,7 @@ import { openOrder, type Row } from './admin-orders.js';
 type Location = { latitude: number; longitude: number; accuracy_m: number | null; recorded_at: string; age_seconds: number | null; stale: boolean };
 export type LiveDriver = {
   id: string; driver_code: string; full_name: string; username?: string | null; whatsapp_number: string; area_name: string; bid_status: 'ON_BID' | 'BREAK'; operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null;
-  queue_position: number | null; gacor?: boolean; group_position?: number | null; low_balance: boolean; stay_minutes: number | null; break_minutes: number | null; avatar_file_id: string | null;
+  queue_position: number | null; gacor?: boolean; group_position?: number | null; low_balance: boolean; gps_off_since?: string | null; stay_minutes: number | null; break_minutes: number | null; avatar_file_id: string | null;
   orders?: { id: string; order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null }[];
   order: { order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null } | null;
   location: Location | null;
@@ -229,7 +229,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
           data.drivers.map((driver) => [
             h('strong', null, driver.full_name),
             driver.driver_code,
-            h('div', { class: 'ce-badges' }, stateBadge(driver), driver.location?.stale ? badge('Belum Diperbarui', 'warning') : null),
+            h('div', { class: 'ce-badges' }, stateBadge(driver), driver.gps_off_since ? badge('GPS Mati', 'danger', 'pin') : driver.location?.stale ? badge('Belum Diperbarui', 'warning') : null),
             ageText(driver.location),
             mapAction(driver),
           ]))

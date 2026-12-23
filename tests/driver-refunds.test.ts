@@ -94,13 +94,13 @@ describe.skipIf(!databaseUrl)('Driver refund requests (resign)', () => {
     await resources.db.insert(driverAttendance).values({ driverId: driver.driverId, attendanceType: 'CHECK_IN', businessDate: businessDate(), geofenceStatus: 'DISABLED' });
     const request = (await call('POST', '/driver/refund-requests', driver.token, {}, idem())).json().data;
 
-    const blocked = await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID' });
+    const blocked = await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID', latitude: -7.12, longitude: 112.415 });
     expect(blocked.statusCode).toBe(422);
     expect(blocked.json().error.code).toBe('REFUND_PENDING');
     expect((await driverRow(driver.driverId)).bidStatus).toBe('OFF_BID');
 
     await call('POST', '/driver/refund-requests/' + request.id + '/cancel', driver.token);
-    expect((await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID' })).statusCode).toBe(200);
+    expect((await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID', latitude: -7.12, longitude: 112.415 })).statusCode).toBe(200);
   });
 
   it('keeps a blacklisted driver blacklisted when the remaining balance is refunded', async () => {

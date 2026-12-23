@@ -25,7 +25,7 @@ import { hashToken, normalizeWhatsapp, openValue, phoneSearchDigits, sealValue }
 import { businessDate, isClosedDay, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
-import { syncDriverState } from '../drivers/operations.js';
+import { assertGpsOn, syncDriverState } from '../drivers/operations.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import type { PermissionKey } from '../rbac/registry.js';
 import { loadPricingContext, loadServiceTiers } from '../pricing/context.js';
@@ -1231,6 +1231,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [driver] = await tx.select().from(drivers).where(eq(drivers.id, preflight.id)).for('update');
         if (!driver || !isOperationalDriver(driver.status) || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Order hanya dapat dibuat oleh driver yang aktif dan terverifikasi.');
         if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Aktifkan status ON BID sebelum menambah order.', { bid_status: driver.bidStatus });
+        assertGpsOn(driver);
         const { customer: selectedCustomer, snapshot: partiesSnapshot } = resolveDriverOrderParties({ service_code: input.service_code, ...input.parties });
 
         let outlet: typeof outlets.$inferSelect | undefined;
@@ -1995,7 +1996,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const term = q.trim() ? '%' + q.trim().replace(/[%_]/g, '') + '%' : null;
       const rows = await db.select({ id: drivers.id, name: users.displayName, code: drivers.driverCode, stay_name: drivers.username }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
-        .where(and(eq(drivers.areaId, driver.areaId), ne(drivers.id, driver.id), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.currentActiveOrderCount, 0), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.status, ['ACTIVE', 'TRAINING']), isNull(drivers.deletedAt),
+        .where(and(eq(drivers.areaId, driver.areaId), ne(drivers.id, driver.id), eq(drivers.bidStatus, 'ON_BID'), isNull(drivers.gpsOffAt), eq(drivers.currentActiveOrderCount, 0), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.status, ['ACTIVE', 'TRAINING']), isNull(drivers.deletedAt),
           term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined))
         .orderBy(users.displayName).limit(50);
       return rows;

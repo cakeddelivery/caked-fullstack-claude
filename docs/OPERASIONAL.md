@@ -27,9 +27,10 @@ Catatan cara kerja:
 - **Antrean STAY** dihitung dari `drivers.stay_since`: diisi saat driver menjadi STAY (ON BID tanpa order, atau selesai/batal order) dan dikosongkan saat ON PROGRESS, BREAK, atau OFF BID.
 
 ## Posisi driver dan privasi
-- Aplikasi driver mengirim posisi tiap 30 detik ke `POST /api/v1/driver/location` **hanya** saat status ON BID atau BREAK dan aplikasi terbuka di depan (browser menghentikan halaman di latar belakang). Izin lokasi diminta browser; bila ditolak, pengiriman berhenti dan driver diberi tahu.
+- Aplikasi driver mengirim posisi tiap 30 detik ke `POST /api/v1/driver/location` **hanya** saat status ON BID atau BREAK dan aplikasi terbuka di depan (browser menghentikan halaman di latar belakang). ON BID dan Absen Masuk ditolak server tanpa posisi GPS HP (Cak Ed, 22 Des 2026).
+- Bila GPS dimatikan atau izinnya dicabut selama ON BID, aplikasi melapor ke `POST /api/v1/driver/location/off`: kolom `drivers.gps_off_at` terisi, order baru dikunci (tidak ditawari, tidak bisa menerima atau membuat order), order berjalan tetap bisa diselesaikan, tempat di Antrian Stay tetap. Posisi berikutnya membuka kunci. Live Tracking menampilkan lencana "GPS Mati".
 - Yang disimpan hanya **posisi terakhir** per driver (`driver_locations`, satu baris). **Tidak ada riwayat perjalanan.** Baris dihapus saat driver OFF BID.
-- Server menolak laporan saat OFF BID, terlalu sering (< 8 detik), atau akurasi lebih buruk dari 1,5 km.
+- Server menolak laporan saat OFF BID, terlalu sering (< 8 detik, kecuali laporan pertama setelah GPS mati), atau akurasi lebih buruk dari 1,5 km.
 - Posisi yang lebih tua dari 3 menit ditandai "belum diperbarui".
 - Driver melihat catatan di Beranda: lokasi dibagikan ke admin operasional selama ON BID atau BREAK.
 - Keterbatasan: tanpa aplikasi native, posisi tidak terkirim saat layar mati atau aplikasi ditutup. Untuk pelacakan terus-menerus perlu aplikasi Android (di luar cakupan saat ini).

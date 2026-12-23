@@ -6,6 +6,8 @@ type Envelope<T> = { data: T; meta?: { request_id?: string; page?: PageInfo; /**
 export type ApiResult<T> = { data: T; page: PageInfo | null; requestId: string | null };
 
 export class ApiError extends Error {
+  /** From the Retry-After header of a 429: how long the server asks to wait. */
+  retryAfterSeconds?: number;
   constructor(message: string, readonly status: number, readonly code: string, readonly issues: FieldIssue[] = [], readonly details?: unknown) { super(message); }
 }
 
@@ -111,6 +113,12 @@ const wake = () => { if (token && expiresAt - Date.now() < RENEW_BEFORE_MS) void
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
 window.addEventListener('online', wake);
 
+function withRetryAfter(error: ApiError, response: Response): ApiError {
+  const seconds = Number(response.headers.get('retry-after'));
+  if (response.status === 429 && Number.isFinite(seconds) && seconds > 0) error.retryAfterSeconds = seconds;
+  return error;
+}
+
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 type Options = { body?: unknown; /** Berkas biner (mis. video) yang dikirim apa adanya, tanpa JSON. */ raw?: Blob; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean; signal?: AbortSignal; /** Reads only: false when the caller has its own fallback (a stored copy) and should not wait for the silent retries. */ retry?: boolean;
   /** When the PIN is asked. By default at the server's refusal; 'first' asks before sending, for a sensitive action that carries a photo; 'never' is for the PIN form itself. */
@@ -182,7 +190,7 @@ async function attemptRequest<T>(method: Method, path: string, options: Options,
     }
     if (!response.ok || envelope.error) {
       if (response.status === 401 && hadSession) { token = ''; onExpired?.(); }
-      throw new ApiError(envelope.error?.message ?? 'Permintaan gagal. Coba lagi nanti.', response.status, envelope.error?.code ?? 'ERROR', issuesOf(envelope.error?.details), envelope.error?.details);
+      throw withRetryAfter(new ApiError(envelope.error?.message ?? 'Permintaan gagal. Coba lagi nanti.', response.status, envelope.error?.code ?? 'ERROR', issuesOf(envelope.error?.details), envelope.error?.details), response);
     }
     return { data: envelope.data, page: envelope.meta?.page ?? envelope.meta?.pagination ?? null, requestId: envelope.meta?.request_id ?? null };
   } catch (error) {
@@ -250,7 +258,7 @@ export async function getFileBlob(path: string): Promise<Blob> {
   let response = await fetchFile();
   if (response.status === 401 && (await refreshSession()) === 'ok') response = await fetchFile();
   if (response.status === 401) onExpired?.();
-  if (!response.ok) throw new ApiError('Berkas tidak dapat dimuat.', response.status, 'FILE_UNAVAILABLE');
+  if (!response.ok) throw withRetryAfter(new ApiError('Berkas tidak dapat dimuat.', response.status, 'FILE_UNAVAILABLE'), response);
   return response.blob();
 }
 
