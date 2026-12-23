@@ -5,7 +5,7 @@ import { ApiError, get, getObjectUrl, isUnreachable, post } from '../ui/api.js';
 import { cachedUnder, getCached } from '../ui/offline-cache.js';
 import { effectiveNext } from '../ui/offline-logic.js';
 import { cameraField } from '../ui/camera-field.js';
-import { backHead, badge, button, capitalizeWords, card, confirmDialog, errorState, field, keyValues, openDialog, quickChips, skeleton, toast, withBusy } from '../ui/components.js';
+import { backHead, badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, quickChips, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { celebrate } from '../ui/motion.js';
 import { authImage } from '../ui/files.js';
@@ -13,19 +13,20 @@ import { dateTime, lineLabel, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { enqueue, forOrder, StorageUnavailableError, subscribe as subscribeOfflineQueue, type QueuedKind } from '../ui/offline-queue.js';
-import { readPosition } from './attendance-dialog.js';
 import { bestPosition, stepPosition } from '../ui/best-position.js';
 import { type Position } from '../ui/gps.js';
 import { turnOnGps } from '../ui/gps-guard.js';
 import { DRIVER_MERCHANT_QUICK_REPLIES, DRIVER_QUICK_REPLIES } from './chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, pickupWord, stopLabel, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
+import { driverRain } from './driver-rain.js';
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
 import { suggestField } from './driver-order-form.js';
 import { openSetOutletDialog, searchMinutesLeft } from './driver-outlet-set.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
 import { pickRegionOnMap } from '../ui/region-quick.js';
+import { rainSummary, type RainFinding } from '../ui/rain-text.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
@@ -53,7 +54,7 @@ type Detail = {
   boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number; promo?: number }; partner: { gross: number; commission: number; net: number; promo?: number } } | null;
   route_plan?: RoutePlanView | null;
   my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
-  purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
+  purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; rain_identified?: (RainFinding & { at: string }) | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
 const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car', ED_RANDOM: 'Layanan Ed-Random' };
@@ -270,11 +271,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   /** Saves a change to the pickup charges on an order that is already picked up. The server re-prices it. */
-  async function saveCharges(order: Detail, details: PickupDetails): Promise<void> {
+  async function saveCharges(order: Detail, details: PickupDetails): Promise<'sent' | 'queued' | 'failed'> {
     const result = await sendOrKeep(order, 'driver-pickup-details', 'driver/orders/' + order.id + '/pickup-details', details, order.order_code + ' — Rincian Charge');
-    if (result !== 'sent') return;
-    toast('Rincian Charge Diperbarui.', 'success');
-    await load();
+    if (result === 'sent') { toast('Rincian Charge Diperbarui.', 'success'); await load(); }
+    return result;
   }
 
   /** Pesanan diambil opens the nota popup (mode 'pickup'); Ubah pembelian reuses it after pickup without a new nota (mode 'edit'). */
@@ -283,7 +283,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // Every satuan goes to the popup; each place lists only its own service's satuan (Owner, 2 Nov 2026). Filtering by the order's
     // family here left Food/Shop orders with no satuan at all, so new satuan never showed on an active order.
     openPickupDialog({ order: { ...order, units: context.units, purchases: order.purchases ?? [], fixed_items: order.fixed_items ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
-      onConfirm: (details, photo) => (mode === 'edit' ? saveCharges(order, details) : submitProgress(order, 'PICKED_UP', photo, details)) });
+      onConfirm: (details, photo) => (mode === 'edit' ? saveCharges(order, details).then(() => undefined) : submitProgress(order, 'PICKED_UP', photo, details)) });
   }
 
   /** Pembelian card: one block per outlet or shop on the route (a new outlet shows up here as soon as it is added). */
@@ -320,98 +320,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     ]);
   }
 
-  type RainCheck = { available: boolean; reason: 'NO_GPS' | 'WEATHER_DOWN' | null; raining: boolean; mm: number | null; mm_per_hour: number | null; applied: boolean };
-  /** One weather reading per order and page visit, so a redraw does not ask the weather service again. */
-  const rainChecks = new Map<string, RainCheck | 'pending'>();
-  const mmText = (value: number | null) => String(value ?? 0).replace('.', ',');
-
-  /** What the weather reading means for the driver, in words (Cak Ed, 22 Nov 2026: "0 mm" alone was unclear). */
-  function rainMessage(check: RainCheck): string {
-    if (!check.available) {
-      return check.reason === 'NO_GPS'
-        ? 'Lokasi GPS Anda Belum Terkirim Ke Server Dalam 10 Menit Terakhir, Jadi Cuaca Belum Bisa Dicek. Pastikan GPS Menyala Lalu Cek Lagi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.'
-        : 'Data Cuaca Sedang Tidak Bisa Dihubungi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
-    }
-    if (check.raining) return 'Hujan Terdeteksi Di Lokasi Anda: ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam, Dari Data Setengah Jam Terakhir Dan Kode Cuaca). Disarankan Mengaktifkan Charge Hujan.';
-    if (!check.mm) return 'Data Cuaca: Tidak Ada Hujan Di Lokasi Anda Dalam 15 Menit Terakhir (0 mm). Charge Hujan Berlaku Mulai 0,1 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
-    return 'Data Cuaca: Gerimis Ringan ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam), Belum Mencapai 0,1 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
-  }
-
-  async function readRainCheck(order: Detail, apply = false): Promise<RainCheck | null> {
-    const position = await readPosition().catch(() => null);
-    if (!position) return null;
-    const { data } = await post<RainCheck>('driver/orders/' + order.id + '/rain-check', { latitude: position.latitude, longitude: position.longitude, ...(apply ? { apply: true } : {}) });
-    return data;
-  }
-
-  /**
-   * Charge hujan (Cak Ed, 22 Nov 2026): the weather at the driver's position is read once by itself and shown as a recommendation.
-   * When it says rain the driver switches the charge on with one tap; otherwise the Charge Hujan switch asks for a camera photo.
-   */
-  function rainBlock(order: Detail): HTMLElement {
-    const pending = order.rain_request?.status === 'PENDING';
-    const note = h('small', { class: 'ce-hint' }, pending ? 'Pengajuan Charge Hujan Menunggu Keputusan Admin.' : 'Mengecek Cuaca Di Lokasi Anda…');
-    const apply = button('Aktifkan Charge Hujan', { variant: 'primary', icon: 'check', onClick: () => {
-      void withBusy(apply, async () => {
-        const data = await readRainCheck(order, true);
-        if (!data) { note.textContent = 'Lokasi Belum Tersedia. Aktifkan GPS Lalu Coba Lagi.'; return; }
-        toast('Charge Hujan Diaktifkan.', 'success');
-        rainChecks.delete(order.id);
-        await load();
-      }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Charge Hujan Belum Aktif.', 'error'));
-    } });
-    const again = button('Cek Ulang Cuaca', { variant: 'secondary', icon: 'radar', onClick: () => { rainChecks.delete(order.id); void run(true); } });
-    apply.hidden = true;
-    const show = (check: RainCheck | null) => {
-      if (!check) { note.textContent = 'Lokasi Belum Tersedia. Aktifkan GPS Lalu Coba Lagi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.'; apply.hidden = true; return; }
-      note.textContent = rainMessage(check);
-      apply.hidden = !(check.available && check.raining);
-    };
-    async function run(busy = false): Promise<void> {
-      const known = rainChecks.get(order.id);
-      if (known && known !== 'pending') { show(known); return; }
-      if (known === 'pending') return;
-      rainChecks.set(order.id, 'pending');
-      const work = async () => {
-        const check = await readRainCheck(order).catch((error: unknown) => { note.textContent = error instanceof Error ? error.message : 'Cuaca Belum Bisa Dicek.'; return undefined; });
-        if (check === undefined) { rainChecks.delete(order.id); return; }
-        if (check) rainChecks.set(order.id, check); else rainChecks.delete(order.id);
-        show(check);
-      };
-      if (busy) await withBusy(again, work); else await work();
-    }
-    if (!pending) void run();
-    again.hidden = pending;
-    return h('div', { class: 'ce-stack' }, note, h('div', { class: 'ce-actions-row' }, apply, again));
-  }
-
-  /**
-   * Charge hujan changed by hand, on or off (Cak Ed, 22 and 23 Nov 2026): the driver confirms first, then takes a live camera photo.
-   * HRD, Ops Admin and Owner get a WhatsApp about the change. Resolves false when the driver cancels.
-   */
-  async function openManualRain(order: Detail, turnOn: boolean): Promise<boolean> {
-    const found = order.rain_identified;
-    const hint = found?.available ? 'Hasil Identifikasi Saat Order Diproses: ' + (found.raining ? 'Hujan' : 'Tidak Hujan') + ' (' + mmText(found.mm_per_hour) + ' mm/Jam).' : 'Hasil Identifikasi Cuaca Saat Order Diproses Tidak Tersedia.';
-    const word = turnOn ? 'Menyalakan' : 'Mematikan';
-    const sure = await confirmDialog('Yakin ' + word + ' Charge Hujan?', hint + ' Perubahan Ini Dikirim Ke HRD, Admin OPS, Dan Owner Sebagai Order Anomali Untuk Dicek, Dan Wajib Disertai Foto Dari Kamera.', 'Ya, Lanjut Ambil Foto');
-    if (!sure) return false;
-    return new Promise((resolve) => {
-      let done = false;
-      const finish = (value: boolean) => { if (!done) { done = true; resolve(value); } };
-      const photo = cameraField({ label: 'Foto Kondisi Cuaca', hint: 'Ambil Foto Kondisi Cuaca Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
-      const send = button(turnOn ? 'Nyalakan Charge Hujan' : 'Matikan Charge Hujan', { variant: 'primary', icon: 'check', full: true });
-      const dialog = openDialog({ title: 'Charge Hujan', variant: 'sheet', onClose: () => { photo.stop(); finish(false); }, body: [h('p', { class: 'ce-muted ce-desc-hide' }, 'Foto Ini Disimpan Di Order Sebagai Bukti Dan Dicek HRD, Admin OPS, Dan Owner.'), photo.root], footer: [photo.shutter ?? null, send] });
-      send.addEventListener('click', () => {
-        void withBusy(send, async () => {
-          const value = photo.value();
-          if (!value) { toast('Ambil Foto Dulu.', 'error'); return; }
-          await saveCharges(order, { rain: turnOn, rain_photo: value });
-          finish(true);
-          photo.stop(); dialog.close();
-        }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Charge Hujan Belum Tersimpan.', 'error'));
-      });
-    });
-  }
+  /** One for the whole visit, so a redraw keeps the reading (see driver-rain.ts). */
+  const rainTools = driverRain(orderId, {
+    canChange: () => currentOrder !== null && chargesEditable(currentOrder),
+    stepName: (step) => (step === 'CREATED' ? 'Order Diproses' : step === 'PHOTO' ? 'Foto Cuaca Diambil' : statusLabel(step, currentOrder?.service_family, currentOrder?.service_code)),
+    save: (details) => saveCharges(currentOrder!, details),
+    changed: load,
+  });
 
   /** Rincian Charge: the charge lines, and the two switches the driver can change here (charge hujan, PP). */
   function chargeCard(order: Detail): HTMLElement {
@@ -421,22 +336,21 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const roundTrip = switchRow('Pulang-pergi (PP)', flags.round_trip);
     const save = (details: PickupDetails) => { saveCharges(order, details).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Rincian Belum Tersimpan.', 'error')); };
     const found = order.rain_identified;
-    const identifiedHint = found?.available ? h('small', { class: 'ce-hint ce-keep' }, 'Cuaca Saat Order Diproses: ' + (found.raining ? 'Hujan' : 'Tidak Hujan') + ' (' + mmText(found.mm_per_hour) + ' mm/Jam)') : null;
+    const identifiedHint = found?.available ? h('small', { class: 'ce-hint ce-keep' }, 'Cuaca Saat Order Diproses: ' + rainSummary(found) + '.') : null;
     rain.button.disabled = !editable;
     roundTrip.button.disabled = !editable;
     // Any change of the rain charge, on or off, asks for confirmation and a camera photo (Cak Ed, 23 Nov 2026).
     rain.button.addEventListener('click', () => {
       const turnOn = rain.on();
-      void openManualRain(order, turnOn).then((saved) => { if (!saved) rain.button.setAttribute('aria-checked', String(!turnOn)); });
+      void rainTools.changeByHand(turnOn).then((saved) => { if (!saved) rain.button.setAttribute('aria-checked', String(!turnOn)); });
     });
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
-    const rainTools = editable && !flags.rain ? rainBlock(order) : null;
     return card('Rincian Charge Dan Biaya Tambahan', [
       // The discounts have their own rows: a reward below, a Merchant's promo with the shopping it lowers.
       keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT' && line.kind !== 'DISCOUNT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const, ...(order.boncengan_driver ? [] : [['Diganti Ke Saldo Anda', '+ ' + rupiah(order.reward_discount)] as const])] : [])]),
       h('div', { class: 'ce-two' }, rain.root, roundTrip.root),
       identifiedHint,
-      rainTools,
+      rainTools.tools,
       editable ? h('small', { class: 'ce-hint ce-desc-hide' }, 'Mengubah Charge Hujan Wajib Konfirmasi Dan Foto Kamera, Lalu Dilaporkan Ke HRD, Admin OPS, Dan Owner.') : ['COMPLETED', 'CANCELLED'].includes(order.status) ? null : h('small', { class: 'ce-hint ce-keep' }, 'Charge Hujan Dan PP Bisa Diubah Setelah Pesanan Diambil.'),
     ]);
   }
@@ -1019,6 +933,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       next && !needsReview && !searching && !awaitingApproval ? h('small', { class: 'ce-hint ce-progress-appeal' }, PROGRESS_APPEAL) : null,
       h('div', { class: 'ce-sticky-action-row' }, cancelBtn, nextControl));
 
+    rainTools.show(order);
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
       orderHead(order, (SERVICE_LABEL[order.service_code ?? ''] ?? order.service_code ?? '').replace(/^Layanan /, '')),
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya Pembatalan', rupiah(order.cancellation_fee)]])) : null,
@@ -1028,6 +943,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('p', null, 'Total Pelanggan Berubah Dari ' + rupiah(order.correction.before?.total_amount ?? 0) + ' Menjadi ' + rupiah(order.correction.after?.total_amount ?? 0) + (order.correction.reason ? ' (' + order.correction.reason + ')' : '') + '. Selisihnya Diselesaikan Langsung Dengan Pelanggan; Setoran Di Saldo Anda Sudah Disesuaikan.'),
         button('Konfirmasi Koreksi', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => { void withBusy(target, async () => { await post('driver/orders/' + order.id + '/correction-confirm', {}); toast('Koreksi Dikonfirmasi.', 'success'); await load(); }); } }))) : null,
       order.cancel_requested_at && !terminal ? card('Pelanggan Minta Batal', h('div', { class: 'ce-stack' }, h('p', null, 'Pelanggan Meminta Pembatalan. Konfirmasi Dengan Memilih Posisi Terakhir Anda; Pelanggan Ditagih Menurut Region Itu.'), button('Konfirmasi Pembatalan', { variant: 'danger', icon: 'cross', full: true, onClick: () => openCancel(order, 'CUSTOMER_CHANGED_MIND') }))) : null,
+      rainTools.notice,
       outletSearchCard(order),
       progressCard(order),
       card('Pelanggan', [
