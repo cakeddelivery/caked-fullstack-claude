@@ -14,6 +14,9 @@ export const jakartaHourMinute = (value: Date = new Date()): [number, number] =>
 /** The business date immediately before the given one (Jakarta has no daylight saving, so 24h back is always safe). */
 export const previousBusinessDate = (date: string): string => businessDate(new Date(new Date(date + 'T00:00:00+07:00').getTime() - 60 * 1000));
 
+/** The business date `days` after the given one; a negative number counts back. */
+export const shiftBusinessDate = (date: string, days: number): string => businessDate(new Date(new Date(date + 'T12:00:00+07:00').getTime() + days * 86_400_000));
+
 /** 0=Sunday..6=Saturday, in Asia/Jakarta — for per-day-of-week schedules (e.g. merchant_branch_hours). */
 export function jakartaDayOfWeek(value: Date = new Date()): number {
   const weekday = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short' }).format(value);

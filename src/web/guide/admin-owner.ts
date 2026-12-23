@@ -222,8 +222,8 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'master-aturan', title: 'Master Data: Aturan Dan Program', summary: 'Saldo minimal ON BID, dispatch ke driver, pengaturan rating, dan program loyalty pelanggan.', routes: ['/pengaturan'], checked: '2026-11-16', permission: 'masterdata.read',
-    features: ['Saldo Minimal ON BID', 'Dispatch Order Ke Driver (waktu tawar dan jumlah driver)', 'Pengaturan Rating (periode, bobot, target)', 'Loyalty Pelanggan (Gratis Ongkir)', 'Perubahan hanya oleh Owner'],
+    id: 'master-aturan', title: 'Master Data: Aturan Dan Program', summary: 'Saldo minimal ON BID, dispatch ke driver, pengaturan rating, dan program loyalty pelanggan.', routes: ['/pengaturan'], checked: '2026-12-23', permission: 'masterdata.read',
+    features: ['Saldo Minimal ON BID', 'Dispatch Order Ke Driver (waktu tawar dan jumlah driver)', 'Pengaturan Rating (porsi, target, periode)', 'Loyalty Pelanggan (Gratis Ongkir)', 'Perubahan hanya oleh Owner'],
     blocks: [
       { kind: 'list', title: 'Saldo Minimal ON BID', items: [
         'Batas saldo terendah agar driver boleh ON BID. Driver yang sedang ON BID otomatis BREAK bila saldo turun di bawah batas ini.',
@@ -236,9 +236,10 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Driver yang menolak atau mengabaikan penawaran sebanyak batas harian turun ke urutan paling bawah Antrean Stay.',
       ] },
       { kind: 'list', title: 'Pengaturan Rating', items: [
-        'Rating Driver (3 Poin) adalah skor gabungan penilaian pelanggan, performa (hari ON BID, order selesai, hari reward), dan profesionalitas (absensi lengkap, order tidak dibatalkan driver).',
-        'Atur Periode Penilaian (Hari), Bobot Penilaian Pelanggan, Bobot Performa, Bobot Profesionalitas, Target Hari ON BID, dan Target Order Selesai. Bobot dijumlahkan lalu dinormalkan.',
-        'Simpan Pengaturan Rating menyimpan semuanya. Skor mutu driver untuk dispatch dan marketplace dihitung oleh sistem rating terpisah dan tidak diatur di sini.',
+        'Rating Driver (3 Faktor) adalah Skor Gabungan 0 sampai 5 yang dilihat driver dan Admin: Penilaian Pelanggan, Performa (ON BID 40%, order selesai 35%, hari reward 25%), dan Profesionalitas (jaket 50%, absensi lengkap 25%, order tidak dibatalkan 25%).',
+        'Atur porsi tiap faktor, Target Hari ON BID, Target Order Selesai, dan Periode Penilaian. Total Porsi harus 100%, bila tidak pengaturan ditolak.',
+        'Target berlaku untuk satu periode penuh. Driver yang baru mulai ditarget sesuai jumlah hari yang sudah berjalan, dan skornya tampil setelah 50 order selesai dan tujuh hari berjalan.',
+        'Simpan Pengaturan Rating menyimpan semuanya. Skor Mutu untuk dispatch dan urutan Pilih Driver dihitung terpisah dan tidak diatur di sini.',
       ] },
       { kind: 'list', title: 'Loyalty Pelanggan (Gratis Ongkir)', items: [
         'Pelanggan yang menyelesaikan order sesuai target mendapat reward gratis ongkir. Reward diklaim lewat link invoice dan dipakai otomatis di order berikutnya.',
@@ -249,7 +250,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
     faq: [
       { q: 'Driver sering tidak sempat menjawab penawaran, apa yang diatur?', a: 'Naikkan waktu tawar per driver di Dispatch Order Ke Driver. Bila terlalu panjang order menunggu lama, jadi ubah bertahap.' },
-      { q: 'Apakah mengubah bobot rating mengubah rating bintang yang dilihat pelanggan?', a: 'Tidak. Bobot memengaruhi skor gabungan Rating Driver (3 Poin) di halaman admin. Rating bintang dari pelanggan dihitung oleh sistem rating tersendiri.' },
+      { q: 'Apakah mengubah porsi rating mengubah rating bintang yang dilihat pelanggan?', a: 'Tidak. Porsi hanya memengaruhi Skor Gabungan yang dilihat driver dan Admin. Pelanggan melihat rating dari penilaian pelanggan saja.' },
       { q: 'Kapan reward loyalty dipakai?', a: 'Otomatis di order pelanggan berikutnya setelah reward diklaim lewat link invoice, selama masih dalam masa berlaku.' },
     ],
   },

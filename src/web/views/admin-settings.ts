@@ -9,6 +9,7 @@ import { orderParserTab } from './admin-order-parser-settings.js';
 import { photoField } from './register.js';
 import { CUE_INFO, PROGRESS_STEPS, PROGRESS_STEPS_LABEL, SOUND_CUES, SOUND_IDS, SOUND_ROLES, SOUND_ROLE_LABELS, type SoundSettings } from '../../shared/sound-catalog.js';
 import { SOUND_LABELS, playSound, speak } from '../ui/sounds.js';
+import { PART_LABEL } from '../ui/rating-text.js';
 import type { HubSection } from './admin-hub.js';
 
 const STATUS_OPTIONS = [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] as const;
@@ -147,26 +148,36 @@ async function dispatchTab(host: HTMLElement, canWrite: boolean): Promise<void> 
 
 // ---- Rating -------------------------------------------------------------------------------------
 
-type RatingConfig = { period_days: number; weight_customer: number; weight_performance: number; weight_professional: number; target_on_bid_days: number; target_orders: number; status: 'ACTIVE' | 'INACTIVE' };
+type RatingConfig = {
+  period_days: number; weight_customer: number; weight_performance: number; weight_professional: number; target_on_bid_days: number; target_orders: number; status: 'ACTIVE' | 'INACTIVE';
+  shares: { performance: Partial<Record<keyof typeof PART_LABEL, number>>; professional: Partial<Record<keyof typeof PART_LABEL, number>> };
+};
 
 async function ratingTab(host: HTMLElement, canWrite: boolean): Promise<void> {
   const { data } = await get<RatingConfig>('admin/rating-config');
   const period = numberField('period_days', 'Periode Penilaian (Hari)', data.period_days, { min: 7, max: 365 });
-  const wCustomer = numberField('weight_customer', 'Bobot Penilaian Pelanggan', data.weight_customer, { min: 0, max: 100 });
-  const wPerformance = numberField('weight_performance', 'Bobot Performa', data.weight_performance, { min: 0, max: 100 });
-  const wProfessional = numberField('weight_professional', 'Bobot Profesionalitas', data.weight_professional, { min: 0, max: 100 });
-  const targetDays = numberField('target_on_bid_days', 'Target Hari ON BID', data.target_on_bid_days, { min: 1 });
-  const targetOrders = numberField('target_orders', 'Target Order Selesai', data.target_orders, { min: 1 });
+  const wCustomer = numberField('weight_customer', 'Porsi Penilaian Pelanggan (%)', data.weight_customer, { min: 0, max: 100 });
+  const wPerformance = numberField('weight_performance', 'Porsi Performa (%)', data.weight_performance, { min: 0, max: 100 });
+  const wProfessional = numberField('weight_professional', 'Porsi Profesionalitas (%)', data.weight_professional, { min: 0, max: 100 });
+  const targetDays = numberField('target_on_bid_days', 'Target Hari ON BID Per Periode', data.target_on_bid_days, { min: 1 });
+  const targetOrders = numberField('target_orders', 'Target Order Selesai Per Periode', data.target_orders, { min: 1 });
   const status = withValue(field({ name: 'status', label: 'Status', options: STATUS_OPTIONS }), data.status);
   const all = [period, wCustomer, wPerformance, wProfessional, targetDays, targetOrders, status];
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const total = h('div', { role: 'status' });
+  const showTotal = (): void => { const sum = num(wCustomer) + num(wPerformance) + num(wProfessional); mount(total, badge(sum === 100 ? '100%' : sum + '%, Harus 100%', sum === 100 ? 'success' : 'danger')); };
+  for (const item of [wCustomer, wPerformance, wProfessional]) item.input.addEventListener('input', showTotal);
+  showTotal();
+  const inside = (shares: RatingConfig['shares']['performance']): string => (Object.keys(shares) as (keyof typeof PART_LABEL)[]).map((code) => PART_LABEL[code] + ' ' + shares[code] + '%').join(', ');
   if (!canWrite) for (const item of all) item.input.setAttribute('disabled', '');
-  mount(host, card('Rating Driver (3 Poin)', h('div', { class: 'ce-form' },
-    h('p', { class: 'ce-muted ce-desc-hide' }, 'Skor Gabungan Dari Penilaian Pelanggan, Performa (Hari ON BID, Order Selesai, Hari Reward) Dan Profesionalitas (Absensi Lengkap, Order Tidak Dibatalkan Driver). Bobot Dijumlahkan Lalu Dinormalkan.'),
-    h('div', { class: 'ce-form-row' }, period.root, wCustomer.root),
-    h('div', { class: 'ce-form-row' }, wPerformance.root, wProfessional.root),
+  mount(host, card('Rating Driver (3 Faktor)', h('div', { class: 'ce-form' },
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Skor Gabungan 0 Sampai 5 Yang Dilihat Driver Dan Admin. Pelanggan Hanya Melihat Penilaian Pelanggan. Target Driver Baru Mengikuti Jumlah Hari Yang Sudah Berjalan.'),
+    h('div', { class: 'ce-form-row' }, wCustomer.root, wPerformance.root),
+    h('div', { class: 'ce-form-row' }, wProfessional.root, h('div', { class: 'ce-field' }, h('label', null, 'Total Porsi'), total)),
     h('div', { class: 'ce-form-row' }, targetDays.root, targetOrders.root),
-    status.root, notice,
+    h('div', { class: 'ce-form-row' }, period.root, status.root),
+    keyValues([['Isi Performa', inside(data.shares.performance)], ['Isi Profesionalitas', inside(data.shares.professional)]]),
+    notice,
     canWrite ? saveButton('Simpan Pengaturan Rating', async () => {
       await put('admin/rating-config', { period_days: num(period), weight_customer: num(wCustomer), weight_performance: num(wPerformance), weight_professional: num(wProfessional), target_on_bid_days: num(targetDays), target_orders: num(targetOrders), status: status.value() });
       toast('Pengaturan Rating Disimpan.', 'success');

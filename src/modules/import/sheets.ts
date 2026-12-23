@@ -560,7 +560,7 @@ const finAbsence = feeSheet({
 
 const rating: SheetDef = {
   key: 'rating', label: 'Rating Driver (Rating_Config)', order: 15, permission: 'masterdata.manage', elevated: true, singleRow: true,
-  description: 'Periode dan bobot Rating 3 Poin. Total bobot harus 100.',
+  description: 'Periode dan porsi Rating Driver (3 Faktor). Total bobot harus 100.',
   columns: [{ name: 'Periode_Hari', required: true, note: '7 – 365' }, { name: 'Bobot_Pelanggan', required: true }, { name: 'Bobot_Performa', required: true }, { name: 'Bobot_Profesionalitas', required: true }, { name: 'Target_Hari_ON_BID', required: true }, { name: 'Target_Order', required: true }, { name: 'Status', note: 'Aktif / Nonaktif' }],
   ignored: ['ID_Config'],
   example: [['30', '40', '35', '25', '20', '150', 'Aktif']],
@@ -571,7 +571,7 @@ const rating: SheetDef = {
       target_on_bid_days: money(row, 'Target_Hari_ON_BID', true), target_orders: money(row, 'Target_Order', true), status: status(row) ?? (current?.status as 'ACTIVE' | 'INACTIVE' | undefined) ?? 'ACTIVE',
     }, { period_days: 'Periode_Hari', weight_customer: 'Bobot_Pelanggan', weight_performance: 'Bobot_Performa', weight_professional: 'Bobot_Profesionalitas', target_on_bid_days: 'Target_Hari_ON_BID', target_orders: 'Target_Order', status: 'Status' });
     const total = input.weight_customer + input.weight_performance + input.weight_professional;
-    if (Math.abs(total - 100) > 1) throw new RowError('Total bobot harus 100 (sekarang ' + total + ')');
+    if (total !== 100) throw new RowError('Total bobot harus 100 (sekarang ' + total + ')');
     const label = 'Rating ' + input.period_days + ' hari';
     if (!current) return { status: 'NEW', label, changes: created([['Bobot', input.weight_customer + '/' + input.weight_performance + '/' + input.weight_professional]]), write: () => env.insights.setConfig(env.principal, input, env.requestId) };
     const changes = diff([['Periode (hari)', current.periodDays, input.period_days], ['Bobot pelanggan', current.weightCustomer, input.weight_customer], ['Bobot performa', current.weightPerformance, input.weight_performance], ['Bobot profesional', current.weightProfessional, input.weight_professional], ['Target hari ON BID', current.targetOnBidDays, input.target_on_bid_days], ['Target order', current.targetOrders, input.target_orders], ['Status', current.status, input.status]]);

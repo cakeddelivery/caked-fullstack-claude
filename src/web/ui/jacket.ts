@@ -1,4 +1,4 @@
-/** Mirrors DRESSCODE_FULL_PERCENT in src/modules/insights/service.ts (Owner decision, 28 Sep 2026). */
+/** Mirrors DRESSCODE_FULL_PERCENT in src/modules/insights/rating-score.ts (Owner decision, 28 Sep 2026). */
 export const JACKET_PERCENT = 40;
 export const wearsJacket = (percent: number): boolean => percent >= JACKET_PERCENT;
 

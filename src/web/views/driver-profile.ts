@@ -6,6 +6,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage, avatarImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
+import { customerRating, partLine, scoreSpan, scoreText, scoreWait, type ScoreView } from '../ui/rating-text.js';
 import { devicePermissionCard } from '../ui/device-permissions.js';
 import { installTile } from '../ui/install-app.js';
 import { logoutButton, portalSwitchTile, renderAccountSettings } from './account.js';
@@ -21,28 +22,33 @@ type Profile = {
 };
 const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto Selfie', SIM: 'Foto SIM', STNK: 'Foto STNK', VEHICLE_PHOTO: 'Foto Motor', KTP: 'Foto KTP' };
 
-type Rating = { active: boolean; score: number | null; customer: number | null; performance: number | null; professional: number | null; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number; dresscode_measured_days: number; dresscode_jacket_days: number } };
 type Change = { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categories: { code: string; label: string }[] };
 
-/** The rating breakdown body, shared by the profile card and the popup opened from Beranda. */
+/** Rating Driver (3 Faktor) of the driver: the score, then each factor with its share and the figures behind it, and the rating customers see. */
 function ratingBody(): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
-  void getCached<Rating>('driver/rating').then(({ data }) => {
-    if (!data.active) { mount(body, h('p', { class: 'ce-muted ce-keep' }, 'Penilaian Sedang Dinonaktifkan Oleh Admin.')); return; }
-    if (data.score === null) { mount(body, h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Rating. Rating Mulai Dihitung Setelah Anda Punya Riwayat ON BID, Order, Atau Absensi.')); return; }
-    const row = (label: string, value: number, note: string, pill: string) => h('article', { class: 'ce-list-item ce-dw-row' },
-      h('div', null, h('strong', null, label), h('small', null, note)),
-      h('div', { class: 'ce-dw-row-side' }, h('strong', null, value.toFixed(1)), h('span', { class: 'ce-badge ce-tone-success' }, pill)));
+  const say = (text: string): HTMLElement => h('p', { class: 'ce-muted ce-keep' }, text);
+  void getCached<ScoreView & { active: boolean }>('driver/rating').then(({ data }) => {
+    if (!data.active) { mount(body, say('Penilaian Sedang Dinonaktifkan Oleh Admin.')); return; }
+    // Without signal the copy stored by an older version of the app can come back, which has no parts.
+    if (!data.parts) { mount(body, say('Rating Tidak Dapat Dimuat Tanpa Sinyal.')); return; }
+    const seen = customerRating(data.customer_view);
+    const factor = (label: string, value: number | null, share: number, rows: readonly (readonly [string, string])[]) => h('article', { class: 'ce-list-item ce-rate' },
+      h('div', { class: 'ce-rate-head' }, h('strong', null, label), h('small', null, 'Porsi ' + share + '%'), h('strong', { class: 'ce-rate-score' }, value === null ? '–' : scoreText(value))),
+      keyValues(rows));
+    const seenRow = ['Dilihat Pelanggan', (seen.rated ? '★ ' : '') + seen.text] as const;
+    const wait = scoreWait(data);
+    if (wait) { mount(body, say(wait.long), h('article', { class: 'ce-list-item ce-rate' }, keyValues([seenRow]))); return; }
     mount(body,
-      h('div', { class: 'ce-hero ce-dw-hero' }, h('div', null, h('small', null, 'Skor Gabungan ' + data.period_days + ' Hari Terakhir'), h('strong', { class: 'ce-balance-value' }, data.score.toFixed(1) + ' / 5'))),
-      row('Penilaian Pelanggan', data.customer!, data.counts.rating_count ? data.counts.rating_count + ' penilaian' : 'Belum Ada Penilaian (Netral 3.0)', 'Pelanggan'),
-      row('Performa', data.performance!, data.counts.on_bid_days + ' Hari ON BID · ' + data.counts.completed_orders + ' Order Selesai · ' + data.counts.reward_days + ' Hari Reward', 'Performa'),
-      row('Profesionalitas', data.professional!, (data.counts.dresscode_measured_days >= 7 ? 'Jaket: ' + data.counts.dresscode_jacket_days + ' dari ' + data.counts.dresscode_measured_days + ' Hari Terakhir' : 'Jaket: Data Belum Cukup (' + data.counts.dresscode_measured_days + ' Dari 7 Hari Foto Absen)') + ', Absensi Lengkap, Dan Order Tidak Dibatalkan Driver (' + data.counts.driver_cancelled + ' dibatalkan)', 'Profesional'));
-  }, (error: unknown) => mount(body, h('p', { class: 'ce-muted ce-keep' }, error instanceof Error ? error.message : 'Rating Tidak Dapat Dimuat.')));
+      h('div', { class: 'ce-hero ce-dw-hero' }, h('div', null, h('small', null, 'Skor Gabungan ' + scoreSpan(data)), h('strong', { class: 'ce-balance-value' }, scoreText(data.score!) + ' / 5'))),
+      factor('Penilaian Pelanggan', data.customer, data.weights.customer, seen.rated ? [seenRow] : [seenRow, ['Nilai Awal Semua Driver', scoreText(data.customer!)]]),
+      factor('Performa', data.performance, data.weights.performance, data.parts.performance.map(partLine)),
+      factor('Profesionalitas', data.professional, data.weights.professional, data.parts.professional.map(partLine)));
+  }, (error: unknown) => mount(body, say(error instanceof Error ? error.message : 'Rating Tidak Dapat Dimuat.')));
   return body;
 }
 
-/** Same breakdown as the profile card, opened as a popup — used by Beranda's compact "x/5 rating" link so tapping it doesn't need a full page navigation. */
+/** Opened from the rating chip on Beranda. */
 export function openRatingDialog(): void {
   openDialog({ title: 'Rating Saya', body: ratingBody() });
 }

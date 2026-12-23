@@ -181,7 +181,7 @@ export const drivers = pgTable('drivers', {
   gacorSince: time('gacor_since'),
   /** An admin ignored the Gacor recommendation for this driver; it is not suggested again for 30 days. */
   gacorDismissedAt: time('gacor_dismissed_at'),
-  /** { average (smoothed), count (ratings that count), raw_average, is_new } recomputed by modules/ratings/quality.ts. */
+  /** { average (smoothed), count (ratings that count), raw_average, is_new (fewer than 30 finished orders) } recomputed by modules/ratings/quality.ts. */
   ratingSummary: jsonb('rating_summary'),
   /** Quality score 0-100 (rating 50, punctuality and completion 30, complaints and declined offers 20); null for a driver in Training. */
   qualityScore: numeric('quality_score', { precision: 5, scale: 1 }),

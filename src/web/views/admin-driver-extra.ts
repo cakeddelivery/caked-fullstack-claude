@@ -6,6 +6,7 @@ import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { pageParam, pager } from '../ui/pager.js';
+import { customerRating, scoreText, scoreWait, type ScoreView } from '../ui/rating-text.js';
 
 type ChangeRow = {
   id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categories: { code: string; label: string }[]; submitted_at: string; reviewed_at: string | null; review_note: string | null;
@@ -97,7 +98,7 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
 
 // ---- Ratings ----------------------------------------------------------------------------------
 
-type Score = { id: string; driver_code: string; full_name: string; score: number | null; customer: number | null; performance: number | null; professional: number | null; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number } };
+type Score = ScoreView & { id: string; driver_code: string; full_name: string; quality_score: number | null; counts: { completed_orders: number } };
 type Review = { id: string; score: number; review: string | null; visibility: 'VISIBLE' | 'HIDDEN'; reason_code: string | null; created_at: string; edited_at?: string | null; previous_score?: number | null; previous_review?: string | null; order_code: string; customer_name: string; driver_code: string; full_name: string };
 type Flag = { code: string; driver_id: string; driver_code: string; label: string; detail: string };
 const REASON_LABEL: Record<string, string> = { DRIVER_LAMBAT: 'Driver Lambat', DRIVER_KASAR: 'Driver Kurang Ramah', DRIVER_LAINNYA: 'Masalah Lain Dari Driver', MERCHANT_LAMA: 'Merchant Lama (Tidak Dihitung)', CUACA: 'Cuaca Atau Jalan (Tidak Dihitung)', ALAMAT_SALAH: 'Alamat Kurang Jelas (Tidak Dihitung)', ONGKIR: 'Ongkir Mahal (Tidak Dihitung)' };
@@ -128,15 +129,25 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
         scores = result.data;
         if (!scores.length) { mount(list, emptyState('star', 'Belum Ada Driver', 'Skor Muncul Setelah Ada Driver Terverifikasi.')); }
         else {
-          mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Skor', num: true, phone: 'value' }, { label: 'Pelanggan / Performa / Profesional' }, { label: 'Ulasan', num: true }, { label: 'Order Selesai', num: true }],
-            scores.map((row) => [
-              h('strong', null, row.full_name),
-              h('span', { class: 'ce-nowrap' }, row.driver_code),
-              row.score === null ? h('span', { class: 'ce-muted' }, 'Belum Ada Rating') : h('span', { 'aria-label': 'Skor ' + row.score.toFixed(1) + ' Dari 5' }, h('strong', null, row.score.toFixed(1)), ' ' + stars(row.score)),
-              row.score === null ? '—' : row.customer!.toFixed(1) + ' / ' + row.performance!.toFixed(1) + ' / ' + row.professional!.toFixed(1),
-              String(row.counts.rating_count),
-              String(row.counts.completed_orders),
-            ])));
+          const { weights } = scores[0]!;
+          const factor = (value: number | null) => (value === null ? '—' : scoreText(value));
+          mount(list,
+            h('small', { class: 'ce-hint ce-keep' }, 'Porsi: Pelanggan ' + weights.customer + '%, Performa ' + weights.performance + '%, Profesionalitas ' + weights.professional + '%'),
+            dataTable([{ label: 'Driver', title: true }, { label: 'Kode', phone: 'hide' }, { label: 'Skor Gabungan', num: true, phone: 'value' }, { label: 'Pelanggan', num: true }, { label: 'Performa', num: true }, { label: 'Profesionalitas', num: true }, { label: 'Skor Mutu', num: true, phone: 'hide' }, { label: 'Order', num: true, phone: 'hide' }],
+              scores.map((row) => {
+                const seen = customerRating(row.customer_view);
+                const customer = seen.rated ? '★ ' + seen.text : row.customer_view.is_new ? seen.text : 'Belum Ada';
+                return [
+                  h('strong', null, row.full_name),
+                  h('span', { class: 'ce-nowrap' }, row.driver_code),
+                  row.score === null ? h('span', { class: 'ce-muted' }, scoreWait(row)?.short) : h('strong', null, scoreText(row.score)),
+                  customer,
+                  factor(row.performance),
+                  factor(row.professional),
+                  row.quality_score === null ? '—' : scoreText(row.quality_score),
+                  String(row.counts.completed_orders),
+                ];
+              })));
         }
         page = result.page;
       } else if (tab === 'flags') {
@@ -167,7 +178,7 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
       more.set({ has_more: Boolean(page?.has_more), total: page?.total, limit: page?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Rating Driver', 'Skor Gabungan Tiap Driver Dan Ulasan Pelanggan.'), h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more.root);
+  mount(host, pageHead('Rating Driver', 'Skor Gabungan Tiap Driver Dan Ulasan Pelanggan. Pelanggan Hanya Melihat Angka Di Kolom Pelanggan.'), h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more.root);
   drawTabs();
   void load(false);
 }
