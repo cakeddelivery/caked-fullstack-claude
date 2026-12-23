@@ -1,3 +1,5 @@
+import type { RainPhotoInfo } from './rain.js';
+
 // Pickup places and the one-step-at-a-time progress chain: pure helpers split out of service.ts (12 Nov 2026), unchanged.
 export const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
 /** Contract §13.1: the driver moves an order one step at a time, and only forward. */
@@ -57,7 +59,7 @@ export function chargesOpen(order: { status: string; pickupSnapshot: unknown }):
 export const placeServiceAllowed = (orderService: string, placeService: string | null | undefined): boolean =>
   !placeService || placeService === orderService || (['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(orderService) && ['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(placeService));
 export type PickupPlace = { service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; outlet_name?: string | undefined; address: string; region_name?: string | undefined; over_25m?: boolean | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined };
-export type PickupDetails = { order_count?: number | undefined; item_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; goods?: { count: number; unit: string } | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; rain_photo?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; place_index?: number | undefined }[] | undefined };
+export type PickupDetails = { order_count?: number | undefined; item_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; goods?: { count: number; unit: string } | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; rain_photo?: string | undefined; rain_photo_info?: RainPhotoInfo | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; place_index?: number | undefined }[] | undefined };
 
 /** Outlet Menyusul (Cak Ed, 29 Nov 2026): the customer left the outlet to the driver. The place carries `outlet_pending` until Tetapkan Outlet. */
 export const OUTLET_PENDING_ADDRESS = 'Outlet belum ditentukan';

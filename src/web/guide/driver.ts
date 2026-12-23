@@ -183,14 +183,14 @@ export const driverGuide: Guide = {
       faq: [
         { q: 'Ongkir tidak sesuai, bagaimana?', a: 'Ongkir dihitung dari Master Data per region. Periksa Region Asal dan Region Tujuan. Bila wilayah belum ada, hubungi Admin. Ongkir order yang sudah dibuat bisa dikoreksi Admin.' },
         { q: 'Order tersimpan tapi belum terkirim, apakah hilang?', a: 'Tidak. Order tersimpan di HP dan dikirim otomatis saat sinyal kembali. Buka Riwayat untuk melihat daftar Menunggu Sinkron.' },
-        { q: 'Kapan biaya tambahan dikenakan?', a: 'Charge Hujan, Parkir, dan Pulang-pergi dipilih sendiri sesuai kejadian. Tempat tambahan LAMKOT menambah biaya per tempat. Rinciannya terlihat di kartu Rincian Charge Dan Biaya Tambahan pada detail order.' },
+        { q: 'Kapan biaya tambahan dikenakan?', a: 'Parkir dan Pulang-pergi dipilih sendiri sesuai kejadian. Charge Hujan dinyalakan di detail order setelah pesanan diambil: satu ketukan bila satelit mencatat hujan, atau dengan foto bila belum. Tempat tambahan LAMKOT menambah biaya per tempat. Rinciannya terlihat di kartu Rincian Charge Dan Biaya Tambahan pada detail order.' },
         { q: 'Kenapa saya diminta unggah bukti transfer?', a: 'Pada metode Transfer, bukti transfer pelanggan wajib diunggah sebelum order bisa diproses. Ambil dari kamera atau pilih dari galeri.' },
         { q: 'Bagaimana kalau pelanggan sudah ada di daftar?', a: 'Ketik namanya di kolom pelanggan, lalu pilih dari daftar. Riwayat, reward, dan invoice pelanggan tetap menyatu.' },
       ],
     },
     {
       id: 'kerjakan-order', title: 'Mengerjakan Order Sampai Selesai', summary: 'Tahap progres, foto bukti, pembayaran, Boncengan, invoice, dan pembatalan.', routes: ['/order/:id'], checked: '2026-11-15',
-      features: ['Tombol progres tahap demi tahap', 'Progres manual, GPS hanya pendukung', 'Validasi Region', 'Foto Bukti Pengambilan dari kamera', 'Foto Serah Terima opsional', 'Alamat', 'Pelanggan dan Chat Pelanggan', 'Minta Share Location', 'Ubah Pembayaran', 'Ubah Pembelian', 'Ubah Pembayar Ongkir', 'Rincian Charge dan Biaya Tambahan', 'Tambah Tempat', 'Tagihan Pelanggan', 'Link Invoice Pelanggan', 'Kirim Via WhatsApp', 'Unduh Invoice', 'Tandai Boncengan', 'Batalkan Boncengan', 'Pembagian Boncengan', 'Batalkan Order', 'Selesaikan Pesanan', 'Menunggu Koneksi Untuk Mengirim'],
+      features: ['Tombol progres tahap demi tahap', 'Progres manual, GPS hanya pendukung', 'Validasi Region', 'Foto Bukti Pengambilan dari kamera', 'Foto Serah Terima opsional', 'Alamat', 'Pelanggan dan Chat Pelanggan', 'Minta Share Location', 'Ubah Pembayaran', 'Ubah Pembelian', 'Ubah Pembayar Ongkir', 'Rincian Charge dan Biaya Tambahan', 'Charge Hujan dari satelit atau foto', 'Tambah Tempat', 'Tagihan Pelanggan', 'Link Invoice Pelanggan', 'Kirim Via WhatsApp', 'Unduh Invoice', 'Tandai Boncengan', 'Batalkan Boncengan', 'Pembagian Boncengan', 'Batalkan Order', 'Selesaikan Pesanan', 'Menunggu Koneksi Untuk Mengirim'],
       blocks: [
         { kind: 'p', text: 'Buka order dari Beranda (Lanjutkan Order) atau Riwayat. Satu tombol besar menunjukkan langkah berikutnya. Progres diubah manual oleh Anda, GPS hanya data pendukung.' },
         { kind: 'list', title: 'Tahap progres', items: [
@@ -228,6 +228,14 @@ export const driverGuide: Guide = {
           'Tagihan Pelanggan: ringkasan jumlah yang ditagih.',
           'Link Invoice Pelanggan: Salin Link, Kirim Via WhatsApp, atau Unduh Invoice. Pelanggan membuka invoice dan progres lewat link itu tanpa login.',
         ] },
+        { kind: 'steps', title: 'Charge Hujan', items: [
+          'Hujan dicek otomatis dari satelit cuaca di posisi Anda, sejak order diproses dan di setiap langkah. Bila satelit mencatat hujan, kartunya muncul di bagian atas detail order.',
+          'Hujan terdeteksi: setelah pesanan diambil, ketuk Aktifkan Charge Hujan. Tidak perlu foto. Hujan di langkah sebelumnya, misalnya saat menuju tempat ambil, tetap dihitung.',
+          'Hujan belum tercatat padahal di tempat Anda hujan: nyalakan Charge Hujan di kartu Rincian Charge Dan Biaya Tambahan, ketuk Ya, Lanjut Ambil Foto, lalu Ambil Foto.',
+          'Arahkan kamera ke jalan basah, genangan, atau butiran hujan. Saat gelap, ketuk Senter bila tombolnya tampil. Foto dari galeri tidak diterima.',
+          'Setelah foto diambil muncul saran apakah hujannya terlihat. Foto tetap bisa dikirim walau sarannya belum cocok; Admin yang mengecek.',
+        ] },
+        { kind: 'note', tone: 'info', title: 'Gambar satelit terlambat sekitar 20 menit', text: 'Hujan yang baru turun atau hanya di satu titik bisa belum tercatat. Foto Anda adalah bukti utamanya, jadi ambil fotonya saat masih hujan.' },
         { kind: 'steps', title: 'Boncengan (dua driver)', items: [
           'Di detail order, ketuk Tandai Boncengan.',
           'Pilih nama driver ON BID di area yang sama yang ikut membonceng.',

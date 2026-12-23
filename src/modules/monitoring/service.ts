@@ -6,10 +6,12 @@ import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import { aiParserLogs, appSettings } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
+import { within } from '../../shared/within.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { runHealthChecks, type HealthChecks } from '../health/checks.js';
 import type { LiveStatus } from '../settings/messaging.js';
+import type { RainSatellite } from '../weather/rain-satellite.js';
 import { evaluateAlerts, type Alert } from './alerts.js';
 import { readHostStats, type HostStats, type RequestMetrics, type RequestWindow } from './metrics.js';
 import { loadBackups, loadWal, loadCloudflare, loadDockerStats, checkCertificate, type BackupInfo, type CloudflareInfo, type DockerStats, type SslInfo, type WalInfo } from './sources.js';
@@ -35,10 +37,12 @@ export type Snapshot = {
   renewals: Record<RenewalKey, Renewal | null>;
   manual_dates: Record<RenewalKey, string | null>;
   kelontong: { configured: boolean; last_24h: { requests: number; errors: number }; last_30d: { requests: number; errors: number } };
+  /** The satellite behind Charge Hujan: its newest picture, and why there is none to use. */
+  rain: { newest_at: string | null; error: string | null };
   alerts: Alert[];
 };
 
-export type MonitoringOptions = { db: Database; config: Config; messaging: { systemLive?: () => Promise<LiveStatus> }; metrics: RequestMetrics; env?: Record<string, string | undefined>; fetcher?: typeof fetch };
+export type MonitoringOptions = { db: Database; config: Config; messaging: { systemLive?: () => Promise<LiveStatus> }; metrics: RequestMetrics; rainSatellite: RainSatellite; env?: Record<string, string | undefined>; fetcher?: typeof fetch };
 
 const cached = <T>(ttlMs: number, load: () => Promise<T>) => {
   let entry: { at: number; value: T } | null = null;
@@ -67,6 +71,7 @@ export function createMonitoring(options: MonitoringOptions) {
   const cloudflare = cached(120_000, () => loadCloudflare(env, options.fetcher));
   const ssl = cached(6 * 3_600_000, () => Promise.all(domains.map(checkCertificate)));
   const docker = cached(30_000, () => loadDockerStats(hostFile));
+  const rain = cached(60_000, () => within(8_000, options.rainSatellite.check(), { newest_at: null, error: 'Satelit belum menjawab dalam 8 detik.' }));
   const fonnte = cached(30_000, async () => { try { return (await options.messaging.systemLive?.()) ?? null; } catch { return null; } });
 
   async function manualDates(): Promise<Record<RenewalKey, string | null>> {
@@ -100,7 +105,7 @@ export function createMonitoring(options: MonitoringOptions) {
   }
 
   async function snapshot(): Promise<Snapshot> {
-    const [healthChecks, db1, backupInfo, walInfo, cloudflareInfo, sslInfo, dockerInfo, fonnteInfo, manual, parser] = await Promise.all([runHealthChecks(db), database(), backups(), wal(), cloudflare(), ssl(), docker(), fonnte(), manualDates(), kelontong()]);
+    const [healthChecks, db1, backupInfo, walInfo, cloudflareInfo, sslInfo, dockerInfo, fonnteInfo, manual, parser, rainInfo] = await Promise.all([runHealthChecks(db), database(), backups(), wal(), cloudflare(), ssl(), docker(), fonnte(), manualDates(), kelontong(), rain()]);
     const failing = Object.entries(healthChecks).filter(([, check]) => check.status === 'fail').map(([name]) => name).sort();
     const renewals = Object.fromEntries(RENEWAL_KEYS.map((key) => {
       const automatic = key === 'fonnte' ? fonnteInfo?.subscription?.expires_on ?? null : null;
@@ -113,7 +118,7 @@ export function createMonitoring(options: MonitoringOptions) {
       database: db1,
       app: { since: new Date(metrics.startedAt).toISOString(), last_15m: metrics.window(15), last_hour: metrics.window(60), last_24h: metrics.window(24 * 60), hourly: metrics.hourly(24) },
       health: { ok: failing.length === 0, failing, checks: healthChecks },
-      backups: backupInfo, wal: walInfo, cloudflare: cloudflareInfo, fonnte: fonnteInfo, ssl: sslInfo, docker: dockerInfo, renewals, manual_dates: manual, kelontong: parser,
+      backups: backupInfo, wal: walInfo, cloudflare: cloudflareInfo, fonnte: fonnteInfo, ssl: sslInfo, docker: dockerInfo, renewals, manual_dates: manual, kelontong: parser, rain: rainInfo,
     };
     return { ...base, alerts: evaluateAlerts({ ...base, alerts: [] }) };
   }

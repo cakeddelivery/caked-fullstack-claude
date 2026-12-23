@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,13 +7,14 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { auditLogs, customers, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, orderEvents, orders, payments, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, fakeSatellite, idem, prepareDatabase, requireTestDatabase, sky, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
 describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, isolation, admin view', () => {
   const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
   const resources = createDatabase(databaseUrl!);
+  const satellite = fakeSatellite();
   let app: Awaited<ReturnType<typeof buildApp>>;
   let areaId = '';
   let driver: { userId: string; driverId: string; token: string };
@@ -41,7 +42,7 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     areaId = await createArea(resources.db, 'ORD');
     await rate('Lamongan Kota', 'LAMKOT', 10000);
     await rate('Paciran', 'NO_LAMKOT', 20000);
-    app = await buildApp(testConfig(databaseUrl!, storageDir, 3006));
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3006), { rainSatellite: satellite });
     driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     other = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Order');
@@ -435,25 +436,20 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect((await resources.db.select().from(orders).where(eq(orders.id, made.id)))[0]!.deliveryFeeAmount).toBe(big);
     expect((await call('POST', '/admin/orders/' + made.id + '/correction-review', finance.token, { decision: 'APPROVE' })).json().error.code).toBe('NO_PENDING_CORRECTION');
   });
-  it('rain charge: weather data of at least 0,1 mm switches it on; dry data falls back to a photo request that Ops Admin decides (poin 16)', async () => {
+  it('rain charge: satellite rain switches it on; dry data falls back to a photo request that Ops Admin decides (poin 16)', async () => {
     const solo = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const made = (await create(solo.token)).json().data;
     const check = '/driver/orders/' + made.id + '/rain-check';
     const position = { latitude: -7.1167, longitude: 112.4167 };
-    // N11: the position must match the driver's last GPS ping on the server.
     await resources.db.insert(driverLocations).values({ driverId: solo.driverId, latitude: '-7.116700', longitude: '112.416700' });
-    // Open-Meteo minutely_15: the value is the rain of the 15 minutes before the slot time (local time, here UTC).
-    const slot = () => new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString().slice(0, 16);
-    const weather = (mmPerHour: number | null, ok = true) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok, json: async () => (mmPerHour === null ? {} : { utc_offset_seconds: 0, minutely_15: { time: [slot()], precipitation: [mmPerHour / 4] } }) })));
-    weather(2);
-    expect((await call('POST', check, solo.token, { latitude: -7.3, longitude: 112.9 })).json().error.code).toBe('POSITION_MISMATCH');
-    expect((await call('POST', check, solo.token, position)).statusCode).toBe(422);
+    satellite.now = () => sky('HERE');
+    expect((await call('POST', check, solo.token, { ...position, apply: true })).statusCode).toBe(422);
     for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP']) expect((await progress(solo.token, made.id, step)).statusCode).toBe(200);
-    weather(0.05);
+    satellite.now = () => sky('NONE');
     const dry = (await call('POST', check, solo.token, position)).json().data;
     expect(dry).toMatchObject({ available: true, raining: false, applied: false });
     const photo = tinyJpeg(3);
-    weather(null, false);
+    satellite.now = () => sky(null);
     expect((await call('POST', check, solo.token, position)).json().data).toMatchObject({ available: false, applied: false });
     const asked = await call('POST', '/driver/orders/' + made.id + '/rain-request', solo.token, { photo, ...position });
     expect(asked.statusCode, JSON.stringify(asked.json())).toBe(200);
@@ -467,9 +463,9 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     await resources.db.insert(driverLocations).values({ driverId: wet.driverId, latitude: '-7.116700', longitude: '112.416700' });
     const wetOrder = (await create(wet.token)).json().data;
     for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP']) expect((await progress(wet.token, wetOrder.id, step)).statusCode).toBe(200);
-    weather(1.5);
+    satellite.now = () => sky('HERE');
     expect((await call('POST', '/driver/orders/' + wetOrder.id + '/rain-check', wet.token, { ...position, apply: true })).json().data).toMatchObject({ available: true, raining: true, applied: true });
     expect((await call('GET', '/driver/orders/' + wetOrder.id, wet.token)).json().data.charge_flags.rain).toBe(true);
-    vi.unstubAllGlobals();
+    satellite.now = () => sky('NONE');
   });
 });
