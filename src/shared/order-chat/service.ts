@@ -40,6 +40,22 @@ const BUY = /\b(?:di|mem|me|nge|n)?(?:beli|bli|pesan|pesen|psn|psen|order|ordr|b
 const DELIVER = /\bng(?:irim|ater|eterno)\w*\b|\b(?:di|nge?|meng?|n)?(?:antar|anter|ater|kirim|krim|krm)(?:kan|kn|ken|in|no|ne|en|aken|kno|o|nya)?\b|\bterno\w*\b|\bditern\w*\b|\bditeraken\b|\bdelivery\b|\bdrop\s?off\b/;
 const PICK = /\b(?:di|nge?|meng?|n)?(?:ambil|ambl|jupuk)(?:kan|kn|ken|in|no|kno|en|ne|nya|aken|o)?\b|\bpick\s?up\b|\btake\b/;
 const FETCH = /\b(?:di|nge?|men?)?(?:jemput|jmput|papak|papag|pethuk)(?:kan|kn|ken|in|no|kno|en|ne|nya|o)?\b|\bmapak\b|\bmethuk\b/;
+/** "Sudah saya pesan, tinggal ambil": pelanggan sendiri yang memesan, driver hanya mengantar (aturan Cak Ed 23 Des). Antre atau membelikan tetap Ed Food. */
+const ORDERED = /\b(?:sudah|sdh|udah|udh|dah|wis|uwis|wes|sampun)\s+(?:(?:saya|sy|aku|tak|kami)\s+)?(?:di\s?)?(?:pesan|pesen|psn|psen|order|bayar)(?:kan|in|no|ne|nya)?\b/;
+const ONLY_PICK = /\btinggal\s+(?:di\s?|nge?|meng?)?(?:ambil|jupuk|pick\s?up)/;
+const onlyPickUp = (value: string): boolean => (ONLY_PICK.test(value) || (ORDERED.test(value) && PICK.test(value))) && !HELP.test(value);
+/**
+ * Kalimat "sudah saya pesan" dan "tinggal ambil" hanya menentukan layanannya. Sesudah itu isinya dibaca sebagai "ambil ...", supaya nama
+ * tempat dan barangnya tetap masuk kolomnya. "Sudah saya bayar" dibiarkan: driver perlu tahu.
+ */
+export function asPickUp(lines: readonly string[]): string[] {
+  if (!onlyPickUp(lines.join(' ').toLowerCase())) return [...lines];
+  const placed = /(?:\b(?:yang|yg|sing)\s+)?\b(?:sudah|sdh|udah|udh|dah|wis|uwis|wes|sampun)\s+(?:(?:saya|sy|aku|tak|kami)\s+)?(?:di\s?)?(?:pesan|pesen|psn|psen|order)(?:kan|in|no|ne|nya)?\b/gi;
+  const waiting = /,?\s*\btinggal\s+(?:di\s?|nge?|meng?)?(?:ambil|jupuk|pick\s?up)(?:\s+(?:aja|saja|wae|ae))?\b/gi;
+  const bare = lines.map((line) => line.replace(waiting, ''));
+  let asked = PICK.test(bare.join(' ').toLowerCase().replace(placed, ''));
+  return bare.map((line) => line.replace(placed, () => { if (asked) return ''; asked = true; return 'ambil'; }).trim());
+}
 const TO = /\b(?:ke|nang|menuju|tujuan\w*|ten|teng|menyang|k)\b/;
 const FROM = /\b(?:dari|dri|soko|saka|saking|dr)\b/;
 /** Kata yang membuat "motor" atau "mobil" menjadi benda atau patokan, bukan kendaraan yang dipesan: "bengkel mobil", "kunci motor". */
@@ -87,6 +103,7 @@ function fromSentences(value: string, words: readonly string[]): ServiceGuess {
   const strong = parcels.some((word) => !/^(?:pesanan|orderan|makanan|kue|obat|uang|box|dus)$/.test(word));
   if (goods && !buy && !strong && !HELP.test(value) && !car && !bike && !fetch && !people && !FROM.test(value) && !/\b(?:kurir|kiriman|send|pengirim|ongkir)\b/.test(value) && quantities >= 2 && (pick ? count(words, FOOD_WORDS) >= 3 : (FOOD_PLACE.test(value) || SHOP_PLACE.test(value)))) return { code: goods, conflict: false };
 
+  if (onlyPickUp(value) && !car && !bike && !fetch && !people) return { code: 'ED_SEND', conflict: false };
   const hands = HELP.test(value) && !market;
   if (hands && !(deliver && FROM.test(value) && TO.test(value))) return { code: 'ED_RANDOM', conflict: false };
   // "Jemput dokumen" adalah kiriman; "jemput saya" dan "ojek" adalah penumpang.
@@ -130,6 +147,7 @@ export function guessService(text: string, available: readonly string[] = CHAT_S
   const family = families[0];
   if (family === 'SEND') return supported({ code: 'ED_SEND', conflict: false, family });
   if (family === 'RIDE') { const vehicle = value.replace(VEHICLE_THING, ' '); return supported({ code: CAR.test(vehicle) ? 'ED_CAR' : BIKE.test(vehicle) ? 'ED_BIKE' : null, conflict: false, family }); }
+  if (family === 'MARKETPLACE' && onlyPickUp(value)) return supported({ code: 'ED_SEND', conflict: false });
   if (family === 'MARKETPLACE') return supported({ code: foodOrShop(value, words), conflict: false, family });
   return supported(fromSentences(value, words));
 }

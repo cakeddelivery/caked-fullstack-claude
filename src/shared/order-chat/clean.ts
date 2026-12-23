@@ -110,6 +110,15 @@ function messages(text: string): { list: Message[]; stamped: boolean } {
   return { list, stamped };
 }
 
+const DIGITS_PHONE = /^\+?[\d\s().-]{9,20}$/;
+function localPhone(value: string): string | null {
+  if (!DIGITS_PHONE.test(value)) return null;
+  const digits = value.replace(/\D/g, '').replace(/^62/, '0');
+  return /^08\d{7,12}$/.test(digits) ? digits : null;
+}
+
+const onlyPhone = (message: Message): boolean => message.lines.every((line) => !line.trim() || localPhone(line.replace(INVISIBLE, '').trim()) !== null);
+
 /** Pengirim pesan yang berperan sebagai admin: dari namanya, atau dari gaya bicaranya bila tepat satu dari beberapa pengirim yang begitu. */
 function adminSenders(list: readonly Message[]): ReadonlySet<string> {
   const senders = new Map<string, { talk: number; total: number }>();
@@ -121,30 +130,28 @@ function adminSenders(list: readonly Message[]): ReadonlySet<string> {
     senders.set(message.sender, count);
   }
   const named = [...senders.keys()].filter((sender) => ADMIN_SENDER.test(sender));
+  // Semua isi order datang dari akun usaha sendiri (pengirim lain paling banyak hanya menempel nomor): itu order yang diteruskan admin,
+  // jadi isinya yang dibaca (Cak Ed, 23 Des 2026).
+  if (named.length && list.every((message) => !message.sender || named.includes(message.sender) || onlyPhone(message))) return new Set();
   if (named.length || senders.size < 2) return new Set(named);
   const talking = [...senders].filter(([, count]) => count.talk / count.total >= 0.5).map(([sender]) => sender);
   return new Set(talking.length === 1 ? talking : []);
-}
-
-const DIGITS_PHONE = /^\+?[\d\s().-]{9,20}$/;
-function localPhone(value: string): string | null {
-  if (!DIGITS_PHONE.test(value)) return null;
-  const digits = value.replace(/\D/g, '').replace(/^62/, '0');
-  return /^08\d{7,12}$/.test(digits) ? digits : null;
 }
 
 export function cleanChat(input: string): CleanChat {
   const text = plain(input.slice(0, MAX_CHAT_LENGTH).replace(/\r\n?/g, '\n'));
   const { list, stamped } = messages(text);
   const admins = stamped ? adminSenders(list) : new Set<string>();
-  const first = stamped ? list.find((message) => message.sender && !admins.has(message.sender))?.sender ?? null : null;
+  // Nama akun usaha tidak pernah menjadi nama pelanggan.
+  const first = stamped ? list.find((message) => message.sender && !admins.has(message.sender) && !ADMIN_SENDER.test(message.sender))?.sender ?? null : null;
   const senderPhone = first ? localPhone(first) : null;
 
   const lines: ChatLine[] = [];
   let hint: string | null = null;
   let gap = false;
   for (const message of list) {
-    if (message.sender !== null && admins.has(message.sender)) {
+    // Pesan admin yang isinya hanya nomor adalah nomor pelanggan yang ditempelkan, bukan balasan.
+    if (message.sender !== null && admins.has(message.sender) && !onlyPhone(message)) {
       const asked = QUESTIONS.filter(([pattern]) => pattern.test(message.lines.join(' ')));
       hint = asked.length === 1 ? asked[0]![1] : null;
       continue;

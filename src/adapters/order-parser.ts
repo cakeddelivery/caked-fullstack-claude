@@ -60,6 +60,7 @@ export const disabledParser: OrderParser = {
 
 /** Aturan yang sama untuk semua penyedia: isian tambahan form, nomor yang disamarkan, dan larangan mengubah kata pelanggan. */
 export const ORDER_FIELD_RULES = [
+  'Service rule: ED_FOOD when the driver has to buy or queue for the food; ED_SEND when the customer already ordered or paid and the driver only picks it up.',
   'Also allowed when stated: recipient_name and recipient_whatsapp (Ed Send only), delivery_fee_payer (SENDER or RECIPIENT), passenger_count (integer, Ed Bike and Ed Car only).',
   'Phone numbers are masked as NOMOR_1, NOMOR_2 and so on; copy the mask, never invent digits.',
   'Copy names, places and items exactly as written in the chat, also when they are Javanese or misspelled; never translate, correct or add words.',

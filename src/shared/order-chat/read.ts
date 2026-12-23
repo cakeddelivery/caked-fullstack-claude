@@ -4,7 +4,7 @@ import { peel, type Fact } from './facts.js';
 import { hasQuantity, isGoods, splitItems, type ItemPiece } from './items.js';
 import { splitLabels, type Label, type Side } from './labels.js';
 import { mentionsRegion, readRegion, type RegionIndex, type RegionReading } from './regions.js';
-import { guessService, HELP, type ChatService, type ServiceGuess } from './service.js';
+import { asPickUp, guessService, HELP, type ChatService, type ServiceGuess } from './service.js';
 import { sliceOf, tokenize, type Token } from './tokens.js';
 import { findWhen, type ChatWhen } from './when.js';
 import { findDraftWhatsapp } from '../draft-whatsapp.js';
@@ -69,9 +69,9 @@ const CUES: readonly [CueKind, RegExp][] = [
   cue('name', '(?:yang|yg|sing)\\s+(?:pesan|pesen|order|beli)|(?:saya|aku)\\s+(?:ibu|bapak|mama|ayah|papa|bunda)(?:nya|ne|e)'),
   cue('name', 'a\\s?[./]\\s?n\\.?|an\\.?|(?:atas|ats)\\s*nama(?:nya)?|jeneng(?:e|ku|é)?|nama(?:nya|ku)?(?:\\s+(?:saya|sy|gw|gue|aku|pemesan(?:nya)?|pelanggan|penumpang))?|hub(?:ungi)?\\.?|cp\\.?'),
   cue('self', '(?:ini|saya|sy|aku|dengan|dgn|kulo|kula)(?:\\s+(?:dengan|atas nama))?'),
-  cue('outlet', '(?:resto|restoran|toko|warung|outlet|tempat|depot|kedai|apotek)(?:nya|ne)(?:\\s+(?:beli(?:nya)?|makan(?:nya)?|pesan(?:nya)?))?(?:\\s+(?:di|ndek|nang|yang|yg))?|(?:beli|pesan|pesen|belanja|order)(?:nya|ne)\\s+(?:di|ndek|nang|dari)'),
+  cue('outlet', '(?:resto|restoran|toko|warung|outlet|tempat|depot|kedai|apotek|lapak|stan|stand|gerai|gerobak)(?:nya|ne)(?:\\s+(?:beli(?:nya)?|makan(?:nya)?|pesan(?:nya)?))?(?:\\s+(?:di|ndek|nang|yang|yg))?|(?:beli|pesan|pesen|belanja|order)(?:nya|ne)\\s+(?:di|ndek|nang|dari)'),
   cue('pick', '(?:di\\s?|nge?|meng?|n)?(?:ambil|ambl|jemput|jmput|jupuk|papak|papag|pethuk)' + VERB_TAIL + '|mapak|methuk|pick\\s?up|(?:titik\\s+)?kumpul(?:nya)?|penjemputan|pengambilan'),
-  cue('deliver', 'ngirim(?:kan|in|no)?|ngater(?:no)?|ngeterno|(?:di\\s?|nge?|meng?|n)?(?:antar|anter|ater|kirim|krim|krm)' + VERB_TAIL + '(?:\\s+(?:pulang|balik))?|(?:di)?tern(?:o|okno|one|ok|okne|ake)|diteraken|drop(?:\\s?off)?|turun(?:nya|e)?(?=\\s+(?:di|nang|ndek)\\s)|(?:di)?(?:kasih|serah|titip|berik?)(?:kan|in|no|kno)(?=\\s+(?:ke|nang|ten)\\s)|pengantaran|pengiriman|kiriman|(?:muleh|pulang|balik|mulih)(?=\\s+(?:ke|nang|ten|teng|menyang)\\s)|bawa(?:kan|in|no)?(?=\\s+(?:ke|nang)\\s)'),
+  cue('deliver', '(?:n|ng)?g[oa]wo(?:nen)?(?=\\s+(?:nang|neng|ning|ke|teng|ten|menyang)\\s)|ngirim(?:kan|in|no)?|ngater(?:no)?|ngeterno|(?:di\\s?|nge?|meng?|n)?(?:antar|anter|ater|kirim|krim|krm)' + VERB_TAIL + '(?:\\s+(?:pulang|balik))?|(?:di)?tern(?:o|okno|one|ok|okne|ake)|diteraken|drop(?:\\s?off)?|turun(?:nya|e)?(?=\\s+(?:di|nang|ndek)\\s)|(?:di)?(?:kasih|serah|titip|berik?)(?:kan|in|no|kno)(?=\\s+(?:ke|nang|ten)\\s)|pengantaran|pengiriman|kiriman|(?:muleh|pulang|balik|mulih)(?=\\s+(?:ke|nang|ten|teng|menyang)\\s)|bawa(?:kan|in|no)?(?=\\s+(?:ke|nang)\\s)'),
   cue('buy', '(?:(?:nitip|titip)\\s+)?(?:di\\s?|mem|me|nge|n)?(?:beli|bli|pesan|pesen|psn|psen|order|ordr|belanja|blanja)' + VERB_TAIL + '|(?:nitip|titip)|(?:t|n|nu)uk[uo]?(?:kno|kne|no|ne|kan|ke|ake|en|o)?|tukok(?:no|ne|ke|ake|kan)?|tumbas(?:aken|no|ne|e)?|mundhut|(?:cari|golek)(?:kan|in|no)'),
   cue('address', '(?:rumah|rmh|kantor|kos|kost|omah|griyo)(?:nya|e|ku)\\s+(?:di|ten|nang|ndek)|(?:alamat|almt|alamt|almat)(?:nya|e|ku)?(?:\\s+(?:saya|rumah|lengkap(?:nya)?|pengantaran|pengiriman|antar|kirim|tujuan|di|ten|nang|ndek))*|(?:lokasi|posisi)(?:nya|ne|ku)?(?:\\s+(?:saya|di|nang|ten|ndek|sekarang))*'),
   cue('items', '(?:pesanan|pesenan|orderan|belanjaan|barang|brg|isi|minum|minuman|makan|makanan|menu|lauk)(?:nya|e|ku|ne)(?:\\s+(?:itu|iku|berupa|yaitu))?|(?:pesanan|pesenan|orderan|belanjaan)'),
@@ -176,6 +176,7 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
   const chat = cleanChat(text);
   const service: ServiceGuess = options.service ? { code: options.service, conflict: false } : guessService(chat.lines.map((line) => line.text).join('\n'), options.available);
   const mode: Mode = service.code === 'ED_SEND' || service.family === 'SEND' ? 'SEND' : service.code === 'ED_BIKE' || service.code === 'ED_CAR' || service.family === 'RIDE' ? 'RIDE' : service.code === 'ED_RANDOM' ? 'RANDOM' : 'MARKET';
+  if (mode === 'SEND') { const picked = asPickUp(chat.lines.map((line) => line.text)); chat.lines.forEach((line, at) => { line.text = picked[at]!; }); }
 
   /** Chat yang memakai huruf besar; bila tidak, huruf kecil di depan nama tidak berarti apa-apa. */
   const cased = chat.lines.some((line) => /\p{Lu}\p{Ll}/u.test(line.text));
