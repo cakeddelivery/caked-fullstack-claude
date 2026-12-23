@@ -21,7 +21,7 @@ export function readParking(value: string): number | null {
   return amount !== null && amount <= 50_000 ? amount : null;
 }
 
-const TOTAL = new RegExp(String.raw`\b(?:(?:sub\s*)?total(?:\s*(?:nya|e))?(?:\s+(?:belanja(?:an)?(?:nya)?|harga(?:nya)?|semua(?:nya)?|pembelian|pesanan))?|harga\s+total(?:nya)?|jumlah(?:nya)?\s+semua(?:nya)?|(?:nota|belanja|belanjaan)(?:nya|ne)|habis(?:nya)?)\s*(?::|=|jadi|sekitar|kira-?kira)?\s*(` + AMOUNT + ')(?![\\d])', 'gi');
+const TOTAL = new RegExp(String.raw`\b(?:(?:sub\s*)?total(?:\s*(?:nya|e))?(?:\s+(?:belanja(?:an)?(?:nya)?|harga(?:nya)?|semua(?:nya)?|pembelian|pesanan))?|harga\s+total(?:nya)?|jumlah(?:nya)?\s+semua(?:nya)?|(?:nota|belanja|belanjaan)(?:nya|ne)|habis(?:nya)?)\s*(?::|=|jadi|sekitar|kira(?:-|\s)?kira|kira2|kurang\s+lebih|max|maks(?:imal)?|±|~)?\s*(` + AMOUNT + ')(?![\\d])', 'gi');
 
 export type PurchaseTotal = { amount: number; start: number; end: number };
 

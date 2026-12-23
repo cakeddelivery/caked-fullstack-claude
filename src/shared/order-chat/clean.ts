@@ -59,7 +59,9 @@ const RULE = /^[\s_=\-~.*#\u2014]{3,}$/;
 
 function plain(value: string): string {
   return value.normalize('NFKC').replace(PRIVATE, '').replace(INVISIBLE, '').replace(DASHES, '-')
-    .replace(/[\t\f\v\p{Zs}]/gu, ' ').replace(/[\u2018\u2019\u201a\u2032`\u00b4]/g, "'").replace(/[\u201c\u201d\u201e\u2033]/g, '"').replace(/\u2044/g, '/');
+    .replace(/[\t\f\v\p{Zs}]/gu, ' ').replace(/[\u2018\u2019\u201a\u2032`\u00b4]/g, "'").replace(/[\u201c\u201d\u201e\u2033]/g, '"').replace(/\u2044/g, '/')
+    // "pesennn", "kakkk": huruf yang dipanjangkan; www dan angka romawi dibiarkan.
+    .replace(/([a-hj-vyz])\1{2,}/gi, '$1');
 }
 
 /** "*Nama*: Sari", "_Alamat_", "```0812```": hanya pasangan tanda yang membungkus kata yang dibuang, jadi "2*3" tetap utuh. */

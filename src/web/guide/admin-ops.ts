@@ -106,7 +106,13 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Lihat kartu estimasi tagihan: Ongkos Kirim, Biaya Tambahan, Pembelian, Voucher Pelanggan, dan Total Tagihan. Voucher atau Gratis Ongkir yang tersimpan di nomor WhatsApp itu dipakai otomatis. Kolom yang ditandai merah harus diperbaiki dulu.',
         'Ketuk Buat Order. Muncul Order Dibuat dengan status Menunggu Admin, dan link invoice yang berlaku sampai waktu tertentu untuk dikirim ke pelanggan.',
       ] },
-      { kind: 'note', tone: 'info', title: 'Isi Form Otomatis', text: 'Tempel chat WhatsApp pelanggan (minimal 10 karakter) di kotak Chat WhatsApp Pelanggan lalu ketuk Isi Form Otomatis. Formulir terisi sebagai draf; periksa isian yang bertanda Perlu Dicek, lalu ketuk Buat Order. Chat tidak disimpan.' },
+      { kind: 'steps', title: 'Isi Form Otomatis dari chat', items: [
+        'Tempel chat WhatsApp pelanggan (minimal 10 karakter) di kotak Chat WhatsApp Pelanggan, lalu ketuk Isi Form Otomatis. Chat boleh berupa kalimat bebas, beberapa pesan sekaligus, atau singkatan; tidak perlu memakai format.',
+        'Baca kotak hasil di bawah tombol. Perlu Dicek berarti isian terisi tetapi masih meragukan. Tidak Ada Di Chat berarti harus ditanyakan ke pelanggan. Belum Terbaca berisi potongan chat yang tidak masuk ke kolom mana pun.',
+        'Bila muncul Region Belum Pasti, ketuk region yang benar. Region dari order sebelumnya diberi keterangan jumlah ordernya. Region menentukan ongkir, jadi tidak pernah ditebak diam-diam.',
+        'Bila layanannya belum jelas atau salah, pilih layanan yang benar lalu ketuk Baca Ulang Chat Sebagai layanan itu. Isian yang sudah Anda ketik tetap dipertahankan.',
+        'Cocokkan semua isian dengan chat, lalu proses order. Pesanan Ed Food dan Ed Shop, uang parkir, dan jam antar masuk ke Catatan. Chat tidak disimpan.',
+      ] },
       { kind: 'demo', id: 'tugaskan-driver' },
       { kind: 'steps', title: 'Menugaskan driver', items: [
         'Buka Detail order yang berstatus Menunggu Admin dan tanpa driver.',

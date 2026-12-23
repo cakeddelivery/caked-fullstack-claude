@@ -175,7 +175,8 @@ export const driverGuide: Guide = {
         { kind: 'steps', title: 'Cepat dengan tempel chat', items: [
           'Salin chat pelanggan dari WhatsApp.',
           'Di Order Baru ketuk Tempel Chat Dari Papan Klip. Bila gagal, tekan lama kolom chat lalu pilih Tempel. Minimal 10 karakter.',
-          'Agent Cak Ed mengisi form. Periksa semua isian dan lengkapi yang belum pasti sebelum PROSES ORDER.',
+          'Agent Cak Ed mengisi form. Baca Perlu Dicek, Tidak Ada Di Chat, dan Belum Terbaca di bawah kotak chat, lalu lengkapi sebelum PROSES ORDER.',
+          'Bila muncul Region Belum Pasti atau pilihan layanan, ketuk yang benar. Chat yang sama langsung diterapkan.',
         ] },
         { kind: 'note', tone: 'info', title: 'Tanpa sinyal', text: 'Bila order tidak bisa terkirim, tampil "Order Disimpan, Menunggu Koneksi". Order tersimpan di HP dan terkirim sendiri saat sinyal kembali. Statusnya terlihat di Beranda dan Riwayat sebagai Menunggu Sinkron.' },
         { kind: 'p', text: 'Setelah berhasil, layar "Order Dibuat" menawarkan Buka Order, Buat Order Lagi, atau Ke Beranda. Progres order dimulai dari tahap menuju tempat ambil.' },

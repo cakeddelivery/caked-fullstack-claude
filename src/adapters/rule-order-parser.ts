@@ -43,7 +43,7 @@ export function rawFromReading(chat: ChatReading, context: ParserContext): RawPa
   // Barang yang dibawa penumpang bukan "Detail Barang": Ed Bike dan Ed Car tidak punya kolomnya, jadi masuk catatan.
   // Order Manual juga tidak punya kolom Jumlah dan Parkir; yang belum tersebut di pesanannya ikut ke catatan supaya tidak hilang.
   const { count, unit, parking } = chat.stated;
-  const counted = ride || count === null || new RegExp('(?:^|\\D)' + count + '(?:\\D|$)').test(chat.items.join(' '));
+  const counted = ride || count === null || count === 1 || new RegExp('(?:^|\\D)' + count + '(?:\\D|$)').test(chat.items.join(' '));
   const extra = [...(counted ? [] : ['Jumlah: ' + count + (unit ? ' ' + unit : '')]), ...(parking ? ['Parkir: Rp' + String(parking).replace(/\B(?=(\d{3})+$)/g, '.')] : [])];
   const notes = [...(outlet?.removed ?? []), ...(ride ? chat.items : []), ...extra, ...chat.notes].join('\n');
   return rawParseSchema.parse({

@@ -28,9 +28,9 @@ const ONGKIR = '(?:ongkir|ongkos\\s*kirim|ongkos|biaya\\s*kirim)(?:nya|e|ne)?';
 const PAYS = '(?:di\\s*)?(?:bayar|byr|mbayar|tanggung|nanggung)(?:nya|i|e)?';
 const SIDE = '(?:pihak\\s+)?(pengirim|penerima|sing\\s+(?:ngirim|nampani|nerimo)|(?:yang|yg)\\s+(?:kirim|ngirim|terima|nerima)|saya(?:\\s+sendiri)?|aku)';
 const PAYER = new RegExp('\\b(?:'
-  + '(?:' + PAYS + '\\s+|biaya\\s+|pembayaran\\s+)?' + ONGKIR + '\\s*[:=]?\\s*(?:(?:nanti|iku|itu|biar|yang|yg|sing)\\s+)*(?:' + PAYS + '\\s*)?(?:(?:oleh|di|dari|dr|sama|ke|nang|ten|ambek)\\s+)?' + SIDE
+  + '(?:' + PAYS + '\\s+|biaya\\s+|pembayaran\\s+)?' + ONGKIR + '\\s*[:=]?\\s*(?:(?:nanti|iku|itu|biar|yang|yg|sing)\\s+)*(?:' + PAYS + '\\s*)?(?:(?:oleh|di|dari|dr|sama|sm|ke|nang|ten|ambek)\\s+)?' + SIDE
   + '|(?:yang|yg|sing)\\s+' + PAYS + '\\s*(?:' + ONGKIR + ')?\\s*(?:(?:iku|itu|nanti)\\s+)?' + SIDE
-  + '|(?:cod|' + PAYS + ')\\s+(?:oleh|di|dari|sama|nang)?\\s*(pengirim|penerima)'
+  + '|(?:cod|' + PAYS + ')\\s+(?:oleh|di|dari|sama|sm|ambek|nang)?\\s*(pengirim|penerima)'
   + '|(pengirim|penerima)\\s+(?:(?:yang|yg|sing)\\s+)?' + PAYS + '(?:\\s+' + ONGKIR + ')?'
   + '|(saya|aku)\\s+(?:yang|yg|sing)\\s+' + PAYS + '\\s+' + ONGKIR + ')\\b', 'gi');
 
@@ -43,11 +43,12 @@ const TRANSFER = new RegExp('\\b(?:' + PAY_LEAD + ')?(?:(?:di\\s*)?(?:transfer(?
 const COUNT = '(\\d{1,2}|' + Object.keys(NUMBER_WORDS).join('|') + ')';
 const PEOPLE = new RegExp('\\b(?:(?:untuk|buat|total|isi|jumlah)\\s+)?' + COUNT + '\\s*(?:orang|orng|org|penumpang|pnp|pax|wong)\\b(?:\\s+dewasa)?(?:\\s*(?:\\+|dan|sama|,)?\\s*' + COUNT + '\\s*anak(?:\\s*(?:kecil|-anak))?\\b)?', 'gi');
 const PASSENGERS = new RegExp('\\b(?:jumlah\\s+)?(?:penumpang|orang)(?:nya|e)?\\s*[:=]?\\s*' + COUNT + '\\b(?!\\s*(?:orang|org|jam|pagi|siang|sore|malam))', 'gi');
+const TOGETHER_COUNT = /\bber\s?-?\s?(\d{1,2})\b(?!\s*[:.]\d)/gi;
 const TOGETHER: Readonly<Record<string, number>> = { sendiri: 1, sendirian: 1, dewean: 1, berdua: 2, wongloro: 2, bertiga: 3, berempat: 4, berlima: 5, berenam: 6 };
 const TOGETHER_RE = new RegExp('\\b(?:' + Object.keys(TOGETHER).join('|') + ')\\b', 'gi');
 
 /** "no wa", "HP.", "nomer saya", "WA penerima" tepat di depan nomornya. */
-const PHONE_LEAD = /(?:^|[\s(,.;:-])((?:(?:no|nomor|nomer|nmr|nope)\b\.?(?:nya|e|ku)?\s*)?(?:(?:wa(?!e\b)|whatsapp|whatsap|watsap|hp|handphone|telp|telpon|telepon|telfon|tlp|kontak|contact|cp)(?:nya|ne|e|ku)?\b\.?\s*(?:\/\s*(?:wa|hp|telp|telepon)\b\s*)?)?(?:(?:pengirim|penerima|pemesan|pelanggan|saya|aku|aktif)(?:nya)?\s*)?[:=-]?\s*)$/i;
+const PHONE_LEAD = /(?:^|[\s(,.;:-])((?:(?:no|nomor|nomer|nmr|nope)\b\.?(?:nya|e|ku)?\s*)?(?:(?:wa(?!e\b)|whatsapp|whatsap|watsap|hp|handphone|telp|telpon|telepon|telfon|tlp|kontak|contact|cp)(?:\s?(?:nya|ne)|e|ku)?\b\.?\s*(?:\/\s*(?:wa|hp|telp|telepon)\b\s*)?)?(?:(?:pengirim|penerima|pemesan|pelanggan|saya|aku|aktif)(?:nya)?\s*)?[:=-]?\s*)$/i;
 const BAD_PHONE = /(^|[^\d\w+])((?:\+?62[\s-]?8|\(?0\s?8)[\d\s().-]*\d)/g;
 
 export type PeelOptions = { now: Date; ride: boolean; label?: boolean; phoneLabel?: boolean };
@@ -105,6 +106,7 @@ export function peel(source: string, facts: Fact[], options: PeelOptions): strin
     const number = (value: string | undefined): number => (value ? NUMBER_WORDS[value.toLowerCase()] ?? Number(value) : 0);
     text = text.replace(PEOPLE, (all: string, adults: string, children?: string) => mark({ kind: 'people', value: number(adults) + number(children), text: all.trim() }));
     text = text.replace(PASSENGERS, (all: string, count: string) => mark({ kind: 'people', value: number(count), text: all.trim() }));
+    text = text.replace(TOGETHER_COUNT, (all: string, count: string) => mark({ kind: 'people', value: Number(count), text: all }));
     text = text.replace(TOGETHER_RE, (all) => mark({ kind: 'people', value: TOGETHER[all.toLowerCase()]!, text: all }));
   }
 

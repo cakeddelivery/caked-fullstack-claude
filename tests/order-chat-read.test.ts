@@ -431,3 +431,24 @@ describe('pembaca chat: tahan terhadap isi apa pun', () => {
     expect(performance.now() - start).toBeLessThan(4000);
   });
 });
+
+describe('kebiasaan menulis yang ditemukan dari chat contoh terakhir', () => {
+  it('"wa nya" di depan nomor tidak ikut menjadi alamat', () => {
+    const chat = readChat('ambilin berkas di kantor pajak trs anter ke bu Retno desa Tambakboyo tikung wa nya 085155550103. sy Hadi 085155550104', { service: 'ED_SEND' });
+    expect(chat.destination.address).toBe('desa Tambakboyo tikung'); expect(chat.recipient.phone).toBe('085155550103');
+  });
+  it('"bayarnya sm penerima" adalah pembayar ongkir', () => {
+    expect(readChat('kirim kue ke Mbak Fira perum deket blok d3 085155550110, bayarnya sm penerima', { service: 'ED_SEND' })).toMatchObject({ payer: 'RECIPIENT', unread: [] });
+  });
+  it('total dengan "kira2" tetap terbaca sebagai nominal belanja, bukan nama tempat', () => {
+    const chat = readChat('beli tahu di pasar sidoharjo total kira2 60rb antar jl mawar 2 made', { service: 'ED_SHOP' });
+    expect(chat.purchase).toBe(60_000); expect(chat.pickup.outlet).toBe('pasar sidoharjo');
+  });
+  it('"ber 5" berarti lima penumpang', () => {
+    expect(readChat('mobil bs? jemput di stasiun babat ke juanda ber 5 bawa koper 3', { service: 'ED_CAR' })).toMatchObject({ passengers: 5, destination: { address: 'juanda' } });
+  });
+  it('kata yang dipanjangkan dan angka di belakang nama tidak masuk ke pesanan', () => {
+    const chat = readChat('kaakk pesennn mie gacoan lv 3 dua, udang keju 1, anterin ke smk 1 lamongan atas nama kelas xi tkj 2, cod', { service: 'ED_FOOD' });
+    expect(chat.customer.name).toBe('kelas xi tkj 2'); expect(chat.items).toEqual(['mie gacoan lv 3 dua', 'udang keju 1']);
+  });
+});

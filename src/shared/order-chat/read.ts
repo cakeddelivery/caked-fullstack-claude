@@ -562,7 +562,9 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
         }
       }
       if (name === 'name' || name === 'recipient') {
-        const count = personLength(kept, wanted.labelled) || (wanted.labelled ? Math.min(kept.length, 5) : 0);
+        let count = personLength(kept, wanted.labelled) || (wanted.labelled ? Math.min(kept.length, 5) : 0);
+        // "atas nama kelas xi tkj 2": angka penutup milik namanya, bukan jumlah pesanan.
+        if (wanted.labelled && count === kept.length - 1 && /^\d{1,2}$/.test(kept[count]!.word)) count++;
         if (!count) { pending = null; const guess = classify(upcoming, i); if (guess === 'skip') return i + upcoming.length; open(guess, i, true); return i + 1; }
         const from = tokens.indexOf(kept[0]!);
         labelledSlot = wanted.labelled;
@@ -864,7 +866,8 @@ function splitPlace(value: string | null): { outlet: string | null; address: str
 function cleanName(value: string): string | null {
   const all = tokenize(value);
   const tokens = (all.length === 2 && PEOPLE.has(all[0]!.word) ? all : trim(all)).filter((token) => token.word !== '=');
-  const kept = tokens.filter((token) => !/^\d/.test(token.word)).slice(0, 6);
+  // "kelas xi tkj 2", "Budi 2": angka pendek di ujung bagian dari namanya; angka lain sisa nomor telepon.
+  const kept = tokens.filter((token, i) => !/^\d/.test(token.word) || (i > 0 && i === tokens.length - 1 && /^\d$/.test(token.word))).slice(0, 6);
   const text = sliceOf(value, kept).replace(/^\(([^()]*)\)$/, '$1').replace(/^["'().\s-]+|["'(.,\s-]+$/g, '').trim();
   return text.length >= 2 ? text.slice(0, 120) : null;
 }
