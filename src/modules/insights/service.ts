@@ -43,7 +43,7 @@ export function invalidateRatingConfigCache(): void { ratingConfigCache.clear();
 
 export function createInsightService(db: Database) {
   async function config(): Promise<Config> {
-    return ratingConfigCache.getOrLoad('singleton', async () => {
+    return ratingConfigCache.getOrLoad('singleton', db, async () => {
       const [existing] = await db.select().from(ratingConfigs).limit(1);
       if (existing) return existing;
       const [created] = await db.insert(ratingConfigs).values({}).returning();

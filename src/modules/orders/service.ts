@@ -1410,7 +1410,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region, branchOrigin(branch));
       // The list is public and each build reads 60 days of orders, so one build per area, region and gender is shared for 20 seconds (audit 15 Nov, S6).
       const key = [merchant.areaId, quote.commissionAmount, regionKey(input.destination_region), input.gender ?? ''].join('|');
-      return requestableDriversCache.getOrLoad(key, () => listRequestableDrivers(db, { areaId: merchant.areaId, commissionAmount: quote.commissionAmount, gender: input.gender }));
+      return requestableDriversCache.getOrLoad(key, db, () => listRequestableDrivers(db, { areaId: merchant.areaId, commissionAmount: quote.commissionAmount, gender: input.gender }));
     },
 
     /** Price preview of a cart with one or more stores (Cak Ed, 7 Des 2026). Public like the single-store quote. The answer shows each place's charge by name only. */

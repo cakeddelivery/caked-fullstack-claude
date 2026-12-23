@@ -430,7 +430,7 @@ Audit coverage includes order, Driver, finance, settings, user, role, permission
 3. Validate RBAC before executing a command.
 4. Validate business state before changing order lifecycle.
 5. Use idempotency for retryable create / submit operations.
-6. Use transaction locking for Driver offer acceptance.
+6. Use transaction locking for Driver offer acceptance. Inside a transaction, pass `tx` to every helper: a helper that asks the pool for a second connection locks up the whole app once the pool is full (tests/db-pool.test.ts).
 7. Keep order lifecycle transitions explicit and auditable.
 8. Do not infer payment success from a client-only state.
 9. Do not infer Driver progress from GPS alone.

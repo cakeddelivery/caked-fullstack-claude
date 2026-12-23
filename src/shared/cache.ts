@@ -1,3 +1,7 @@
+import { is } from 'drizzle-orm';
+import { PgTransaction } from 'drizzle-orm/pg-core';
+import type { Database, Transaction } from '../db/client.js';
+
 /**
  * Tiny in-process TTL cache for rarely-changed master data (pricing rules, rating config) that is read on
  * nearly every quote/order/rating request. Single Node process, no horizontal scaling (docker-compose.prod.yml
@@ -17,9 +21,15 @@ export function createCache<V>(ttlMs = DEFAULT_TTL_MS) {
   // redundant queries at every 30s boundary under real traffic (perf audit, 13 Okt 2026).
   const inFlight = new Map<string, Promise<V>>();
   return {
-    async getOrLoad(key: string, load: () => Promise<V>): Promise<V> {
+    /**
+     * `reader` is what `load` reads with. Inside a transaction a reader neither waits for another request's load nor offers its own:
+     * the other load may be queued for the very connection this transaction holds, and a load that dies with this transaction's
+     * rollback must not fail someone else's request. It still uses a value that is already there.
+     */
+    async getOrLoad(key: string, reader: Database | Transaction, load: () => Promise<V>): Promise<V> {
       const hit = store.get(key);
       if (hit && hit.expiresAt > Date.now()) return hit.value;
+      if (is(reader, PgTransaction)) return load();
       const pending = inFlight.get(key);
       if (pending) return pending;
       const promise = load()
