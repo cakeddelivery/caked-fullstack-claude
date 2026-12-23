@@ -190,7 +190,7 @@ export const driverGuide: Guide = {
     },
     {
       id: 'kerjakan-order', title: 'Mengerjakan Order Sampai Selesai', summary: 'Tahap progres, foto bukti, pembayaran, Boncengan, invoice, dan pembatalan.', routes: ['/order/:id'], checked: '2026-11-15',
-      features: ['Tombol progres tahap demi tahap', 'Progres manual, GPS hanya pendukung', 'Foto Bukti Pengambilan dari kamera', 'Foto Serah Terima opsional', 'Alamat', 'Pelanggan dan Chat Pelanggan', 'Minta Share Location', 'Ubah Pembayaran', 'Ubah Pembelian', 'Ubah Pembayar Ongkir', 'Rincian Charge dan Biaya Tambahan', 'Tambah Tempat', 'Tagihan Pelanggan', 'Link Invoice Pelanggan', 'Kirim Via WhatsApp', 'Unduh Invoice', 'Tandai Boncengan', 'Batalkan Boncengan', 'Pembagian Boncengan', 'Batalkan Order', 'Selesaikan Pesanan', 'Menunggu Koneksi Untuk Mengirim'],
+      features: ['Tombol progres tahap demi tahap', 'Progres manual, GPS hanya pendukung', 'Validasi Region', 'Foto Bukti Pengambilan dari kamera', 'Foto Serah Terima opsional', 'Alamat', 'Pelanggan dan Chat Pelanggan', 'Minta Share Location', 'Ubah Pembayaran', 'Ubah Pembelian', 'Ubah Pembayar Ongkir', 'Rincian Charge dan Biaya Tambahan', 'Tambah Tempat', 'Tagihan Pelanggan', 'Link Invoice Pelanggan', 'Kirim Via WhatsApp', 'Unduh Invoice', 'Tandai Boncengan', 'Batalkan Boncengan', 'Pembagian Boncengan', 'Batalkan Order', 'Selesaikan Pesanan', 'Menunggu Koneksi Untuk Mengirim'],
       blocks: [
         { kind: 'p', text: 'Buka order dari Beranda (Lanjutkan Order) atau Riwayat. Satu tombol besar menunjukkan langkah berikutnya. Progres diubah manual oleh Anda, GPS hanya data pendukung.' },
         { kind: 'list', title: 'Tahap progres', items: [
@@ -204,6 +204,13 @@ export const driverGuide: Guide = {
         ] },
         { kind: 'note', tone: 'info', title: 'Ed Bike dan Ed Car', text: 'Layanan antar penumpang lebih pendek: Order Diterima, Menuju Alamat Jemput, Tiba Di Alamat Jemput, Menuju Alamat Tujuan, lalu Selesai. Tidak ada Pesanan Diambil dan Tiba Di Pelanggan.' },
         { kind: 'note', tone: 'info', title: 'Kartu Progress', text: 'Kartu Progress menampilkan paling banyak lima langkah dengan jamnya, langkah yang sedang berjalan ada di tengah. Ketuk panah di kanan untuk membuka semua langkah lengkap dengan nama outlet dan catatannya.' },
+        { kind: 'list', title: 'Validasi Region', items: [
+          'Saat Anda menekan Tiba, Pesanan Diambil, dan Selesai, posisi HP dicocokkan dengan region tempat itu. Tombol Validasi Region di detail order melakukan hal yang sama kapan saja.',
+          'Posisi di dalam region, atau paling jauh 500 meter dari batasnya, tercatat Sesuai.',
+          'Bila posisi terbaca di region lain, muncul pertanyaan. Belum sampai: ketuk Belum Sampai, tidak ada yang berubah. Sudah di lokasi: pilih region yang benar, atau ketuk Pilih Di Peta.',
+          'Memilih region lain mengganti region order dan ongkir dihitung ulang otomatis. Memilih region order berarti Anda memastikan region itu benar. Dua-duanya dicatat untuk Admin.',
+          'Order dengan beberapa outlet diperiksa satu per satu. Tekan Tiba di tiap outlet, jangan sekaligus dari satu tempat.',
+        ] },
         { kind: 'list', title: 'Foto', items: [
           'Foto Bukti Pengambilan wajib diambil langsung dari kamera. Foto dari galeri tidak diterima.',
           'Foto Serah Terima bersifat opsional.',
@@ -236,6 +243,7 @@ export const driverGuide: Guide = {
         { kind: 'note', tone: 'info', title: 'Tanpa sinyal', text: 'Perubahan progres disimpan dan tampil "Menunggu Koneksi Untuk Mengirim". Bila gagal, tampil "Gagal Disinkron" dan Anda bisa membuka Antrian Offline untuk mencoba lagi.' },
       ],
       faq: [
+        { q: 'Muncul Region Berbeda, apakah order saya terhenti?', a: 'Tidak. Pilih region yang benar dan progres langsung lanjut. Bila sinyal GPS lemah atau tempatnya belum ada di peta, progres tetap jalan dan hanya tertulis Belum Divalidasi atau Tidak Di Peta.' },
         { q: 'Saya salah menekan tahap progres, bisa dibalik?', a: 'Tombol hanya menunjukkan langkah berikutnya. Bila salah, hubungi Admin supaya status dikoreksi.' },
         { q: 'Pelanggan tidak merespons, apa yang dilakukan?', a: 'Gunakan Chat Pelanggan untuk menghubungi lewat WhatsApp dan Minta Share Location. Bila tetap tidak bisa, hubungi Admin sebelum membatalkan.' },
         { q: 'Apakah pelanggan bisa melihat invoice tanpa aplikasi?', a: 'Ya. Bagikan Link Invoice Pelanggan lewat Kirim Via WhatsApp. Pelanggan membuka invoice dan progres tanpa login.' },

@@ -13,7 +13,7 @@ import { notificationOutbox, setupCharges, appSettings } from '../src/db/schema.
 import { regionKey } from '../src/modules/master/region.js';
 import { enqueueMessage, runOutboxOnce } from '../src/modules/notifications/outbox.js';
 import { openValue, sealValue } from '../src/shared/security.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, expireWaitingMessages, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const respond = (body: unknown, status = 200) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
@@ -88,6 +88,7 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
+    await expireWaitingMessages(resources.db);
     await resources.db.insert(appSettings).values({ key: 'customer_notifications', value: { enabled: true } }).onConflictDoUpdate({ target: appSettings.key, set: { value: { enabled: true } } });
     areaId = await createArea(resources.db, 'NTF');
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });

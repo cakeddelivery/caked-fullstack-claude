@@ -1,8 +1,10 @@
 import { get } from './api.js';
-import { button, openDialog, type Field } from './components.js';
+import { button, openDialog, toast, type Field } from './components.js';
 import { h } from './dom.js';
 import type { MapConfig } from './live-map.js';
 import { locationPicker, type LatLng } from './location-picker.js';
+import { distanceMeters } from '../../shared/geo.js';
+import { distanceText, REGION_PIN_MAX_M } from '../../shared/region-check.js';
 
 type Located = { match: 'NONE' | 'INSIDE' | 'OVERLAP'; regions: { region_name: string }[] };
 
@@ -39,9 +41,10 @@ export function regionQuick(region: Field): HTMLElement {
 
 /**
  * Validasi Region (Cak Ed, 30 Nov 2026, 20.44 WIB): the driver confirms the region by placing a pin on the map; the region at the pin shows
- * as the map moves, and Pakai Region Ini returns it with the pin. Resolves null when closed or when the pin lies in no region.
+ * as the map moves, and Pakai Region Ini returns it with the pin. The map opens at `driver`, where the server allows the pin to be. Resolves null
+ * when closed or when the map cannot be loaded.
  */
-export function pickRegionOnMap(title: string): Promise<{ region: string; point: LatLng } | null> {
+export function pickRegionOnMap(title: string, driver: LatLng): Promise<{ region: string; point: LatLng } | null> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (value: { region: string; point: LatLng } | null): void => { if (!done) { done = true; resolve(value); } };
@@ -54,6 +57,8 @@ export function pickRegionOnMap(title: string): Promise<{ region: string; point:
       use.disabled = true;
       const show = async (at: LatLng): Promise<void> => {
         const mine = ++token;
+        const away = distanceMeters({ lat: at.latitude, lng: at.longitude }, { lat: driver.latitude, lng: driver.longitude });
+        if (away > REGION_PIN_MAX_M) { found.textContent = 'Pin ' + distanceText(away) + ' Dari Posisi Anda. Paling Jauh ' + distanceText(REGION_PIN_MAX_M) + '.'; return; }
         found.textContent = 'Mencari Region Di Titik Ini…';
         try {
           const { data: located } = await get<Located>('marketplace/locate?lat=' + at.latitude.toFixed(6) + '&lng=' + at.longitude.toFixed(6), { anonymous: true });
@@ -65,8 +70,9 @@ export function pickRegionOnMap(title: string): Promise<{ region: string; point:
         use.disabled = !current;
       };
       const picker = locationPicker({ label: 'Titik Lokasi Anda', hint: 'Region Mengikuti Titik Pin.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null, simple: true,
-        onChange: (next) => { window.clearTimeout(timer); current = null; use.disabled = true; if (next) timer = window.setTimeout(() => { void show(next); }, 400); } });
+        onChange: (next) => { window.clearTimeout(timer); token += 1; current = null; use.disabled = true; if (next) timer = window.setTimeout(() => { void show(next); }, 400); } });
+      picker.setPoint(driver);
       const dialog = openDialog({ title, variant: 'sheet', guard: false, body: [picker.root, found], footer: [use], onClose: () => finish(null) });
-    }, () => finish(null));
+    }, () => { toast('Peta Tidak Bisa Dimuat. Pilih Dari Daftar.', 'error'); finish(null); });
   });
 }

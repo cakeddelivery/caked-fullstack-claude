@@ -1,16 +1,18 @@
 import { button, toast } from './components.js';
 import { ensureDevice } from './device-permissions.js';
 import { h } from './dom.js';
+import { type Position } from './gps.js';
 import { icon } from './icons.js';
 import { locationReporter } from './location-reporter.js';
 
-/** For a driver who is already ON BID with the GPS off: once a position is read, the server is told and new orders open again. */
-export async function unlockGps(): Promise<boolean> {
+/** Shows how to switch the GPS on. Once a position is read, the server is told and new orders of a driver who is ON BID open again; null when closed before that. */
+export async function turnOnGps(): Promise<Position | null> {
   const position = await ensureDevice({ title: 'Nyalakan GPS HP', camera: false });
-  if (!position) return false;
-  await locationReporter.accept(position);
-  return true;
+  if (position) await locationReporter.accept(position);
+  return position;
 }
+/** For a driver who is already ON BID with the GPS off. */
+export const unlockGps = async (): Promise<boolean> => (await turnOnGps()) !== null;
 
 /** Red bar above every driver page while the GPS is off during ON BID. */
 export function gpsBar(): { root: HTMLElement; stop: () => void } {
