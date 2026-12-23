@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { and, asc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
 import { areas, driverApplications, driverDeposits, drivers, fileAssets, payments, transferClaims, users } from './db/schema.js';
-import { DEFAULT_GEMINI_MODEL, type Config } from './config/env.js';
+import { DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL, type Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
 import { createAuthService } from './modules/auth/service.js';
@@ -31,7 +31,7 @@ import { registerOutletTidyRoutes } from './modules/catalog/outlet-tidy.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
 import { registerOperationRoutes } from './modules/operations/service.js';
-import { createGeminiParser, type OrderParser } from './adapters/order-parser.js';
+import { createOrderAssistant, type OrderParser } from './adapters/order-parser.js';
 import { createFinanceAdvisor, type FinanceAdvisor } from './adapters/finance-advisor.js';
 import { registerAdvisorRoutes } from './modules/reports/advisor.js';
 import { createRuleParser } from './adapters/rule-order-parser.js';
@@ -437,11 +437,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // Map style for the public registration pin (no login needed; the style itself is public).
   app.get('/api/v1/public/map-config', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request) => ({ data: config.map ? { style_url: config.map.styleUrl, attribution: config.map.attribution } : null, meta: { request_id: request.id } }));
   registerMarketplaceRoutes(app, resources.db);
-  // Chat WhatsApp selalu dibaca pembaca lokal lebih dulu, jadi form tetap terisi tanpa AI. Gemini hanya melengkapi yang kosong; AI yang disetel Owner
+  // Chat WhatsApp selalu dibaca pembaca lokal lebih dulu, jadi form tetap terisi tanpa AI. AI bawaan server (Groq atau Gemini) hanya melengkapi yang kosong; AI yang disetel Owner
   // (Pengaturan > Parser Order) dipakai lebih dulu bila aktif. (Claude is kept only for the finance advisor.)
   const orderParser = options.orderParser ?? createRuleParser();
   const orderAssistant = options.orderAssistant !== undefined ? options.orderAssistant
-    : config.geminiApiKey && !options.orderParser ? createGeminiParser({ apiKey: config.geminiApiKey, model: config.geminiModel ?? DEFAULT_GEMINI_MODEL }) : null;
+    : !options.orderParser ? createOrderAssistant({ ...config, groqModel: config.groqModel ?? DEFAULT_GROQ_MODEL, geminiModel: config.geminiModel ?? DEFAULT_GEMINI_MODEL }) : null;
   const financeAdvisor = options.financeAdvisor !== undefined ? options.financeAdvisor : (config.aiApiKey ? createFinanceAdvisor({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : null);
   registerAdvisorRoutes(app, resources.db, financeAdvisor, authenticate);
   const orderParserSettings = createOrderParserSettings(resources.db, config.tokenSecret);

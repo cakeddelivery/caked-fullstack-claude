@@ -238,7 +238,7 @@ function findOutlet(name: string | null | undefined, master: MasterData): Master
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
-/** `assistant` = AI bawaan server (Gemini). AI yang disetel Owner di Pengaturan > Parser Order dipakai lebih dulu bila aktif. */
+/** `assistant` = AI bawaan server (Groq atau Gemini). AI yang disetel Owner di Pengaturan > Parser Order dipakai lebih dulu bila aktif. */
 export function registerParserRoutes(app: FastifyInstance, db: Database, parser: OrderParser, authenticate: Authenticate, settings?: OrderParserSettings, assistant: OrderParser | null = null) {
   const service = createParserService(db, parser, async () => (await settings?.provider()) ?? assistant ?? (isRules(parser) ? null : parser));
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
