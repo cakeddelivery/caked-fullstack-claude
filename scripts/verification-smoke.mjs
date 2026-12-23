@@ -306,7 +306,8 @@ try {
   const senderName = 'Pengirim ' + randomUUID().slice(0, 6);
   await resources.db.update(users).set({ displayName: senderName }).where(eq(users.id, sender.userId));
   /** The number on a menu, a tab or a button; nothing there means zero. */
-  const numberOn = async (node) => { const mark = node.locator('.ce-menu-count, .ce-nav-mark.has-count'); return await mark.count() ? Number((await mark.first().textContent()).replace('+', '')) : 0; };
+  // Read in one step: a count that drops to zero is removed, possibly between "is it there" and "what does it say".
+  const numberOn = async (node) => { const [mark] = await node.locator('.ce-menu-count, .ce-nav-mark.has-count').allTextContents(); return mark === undefined ? 0 : Number(mark.replace('+', '')); };
   const becomes = async (what, node, wanted) => {
     let now = -1;
     for (const end = Date.now() + SOON; Date.now() < end;) { now = await numberOn(node); if (now === wanted) return; await node.page().waitForTimeout(100); }
@@ -321,7 +322,7 @@ try {
   await ownerPhone.page.waitForTimeout(1_000);
   const start = { tab: await numberOn(verifyTab), menu: await numberOn(phoneMenu), driver: await numberOn(driverRail), money: await numberOn(moneyRail), deposits: await numberOn(depositMenu) };
   const izinAlert = hrdDesk.page.locator('.ce-alert', { hasText: 'izin driver menunggu' });
-  const izinBefore = await izinAlert.count() ? parseInt(await izinAlert.first().innerText(), 10) : 0;
+  const izinBefore = parseInt((await izinAlert.allInnerTexts())[0] ?? '0', 10);
 
   const topUp = await api('POST', '/driver/deposits', sender.token, { amount: 90_000, proof: tinyJpeg(5), note: 'TF antrean' });
   await becomes('tab Verifikasi Owner setelah top-up masuk', verifyTab, start.tab + 1);
