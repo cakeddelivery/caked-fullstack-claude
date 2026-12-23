@@ -4,7 +4,7 @@ import { peel, type Fact } from './facts.js';
 import { hasQuantity, isGoods, splitItems, type ItemPiece } from './items.js';
 import { splitLabels, type Label, type Side } from './labels.js';
 import { mentionsRegion, readRegion, type RegionIndex, type RegionReading } from './regions.js';
-import { guessService, HELP, type ChatService, type ServiceGuess } from './service.js';
+import { asPickUp, guessService, HELP, type ChatService, type ServiceGuess } from './service.js';
 import { sliceOf, tokenize, type Token } from './tokens.js';
 import { findWhen, type ChatWhen } from './when.js';
 import { findDraftWhatsapp } from '../draft-whatsapp.js';
@@ -176,6 +176,7 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
   const chat = cleanChat(text);
   const service: ServiceGuess = options.service ? { code: options.service, conflict: false } : guessService(chat.lines.map((line) => line.text).join('\n'), options.available);
   const mode: Mode = service.code === 'ED_SEND' || service.family === 'SEND' ? 'SEND' : service.code === 'ED_BIKE' || service.code === 'ED_CAR' || service.family === 'RIDE' ? 'RIDE' : service.code === 'ED_RANDOM' ? 'RANDOM' : 'MARKET';
+  if (mode === 'SEND') { const picked = asPickUp(chat.lines.map((line) => line.text)); chat.lines.forEach((line, at) => { line.text = picked[at]!; }); }
 
   /** Chat yang memakai huruf besar; bila tidak, huruf kecil di depan nama tidak berarti apa-apa. */
   const cased = chat.lines.some((line) => /\p{Lu}\p{Ll}/u.test(line.text));

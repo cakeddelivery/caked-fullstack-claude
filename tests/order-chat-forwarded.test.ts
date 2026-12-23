@@ -38,3 +38,26 @@ describe('order yang disalin sebagai beberapa pesan', () => {
     expect(chat.destination.address).toBe('kantor kecamatan');
   });
 });
+
+/** Aturan Cak Ed (23 Des): driver membelikan atau antre = Ed Food; pelanggan sudah pesan, driver tinggal ambil = Ed Send. */
+describe('Ed Food atau Ed Send', () => {
+  it.each([
+    'sudah saya pesan 2 nasi goreng di warung barokah, tinggal ambil aja, antar ke jl veteran 12',
+    'tolong ambil martabak di martabak bangka alun alun, udah dipesan atas nama Sari, antar ke jl mawar 3',
+    'mas jupukno sego boran sing wis tak pesen nang bu Sih, terno nang jl kusuma bangsa 5',
+    'Nama: Sari\nPesanan: ayam geprek 2\nBeli di: geprek juara\nAlamat: jl mawar 3\nsudah dibayar, tinggal ambil',
+  ])('sudah dipesan: %s', (text) => {
+    const chat = read(text);
+    expect(chat.service.code).toBe('ED_SEND');
+    expect(chat.pickup.address ?? chat.pickup.outlet).toBeTruthy();
+    expect(chat.destination.address).toContain('jl ');
+  });
+
+  it.each([
+    'belikan bakso 2 di bakso pak man, antri ya, kirim ke jl mawar 3',
+    'belum pesan kak, tolong pesankan ayam geprek 2 di geprek juara trus antar ke jl mawar 3',
+    'pesen nasi goreng 2 di warung barokah, antar ke jl veteran 12',
+  ])('harus dibelikan: %s', (text) => {
+    expect(read(text).service.code).toBe('ED_FOOD');
+  });
+});
