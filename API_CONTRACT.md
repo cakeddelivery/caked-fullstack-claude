@@ -597,6 +597,8 @@ Progress request:
 
 Server menetapkan event time authoritative dan menyimpan GPS sebagai snapshot bila valid. Progress tidak diubah otomatis hanya karena GPS masuk.
 
+Validasi Region: `ARRIVED_PICKUP`, `PICKED_UP`, `ARRIVED_CUSTOMER`, dan `COMPLETED` dicocokkan dengan region tempatnya (toleransi 500 m). Posisi yang jelas di region lain dijawab `422 REGION_MISMATCH` dengan `details` `{ target, place_index, order_regions, found, distance_m, accuracy_m }`. Aplikasi menanyakan driver, lalu mengirim langkah yang sama dengan posisi yang sama ditambah `region_choice` (nama region) dan, untuk Pilih Di Peta, `region_point` `{ latitude, longitude }` paling jauh 1,5 km dari posisi. Tanpa GPS, GPS kasar, region yang belum ada di peta, dan langkah dengan `queued: true` tidak pernah ditanya. `POST /driver/orders/:order_id/region-check` memakai isian yang sama untuk tombol Validasi Region dan menjawab hasilnya dengan `ask`. Detail order memuat `region_places` (satu entri per outlet dan tujuan, dengan `phase` dan `check`). `GET /admin/orders` memuat `region_flags` (`BERBEDA`, `DIGANTI`, keduanya, atau kosong) dan menerima `region_check=SESUAI|DIGANTI|BERBEDA|BELUM`.
+
 ### 7.4 Driver self-input order
 
 ```http
