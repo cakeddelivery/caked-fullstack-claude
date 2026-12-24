@@ -15,7 +15,7 @@ const databaseUrl = requireTestDatabase();
 type Person = { userId: string; driverId: string; token: string };
 const HERE = { latitude: -7.119, longitude: 112.415, accuracy_m: 15 };
 
-/** Cak Ed, 22 Des 2026: GPS yang dimatikan setelah ON BID mengunci order baru sampai menyala lagi; order berjalan tetap bisa diselesaikan. */
+/** Cak Ed, 22 Des 2026: GPS yang dimatikan setelah ON BID mengunci order baru sampai menyala lagi; sejak 24 Des 2026 progress order berjalan juga terkunci. */
 describe.skipIf(!databaseUrl)('GPS dimatikan setelah ON BID', () => {
   const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
   const resources = createDatabase(databaseUrl!);
@@ -143,10 +143,21 @@ describe.skipIf(!databaseUrl)('GPS dimatikan setelah ON BID', () => {
     expect(await seen()).toEqual([second.driverId]);
   });
 
-  it('order yang sedang berjalan tetap bisa dilanjutkan', async () => {
+  it('progress order berjalan ikut terkunci sampai posisi HP terbaca lagi', async () => {
+    const created = (await newOrder(first)).json().data as { id: string };
+    const step = () => post('/driver/orders/' + created.id + '/progress', first.token, { progress_type: 'GOING_TO_PICKUP' });
+    await gpsOff(first);
+    const refused = await step();
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().error.code).toBe('GPS_OFF');
+    await report(first);
+    expect((await step()).statusCode).toBe(200);
+  });
+
+  it('progress yang tersimpan di HP saat tanpa sinyal tetap diterima', async () => {
     const created = (await newOrder(first)).json().data as { id: string };
     await gpsOff(first);
-    expect((await post('/driver/orders/' + created.id + '/progress', first.token, { progress_type: 'GOING_TO_PICKUP' })).statusCode).toBe(200);
+    expect((await post('/driver/orders/' + created.id + '/progress', first.token, { progress_type: 'GOING_TO_PICKUP', queued: true })).statusCode).toBe(200);
   });
 
   it('admin melihat driver yang GPS-nya mati di Live Tracking', async () => {

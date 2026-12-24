@@ -2216,6 +2216,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
     async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined; region_choice?: string | undefined; region_point?: { latitude: number; longitude: number } | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      // Cak Ed, 24 Des 2026: no progress while the GPS is off. A step saved on the phone without signal was checked there when it was pressed.
+      if (!input.queued) assertGpsOn(driver, 'melanjutkan progress');
       const uploaded = input.evidence_photo ? await uploadOrderImage(input.evidence_photo, 'evidence_photo') : null;
       const uploadedPickupItemCheck = input.pickup_details?.item_check ? await uploadOrderImage(input.pickup_details.item_check.photo, 'item_check') : null;
       const rainPhoto = await takeRainPhoto(orderId, driver.id, input.pickup_details);
