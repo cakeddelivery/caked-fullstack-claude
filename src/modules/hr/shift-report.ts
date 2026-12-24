@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -46,16 +46,22 @@ export async function complaintsOf(store: Database | Transaction, reportId: stri
   return rows.map(({ row, ...names }) => complaintView({ ...row, ...names }));
 }
 
-/** The Order field of a complaint: finds an order by its ID and brings its customer and driver along to fill the other fields. */
-export async function searchComplaintOrders(db: Database, query: string) {
-  const rows = await db.select({ id: orders.id, code: orders.orderCode, customerId: orders.customerId, customerName: orders.customerNameSnapshot, driverId: orders.assignedDriverId, driverCode: drivers.driverCode, driverName: users.displayName }).from(orders)
+/** The Pelanggan field of a complaint: WhatsApp numbers that look like the digits typed so far, from the 4th digit on (Cak Ed, 24 Des 2026). */
+export async function searchComplaintCustomers(db: Database, query: string) {
+  const typed = query.replace(/\D/g, '');
+  if (typed.length < 4) return [];
+  const digits = typed.startsWith('0') ? '62' + typed.slice(1) : typed;
+  const rows = await db.select({ id: customers.id, name: customers.name, whatsapp: customers.whatsappNumber }).from(customers)
+    .where(and(isNull(customers.deletedAt), ilike(customers.whatsappNumber, '%' + digits + '%'))).orderBy(asc(customers.whatsappNumber)).limit(6);
+  return rows.map((row) => ({ id: row.id, name: row.name, whatsapp_number: row.whatsapp }));
+}
+
+/** The Order field below it: that customer's orders, the latest on top, each with its driver (who fills the Driver field). */
+export async function complaintOrdersOf(db: Database, customerId: string) {
+  const rows = await db.select({ id: orders.id, code: orders.orderCode, createdAt: orders.createdAt, driverId: orders.assignedDriverId, driverCode: drivers.driverCode, driverName: users.displayName }).from(orders)
     .leftJoin(drivers, eq(drivers.id, orders.assignedDriverId)).leftJoin(users, eq(users.id, drivers.userId))
-    .where(ilike(orders.orderCode, '%' + query.replace(/[%_\\]/g, '') + '%')).orderBy(desc(orders.createdAt)).limit(5);
-  return rows.map((row) => ({
-    id: row.id, label: row.code + ' · ' + row.customerName,
-    customer: { id: row.customerId, label: row.customerName },
-    driver: row.driverId ? { id: row.driverId, label: row.driverCode + ' · ' + row.driverName } : null,
-  }));
+    .where(eq(orders.customerId, customerId)).orderBy(desc(orders.createdAt)).limit(20);
+  return rows.map((row) => ({ id: row.id, order_code: row.code, created_at: row.createdAt, driver: row.driverId ? { id: row.driverId, label: row.driverCode + ' · ' + row.driverName } : null }));
 }
 
 export const reportView = (row: typeof staffShiftReports.$inferSelect, complaints: ReturnType<typeof complaintView>[], extra?: { user_id?: string; display_name?: string | null }) => ({

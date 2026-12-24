@@ -39,12 +39,12 @@ export async function loadPhoto(name: string): Promise<string> {
 }
 
 /** Photo input that compresses on the phone before upload and previews what will be sent. */
-export function photoField(name: string, label: string, options: { required?: boolean; hint: string; camera?: boolean; persist?: boolean | string }): PhotoField {
+export function photoField(name: string, label: string, options: { required?: boolean; hint?: string; camera?: boolean; persist?: boolean | string }): PhotoField {
   let dataUrl = '';
   const id = 'f-' + name;
   const errorNode = h('small', { id: id + '-error', class: 'ce-field-error' });
   const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau ' + label, hidden: true });
-  const input = h('input', { id, name, type: 'file', accept: 'image/jpeg,image/png', capture: options.camera ? 'user' : undefined, required: options.required, 'aria-describedby': id + '-hint ' + id + '-error' });
+  const input = h('input', { id, name, type: 'file', accept: 'image/jpeg,image/png', capture: options.camera ? 'user' : undefined, required: options.required, 'aria-describedby': (options.hint ? id + '-hint ' : '') + id + '-error' });
   input.addEventListener('change', () => {
     const file = input.files?.[0];
     dataUrl = '';
@@ -57,7 +57,7 @@ export function photoField(name: string, label: string, options: { required?: bo
     );
   });
   const restore = (url: string): void => { dataUrl = url; preview.src = url; preview.hidden = false; };
-  const root = h('div', { class: 'ce-field' }, h('label', { for: id }, label, options.required ? h('span', { class: 'ce-required' }, ' *') : null), input, preview, h('small', { id: id + '-hint', class: 'ce-hint' }, options.hint), errorNode);
+  const root = h('div', { class: 'ce-field' }, h('label', { for: id }, label, options.required ? h('span', { class: 'ce-required' }, ' *') : null), input, preview, options.hint ? h('small', { id: id + '-hint', class: 'ce-hint' }, options.hint) : null, errorNode);
   return { root, input, name, restore, value: () => dataUrl, setError(message) { errorNode.textContent = message ?? ''; if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); } };
 }
 
