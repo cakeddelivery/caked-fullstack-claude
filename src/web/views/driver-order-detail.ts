@@ -13,9 +13,9 @@ import { dateTime, lineLabel, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { enqueue, forOrder, StorageUnavailableError, subscribe as subscribeOfflineQueue, type QueuedKind } from '../ui/offline-queue.js';
-import { bestPosition, stepPosition } from '../ui/best-position.js';
+import { bestPosition } from '../ui/best-position.js';
 import { type Position } from '../ui/gps.js';
-import { turnOnGps } from '../ui/gps-guard.js';
+import { progressPosition, turnOnGps } from '../ui/gps-guard.js';
 import { DRIVER_MERCHANT_QUICK_REPLIES, DRIVER_QUICK_REPLIES } from './chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, pickupWord, stopLabel, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
@@ -227,7 +227,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
   async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails, answered?: { asked: AskedRegion; here: Position; answer: RegionAnswer }): Promise<void> {
     // The answer goes with the position that raised the question, not with a new one: the driver may have walked on, or the GPS may have jumped.
-    const here = answered?.here ?? await stepPosition(next);
+    const here = answered?.here ?? await progressPosition(next);
     const body = {
       progress_type: next, expected_version: order.state_version, ...pointFields(here), ...(photo ? { evidence_photo: photo } : {}),
       ...(details ? { pickup_details: details } : {}), ...(answered ? answerFields(answered.answer) : {}),
@@ -248,7 +248,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       }
     } catch (error) {
       // The position read with the step lies in another region than the place reached: the driver answers, then the same step goes on.
-      if (!(error instanceof ApiError) || error.code !== 'REGION_MISMATCH' || !here) throw error;
+      // The server still holds the lock (the app was reloaded since the GPS went off): a position opens it, then the driver presses again.
+      if (error instanceof ApiError && error.code === 'GPS_OFF') await turnOnGps();
+      if (!(error instanceof ApiError) || error.code !== 'REGION_MISMATCH') throw error;
       const asked: AskedRegion = { target: 'ASAL', order_regions: [], found: [], ...(error.details as Partial<AskedRegion>) };
       askRegion(order, asked, here, false, (answer) => submitProgress(order, next, photo, details, { asked, here, answer }));
       return;
