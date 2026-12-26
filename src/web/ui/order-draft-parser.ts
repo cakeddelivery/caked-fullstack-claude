@@ -115,6 +115,8 @@ export class DraftGuard {
   edit(field: string): void { this.edited.add(canonicalDraftField(field)); }
   begin(): number { return ++this.generation; }
   accept(generation: number, field: string): boolean { return !this.stopped && generation === this.generation && !this.edited.has(canonicalDraftField(field)); }
+  /** Chat diubah: kolom yang pernah diketik kembali mengikuti chat, kecuali yang disebut. */
+  release(keep: readonly string[] = []): void { for (const field of this.edited) if (!keep.includes(field)) this.edited.delete(field); }
   protected(field: string): boolean { return this.edited.has(canonicalDraftField(field)); }
   stop(): void { this.stopped = true; this.generation++; }
 }

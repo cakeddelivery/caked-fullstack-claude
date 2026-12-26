@@ -7,6 +7,7 @@ import { h, mount } from '../ui/dom.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { rupiah } from '../ui/format.js';
 import { manualOrderDraft, regionChoices, type ManualValues, type ParsedChat } from '../ui/order-manual-draft.js';
+import { watchChat } from '../ui/chat-sync.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { regionLocator } from '../ui/region-locator.js';
@@ -74,13 +75,17 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const CAPITALIZED: ReadonlySet<keyof ManualValues> = new Set(['customer_name', 'recipient_name', 'pickup', 'destination', 'item', 'notes']);
 
   let applying = false;
+  // Setelah chat pernah dibaca, chat yang diubah atau dihapus menentukan isian chat, termasuk yang sempat diketik admin (Cak Ed, 23 Des 2026).
+  const initial = new Map<Field, string>(Object.values(targets).map((part) => [part, part.value()]));
+  let chatRead = false; let pickedService: string | null = null; let readTurn = 0;
   const reread = h('div', { class: 'ce-choice-row', hidden: true });
 
-  function applyChat(data: ParsedChat, keepEdits: boolean): void {
+  function applyChat(data: ParsedChat, keepEdits: boolean, since?: ReadonlyMap<Field, string>): void {
     applying = true;
-    try { fillFromChat(data, keepEdits); } finally { applying = false; }
+    try { fillFromChat(data, keepEdits, since); } finally { applying = false; }
   }
-  function fillFromChat(data: ParsedChat, keepEdits: boolean): void {
+  /** `since`: isi kolom saat chat yang diubah mulai dibaca; kolom yang diketik sesudah itu tidak ditimpa. Tanpa `since`, ketikan admin dipertahankan seperti biasa. */
+  function fillFromChat(data: ParsedChat, keepEdits: boolean, since?: ReadonlyMap<Field, string>): void {
     const draft = manualOrderDraft(data);
     const values = { ...draft.values, payment: draft.values.payment || 'CASH_COD' };
     const checks = [...draft.checks];
@@ -90,6 +95,12 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       const value = CAPITALIZED.has(key) ? capitalizeWords(values[key]) : values[key];
       const current = part.value(); const typed = current !== '' && current.toLowerCase() !== (filled.get(part) ?? '').toLowerCase();
       if (key === 'service' && !value) continue;
+      if (since) {
+        if (part.value() !== since.get(part)) continue;
+        setField(part, value || initial.get(part)!);
+        if (value) filled.set(part, part.value()); else filled.delete(part);
+        continue;
+      }
       if (value === '') {
         // Sisa chat sebelumnya dibersihkan; yang diketik admin tetap dan disebutkan.
         if (current && !typed) setField(part, '');
@@ -120,18 +131,36 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     reread.hidden = picked.value === filled.get(service);
     mount(reread, button('Baca Ulang Chat Sebagai ' + picked.label, { size: 'sm', icon: 'star', onClick: () => { void readAs(picked.value); } }));
   });
-  async function readChat(code: string | null, keepEdits: boolean): Promise<void> {
-    const { data } = await post<ParsedChat>('admin/orders/parse', { text: chat.value(), ...(code ? { service_code: code } : {}) }, { timeoutMs: 40_000 });
-    applyChat(data, keepEdits);
-    toast('Form Terisi Dari Chat. Periksa Sebelum Membuat Order.', 'success');
+  async function readChat(code: string | null, keepEdits: boolean, resync = false): Promise<void> {
+    const turn = ++readTurn; const text = chat.value();
+    const since = resync ? new Map(Object.values(targets).map((part) => [part, part.value()])) : undefined;
+    const { data } = await post<ParsedChat>('admin/orders/parse', { text, ...(code ? { service_code: code } : {}) }, { timeoutMs: 40_000 });
+    // Jawaban untuk chat yang sudah diubah atau dihapus dibuang.
+    if (turn !== readTurn || text !== chat.value()) return;
+    applyChat(data, keepEdits, since);
+    chatRead = true;
+    if (!resync) toast('Form Terisi Dari Chat. Periksa Sebelum Membuat Order.', 'success');
+  }
+  function clearChat(): void {
+    readTurn++;
+    draftReport.hidden = true; chat.setError(null);
+    if (!chatRead) return;
+    chatRead = false; pickedService = null;
+    applying = true;
+    try {
+      for (const [key, part] of Object.entries(targets) as [keyof ManualValues, Field][]) if (key !== 'service') setField(part, initial.get(part)!);
+    } finally { applying = false; }
+    filled.clear(); point.clear(); point.showManual(); syncService(); markFieldChecks({ service, customer_name: name, customer_phone: whatsapp, recipient_name: recipientName, recipient_phone: recipientWhatsapp, outlet: pickup, pickup, pickup_region: pickupRegion, destination, destination_region: region, items: item, payment, passengers, schedule, purchase }, []);
   }
   const readFailed = (error: Error): void => { mount(draftReport, error.message); draftReport.hidden = false; };
-  const readAs = (code: string): Promise<void> => withBusy(readButton, () => readChat(code, true), readFailed);
+  const readAs = (code: string): Promise<void> => { pickedService = code; return withBusy(readButton, () => readChat(code, true), readFailed); };
   const readButton = button('Isi Form Otomatis', { icon: 'star', onClick: () => {
     chat.setError(null);
     if (chat.value().length < 10) { chat.setError('Tempel Chat Minimal 10 Karakter.'); return; }
+    chatWatch.cancel(); pickedService = null;
     void withBusy(readButton, () => readChat(null, false), readFailed);
   } });
+  const chatWatch = watchChat(chat.input as HTMLTextAreaElement, { read: () => { if (chatRead && form.isConnected) void readChat(pickedService, false, true).catch(readFailed); }, clear: clearChat });
   const draftCard = h('div', { class: 'ce-stack', hidden: true }, chat.root, readButton, draftReport);
   void get<{ enabled: boolean }>('admin/order-parser').then(({ data }) => { draftCard.hidden = !data.enabled; }, () => undefined);
 
@@ -202,6 +231,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    chatWatch.cancel(); readTurn++;
     const all: Field[] = [service, whatsapp, name, ...(isOnePlaceService(service.value()) ? [] : [pickup]), destination, region, ...(service.value() === 'ED_CASH' ? cashPart.fields() : []), ...(service.value() === 'ED_SEND' || service.value() === 'ED_RANDOM' ? [item] : []), ...(service.value() === 'ED_CAR' ? [passengers] : [])];
     for (const part of all) part.setError(null);
     summary.hidden = true;
