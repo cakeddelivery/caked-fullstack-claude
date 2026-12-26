@@ -8,7 +8,7 @@ import { OrderParserError, type OrderParser, type ParserContext, type RawParse }
 import { createDatabase } from '../src/db/client.js';
 import { aiParserLogs, areas, orders, outlets, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 /** Nama yang tidak dipakai tes lain di database yang sama. Huruf berselang dua deret: pembaca merapatkan huruf yang diulang tiga kali ("gigggb"). */
@@ -109,6 +109,16 @@ describe.skipIf(!databaseUrl)('Order Manual: isi form dari chat', () => {
     expect(row).toMatchObject({ model: 'model-uji', status: 'ERROR', errorCode: 'TIMEOUT' });
     expect(row.matches).toMatchObject({ evaluation: { provider_called: true, status: 'timeout' } });
     expect(JSON.stringify(row) + JSON.stringify(data)).not.toContain('RAHASIA');
+  });
+
+  it('Order Baru driver: AI melengkapi dengan layanan yang sudah dipilih driver', async () => {
+    const [area] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(asc(areas.code)).limit(1);
+    const driver = await createDriver(resources.db, area!.id);
+    answer = async () => ({ destination_address: 'gapura biru pinggir kali' });
+    const response = await assisted.inject({ method: 'POST', url: '/api/v1/driver/orders/parse', headers: { ...authHeader(driver.token), 'content-type': 'application/json' }, payload: JSON.stringify({ text: 'ambil di jl uji 5\ngapura biru pinggir kali yaa\n0812 0000 0310', service_code: 'ED_SEND' }) });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toMatchObject({ service_code: 'ED_SEND', read_by: 'LOCAL_AI', destination: { address: 'gapura biru pinggir kali' } });
+    expect(seen[0]!.context).toMatchObject({ service: 'ED_SEND' });
   });
 
   it('tidak membuat order apa pun', async () => {
