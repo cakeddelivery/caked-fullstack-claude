@@ -153,7 +153,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const onBid = driver.bid_status === 'ON_BID';
     const statusCard = h('section', { class: 'ce-dh-status', 'aria-label': 'Status ON/OFF BID' },
       h('div', null, h('small', null, 'Status'), h('strong', null, driver.bid_status === 'ON_BID' ? 'ON BID' : driver.bid_status === 'BREAK' ? 'BREAK' : 'OFF BID'),
-        h('small', null, onBid && locationReporter.gpsLost() ? 'Order Baru Dikunci' : onBid ? 'Siap Menerima Order' + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count + ' Order Aktif' : '') : driver.bid_status === 'BREAK' ? 'Sedang Istirahat' : 'Belum Menerima Order')),
+        h('small', null, onBid && locationReporter.gpsLost() ? 'Order Dikunci' : onBid ? 'Siap Menerima Order' + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count + ' Order Aktif' : '') : driver.bid_status === 'BREAK' ? 'Sedang Istirahat' : 'Belum Menerima Order')),
       // Owner, 28 Okt 2026: an ON/OFF BID switch (neon orange when ON, grey when OFF) instead of the Aktifkan/Matikan button.
       h('button', { type: 'button', role: 'switch', class: 'ce-dh-switch', 'aria-checked': String(onBid), 'aria-label': 'Status ON BID', onClick: (event: MouseEvent) => onToggle(event.currentTarget as HTMLButtonElement) }, h('span', { class: 'ce-dh-switch-knob' })));
 

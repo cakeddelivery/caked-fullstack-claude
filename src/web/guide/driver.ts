@@ -95,7 +95,7 @@ export const driverGuide: Guide = {
           'Catatan Lokasi bersifat opsional.',
         ] },
         { kind: 'note', tone: 'info', title: 'Lokasi dibagikan ke admin', text: 'Saat ON BID dan aplikasi terbuka di depan, posisi Anda dikirim berkala ke admin operasional. Saat OFF BID tidak ada pengiriman. Layar mati atau aplikasi ditutup berarti posisi tidak terkirim.' },
-        { kind: 'note', tone: 'warn', title: 'GPS harus tetap menyala selama ON BID', text: 'Bila GPS dimatikan saat ON BID, muncul bilah merah "GPS Mati, Order Baru Dikunci". Order baru tidak masuk dan tidak bisa dibuat sampai GPS menyala lagi. Order yang sedang berjalan tetap bisa diselesaikan, dan tempat antrean Anda tidak hilang.' },
+        { kind: 'note', tone: 'warn', title: 'GPS harus tetap menyala selama ON BID', text: 'Bila GPS dimatikan saat ON BID, muncul bilah merah "GPS Mati, Order Dikunci". Order baru tidak masuk dan tidak bisa dibuat, dan progress order yang sedang berjalan tidak bisa dilanjutkan sampai GPS menyala lagi. Cancel tetap bisa, dan tempat antrean Anda tidak hilang.' },
         { kind: 'note', tone: 'warn', title: 'ON BID tidak bisa menyala', text: 'Bila saldo di bawah saldo minimal ON BID, muncul pesan yang menyebut saldo Anda dan batas minimalnya. Lakukan top-up dan tunggu terverifikasi. Bila pesannya soal absensi, lakukan absen masuk dulu.' },
       ],
       faq: [

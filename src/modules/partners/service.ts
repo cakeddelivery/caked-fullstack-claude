@@ -10,6 +10,7 @@ import { decodeImageDataUrl } from '../../shared/images.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
+import { assertGpsOn } from '../drivers/operations.js';
 import { authorize } from '../rbac/policy.js';
 import { commissionFor, driverTotal, invoiceCode, isOutOfHours, minStopGapSeconds, monthKey, patientTotal, reviewFlags, hasFixedStops, stopLabels, STOP_OTW_LABEL, waitingCapped, waitingCharge } from './rules.js';
 
@@ -288,6 +289,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
     /** The next place in order. Needs a GPS point; ARRIVAL stops and an "Ada" need a photo. The last place completes the order. */
     async reportStop(principal: Principal, orderId: string, input: StopReport, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      assertGpsOn(driver, 'melanjutkan progress');
       const [pre] = await db.select({ stopMode: partnerOrders.stopMode, startedAt: partnerOrders.startedAt }).from(partnerOrders).where(and(eq(partnerOrders.id, orderId), eq(partnerOrders.driverId, driver.id)));
       if (!pre) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
       // Checked before the photo is stored so a too-early report leaves no orphan file; the same rule is enforced again under the order lock below.

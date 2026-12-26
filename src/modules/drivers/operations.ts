@@ -49,9 +49,9 @@ export function requireGps(position: PhonePosition): { latitude: number; longitu
   return { latitude: position.latitude, longitude: position.longitude, accuracyM: position.accuracy_m === undefined ? null : Math.round(position.accuracy_m) };
 }
 
-/** GPS switched off after ON BID (Cak Ed, 22 Des 2026): the driver keeps the status, the queue place and the running orders, but gets no new order until a position arrives again. */
-export function assertGpsOn(driver: Pick<DriverRow, 'gpsOffAt'>): void {
-  if (driver.gpsOffAt) throw new AppError(422, 'GPS_OFF', 'GPS HP mati. Nyalakan Lokasi di HP dulu untuk menerima atau membuat order.', { gps_off_since: driver.gpsOffAt });
+/** GPS switched off after ON BID (Cak Ed, 22 and 24 Des 2026): the driver keeps the status, the queue place and the running orders, but gets no new order and moves no progress until a position arrives again. */
+export function assertGpsOn(driver: Pick<DriverRow, 'gpsOffAt'>, blocked = 'menerima atau membuat order'): void {
+  if (driver.gpsOffAt) throw new AppError(422, 'GPS_OFF', 'GPS HP mati. Nyalakan Lokasi di HP dulu untuk ' + blocked + '.', { gps_off_since: driver.gpsOffAt });
 }
 
 /** Extension point: settlement and balance rules (M6) add their own blocks here. */

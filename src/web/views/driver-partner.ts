@@ -1,4 +1,6 @@
 import type { AppContext } from '../session.js';
+import { turnOnGps } from '../ui/gps-guard.js';
+import { locationReporter } from '../ui/location-reporter.js';
 import { get, post } from '../ui/api.js';
 import { cameraField, type CameraField } from '../ui/camera-field.js';
 import { backHead, badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
@@ -105,6 +107,9 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
   // ---- The order in progress: the same layout as a regular order (Cak Ed, 16 Nov 2026): title, step list, one big action button ----
   const OTW_LABEL = 'OTW Mitra';
 
+  /** Cak Ed, 24 Des 2026: no progress while the GPS is off. */
+  const gpsReady = async (): Promise<boolean> => !locationReporter.gpsLost() || await turnOnGps() !== null;
+
   async function submitStop(order: OpenOrder, next: Stop, last: boolean, extra: { photo?: string; result?: 'ADA' | 'KOSONG'; parking?: number }): Promise<void> {
     try {
       const position = await readPosition();
@@ -142,6 +147,8 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
       const photo = camera?.value() ?? '';
       if ((!adaKosong || choice === 'ADA') && !photo) { toast('Ambil Foto Bukti Dulu.', 'error'); return; }
       void withBusy(confirm, async () => {
+        // Closed without switching the GPS on: the sheet stays, with its photo.
+        if (!await gpsReady()) return;
         await submitStop(order, next, last, { ...(photo ? { photo } : {}), ...(adaKosong && choice ? { result: choice } : {}) });
         dialog.close();
       });
@@ -172,7 +179,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
       order.allow_waiting ? h('small', { class: 'ce-hint' }, waitingText + ' Rp5.000 Tiap 30 Menit' + (order.waiting_capped ? ', Maksimal Rp20.000 (Lamkot).' : ', Tanpa Batas Maksimal (No Lamkot).')) : null,
     ];
     const action = next ? h('div', { class: 'ce-sticky-action' }, button(next.label, { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
-      if (!adaKosong && next.label === OTW_LABEL) void withBusy(target, () => submitStop(order, next, last, {}));
+      if (!adaKosong && next.label === OTW_LABEL) void withBusy(target, async () => { if (await gpsReady()) await submitStop(order, next, last, {}); });
       else openStep(order, next, last);
     } })) : null;
     return h('div', { class: 'ce-stack ce-has-sticky' },
