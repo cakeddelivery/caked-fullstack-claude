@@ -206,7 +206,7 @@ export function createReportService(db: Database) {
       await requireAccess(principal);
       const { sinceDate, today } = periodOf(days, range);
       const flow = await cashFlowOf(db, sinceDate, today);
-      const net = flow.cash_in.driver_topup + flow.cash_in.other_income - flow.cash_out.operating_expense - flow.cash_out.driver_refund;
+      const net = flow.cash_in.driver_topup + flow.cash_in.other_income - flow.cash_out.operating_expense - flow.cash_out.driver_refund - flow.cash_out.kasbon;
       // Owner, 25 Okt 2026: rewards and collector fees credit a driver's saldo — the money stays in the bank but changes
       // owner from the company to the driver — so they are shown as a reallocation, not as cash leaving the account.
       const [reward, collectorFee, promo] = await Promise.all([sumDriverEntries(db, ['DAILY_REWARD', 'MONTHLY_REWARD'], sinceDate, today), sumDriverEntries(db, ['COLLECTOR_FEE'], sinceDate, today), promoExpenseOf(db, sinceDate, today)]);
@@ -240,8 +240,8 @@ export function createReportService(db: Database) {
       // Utang Saldo Driver (2-1100) is the net of all driver saldo; split it into what drivers are owed and what they owe.
       const payableDriverTotal = bal('2-1100') + receivableTotal;
 
-      const assets = { cash: bal('1-1100'), pass_through_cash: bal('1-1200'), claim_money_pending: pendingClaimTotal, receivable_from_drivers: receivableTotal, receivable_from_merchants: bal('1-1400'), total: 0 };
-      assets.total = assets.cash + assets.pass_through_cash + assets.claim_money_pending + assets.receivable_from_drivers + assets.receivable_from_merchants;
+      const assets = { cash: bal('1-1100'), pass_through_cash: bal('1-1200'), claim_money_pending: pendingClaimTotal, receivable_from_drivers: receivableTotal, receivable_from_merchants: bal('1-1400'), receivable_from_kasbon: bal('1-1500') + bal('1-1600'), total: 0 };
+      assets.total = assets.cash + assets.pass_through_cash + assets.claim_money_pending + assets.receivable_from_drivers + assets.receivable_from_merchants + assets.receivable_from_kasbon;
       const liabilities = { payable_to_drivers: payableDriverTotal, payable_transfer_claims: bal('2-1200') + pendingClaimTotal, payable_bpjs_drivers: bal('2-1400'), payable_salary: bal('2-1500'), payable_tax: bal('2-1700'), total: 0 };
       liabilities.total = liabilities.payable_to_drivers + liabilities.payable_transfer_claims + liabilities.payable_bpjs_drivers + liabilities.payable_salary + liabilities.payable_tax;
       const equity = { paid_in_capital: bal('3-1000'), prive: bal('3-3000'), retained_earnings: trial.profit_and_loss.net_income + trial.balance_sheet.retained_earnings, unclassified_corrections: bal('9-1000') + bal('9-1100'), total: 0 };

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints, partnerOrders, outletSubmissions, userPasswords } from '../../db/schema.js';
+import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints, partnerOrders, outletSubmissions, userPasswords, driverKasbons, staffKasbons } from '../../db/schema.js';
 import { hashSecret } from '../../shared/security.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -346,6 +346,12 @@ export function createDriverService(db: Database, storage: FileStorage) {
         // The payroll payment proof (hr/payroll.ts); payrollSlips.userId is the staff member directly, not a driver.
         const [owner] = await db.select({ userId: payrollSlips.userId }).from(payrollSlips).where(eq(payrollSlips.id, asset.ownerId));
         allowed = has('payroll.manage') || owner?.userId === userId;
+      } else if (asset.ownerType === 'STAFF_KASBON' && asset.ownerId) {
+        const [owner] = await db.select({ userId: staffKasbons.userId }).from(staffKasbons).where(eq(staffKasbons.id, asset.ownerId));
+        allowed = has('payroll.manage') || owner?.userId === userId;
+      } else if (asset.ownerType === 'DRIVER_KASBON' && asset.ownerId) {
+        const [owner] = await db.select({ userId: drivers.userId }).from(driverKasbons).innerJoin(drivers, eq(drivers.id, driverKasbons.driverId)).where(eq(driverKasbons.id, asset.ownerId));
+        allowed = has('settlements.read.all') || owner?.userId === userId;
       } else if (asset.ownerType === 'STAFF_SHIFT_COMPLAINT' && asset.ownerId) {
         // Shift-complaint evidence/resolution photos (hr/attendance.ts): evidence is stored against the shift
         // report's own id, resolution against the complaint's id — try both to find the staff member whose shift it was.

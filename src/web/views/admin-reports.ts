@@ -31,9 +31,9 @@ type Performa = { days: number; drivers: PerformaDriver[] };
 type LabaRugiComponent = { key: string; label: string; kind: 'income' | 'expense'; amount: number };
 type LabaRugiDetail = { label: string; kind: 'income' | 'expense'; rows: { date: string; reference: string; party: string; description: string; amount: number }[]; total_rows: number; total_amount: number };
 type LabaRugi = { days: number; period?: { from: string; to: string }; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components: LabaRugiComponent[] };
-type ArusKas = { days: number; period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number; promo_to_driver_balance: number }; net_cash_flow: number };
+type ArusKas = { days: number; period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number; kasbon?: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number; promo_to_driver_balance: number }; net_cash_flow: number };
 type Neraca = {
-  as_of: string; assets: { cash: number; pass_through_cash: number; claim_money_pending: number; receivable_from_drivers: number; receivable_from_merchants: number; total: number };
+  as_of: string; assets: { cash: number; pass_through_cash: number; claim_money_pending: number; receivable_from_drivers: number; receivable_from_merchants: number; receivable_from_kasbon: number; total: number };
   liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_bpjs_drivers: number; payable_salary: number; payable_tax: number; total: number };
   equity: { paid_in_capital: number; prive: number; retained_earnings: number; unclassified_corrections: number; total: number }; unreconciled_difference: number;
   cash_check: { journal: number; ledger: number; difference: number }; pass_through_accounts: { name: string; balance: number }[]; note: string;
@@ -410,6 +410,7 @@ async function arusKasTab(host: HTMLElement, days: number): Promise<void> {
       card('Arus Kas Operasi · ' + periodLabel(data), kpiGrid([
         kpiCard('purple', 'wallet', 'Kas Masuk', rupiah(data.operating.cash_in.driver_topup + (data.operating.cash_in.other_income ?? 0)), (data.operating.cash_in.other_income ?? 0) > 0 ? 'Top-up Driver + Bunga/Pendapatan Lain' : 'Top-up Driver'),
         kpiCard('orange', 'file', 'Kas Keluar', rupiah(data.operating.cash_out.operating_expense), 'Biaya Operasional'),
+        ...(data.operating.cash_out.kasbon ? [kpiCard('orange', 'wallet', 'Kasbon (Bersih)', rupiah(data.operating.cash_out.kasbon), 'Dicairkan Dikurangi Pelunasan')] : []),
         ...((data.financing?.capital ?? 0) > 0 ? [kpiCard('skin', 'wallet', 'Modal Masuk', rupiah(data.financing!.capital), 'Pendanaan (Menu Pemasukan)')] : []),
         kpiCard('mint', 'chart', 'Arus Kas Bersih', rupiah(data.net_cash_flow))])),
       cols([data.opening_cash !== undefined && data.closing_cash !== undefined ? card('Kas Awal Dan Kas Akhir Rekening Saldo', [
@@ -448,6 +449,7 @@ async function neracaTab(host: HTMLElement): Promise<void> {
           data.assets.claim_money_pending ? line('Uang Klaim TF Di Rekening (Belum Dibayar Ke Driver)', data.assets.claim_money_pending) : null,
           line('Piutang Driver (Saldo Minus)', data.assets.receivable_from_drivers),
           data.assets.receivable_from_merchants ? line('Piutang Merchant (Biaya Admin)', data.assets.receivable_from_merchants) : null,
+          data.assets.receivable_from_kasbon ? line('Piutang Kasbon (Karyawan Dan Driver)', data.assets.receivable_from_kasbon) : null,
           line('Total Aset', data.assets.total, true))),
         card('Kewajiban', h('div', { class: 'ce-list' },
           line('Utang Saldo Driver', data.liabilities.payable_to_drivers),

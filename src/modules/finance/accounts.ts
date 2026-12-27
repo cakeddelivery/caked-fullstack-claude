@@ -13,7 +13,7 @@ import { recordIncome } from '../reports/incomes.js';
 import { recordExpense } from '../reports/expenses.js';
 import { assertPeriodOpen, booksLockedThrough } from '../reports/period-lock.js';
 
-export type AccountSource = 'OPENING_BALANCE' | 'DRIVER_DEPOSIT' | 'OPERATING_EXPENSE' | 'OPERATING_EXPENSE_REVERSAL' | 'CLAIM_RECEIVED' | 'CLAIM_PAYOUT' | 'DRIVER_REFUND' | 'MANUAL' | 'OTHER_INCOME' | 'OTHER_INCOME_REVERSAL';
+export type AccountSource = 'OPENING_BALANCE' | 'DRIVER_DEPOSIT' | 'OPERATING_EXPENSE' | 'OPERATING_EXPENSE_REVERSAL' | 'CLAIM_RECEIVED' | 'CLAIM_PAYOUT' | 'DRIVER_REFUND' | 'MANUAL' | 'OTHER_INCOME' | 'OTHER_INCOME_REVERSAL' | 'STAFF_KASBON' | 'DRIVER_KASBON';
 
 /**
  * Single writer of account_transactions. Sources tied to a reference (a deposit, an expense, a claim) only ever

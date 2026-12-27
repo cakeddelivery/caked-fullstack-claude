@@ -7,6 +7,7 @@ import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../sha
 import { applyBidStatus } from '../drivers/operations.js';
 import { mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
 import { targetPenaltyDue } from './target-penalty.js';
+import { runKasbonInstallments } from './driver-kasbon.js';
 import { attendanceAddDays, attendanceWeekStart, attendanceForWeek, leaveOn, offChargeDays, postOffFees } from './attendance-fees.js';
 import { isOperationalDriver } from '../drivers/status.js';
 import { autoCompleteOpenOrders } from '../orders/auto-complete.js';
@@ -177,6 +178,8 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
         });
       }
     }
+    // Kasbon installments (23 Des 2026) come last, after the day's reward has reached the saldo. Also on OFF days.
+    if (!isToday || input.trigger === 'SCHEDULE' || closeHour * 60 + closeMinute >= 1439) await runKasbonInstallments(db, date, input.runBy);
     await writeAudit(db, { correlationId: input.requestId, actorId: input.runBy, source: input.trigger === 'SCHEDULE' ? 'system' : 'human', action: 'finance.daily_close', entityType: 'daily_close', entityId: null, after: summary });
     await db.update(dailyCloseRuns).set({ status: 'COMPLETED', summary, finishedAt: new Date() }).where(eq(dailyCloseRuns.businessDate, date));
     return { ...summary, already_done: false };
