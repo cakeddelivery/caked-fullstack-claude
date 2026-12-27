@@ -1055,7 +1055,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('small', { class: 'ce-hint' }, order.boncengan
           ? 'Boncengan Dengan ' + (order.boncengan_driver?.name ?? 'Driver Lain') + ': Ongkir 2,5x Dibagi ' + order.boncengan.main_percent + ':' + (100 - order.boncengan.main_percent) + '. Setoran Anda ' + order.commission_percent + '% Dari Bagian Anda = ' + rupiah(order.commission_amount - Math.round(order.commission_amount * (100 - order.boncengan.main_percent) / 100)) + '.'
           : 'Setoran Anda ' + order.commission_percent + '% Dari Ongkos Kirim = ' + rupiah(order.commission_amount) + '.'),
-        !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
+        !order.cash && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
           ? (order.boncengan ? button('Batalkan Boncengan', { variant: 'secondary', full: true, onClick: (_event, target) => { void removeBoncengan(order, target); } }) : button('Tandai Boncengan', { variant: 'secondary', icon: 'user', full: true, onClick: () => void openBoncenganDialog(order) }))
           : null,
       ]),
