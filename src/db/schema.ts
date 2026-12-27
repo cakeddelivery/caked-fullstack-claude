@@ -1320,6 +1320,11 @@ export const staffAttendance = pgTable('staff_attendance', {
   attendanceType: text('attendance_type').notNull(),
   businessDate: text('business_date').notNull(),
   occurredAt: time('occurred_at').notNull().defaultNow(),
+  // Where the button was pressed, filled while Lokasi Kantor is set (Cak Ed, 27 Des 2026).
+  latitude: doublePrecision('latitude'),
+  longitude: doublePrecision('longitude'),
+  accuracyM: integer('accuracy_m'),
+  distanceM: integer('distance_m'),
 }, (t) => [
   index('staff_attendance_user_date_index').on(t.userId, t.businessDate),
   uniqueIndex('staff_attendance_once_per_type_day').on(t.userId, t.businessDate, t.attendanceType),

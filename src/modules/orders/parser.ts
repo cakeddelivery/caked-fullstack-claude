@@ -34,7 +34,7 @@ const mentions = (column: AnyColumn, words: string[]) => (words.length
   : sql`0`);
 
 const parseSchema = z.object({ text: z.string().trim().min(10).max(4000) }).strict();
-/** Admin boleh menetapkan layanannya lalu membaca ulang chat yang sama. */
+/** Admin dan driver boleh menetapkan layanannya lalu membaca ulang chat yang sama. */
 const adminParseSchema = parseSchema.extend({ service_code: z.enum(CHAT_SERVICES).optional() }).strict();
 
 /** LOCAL: tanpa AI. LOCAL_AI: AI melengkapi yang kosong. LOCAL_AI_FAILED: AI gagal, hasil lokal tetap dipakai. AI: hanya dibaca AI. */
@@ -75,7 +75,7 @@ export function createParserService(db: Database, parser: OrderParser, assistant
   return {
     status() { return { enabled: parser.enabled }; },
 
-    async parse(principal: Principal, input: { text: string }, requestId: string) {
+    async parse(principal: Principal, input: { text: string; service_code?: ChatService | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.create.own');
       return propose(actor.user.id, driver.areaId, input, requestId, isRules(parser));
     },
@@ -264,7 +264,7 @@ export function registerParserRoutes(app: FastifyInstance, db: Database, parser:
   });
   app.post('/api/v1/driver/orders/parse', { bodyLimit: 16_384, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (request) => {
     const principal = await authenticate(request);
-    return envelope(request, await service.parse(principal, parseSchema.parse(request.body), request.id));
+    return envelope(request, await service.parse(principal, adminParseSchema.parse(request.body), request.id));
   });
   app.get('/api/v1/admin/order-parser', async (request) => {
     const principal = await authenticate(request);

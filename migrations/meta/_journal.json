@@ -962,6 +962,13 @@
       "breakpoints": true
     },
     {
+      "idx": 138,
+      "version": "7",
+      "when": 1798346000000,
+      "tag": "0137_absen_di_kantor",
+      "breakpoints": true
+    },
+    {
       "idx": 144,
       "version": "7",
       "when": 1798346800000,
