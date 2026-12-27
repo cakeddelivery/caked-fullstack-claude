@@ -131,7 +131,9 @@ describe.skipIf(!databaseUrl)('Salary quota, payroll recap, money map and reward
     expect(check.statusCode).toBe(201);
     const after = (await call('GET', '/admin/accounts/money-map', finance.token)).json().data;
     expect(after.reference_source).toBe('ACTUAL');
-    expect(after.reference_balance).toBe(Math.max(data.ledger_balance, 0) + 5000);
+    // Uang yang seharusnya ada = saldo bank yang dicek + QRIS yang belum cair (top-up tes lain di basis data bersama).
+    const qris = (await call('GET', '/admin/finance/qris-unsettled', finance.token)).json().data.amount;
+    expect(after.reference_balance).toBe(Math.max(data.ledger_balance, 0) + 5000 + qris);
     expect(after.last_check).toMatchObject({ difference: Math.max(data.ledger_balance, 0) + 5000 - data.ledger_balance, checked_today: true });
   });
 
