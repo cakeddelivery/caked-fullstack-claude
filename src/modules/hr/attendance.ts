@@ -11,20 +11,46 @@ import { decodeCursor, pageOf, pageQuery, pageOffset } from '../../shared/pagina
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
+import { checkAtOffice, loadOfficeLocation, type AttendancePosition } from '../settings/office-location.js';
 import { emit, keys } from '../realtime/hub.js';
 import { dutyPhoneInUse } from './duty-phone.js';
 import { complaintOrdersOf, complaintView, complaintsOf, insertShiftReport, reportView, searchComplaintCustomers, shiftReportSchema, shiftSummaryFor, storeComplaintEvidence } from './shift-report.js';
 
 /**
- * Admin Ops attendance (Owner, 12 Okt 2026): a simple clock-in/clock-out (no photo/geofence — office staff, unlike
- * field Driver) that feeds payroll (see payroll.ts). Checkout needs a mandatory end-of-shift report (shift-report.ts) — rejected/pending order counts plus zero or more complaint tickets — so Owner can monitor
+ * Admin Ops attendance (Owner, 12 Okt 2026): a simple clock-in/clock-out (no photo), allowed only at the office once
+ * Lokasi Kantor is set (Cak Ed, 27 Des 2026; the Owner is exempt). It feeds payroll (see payroll.ts). Checkout needs a mandatory end-of-shift report (shift-report.ts) — rejected/pending order counts plus zero or more complaint tickets — so Owner can monitor
  * what happened that shift without a separate step the Admin could skip.
  */
+const positionSchema = z.object({ latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), accuracy_m: z.number().min(0).max(100_000).optional() });
+/** The position travels beside the shift report, whose schema is strict: taken out first, the rest is the report. */
+function splitPosition(body: unknown): { position: AttendancePosition; rest: unknown } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { position: {}, rest: body };
+  const { latitude, longitude, accuracy_m, ...rest } = body as Record<string, unknown>;
+  return { position: positionSchema.parse({ latitude, longitude, accuracy_m }), rest };
+}
+
 const resolveSchema = z.object({ resolution: z.string().min(64).max(1_400_000) }).strict();
 const shiftListQuery = pageQuery.extend({ user_id: z.string().uuid().optional() });
 
 async function requireSelf(db: Database | Transaction, principal: Principal) {
   return authorize(db, principal.userId, principal.sessionId, 'staff.attendance.submit.own');
+}
+
+/** What to store with the press; refuses it away from the office. The Owner is never held to it. */
+async function placeOf(store: Database | Transaction, roleCodes: readonly string[], position: AttendancePosition) {
+  const office = roleCodes.includes('OWNER') ? null : await loadOfficeLocation(store);
+  return office ? checkAtOffice(office, position) : {};
+}
+
+/** When the person left and how far from the office each press was, for the reports listed. */
+async function pressesOf(db: Database, reports: { userId: string; businessDate: string }[]) {
+  const rows = reports.length ? await db.select().from(staffAttendance)
+    .where(and(inArray(staffAttendance.userId, [...new Set(reports.map((row) => row.userId))]), inArray(staffAttendance.businessDate, [...new Set(reports.map((row) => row.businessDate))]))) : [];
+  const byPress = new Map(rows.map((row) => [row.userId + ' ' + row.businessDate + ' ' + row.attendanceType, row]));
+  return (report: { userId: string; businessDate: string }) => {
+    const press = (type: string) => byPress.get(report.userId + ' ' + report.businessDate + ' ' + type);
+    return { checked_out_at: press('CHECK_OUT')?.occurredAt ?? null, check_in_distance_m: press('CHECK_IN')?.distanceM ?? null, check_out_distance_m: press('CHECK_OUT')?.distanceM ?? null };
+  };
 }
 
 export function createAttendanceService(db: Database, storage: FileStorage) {
@@ -34,16 +60,19 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
     async today(principal: Principal) {
       const actor = await requireSelf(db, principal);
       const mine = and(eq(staffAttendance.userId, actor.user.id), eq(staffAttendance.businessDate, businessDate()));
-      const [rows, [report], onPhone] = await Promise.all([
+      const [rows, [report], onPhone, office] = await Promise.all([
         db.select().from(staffAttendance).where(mine),
         db.select({ id: staffShiftReports.id }).from(staffShiftReports).where(and(eq(staffShiftReports.userId, actor.user.id), eq(staffShiftReports.businessDate, businessDate()))),
         dutyPhoneInUse(db),
+        actor.roleCodes.includes('OWNER') ? null : loadOfficeLocation(db),
       ]);
       return {
         checked_in: rows.find((row) => row.attendanceType === 'CHECK_IN') ? attendanceView(rows.find((row) => row.attendanceType === 'CHECK_IN')!) : null,
         checked_out: rows.find((row) => row.attendanceType === 'CHECK_OUT') ? attendanceView(rows.find((row) => row.attendanceType === 'CHECK_OUT')!) : null,
         /** The report is written on HP Cak Ed; Absen Pulang waits for it. */
         report_on_phone: onPhone, report_done: Boolean(report),
+        /** Set when this person has to be at the office: the screen then reads the GPS before it sends. */
+        office,
       };
     },
 
@@ -52,14 +81,16 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       return shiftSummaryFor(db, actor.user.id, actor.user.displayName);
     },
 
-    async checkIn(principal: Principal, requestId: string) {
+    async checkIn(principal: Principal, body: unknown, requestId: string) {
+      const { position } = splitPosition(body);
       return db.transaction(async (tx) => {
         const actor = await requireSelf(tx, principal);
         const today = businessDate();
         const [existing] = await tx.select({ id: staffAttendance.id }).from(staffAttendance).where(and(eq(staffAttendance.userId, actor.user.id), eq(staffAttendance.businessDate, today), eq(staffAttendance.attendanceType, 'CHECK_IN')));
         if (existing) throw new AppError(409, 'ALREADY_CHECKED_IN', 'Absen masuk hari ini sudah tercatat.');
-        const [row] = await tx.insert(staffAttendance).values({ userId: actor.user.id, attendanceType: 'CHECK_IN', businessDate: today }).returning();
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'staff.checked_in', entityType: 'staff_attendance', entityId: row!.id, after: { business_date: today } });
+        const place = await placeOf(tx, actor.roleCodes, position);
+        const [row] = await tx.insert(staffAttendance).values({ userId: actor.user.id, attendanceType: 'CHECK_IN', businessDate: today, ...place }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'staff.checked_in', entityType: 'staff_attendance', entityId: row!.id, after: { business_date: today, ...('distanceM' in place ? { distance_m: place.distanceM } : {}) } });
         emit('review', [keys.staff]); // HP Cak Ed lists who is on duty
         return attendanceView(row!);
       });
@@ -78,15 +109,17 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       const [clockedIn] = await db.select({ id: staffAttendance.id }).from(staffAttendance).where(and(eq(staffAttendance.userId, own.user.id), eq(staffAttendance.businessDate, today), eq(staffAttendance.attendanceType, 'CHECK_IN')));
       if (!clockedIn) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk diperlukan sebelum absen pulang.');
       if (needsReport && await dutyPhoneInUse(db)) throw new AppError(422, 'SHIFT_REPORT_REQUIRED', 'Kirim laporan shift dari HP Cak Ed dulu, baru absen pulang.');
-      const input = needsReport ? shiftReportSchema.parse(body) : null;
+      const { position, rest } = splitPosition(body);
+      const place = await placeOf(db, own.roleCodes, position); // refuse before storing any photo
+      const input = needsReport ? shiftReportSchema.parse(rest) : null;
       const evidence = input ? await storeComplaintEvidence(storage, input.complaints) : [];
       return db.transaction(async (tx) => {
         const actor = await requireSelf(tx, principal);
         const existing = await tx.select({ id: staffAttendance.id, type: staffAttendance.attendanceType, at: staffAttendance.occurredAt }).from(staffAttendance).where(and(eq(staffAttendance.userId, actor.user.id), eq(staffAttendance.businessDate, today)));
         if (existing.some((row) => row.type === 'CHECK_OUT')) throw new AppError(409, 'ALREADY_CHECKED_OUT', 'Absen pulang hari ini sudah tercatat.');
-        const [attendance] = await tx.insert(staffAttendance).values({ userId: actor.user.id, attendanceType: 'CHECK_OUT', businessDate: today }).returning();
+        const [attendance] = await tx.insert(staffAttendance).values({ userId: actor.user.id, attendanceType: 'CHECK_OUT', businessDate: today, ...place }).returning();
         const report = input ? await insertShiftReport(tx, { userId: actor.user.id, shiftStartedAt: existing.find((row) => row.type === 'CHECK_IN')?.at ?? null, input, evidence }) : reportView((await reportOf(tx))!, []);
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'staff.checked_out', entityType: 'staff_attendance', entityId: attendance!.id, after: { business_date: today, ...(input ? { rejected_order_count: input.rejected_order_count, pending_order_count: input.pending_order_count, complaint_count: input.complaints.length } : {}) } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'staff.checked_out', entityType: 'staff_attendance', entityId: attendance!.id, after: { business_date: today, ...('distanceM' in place ? { distance_m: place.distanceM } : {}), ...(input ? { rejected_order_count: input.rejected_order_count, pending_order_count: input.pending_order_count, complaint_count: input.complaints.length } : {}) } });
         emit('review', [keys.staff]); // HP Cak Ed lists who is on duty
         return { attendance: attendanceView(attendance!), report };
       });
@@ -111,12 +144,10 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
         .orderBy(desc(staffShiftReports.submittedAt), desc(staffShiftReports.id)).limit(query.limit + 1).offset(pageOffset(query));
       const page = pageOf(rows, query.limit, (row) => ({ t: row.submittedAt.toISOString(), id: row.id }));
       // The report may be sent (from HP Cak Ed) before the person clocks out, so its own time is not the time they left.
-      const left = page.data.length ? await db.select({ date: staffAttendance.businessDate, at: staffAttendance.occurredAt }).from(staffAttendance)
-        .where(and(eq(staffAttendance.userId, actor.user.id), eq(staffAttendance.attendanceType, 'CHECK_OUT'), inArray(staffAttendance.businessDate, page.data.map((row) => row.businessDate)))) : [];
-      const leftAt = new Map(left.map((row) => [row.date, row.at]));
+      const presses = await pressesOf(db, page.data);
       const withComplaints = [];
       for (const row of page.data) {
-        withComplaints.push({ ...reportView(row, await complaintsOf(db, row.id), { display_name: actor.user.displayName }), checked_out_at: leftAt.get(row.businessDate) ?? null });
+        withComplaints.push({ ...reportView(row, await complaintsOf(db, row.id), { display_name: actor.user.displayName }), ...presses(row) });
       }
       return { data: withComplaints, page: page.page };
     },
@@ -129,9 +160,10 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
           cursor ? or(lt(staffShiftReports.submittedAt, new Date(cursor.t)), and(eq(staffShiftReports.submittedAt, new Date(cursor.t)), lt(staffShiftReports.id, cursor.id))) : undefined))
         .orderBy(desc(staffShiftReports.submittedAt), desc(staffShiftReports.id)).limit(query.limit + 1).offset(pageOffset(query));
       const page = pageOf(rows, query.limit, (row) => ({ t: row.row.submittedAt.toISOString(), id: row.row.id }));
+      const presses = await pressesOf(db, page.data.map((entry) => entry.row));
       const withComplaints = [];
       for (const entry of page.data) {
-        withComplaints.push(reportView(entry.row, await complaintsOf(db, entry.row.id), { user_id: entry.row.userId, display_name: entry.display_name }));
+        withComplaints.push({ ...reportView(entry.row, await complaintsOf(db, entry.row.id), { user_id: entry.row.userId, display_name: entry.display_name }), ...presses(entry.row) });
       }
       return { data: withComplaints, page: page.page };
     },
@@ -166,7 +198,7 @@ export function registerAttendanceRoutes(app: FastifyInstance, db: Database, sto
 
   app.get('/api/v1/staff/attendance/today', async (request) => envelope(request, await service.today(await authenticate(request))));
   app.get('/api/v1/staff/attendance/shift-summary', async (request) => envelope(request, await service.shiftSummary(await authenticate(request))));
-  app.post('/api/v1/staff/attendance/check-in', async (request, reply) => reply.code(201).send(envelope(request, await service.checkIn(await authenticate(request), request.id))));
+  app.post('/api/v1/staff/attendance/check-in', async (request, reply) => reply.code(201).send(envelope(request, await service.checkIn(await authenticate(request), request.body, request.id))));
   app.post('/api/v1/staff/attendance/check-out', { bodyLimit: 8_000_000 }, async (request, reply) => {
     const principal = await authenticate(request);
     reply.code(201).send(envelope(request, await service.checkOut(principal, request.body, request.id)));
