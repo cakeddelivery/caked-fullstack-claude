@@ -1,6 +1,7 @@
-import { and, eq, gte, inArray, isNull, like, lte, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { driverBalanceEntries, operatingExpenses, payrollSlips, roles, salaryWithdrawals, staffAttendance, staffProfiles, userRoles, users } from '../../db/schema.js';
+import { driverBalanceEntries, operatingExpenses, payrollSlips, roles, salaryWithdrawals, staffProfiles, userRoles, users } from '../../db/schema.js';
+import { opsGross, opsPayOf } from '../hr/ops-pay.js';
 import { DEFAULTS, bpjstkSplit, monthEndOf } from '../hr/payroll-rules.js';
 import { commissionCorrectionOf } from './accounting.js';
 import { firstMonthFor } from '../finance/books-start.js';
@@ -80,7 +81,7 @@ function nextMonth(period: string): string {
 
 /**
  * Estimasi gaji Admin Ops dan HRD yang belum punya slip (Owner, 13 Nov 2026): tanpa ini biaya gaji mereka baru tampil
- * setelah slip dibuat. Admin Ops = hari hadir bulan itu x tarif harian, HRD = gaji pokok + insentif 3 persen dari
+ * setelah slip dibuat. Admin Ops = hari hadir bulan itu x tarif harian (dengan potongan telat, lembur, dan insentif order), HRD = gaji pokok + insentif 3 persen dari
  * (komisi driver - reward) bulan itu; keduanya dikurangi bagian karyawan BPJSTK, sama seperti slip. Bulan berjalan
  * dihitung sampai hari ini dan berubah sampai slip dibuat. Slip DRAFT dihitung di atas; slip PAID sudah jadi biaya.
  */
@@ -109,9 +110,7 @@ async function estimatedStaffSalary(db: Database, today: string): Promise<Unpaid
   });
   const found: UnpaidSalary[] = [];
   for (let period = accrualFrom; period <= currentMonth; period = nextMonth(period)) {
-    const attendance = await db.select({ user_id: staffAttendance.userId, total: sql<number>`count(*)::int` }).from(staffAttendance)
-      .where(and(inArray(staffAttendance.userId, ids), eq(staffAttendance.attendanceType, 'CHECK_IN'), like(staffAttendance.businessDate, period + '-%'))).groupBy(staffAttendance.userId);
-    const days = new Map(attendance.map((row) => [row.user_id, row.total]));
+    const ops = await opsPayOf(db, new Map([...people].filter(([, person]) => !person.hrd).map(([id, person]) => [id, person.dailyRate])), period);
     let commission: number | null = null;
     for (const [userId, person] of people) {
       if (hasSlip.has(userId + '|' + period) || paidManually(person.name, period)) continue;
@@ -126,7 +125,7 @@ async function estimatedStaffSalary(db: Database, today: string): Promise<Unpaid
         }
         gross = person.baseSalary + Math.round((commission * person.incentiveBps) / 10_000);
       } else {
-        gross = (days.get(userId) ?? 0) * person.dailyRate;
+        gross = opsGross(ops.get(userId)!);
       }
       const net = Math.max(gross - person.employeeShare, 0);
       if (gross > 0 && net > 0) found.push({ date: clampToToday(monthEndOf(period), today), party: person.name, description: 'Estimasi gaji ' + period + ' (belum ada slip)', amount: net });

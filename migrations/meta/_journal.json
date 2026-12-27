@@ -1009,6 +1009,13 @@
       "when": 1798347000000,
       "tag": "0146_izin_pengaturan",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1798347100000,
+      "tag": "0141_gaji_admin_ops",
+      "breakpoints": true
     }
   ]
 }

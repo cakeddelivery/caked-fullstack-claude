@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { fileAssets, payrollSlips, roles, staffAttendance, staffKasbonRepayments, staffKasbons, staffProfiles, userRoles, users } from '../../db/schema.js';
+import { fileAssets, payrollSlips, roles, staffKasbonRepayments, staffKasbons, staffProfiles, userRoles, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -13,6 +13,7 @@ import type { Principal } from '../auth/service.js';
 import { findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { notify, staffWith } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
+import { opsPayOf } from './ops-pay.js';
 import { DEFAULTS, monthEndOf } from './payroll-rules.js';
 
 /**
@@ -35,16 +36,15 @@ const payDayAfter = (period: string): string => {
   return next.toISOString().slice(0, 10);
 };
 
-/** Base salary earned from the 1st of this month up to `today`: Admin OPS by days checked in, HRD's fixed Gaji Pokok by calendar days passed. */
+/** Base salary earned from the 1st of this month up to `today`: Admin OPS by days checked in less the late cuts, HRD's fixed Gaji Pokok by calendar days passed. */
 export async function accruedBaseSalary(db: Database | Transaction, userId: string, today: string): Promise<number> {
   const period = today.slice(0, 7);
   const [profile] = await db.select().from(staffProfiles).where(eq(staffProfiles.userId, userId));
   const [hrd] = await db.select({ id: userRoles.id }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
     .where(and(eq(userRoles.userId, userId), eq(roles.code, 'HRD'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt))).limit(1);
   if (hrd) return Math.floor((profile?.baseSalary ?? DEFAULTS.baseSalary) * Number(today.slice(8, 10)) / Number(monthEndOf(period).slice(8, 10)));
-  const [days] = await db.select({ total: sql<number>`count(*)::int` }).from(staffAttendance)
-    .where(and(eq(staffAttendance.userId, userId), eq(staffAttendance.attendanceType, 'CHECK_IN'), sql`${staffAttendance.businessDate} like ${period + '-%'}`, lte(staffAttendance.businessDate, today)));
-  return (days?.total ?? 0) * (profile?.dailyRate ?? 0);
+  const pay = (await opsPayOf(db, new Map([[userId, profile?.dailyRate ?? 0]]), period, today)).get(userId)!;
+  return pay.base_amount - pay.late_deduction;
 }
 
 async function allowance(db: Database | Transaction, userId: string, today: string, excludeId?: string) {
