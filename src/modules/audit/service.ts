@@ -73,7 +73,7 @@ export function createAuditLogService(db: Database) {
     async facets(principal: Principal) {
       await authorize(db, principal.userId, principal.sessionId, 'owner.users.manage');
       const since = new Date(Date.now() - 30 * 86_400_000);
-      const actions = await db.selectDistinct({ value: auditLogs.action }).from(auditLogs).where(gte(auditLogs.occurredAt, since)).orderBy(auditLogs.action).limit(300);
+      const actions = await db.selectDistinct({ value: auditLogs.action }).from(auditLogs).where(gte(auditLogs.occurredAt, since)).orderBy(auditLogs.action).limit(2000);
       const entities = await db.selectDistinct({ value: auditLogs.entityType }).from(auditLogs).where(gte(auditLogs.occurredAt, since)).orderBy(auditLogs.entityType).limit(100);
       return { actions: actions.map((item) => item.value), entity_types: entities.map((item) => item.value) };
     },
