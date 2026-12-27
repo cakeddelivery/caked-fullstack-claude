@@ -87,6 +87,8 @@ import { registerAttendanceRoutes } from './modules/hr/attendance.js';
 import { createDutyPhoneService, registerDutyPhoneRoutes } from './modules/hr/duty-phone.js';
 import { registerDutyPhoneAccountRoutes } from './modules/hr/duty-phone-account.js';
 import { registerPayrollRoutes } from './modules/hr/payroll.js';
+import { registerStaffKasbonRoutes } from './modules/hr/kasbon.js';
+import { registerDriverKasbonRoutes } from './modules/finance/driver-kasbon.js';
 import { registerMasterRoutes } from './modules/master/routes.js';
 import { registerRegionMapRoutes } from './modules/regionmap/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
@@ -426,6 +428,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerDutyPhoneRoutes(app, createDutyPhoneService(resources.db, storage, stepUpPins), authenticate);
   registerDutyPhoneAccountRoutes(app, resources.db, authenticate);
   registerPayrollRoutes(app, resources.db, storage, authenticate);
+  registerStaffKasbonRoutes(app, resources.db, storage, authenticate);
+  registerDriverKasbonRoutes(app, resources.db, storage, authenticate);
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
   registerTemplateRoutes(app, resources.db, authenticate);

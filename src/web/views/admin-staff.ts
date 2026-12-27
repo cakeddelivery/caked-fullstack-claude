@@ -15,7 +15,7 @@ type Complaint = { id: string; reason: string; customer_id: string | null; custo
 type ShiftReport = { id: string; user_id: string; display_name: string | null; business_date: string; rejected_order_count: number; pending_order_count: number; submitted_at: string; complaints: Complaint[] };
 type PayrollSlip = { id: string; slip_number: string; user_id: string; display_name: string | null; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; note: string | null; pay_proof_file_id: string | null; paid_at: string | null; void_reason: string | null; created_at: string };
 
-type RecapRow = { user_id: string; display_name: string; status: string; kind: 'ATTENDANCE' | 'QUOTA' | 'FIXED'; role: string; total: number; paid: number; due: number; quota: number | null; taken: number | null; remaining: number | null; attendance_days: number | null; daily_rate: number | null; incentive_amount: number | null; slip_status: string | null; base_salary?: number; incentive_bps?: number; commission_base?: number; bpjstk_monthly: number; bpjstk_company_bps: number; bpjstk_company_share: number; bpjstk_employee_share: number; bpjstk_deduction?: number; bpjstk_paid: boolean; bpjstk_payment_id: string | null; bpjstk_due: number };
+type RecapRow = { user_id: string; display_name: string; status: string; kind: 'ATTENDANCE' | 'QUOTA' | 'FIXED'; role: string; total: number; paid: number; due: number; quota: number | null; taken: number | null; remaining: number | null; attendance_days: number | null; daily_rate: number | null; incentive_amount: number | null; slip_status: string | null; base_salary?: number; incentive_bps?: number; commission_base?: number; bpjstk_monthly: number; bpjstk_company_bps: number; bpjstk_company_share: number; bpjstk_employee_share: number; bpjstk_deduction?: number; kasbon_deduction?: number; bpjstk_paid: boolean; bpjstk_payment_id: string | null; bpjstk_due: number };
 type Recap = { period_month: string; pay_date: string; rows: RecapRow[]; totals: { total: number; paid: number; due: number; bpjstk_due: number; bpjstk_paid: number } };
 type Withdrawal = { id: string; user_id: string; display_name: string; period_month: string; amount: number; withdrawn_on: string; note: string | null; voided: boolean; void_reason: string | null };
 
@@ -206,7 +206,7 @@ function salaryBasis(row: RecapRow): HTMLElement {
       : (row.attendance_days ?? 0) + ' Hari × ' + rupiah(row.daily_rate ?? 0);
   const incentive = row.kind === 'FIXED' ? 'Insentif ' + (row.incentive_bps ?? 0) / 100 + '% × ' + rupiah(row.commission_base ?? 0) + ' = ' + rupiah(row.incentive_amount ?? 0)
     : row.kind === 'ATTENDANCE' && row.incentive_amount ? 'Insentif ' + rupiah(row.incentive_amount) : null;
-  const parts = [incentive, row.kind === 'QUOTA' ? 'Diambil ' + rupiah(row.taken ?? 0) + ' · Sisa ' + rupiah(row.remaining ?? 0) : null, row.bpjstk_deduction ? 'Potong BPJSTK ' + rupiah(row.bpjstk_deduction) : null, slip];
+  const parts = [incentive, row.kind === 'QUOTA' ? 'Diambil ' + rupiah(row.taken ?? 0) + ' · Sisa ' + rupiah(row.remaining ?? 0) : null, row.bpjstk_deduction ? 'Potong BPJSTK ' + rupiah(row.bpjstk_deduction) : null, row.kasbon_deduction ? 'Potong Kasbon ' + rupiah(row.kasbon_deduction) : null, slip];
   return h('div', { class: 'ce-pay-basis' }, h('span', null, base), parts.map((part) => (part ? h('small', { class: 'ce-hint ce-block' }, part) : null)));
 }
 
