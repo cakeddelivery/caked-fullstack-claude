@@ -40,7 +40,7 @@ describe.skipIf(!databaseUrl)('HRD role: OPS Admin authority, base salary + 3% c
     const hrd = await grantsOf('HRD');
     expect(hrd.length).toBeGreaterThan(5);
     // HRD = OPS Admin plus the right to verify staff registrations (Cak Ed, 14 Des 2026) and to open Tarif Dan Layanan (27 Des 2026).
-    expect(hrd).toEqual([...(await grantsOf('OPS_ADMIN')), 'staff.applications.review', 'settings.tariff.read'].sort());
+    expect(hrd).toEqual([...(await grantsOf('OPS_ADMIN')), 'staff.applications.review', 'settings.tariff.read', 'partners.tariff.manage', 'game.config.manage'].sort());
     expect(await grantsOf('OPS_ADMIN')).not.toContain('staff.applications.review');
     expect(hrd).toContain('drivers.applications.review');
     expect(hrd).not.toContain('payroll.manage');

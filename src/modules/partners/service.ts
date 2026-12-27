@@ -126,7 +126,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
     },
 
     async savePartner(principal: Principal, partnerId: string | null, input: PartnerInput, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'partners.tariff.manage');
       const code = input.code.trim().toUpperCase();
       const duplicate = await db.select({ id: partners.id }).from(partners).where(and(eq(partners.code, code), isNull(partners.deletedAt)));
       if (duplicate.some((row) => row.id !== partnerId)) throw new AppError(409, 'PARTNER_CODE_TAKEN', 'Kode mitra sudah dipakai.');
@@ -201,7 +201,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
 
     /** Deleting a partner hides it and its tujuan; the transactions stay for the reports. */
     async deletePartner(principal: Principal, partnerId: string, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'partners.tariff.manage');
       const now = new Date();
       const open = await db.select({ id: partnerOrders.id }).from(partnerOrders).where(and(eq(partnerOrders.partnerId, partnerId), eq(partnerOrders.status, 'ON_PROGRESS'))).limit(1);
       if (open.length) throw new AppError(409, 'PARTNER_HAS_OPEN_ORDERS', 'Masih ada order mitra yang berjalan. Selesaikan atau batalkan dulu.');
@@ -214,7 +214,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
 
     async saveService(principal: Principal, partnerId: string, serviceId: string | null, input: ServiceInput, requestId: string) {
       // Tariff, commission and free-commission count are money rules: a fresh verification (PIN) is needed (audit 15 Nov, S4).
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage', true);
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'partners.tariff.manage', true);
       const [partner] = await db.select({ id: partners.id }).from(partners).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)));
       if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
       const values = { name: input.name.trim(), patientFee: input.patient_fee, driverFee: input.driver_fee, outOfHoursCharge: input.out_of_hours_charge, stops: input.stops && input.stops.length ? input.stops : null, stopMode: input.stop_mode, tariffType: input.tariff_type ?? null, commissionPercent: String(input.commission_percent), commissionFreeMonthly: input.commission_free_monthly, oncePerDay: input.once_per_day, status: input.status };
@@ -232,7 +232,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
     },
 
     async deleteService(principal: Principal, partnerId: string, serviceId: string, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'partners.tariff.manage');
       const now = new Date();
       const [row] = await db.update(partnerServices).set({ deletedAt: now, status: 'INACTIVE', updatedAt: now }).where(and(eq(partnerServices.id, serviceId), eq(partnerServices.partnerId, partnerId), isNull(partnerServices.deletedAt))).returning({ id: partnerServices.id });
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Tujuan tidak ditemukan.');

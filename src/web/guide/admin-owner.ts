@@ -5,7 +5,7 @@ import type { Chapter } from './types.js';
  * `permission` mengikuti izin menu di src/web/shell/admin.ts; HRD hanya melihat bab Tarif Dan Layanan serta Aturan Dan Program; Admin Operasional hanya bab Katalog. */
 export const adminOwnerChapters: readonly Chapter[] = [
   {
-    id: 'game-balap', title: 'Game Balap Motor', summary: 'Ranking bulanan, skor pemain, hadiah voucher, dan pengaturan game saat pelanggan menunggu driver.', routes: ['/game'], checked: '2026-11-30', permission: 'game.manage',
+    id: 'game-balap', title: 'Game Balap Motor', summary: 'Ranking bulanan, skor pemain, hadiah voucher, dan pengaturan game saat pelanggan menunggu driver.', routes: ['/game'], checked: '2026-12-27', permission: 'game.manage',
     features: ['Tab Ringkasan, Skor Pemain, Hadiah, Pengaturan', 'Pilih Bulan', 'Peringkat skor terbaik tiap pelanggan', 'Filter skor dicurigai', 'Diskualifikasi dan Pulihkan skor', 'Batalkan hadiah', 'Pengaturan hadiah, poin, dan biaya Garasi'],
     blocks: [
       { kind: 'list', title: 'Isi halaman', items: [
@@ -23,7 +23,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
     faq: [
       { q: 'Skor memakai apa sebagai dasar ranking?', a: 'Skor terbaik tiap pelanggan dalam satu bulan kalender.' },
-      { q: 'Siapa yang boleh mengubah hadiah atau mendiskualifikasi?', a: 'Hanya Owner dan Admin OPS.' },
+      { q: 'Siapa yang boleh mengubah hadiah atau mendiskualifikasi?', a: 'Diskualifikasi oleh Owner, HRD, dan Admin OPS. Nominal hadiah dan pengaturan game hanya oleh Owner dan HRD; Admin OPS hanya melihat.' },
     ],
   },
   {

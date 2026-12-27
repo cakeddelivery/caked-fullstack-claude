@@ -59,7 +59,7 @@ describe.skipIf(!databaseUrl)('endpoint Pengaturan per peran', () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let areaId: string;
   const tokens: Record<string, string> = {};
-  const status = async (role: string, url: string, method: 'GET' | 'POST' | 'PUT' = 'GET', payload?: object) => (await app.inject({ method, url: '/api/v1/admin/' + url, headers: { ...authHeader(tokens[role]!), 'idempotency-key': randomUUID() }, ...(payload ? { payload } : {}) })).statusCode;
+  const status = async (role: string, url: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET', payload?: object) => (await app.inject({ method, url: '/api/v1/admin/' + url, headers: { ...authHeader(tokens[role]!), 'idempotency-key': randomUUID() }, ...(payload ? { payload } : {}) })).statusCode;
   const statuses = async (url: string) => Object.fromEntries(await Promise.all(['OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'OWNER'].map(async (role) => [role, await status(role, url)] as const)));
 
   beforeAll(async () => {
@@ -86,6 +86,24 @@ describe.skipIf(!databaseUrl)('endpoint Pengaturan per peran', () => {
       expect(await status(role, 'merchant-fee', 'PUT', { amount: 1000 })).toBe(403);
       expect(await status(role, 'settings/route-fare', 'PUT', { per_km: 2000 })).toBe(403);
     }
+  });
+  it('lets Admin OPS see Master Mitra and Game Balap and choose drivers, but not change ongkir or prizes', async () => {
+    const list = (await app.inject({ url: '/api/v1/admin/partners', headers: authHeader(tokens.OPS_ADMIN!) })).json().data.partners as { id: string; code: string; services: { id: string }[] }[];
+    const partner = list.find((row) => row.code === 'RSINU')!;
+    const mitra = { code: 'UJIAKSES', name: 'Uji Akses', kind: 'PER_TUJUAN', invoice_prefix: 'UJA', allow_parking: true, allow_waiting: true };
+    const tujuan = { name: 'Uji', patient_fee: 10_000, driver_fee: 9_000, out_of_hours_charge: 0 };
+    const path = 'partners/' + partner.id;
+    expect(await status('OPS_ADMIN', 'partners', 'POST', mitra)).toBe(403);
+    expect(await status('OPS_ADMIN', path, 'PATCH', mitra)).toBe(403);
+    expect(await status('OPS_ADMIN', path, 'DELETE')).toBe(403);
+    expect(await status('OPS_ADMIN', path + '/services', 'POST', tujuan)).toBe(403);
+    expect(await status('OPS_ADMIN', path + '/services/' + partner.services[0]!.id, 'PATCH', tujuan)).toBe(403);
+    expect(await status('OPS_ADMIN', path + '/services/' + partner.services[0]!.id, 'DELETE')).toBe(403);
+    expect(await status('OPS_ADMIN', path + '/drivers', 'PUT', { drivers: [] })).toBe(200);
+    const config = (await app.inject({ url: '/api/v1/admin/game/config', headers: authHeader(tokens.OPS_ADMIN!) })).json().data as object;
+    expect(await status('OPS_ADMIN', 'game/config', 'PUT', config)).toBe(403);
+    expect(await status('OPS_ADMIN', 'game/summary')).toBe(200);
+    for (const role of ['HRD', 'OWNER']) expect(await status(role, 'game/config', 'PUT', config)).toBe(200);
   });
   it('keeps what the daily screens of Admin OPS read', async () => {
     for (const url of ['areas', 'master/units', 'region-map/locate?lat=-7.12&lng=112.41', 'outlets', 'products', 'merchant-branches', 'banner-submissions?status=SUBMITTED', 'customers', 'partners', 'ratings/drivers', 'orders', 'queues', 'dispatch/pending']) {

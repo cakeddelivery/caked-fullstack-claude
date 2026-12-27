@@ -51,6 +51,8 @@ export const PERMISSION_KEYS = [
   'staff.duty.operate',
   'settings.tariff.read',
   'settings.system.read',
+  'partners.tariff.manage',
+  'game.config.manage',
 ] as const;
 export type PermissionKey = typeof PERMISSION_KEYS[number];
 export const POLICY_VERSION = 'rbac-mvp-v14';
@@ -60,7 +62,8 @@ const GRANTS: Record<Exclude<(typeof ROLE_CODES)[number], 'OWNER'>, PermissionKe
   // Owner, 2 Nov 2026: HRD holds the authority of OPS_ADMIN (and is paid base salary + a commission incentive). Cak Ed, 27 Des 2026:
   // except the Pengaturan menu. OPS_ADMIN opens no general settings at all; HRD keeps Tarif Dan Layanan (settings.tariff.read) but not
   // Tampilan Dan Sistem (settings.system.read). masterdata.read stays with both: it only feeds daily screens (units, areas, catalogue).
-  HRD: ['orders.read.all', 'orders.cancel.all', 'orders.correct', 'drivers.applications.review', 'drivers.changes.review', 'drivers.manage', 'drivers.read.all', 'drivers.attendance.read.all', 'masterdata.read', 'catalog.manage', 'notifications.manage', 'operations.read', 'game.manage', 'staff.attendance.submit.own', 'payroll.read.own', 'staff.applications.review', 'settings.tariff.read'],
+  // Same day: OPS_ADMIN sees Master Mitra and Game Balap but no longer changes the mitra and their ongkir (partners.tariff.manage) or the prizes (game.config.manage).
+  HRD: ['orders.read.all', 'orders.cancel.all', 'orders.correct', 'drivers.applications.review', 'drivers.changes.review', 'drivers.manage', 'drivers.read.all', 'drivers.attendance.read.all', 'masterdata.read', 'catalog.manage', 'notifications.manage', 'operations.read', 'game.manage', 'staff.attendance.submit.own', 'payroll.read.own', 'staff.applications.review', 'settings.tariff.read', 'partners.tariff.manage', 'game.config.manage'],
   FINANCE_ADMIN: ['orders.read.all', 'settlements.read.all', 'settlements.verify', 'settlements.adjust', 'finance.rules.manage', 'drivers.read.all', 'masterdata.read', 'notifications.manage', 'staff.attendance.read.all', 'payroll.manage', 'vouchers.manage', 'settings.tariff.read', 'settings.system.read'],
   MERCHANT: ['merchant.manage.own'],
   CUSTOMER: ['orders.read.own'],

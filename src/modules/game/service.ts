@@ -248,7 +248,7 @@ export function createGameService(db: Database) {
   }
 
   async function saveConfig(principal: Principal, input: GameConfig, requestId: string) {
-    const actor = await gate(principal);
+    const actor = await authorize(db, principal.userId, principal.sessionId, 'game.config.manage');
     await db.insert(appSettings).values({ key: GAME_CONFIG_KEY, value: input, updatedBy: actor.user.id }).onConflictDoUpdate({ target: appSettings.key, set: { value: input, updatedBy: actor.user.id, updatedAt: new Date() } });
     await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'game.config.updated', entityType: 'app_setting', entityId: null, after: input });
     return input;
