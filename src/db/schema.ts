@@ -1043,7 +1043,13 @@ export const driverDeposits = pgTable('driver_deposits', {
   reviewedAt: time('reviewed_at'),
   reviewNote: text('review_note'),
   ledgerEntryId: uuid('ledger_entry_id').references(() => driverBalanceEntries.id),
+  /** Cara uangnya masuk, dipilih saat verifikasi; null = top-up lama. QRIS baru cair di bank belakangan (finance/qris.ts). */
+  channel: text('channel'),
+  settledAt: time('settled_at'),
+  settledBy: uuid('settled_by').references(() => users.id),
 }, (t) => [
+  check('driver_deposits_channel_valid', sql`${t.channel} is null or ${t.channel} in ('QRIS', 'TRANSFER')`),
+  index('driver_deposits_qris_unsettled_index').on(t.reviewedAt).where(sql`${t.channel} = 'QRIS' and ${t.settledAt} is null`),
   index('driver_deposits_driver_status_index').on(t.driverId, t.status, t.depositDate),
   index('driver_deposits_status_submitted_index').on(t.status, t.submittedAt),
   check('driver_deposits_status_valid', sql`${t.status} in ('PENDING_REVIEW', 'APPROVED', 'REJECTED')`),
@@ -1485,6 +1491,7 @@ export const accountReconciliations = pgTable('account_reconciliations', {
   actualBalance: integer('actual_balance').notNull(),
   difference: integer('difference').notNull(),
   pendingTopupAmount: integer('pending_topup_amount').notNull().default(0),
+  qrisUnsettledAmount: integer('qris_unsettled_amount').notNull().default(0),
   note: text('note'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: time('created_at').notNull().defaultNow(),
