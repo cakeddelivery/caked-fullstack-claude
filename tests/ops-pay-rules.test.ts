@@ -8,7 +8,8 @@ import { createDatabase } from '../src/db/client.js';
 import { appSettings, orders, serviceTypes, staffAttendance } from '../src/db/schema.js';
 import { opsDayPay, orderIncentiveShare } from '../src/modules/hr/payroll-rules.js';
 import { OPS_PAY_RULES_KEY } from '../src/modules/hr/ops-pay.js';
-import { authHeader, createActor, createArea, createCustomer, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+import { businessDate } from '../src/shared/time.js';
+import { authHeader, createActor, createArea, createCustomer, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
 const at = (hour: number, minute = 0) => hour * 60 + minute;
 
@@ -107,5 +108,25 @@ describe.skipIf(!databaseUrl)('Admin OPS slip with late cut, overtime and order 
     const corrected = await call('POST', '/admin/payroll/slips', finance.token, { user_id: first.userId, period_month: month, overtime_amount: 0 });
     expect(corrected.json().data).toMatchObject({ overtime_amount: 0, total_amount: 91_000 });
     await db.delete(staffAttendance).where(and(eq(staffAttendance.userId, second.userId)));
+  });
+
+  it('counts the kasbon limit from the base salary left after late cuts, and takes the kasbon from what is left', async () => {
+    const today = businessDate();
+    expect((await call('PUT', '/admin/payroll/ops-rules', owner.token, { effective_from: today, order_threshold: 370, per_order: 1000 })).statusCode).toBe(200);
+    const ops = await createActor(db, 'OPS_ADMIN', 'Ops Pay Kasbon');
+    await call('PUT', '/admin/staff/' + ops.userId + '/rate', owner.token, { daily_rate: 60_000 });
+    await call('PUT', '/admin/staff/' + ops.userId + '/compensation', owner.token, { bpjstk_monthly: 0 });
+    await press(ops.userId, 'CHECK_IN', today, '07:15');
+
+    const own = await call('GET', '/staff/kasbon', ops.token);
+    expect(own.json().data).toMatchObject({ accrued: 30_000, limit: 15_000, available: 15_000 });
+
+    const requested = await call('POST', '/staff/kasbon', ops.token, { amount: 15_000, reason: 'Uji batas sesudah telat' });
+    expect(requested.statusCode, requested.body).toBe(201);
+    const approved = await call('POST', '/admin/staff-kasbons/' + requested.json().data.id + '/review', finance.token, { decision: 'APPROVE', proof: tinyJpeg(9) });
+    expect(approved.statusCode, approved.body).toBe(200);
+
+    const slip = await call('POST', '/admin/payroll/slips', finance.token, { user_id: ops.userId, period_month: today.slice(0, 7) });
+    expect(slip.json().data).toMatchObject({ base_amount: 60_000, late_deduction: 30_000, kasbon_deduction: 15_000, total_amount: 15_000 });
   });
 });

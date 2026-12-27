@@ -15,6 +15,7 @@ import { authorize } from '../rbac/policy.js';
 import { commissionCorrectionOf, sumDriverEntries } from '../reports/accounting.js';
 import { opsGross, opsPayOf, type OpsDay } from './ops-pay.js';
 import { DEFAULTS, bpjstkSplit, monthEndOf } from './payroll-rules.js';
+import { openAmount, repayFromSlip, staffKasbonOpen, undoSlipRepayments } from './kasbon.js';
 
 /**
  * Owner, 12 Okt 2026: a slip's base pay is attendance days that month x dailyRate (both snapshotted at generation
@@ -68,7 +69,7 @@ export { DEFAULTS, bpjstkSplit } from './payroll-rules.js';
 export function createPayrollService(db: Database, storage: FileStorage) {
   const slipView = (row: typeof payrollSlips.$inferSelect & { display_name?: string | null }) => ({
     id: row.id, slip_number: row.slipNumber, user_id: row.userId, display_name: row.display_name ?? null, period_month: row.periodMonth,
-    attendance_days: row.attendanceDays, daily_rate: row.dailyRate, base_amount: row.baseAmount, incentive_amount: row.incentiveAmount, commission_base: row.commissionBase, late_deduction: row.lateDeduction, overtime_amount: row.overtimeAmount, order_incentive_amount: row.orderIncentiveAmount, day_details: row.dayDetails as OpsDay[], bpjstk_deduction: row.bpjstkDeduction, total_amount: row.totalAmount,
+    attendance_days: row.attendanceDays, daily_rate: row.dailyRate, base_amount: row.baseAmount, incentive_amount: row.incentiveAmount, commission_base: row.commissionBase, late_deduction: row.lateDeduction, overtime_amount: row.overtimeAmount, order_incentive_amount: row.orderIncentiveAmount, day_details: row.dayDetails as OpsDay[], bpjstk_deduction: row.bpjstkDeduction, kasbon_deduction: row.kasbonDeduction, total_amount: row.totalAmount,
     status: row.status, note: row.note, pay_proof_file_id: row.payProofAssetId, paid_at: row.paidAt, void_reason: row.voidReason, created_at: row.createdAt,
   });
 
@@ -208,6 +209,8 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         .where(and(inArray(staffBpjstkPayments.userId, ids), eq(staffBpjstkPayments.periodMonth, period), isNull(staffBpjstkPayments.voidedAt))) : [];
       const bpjstkMap = new Map(bpjstkPaid.map((r) => [r.user_id, r]));
       const commission = await monthlyDriverCommission(db, period);
+      const kasbonMap = new Map<string, number>();
+      for (const id of ids) kasbonMap.set(id, openAmount(await staffKasbonOpen(db, id, period)));
       const dayMap = new Map(days.map((r) => [r.user_id, r.total]));
       const slipMap = new Map(slips.map((r) => [r.userId, r]));
       const takenMap = new Map(taken.map((r) => [r.user_id, r.total]));
@@ -239,20 +242,24 @@ export function createPayrollService(db: Database, storage: FileStorage) {
           const attendanceDays = slip?.attendanceDays ?? dayMap.get(person.user_id) ?? 0;
           const incentive = slip ? slip.incentiveAmount : incentiveOf(commission, person.incentive_bps);
           const deduction = slip ? slip.bpjstkDeduction : splitOf(person).employee;
-          const total = slip ? slip.totalAmount : Math.max(person.base_salary + incentive - deduction, 0);
+          const net = Math.max(person.base_salary + incentive - deduction, 0);
+          const kasbon = slip ? slip.kasbonDeduction : Math.min(kasbonMap.get(person.user_id) ?? 0, net);
+          const total = slip ? slip.totalAmount : net - kasbon;
           const paid = slip?.status === 'PAID' ? total : 0;
           return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'FIXED' as const, role: 'HRD',
             total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: null, base_salary: slip?.baseAmount ?? person.base_salary,
-            incentive_bps: person.incentive_bps, commission_base: slip?.commissionBase ?? commission, incentive_amount: incentive, slip_status: slip?.status ?? null, bpjstk_deduction: deduction, ...bpjstkOf(person) };
+            incentive_bps: person.incentive_bps, commission_base: slip?.commissionBase ?? commission, incentive_amount: incentive, slip_status: slip?.status ?? null, bpjstk_deduction: deduction, kasbon_deduction: kasbon, ...bpjstkOf(person) };
         }
         const slip = slipMap.get(person.user_id);
         const live = opsPay.get(person.user_id)!;
         const attendanceDays = slip?.attendanceDays ?? live.paid_days;
         const deduction = slip ? slip.bpjstkDeduction : splitOf(person).employee;
-        const total = slip ? slip.totalAmount : Math.max(opsGross(live) - deduction, 0);
+        const net = Math.max(opsGross(live) - deduction, 0);
+        const kasbon = slip ? slip.kasbonDeduction : Math.min(kasbonMap.get(person.user_id) ?? 0, net);
+        const total = slip ? slip.totalAmount : net - kasbon;
         const paid = slip?.status === 'PAID' ? total : 0;
         return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'ATTENDANCE' as const, role: 'Admin Ops',
-          total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: slip?.dailyRate ?? person.daily_rate, incentive_amount: slip?.incentiveAmount ?? 0, slip_status: slip?.status ?? null, bpjstk_deduction: deduction,
+          total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: slip?.dailyRate ?? person.daily_rate, incentive_amount: slip?.incentiveAmount ?? 0, slip_status: slip?.status ?? null, bpjstk_deduction: deduction, kasbon_deduction: kasbon,
           late_deduction: slip ? slip.lateDeduction : live.late_deduction, overtime_amount: slip ? slip.overtimeAmount : live.overtime_amount, order_incentive_amount: slip ? slip.orderIncentiveAmount : live.order_incentive_amount, day_details: slip ? slip.dayDetails as OpsDay[] : live.days, ...bpjstkOf(person) };
       });
       return {
@@ -373,11 +380,14 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         const [ownerRole] = await tx.select({ id: userRoles.id }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
           .where(and(eq(userRoles.userId, input.user_id), eq(roles.code, 'OWNER'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt))).limit(1);
         const bpjstkDeduction = Math.min(bpjstkSplit(profile?.bpjstkMonthly ?? DEFAULTS.bpjstkMonthly, profile?.bpjstkCompanyBps ?? DEFAULTS.bpjstkCompanyBps, Boolean(ownerRole)).employee, baseAmount - opsFigures.lateDeduction + opsFigures.overtimeAmount + opsFigures.orderIncentiveAmount + incentiveAmount);
-        const totalAmount = baseAmount - opsFigures.lateDeduction + opsFigures.overtimeAmount + opsFigures.orderIncentiveAmount + incentiveAmount - bpjstkDeduction;
+        // Kasbon (23 Des 2026) comes out of what is left after BPJSTK; anything the salary cannot cover stays owed for the next slip.
+        const net = baseAmount - opsFigures.lateDeduction + opsFigures.overtimeAmount + opsFigures.orderIncentiveAmount + incentiveAmount - bpjstkDeduction;
+        const kasbonDeduction = Math.min(openAmount(await staffKasbonOpen(tx, input.user_id, input.period_month)), net);
+        const totalAmount = net - kasbonDeduction;
 
         if (existing) {
           const [updated] = await tx.update(payrollSlips).set({
-            attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, ...opsFigures, totalAmount, note: input.note ?? null, generatedBy: actor.user.id, updatedAt: new Date(),
+            attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, kasbonDeduction, ...opsFigures, totalAmount, note: input.note ?? null, generatedBy: actor.user.id, updatedAt: new Date(),
           }).where(eq(payrollSlips.id, existing.id)).returning();
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.slip.regenerated', entityType: 'payroll_slip', entityId: existing.id, after: { attendance_days: attendanceDays, bpjstk_deduction: bpjstkDeduction, total_amount: totalAmount } });
           return slipView({ ...updated!, display_name: staff.displayName });
@@ -385,7 +395,7 @@ export function createPayrollService(db: Database, storage: FileStorage) {
 
         const number = await nextNumber(tx, input.period_month);
         const [row] = await tx.insert(payrollSlips).values({
-          slipNumber: number, userId: input.user_id, periodMonth: input.period_month, attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, ...opsFigures, totalAmount, note: input.note ?? null, generatedBy: actor.user.id,
+          slipNumber: number, userId: input.user_id, periodMonth: input.period_month, attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, kasbonDeduction, ...opsFigures, totalAmount, note: input.note ?? null, generatedBy: actor.user.id,
         }).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.slip.generated', entityType: 'payroll_slip', entityId: row!.id, after: { slip_number: number, attendance_days: attendanceDays, total_amount: totalAmount } });
         return slipView({ ...row!, display_name: staff.displayName });
@@ -402,12 +412,16 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         const [row] = await tx.select({ slip: payrollSlips, displayName: users.displayName }).from(payrollSlips).innerJoin(users, eq(users.id, payrollSlips.userId)).where(eq(payrollSlips.id, slipId)).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Slip gaji tidak ditemukan.');
         if (row.slip.status !== 'DRAFT') throw new AppError(409, 'NOT_DRAFT', 'Slip ini sudah diproses.', { status: row.slip.status });
+        // A kasbon approved (or repaid by another slip) after this draft was made changes the figure: the draft must be made again.
+        const net = row.slip.totalAmount + row.slip.kasbonDeduction;
+        if (Math.min(openAmount(await staffKasbonOpen(tx, row.slip.userId, row.slip.periodMonth)), net) !== row.slip.kasbonDeduction) throw new AppError(409, 'SLIP_KASBON_CHANGED', 'Potongan kasbon berubah sejak slip ini dibuat. Buat ulang slipnya dulu.');
         const now = new Date();
         const [proofAsset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'PAYROLL_SLIP', ownerId: slipId, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
 
-        const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: row.slip.totalAmount, expenseDate: businessDate(), accrualDate: monthEndOf(row.slip.periodMonth), description: 'Gaji ' + row.displayName + ' periode ' + row.slip.periodMonth + ' (' + row.slip.slipNumber + ')', createdBy: actor.user.id }).returning();
+        const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: net, expenseDate: businessDate(), accrualDate: monthEndOf(row.slip.periodMonth), description: 'Gaji ' + row.displayName + ' periode ' + row.slip.periodMonth + ' (' + row.slip.slipNumber + ')', createdBy: actor.user.id }).returning();
         const saldo = await findActiveSaldoAccount(tx);
-        if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount: row.slip.totalAmount, source: 'OPERATING_EXPENSE', referenceId: expense!.id, businessDate: businessDate(), description: 'Gaji ' + row.displayName, createdBy: actor.user.id });
+        if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount: net, source: 'OPERATING_EXPENSE', referenceId: expense!.id, businessDate: businessDate(), description: 'Gaji ' + row.displayName, createdBy: actor.user.id });
+        await repayFromSlip(tx, row.slip, saldo?.id ?? null, actor.user.id, row.displayName);
 
         const [updated] = await tx.update(payrollSlips).set({ status: 'PAID', paidAt: now, paidBy: actor.user.id, payProofAssetId: proofAsset!.id, expenseId: expense!.id, updatedAt: now }).where(eq(payrollSlips.id, slipId)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.slip.paid', entityType: 'payroll_slip', entityId: slipId, before: { status: 'DRAFT' }, after: { status: 'PAID', total_amount: row.slip.totalAmount } });
@@ -426,7 +440,8 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         if (row.slip.status === 'PAID' && row.slip.expenseId) {
           await tx.update(operatingExpenses).set({ voidedAt: now, voidedBy: actor.user.id, voidReason: input.reason, updatedAt: now }).where(eq(operatingExpenses.id, row.slip.expenseId));
           const saldo = await findActiveSaldoAccount(tx);
-          if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'IN', amount: row.slip.totalAmount, source: 'OPERATING_EXPENSE_REVERSAL', referenceId: row.slip.expenseId, businessDate: businessDate(), description: 'Pembatalan gaji: ' + row.displayName, createdBy: actor.user.id });
+          if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'IN', amount: row.slip.totalAmount + row.slip.kasbonDeduction, source: 'OPERATING_EXPENSE_REVERSAL', referenceId: row.slip.expenseId, businessDate: businessDate(), description: 'Pembatalan gaji: ' + row.displayName, createdBy: actor.user.id });
+          await undoSlipRepayments(tx, slipId, saldo?.id ?? null, actor.user.id, row.displayName);
         }
         const [updated] = await tx.update(payrollSlips).set({ status: 'VOID', voidedAt: now, voidedBy: actor.user.id, voidReason: input.reason, updatedAt: now }).where(eq(payrollSlips.id, slipId)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.slip.voided', entityType: 'payroll_slip', entityId: slipId, before: { status: row.slip.status }, after: { status: 'VOID', reason: input.reason } });

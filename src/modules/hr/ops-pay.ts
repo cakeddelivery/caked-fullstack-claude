@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, eq, gte, inArray, isNull, like, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, like, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
 import { appSettings, orders, roles, staffAttendance, userRoles } from '../../db/schema.js';
@@ -40,7 +40,7 @@ const emptyPay = (): OpsPay => ({ paid_days: 0, base_amount: 0, late_deduction: 
 
 /** The month's pay of the given Admin OPS accounts from their attendance and the orders finished each day. Everyone
  * who was on duty is read, not only those asked for, because the day's order incentive is divided among all of them. */
-export async function opsPayOf(store: Store, rates: ReadonlyMap<string, number>, periodMonth: string): Promise<Map<string, OpsPay>> {
+export async function opsPayOf(store: Store, rates: ReadonlyMap<string, number>, periodMonth: string, until?: string): Promise<Map<string, OpsPay>> {
   const result = new Map([...rates.keys()].map((id) => [id, emptyPay()]));
   if (!rates.size) return result;
   const rules = await loadOpsPayRules(store);
@@ -48,7 +48,7 @@ export async function opsPayOf(store: Store, rates: ReadonlyMap<string, number>,
     .where(and(inArray(roles.code, ['OPS_ADMIN', 'HRD']), isNull(userRoles.deletedAt)));
   const hrd = new Set(holders.filter((row) => row.code === 'HRD').map((row) => row.user_id));
   const ops = new Set([...holders.filter((row) => row.code === 'OPS_ADMIN' && !hrd.has(row.user_id)).map((row) => row.user_id), ...rates.keys()]);
-  const rows = await store.select().from(staffAttendance).where(and(inArray(staffAttendance.userId, [...ops]), like(staffAttendance.businessDate, periodMonth + '-%'))).orderBy(staffAttendance.businessDate);
+  const rows = await store.select().from(staffAttendance).where(and(inArray(staffAttendance.userId, [...ops]), like(staffAttendance.businessDate, periodMonth + '-%'), until ? lte(staffAttendance.businessDate, until) : undefined)).orderBy(staffAttendance.businessDate);
   const checkOut = new Map(rows.filter((row) => row.attendanceType === 'CHECK_OUT').map((row) => [row.userId + ' ' + row.businessDate, minuteOfDay(row.occurredAt)]));
   const checkIns = rows.filter((row) => row.attendanceType === 'CHECK_IN');
 

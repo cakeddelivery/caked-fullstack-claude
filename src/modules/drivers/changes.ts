@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { driverKasbonRemaining } from '../finance/driver-kasbon.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { stripPhoneNoise } from '../../shared/phone-clean.js';
 import { and, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
@@ -250,6 +251,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
         const leaving = input.status === 'INACTIVE';
         const returning = (input.status === 'ACTIVE' || input.status === 'TRAINING') && (driver.status === 'INACTIVE' || driver.status === 'SUSPENDED');
         if ((leaving || returning) && driver.balanceAmount < 0) throw new AppError(422, 'DRIVER_HAS_ARREARS', 'Saldo driver minus Rp' + Math.abs(driver.balanceAmount).toLocaleString('id-ID') + '. Tunggakan wajib dilunasi (top-up terverifikasi) sebelum driver ' + (leaving ? 'di-resign atau dinonaktifkan.' : 'diaktifkan kembali.'), { balance: driver.balanceAmount });
+        if (leaving && await driverKasbonRemaining(tx, driverId) > 0) throw new AppError(422, 'KASBON_UNPAID', 'Driver masih punya kasbon yang belum lunas.');
         const patch: Partial<typeof drivers.$inferInsert> = { updatedAt: new Date() };
         if (input.status) patch.status = input.status;
         if (input.bpjstk_active !== undefined) patch.bpjstkActive = input.bpjstk_active;

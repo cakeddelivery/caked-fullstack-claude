@@ -331,6 +331,26 @@ export const driverGuide: Guide = {
       ],
     },
     {
+      id: 'kasbon', title: 'Kasbon Driver', summary: 'Meminjam uang muka, mencicil dari saldo, dan melunasi lebih cepat.', routes: ['/kasbon'], checked: '2026-12-27',
+      features: ['Kartu Kasbon di halaman Saldo', 'Ajukan Kasbon', 'Cara cicil Harian atau Mingguan', 'Status pengajuan', 'Batalkan Pengajuan', 'Bayar Dari Saldo', 'Riwayat Kasbon'],
+      blocks: [
+        { kind: 'steps', title: 'Mengajukan kasbon', items: [
+          'Buka Saldo. Bila Anda memenuhi syarat, kartu Kasbon tampil. Ketuk Buka Kasbon.',
+          'Ketuk Ajukan Kasbon, isi nominal, pilih Harian atau Mingguan, dan tulis keperluan.',
+          'HRD memverifikasi, lalu Finance menyetujui dan mentransfer uangnya.',
+        ] },
+        { kind: 'list', title: 'Cicilan', items: [
+          'Cicilan dipotong otomatis dari saldo pukul 23:59, juga pada hari libur.',
+          'Ketuk Bayar Dari Saldo untuk membayar lebih cepat di luar cicilan.',
+          'Bila potongan membuat saldo minus, atau lunas lewat jatuh tempo, kasbon tercatat telat. Batas Anda kembali ke tahap 1 dan Anda menunggu dulu sebelum bisa kasbon lagi.',
+        ] },
+      ],
+      faq: [
+        { q: 'Kenapa kartu Kasbon tidak muncul?', a: 'Syarat belum terpenuhi, misalnya masa kerja, hari ON BID, jumlah order, atau saldo masih minus.' },
+        { q: 'Bisa punya dua kasbon sekaligus?', a: 'Tidak. Lunasi kasbon yang berjalan dulu, baru bisa mengajukan lagi.' },
+      ],
+    },
+    {
       id: 'izin', title: 'Mengajukan Izin', summary: 'Izin acara keluarga, sakit, atau musibah, dan potongan saat izin.', routes: ['/izin'], checked: '2026-11-22',
       features: ['Profil > Izin', 'Ajukan Izin', 'Alasan Acara Keluarga, Sakit, Musibah', 'Foto bukti dari kamera (1-3)', 'Riwayat Izin dengan status'],
       blocks: [
@@ -379,8 +399,8 @@ export const driverGuide: Guide = {
       ],
     },
     {
-      id: 'mitra-rs', title: 'Order Mitra Rumah Sakit', summary: 'Order khusus mitra rumah sakit dan laboratorium untuk driver terpilih.', routes: ['/mitra'], checked: '2026-12-22', only: 'mitra',
-      features: ['Kartu Order Mitra', 'Pilih tujuan dan ongkir mitra', 'Mulai order', 'Laporan tiap tempat dengan foto langsung kamera', 'Ada atau Kosong', 'Parkir', 'Charge tunggu', 'Salin Teks WhatsApp', 'Riwayat Order Mitra', 'Kunjungan sudah dilaporkan hari ini'],
+      id: 'mitra-rs', title: 'Order Mitra Rumah Sakit', summary: 'Order khusus mitra rumah sakit dan laboratorium untuk driver terpilih.', routes: ['/mitra'], checked: '2026-12-27', only: 'mitra',
+      features: ['Kartu Order Mitra', 'Pilih tujuan dan ongkir mitra', 'Mulai order', 'Laporan tiap tempat dengan foto langsung kamera', 'Ada atau Kosong', 'Parkir', 'Charge tunggu', 'Salin Teks WhatsApp', 'Riwayat Order Mitra', 'Kunjungan sudah dilaporkan hari ini', 'Send Tambahan di luar perjanjian'],
       blocks: [
         { kind: 'p', text: 'Admin sudah memilih Anda untuk Order Mitra, jadi kartu Order Mitra tampil di Beranda. Bab ini hanya terlihat oleh driver yang dipilih.' },
         { kind: 'steps', items: [
@@ -390,7 +410,11 @@ export const driverGuide: Guide = {
           'Di tiap tempat pilih Ada atau Kosong. Bila Ada, ambil foto bukti langsung dari kamera. Kosong tidak perlu foto.',
           'Isi parkir bila ada. Parkir tidak dihitung setoran.',
           'Salin Teks WhatsApp bila perlu mengirim laporan. Bila gagal menyalin, salin teks yang tampil.',
-          'Lihat riwayat di Riwayat Order Mitra.',
+          'Lihat riwayat di Riwayat Order Mitra. Ketuk barisnya, baik yang berjalan maupun yang selesai, untuk membuka detail order.',
+        ] },
+        { kind: 'list', title: 'Send Tambahan (di luar perjanjian)', items: [
+          'Ketuk Order Di Luar Perjanjian (Send), lalu isi Alamat di luar mitra, Region, dan Barang. Pilih mitranya bila Anda memegang lebih dari satu. Ongkir dihitung otomatis dari region.',
+          'Laporkan dua tempat dengan foto: Ambil Barang dan Serahkan Barang. Tidak ada parkir dan charge tunggu.',
         ] },
         { kind: 'list', title: 'Aturan', items: [
           'Charge tunggu Rp5.000 tiap 30 menit, maksimal Rp20.000, dihitung dari klik Tiba Di RS Mitra sampai klik Ambil Berkas.',

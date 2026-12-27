@@ -96,6 +96,19 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect((await call('GET', '/admin/reports?type=omset&date_from=2020-01-01&date_to=2026-01-01', finance.token)).statusCode).toBe(400); // over 366 days
   });
 
+  // Filter "Hari Ini" (Cak Ed, 23 Des 2026): satu hari dibaca per jam, dan klik satu jam membuka order jam itu saja.
+  it('splits a single day into hours whose totals match the day and the order list of each hour', async () => {
+    const today = businessDate();
+    const data = (await report('omset', finance.token, 1)).json().data;
+    expect(data.hourly).toHaveLength(24);
+    expect(data.hourly.reduce((sum: number, row: { completed: number }) => sum + row.completed, 0)).toBe(data.total.completed);
+    expect(data.hourly.reduce((sum: number, row: { omset: number }) => sum + row.omset, 0)).toBe(data.total.omset);
+    const busy = data.hourly.find((row: { completed: number }) => row.completed > 0);
+    const list = (await call('GET', '/admin/reports/orders?basis=completed&date_from=' + today + '&date_to=' + today + '&hour_from=' + busy.hour + '&hour_to=' + busy.hour, finance.token)).json().data;
+    expect(list.total_rows).toBe(busy.completed);
+    expect((await report('omset', finance.token, 7)).json().data.hourly).toBeUndefined();
+  });
+
   // Klik grafik/kartu (13 Des 2026): daftar order di balik angka harus persis sama dengan angka yang diklik.
   it('lists the orders behind an omset or kepadatan figure, with the same filter and the same totals', async () => {
     const today = businessDate();
@@ -231,14 +244,14 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     const data = response.json().data;
     expect(data.operating.cash_in.driver_topup).toBeGreaterThanOrEqual(75000);
     expect(data.operating.cash_out).not.toHaveProperty('driver_claim_payout');
-    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.operating_expense - data.operating.cash_out.driver_refund);
+    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.operating_expense - data.operating.cash_out.driver_refund - data.operating.cash_out.kasbon);
   });
 
   it('computes neraca as-of-today from the real Saldo account balance, with pass-through accounts shown separately', async () => {
     const response = await call('GET', '/admin/reports?type=neraca', owner.token);
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
-    expect(data.assets.total).toBe(data.assets.cash + data.assets.pass_through_cash + data.assets.claim_money_pending + data.assets.receivable_from_drivers + data.assets.receivable_from_merchants);
+    expect(data.assets.total).toBe(data.assets.cash + data.assets.pass_through_cash + data.assets.claim_money_pending + data.assets.receivable_from_drivers + data.assets.receivable_from_merchants + data.assets.receivable_from_kasbon);
     expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims + data.liabilities.payable_bpjs_drivers + data.liabilities.payable_salary + data.liabilities.payable_tax);
     // Built from the journal, so it always balances (audit A1).
     expect(data.unreconciled_difference).toBe(0);

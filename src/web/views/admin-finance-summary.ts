@@ -15,7 +15,6 @@ import { columnChart } from '../ui/report-charts.js';
 type MoneyMap = { reference_balance: number; company_free_money: number; shortfall: boolean; components: { key: string; label: string; amount: number }[] };
 type Monthly = { series: { year: number; month: number; revenue: number; reward_expense: number; operating_expense: number; net: number }[] };
 type ExpenseRow = { category: string; amount: number; expense_date: string; voided: boolean };
-type IncomeRow = { amount: number; income_date: string; voided: boolean };
 type Pending = { type: 'Top-up' | 'Klaim' | 'Refund'; section: string; name: string; at: string; amount: number };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const monthPrefix = (): string => dayKey().slice(0, 7);
@@ -27,8 +26,6 @@ function lazyCard(title: string, load: () => Promise<HTMLElement | null>): HTMLE
   void load().then((node) => { if (node) mount(body, node); else box.remove(); }).catch(() => { mount(body, h('p', { class: 'ce-muted ce-keep' }, 'Data Tidak Dapat Dimuat. Muat Ulang Halaman.')); });
   return box;
 }
-
-const centeredSum = (rows: { amount: number; voided: boolean }[]): number => rows.reduce((total, row) => total + (row.voided ? 0 : row.amount), 0);
 
 export function financeSummary(host: HTMLElement, open: (section: string) => void): void {
   const chart = lazyCard('Laba Bersih 6 Bulan Terakhir', async () => {
@@ -113,13 +110,6 @@ const MINI: Record<string, () => Promise<Mini[]>> = {
     const { data } = await get<{ name: string; balance_amount: number }[]>('admin/finance/merchants?limit=100');
     const biggest = [...data].sort((a, b) => Math.abs(b.balance_amount) - Math.abs(a.balance_amount))[0];
     return [{ label: 'Merchant', value: String(data.length) }, { label: 'Total Saldo', value: rupiah(data.reduce((sum, row) => sum + row.balance_amount, 0)) }, { label: 'Terbesar', value: biggest ? biggest.name : '—' }];
-  },
-  transactions: async () => {
-    const [expenses, incomes] = await Promise.all([get<ExpenseRow[]>('admin/expenses?limit=100').then((res) => res.data), get<IncomeRow[]>('admin/incomes?limit=100').then((res) => res.data)]);
-    const out = centeredSum(expenses.filter((row) => row.expense_date.startsWith(monthPrefix())));
-    const income = centeredSum(incomes.filter((row) => row.income_date.startsWith(monthPrefix())));
-    const diff = income - out;
-    return [{ label: 'Pemasukan Bulan Ini', value: rupiah(income) }, { label: 'Pengeluaran Bulan Ini', value: rupiah(out) }, { label: 'Selisih', value: (diff < 0 ? '−' : '') + rupiah(Math.abs(diff)), hot: diff < 0 }];
   },
   close: async () => {
     const { data } = await get<{ business_date: string; trigger: string; summary: { drivers_processed?: number } }[]>('admin/finance/daily-close');

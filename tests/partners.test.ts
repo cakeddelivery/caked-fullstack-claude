@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { drivers, partnerOrders, partnerServices, partners } from '../src/db/schema.js';
+import { drivers, partnerOrders, partnerServices, partners, setupCharges } from '../src/db/schema.js';
 import { isOutOfHours } from '../src/modules/partners/rules.js';
 import { authHeader, createActor, createArea, createDriver, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
@@ -22,6 +22,7 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
   let driver: { userId: string; driverId: string; token: string };
   let outsider: { userId: string; driverId: string; token: string };
   const ids: Record<string, string> = {};
+  let driverArea = '';
   const service = async (code: string, name: string) => { const [row] = await db.select({ id: partnerServices.id }).from(partnerServices).innerJoin(partners, eq(partners.id, partnerServices.partnerId)).where(and(eq(partners.code, code), eq(partnerServices.name, name))); return row!.id; };
   const post = (token: string, url: string, body: unknown, method: 'POST' | 'PATCH' | 'PUT' = 'POST') => app.inject({ method, url, headers: { ...authHeader(token), ...json }, payload: JSON.stringify(body) });
   const gps = { latitude: -7.118, longitude: 112.415, accuracy_m: 12 };
@@ -36,6 +37,7 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     process.env.PARTNER_MIN_STOP_GAP_SECONDS = '0';
     await prepareDatabase(db);
     const areaId = await createArea(db, 'MTR');
+    driverArea = areaId;
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3141));
     admin = await createActor(db, 'OPS_ADMIN', 'Ops Mitra', { type: 'GLOBAL' }, { elevated: true });
     finance = await createActor(db, 'FINANCE_ADMIN', 'Finance Mitra');
@@ -227,5 +229,50 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     expect(partnerRow!.next).toBeGreaterThan(142);
     const [driverRow] = await db.select({ id: drivers.id }).from(drivers).where(eq(drivers.id, outsider.driverId));
     expect(driverRow).toBeTruthy();
+  });
+
+  it('Persentase Setoran mitra: Prodia mulai 10%, hanya Owner atau Finance yang mengubah, order lama tidak ikut berubah', async () => {
+    const [prodia] = await db.select({ percent: partners.commissionPercent }).from(partners).where(eq(partners.code, 'PRODIA'));
+    expect(Number(prodia!.percent)).toBe(10);
+    const url = '/api/v1/admin/partners/' + ids['PRODIA'] + '/commission';
+    expect((await post(admin.token, url, { commission_percent: 12 }, 'PUT')).statusCode).toBe(403);
+    const boss = await createActor(db, 'FINANCE_ADMIN', 'Finance PIN', { type: 'GLOBAL' }, { elevated: true });
+    expect((await post(boss.token, url, { commission_percent: 101 }, 'PUT')).statusCode).toBe(400);
+    expect((await post(boss.token, url, { commission_percent: 12.5 }, 'PUT')).statusCode).toBe(200);
+    const made = await create(driver.token, 'PRODIA', await service('PRODIA', 'Prodia Surabaya'));
+    const [order] = await db.select({ percent: partnerOrders.commissionPercent }).from(partnerOrders).where(eq(partnerOrders.id, made.json().data.id as string));
+    expect(Number(order!.percent)).toBe(12.5);
+    expect((await post(boss.token, url, { commission_percent: 10 }, 'PUT')).statusCode).toBe(200);
+  });
+
+  it('Send tambahan: ongkir dari Master Ongkir, hanya ongkir yang ditagih, masuk laporan klaim bersama order perjanjian', async () => {
+    await db.insert(setupCharges).values(['Sukomulyo', 'Sidoharjo'].map((name) => ({ areaId: driverArea, regionName: name, regionKey: name.toLowerCase(), tariffType: 'LAMKOT' as const, amount: 9_000, status: 'ACTIVE' as const })));
+    const send = { address: 'Jl. Sunan Giri 3', region: 'Sidoharjo', item_description: 'Berkas hasil lab' };
+    const body = { partner_id: ids['PRODIA'], send };
+    expect((await post(outsider.token, '/api/v1/driver/partner-send', body)).statusCode).toBe(403);
+    const quoted = await post(driver.token, '/api/v1/driver/partner-send/quote', { partner_id: ids['PRODIA'], send: { region: 'Sidoharjo' } });
+    expect(quoted.statusCode).toBe(200);
+    const total = quoted.json().data.total as number;
+    expect(total).toBeGreaterThanOrEqual(9_000);
+    const made = await post(driver.token, '/api/v1/driver/partner-send', body);
+    expect(made.statusCode).toBe(200);
+    const id = made.json().data.id as string;
+    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/parking', { parking_amount: 2000 })).statusCode).toBe(422);
+    const done = await complete(driver.token, id, 2);
+    expect(done.json().data).toMatchObject({ status: 'COMPLETED', driver_total: total });
+    expect(done.json().data.commission_amount).toBe(Math.round(total * 0.1));
+    expect((await post(admin.token, '/api/v1/admin/partner-orders/' + id, { action: 'CORRECT', waiting_minutes: 60 }, 'PATCH')).statusCode).toBe(422);
+    expect((await post(admin.token, '/api/v1/admin/partner-orders/' + id, { action: 'CORRECT', started_at: new Date().toISOString(), parking_amount: 0 }, 'PATCH')).statusCode).toBe(200);
+
+    const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+    const url = '/api/v1/admin/partners/' + ids['PRODIA'] + '/claim?from=' + today + '&to=' + today;
+    expect((await app.inject({ url, headers: authHeader(driver.token) })).statusCode).toBe(403);
+    const claim = (await app.inject({ url, headers: authHeader(finance.token) })).json().data as { lines: { invoice_code: string; extra: boolean; tujuan: string; total: number }[]; totals: { total: number; extra_count: number; order_count: number } };
+    // The test database may hold orders of earlier runs, so this order is picked by its own invoice.
+    expect(claim.totals.extra_count).toBe(claim.lines.filter((line) => line.extra).length);
+    expect(claim.totals.order_count).toBe(claim.lines.length);
+    expect(claim.lines.find((line) => line.invoice_code === made.json().data.invoice_code)).toMatchObject({ extra: true, tujuan: 'Send: Sidoharjo', total });
+    expect(claim.totals.total).toBe(claim.lines.reduce((sum, line) => sum + line.total, 0));
+    expect(Object.keys(claim.lines[0]!)).not.toContain('driver_total');
   });
 });

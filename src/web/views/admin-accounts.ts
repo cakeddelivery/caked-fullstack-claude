@@ -1,13 +1,13 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, openDialog, hubHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, openDialog, hubHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
-import { dayKey, rupiah } from '../ui/format.js';
+import { dateTime, dayKey, rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; account_holder: string | null; opening_balance: number; opening_locked: boolean; status: 'ACTIVE' | 'INACTIVE'; balance: number };
 type AccountTx = { id: string; direction: 'IN' | 'OUT'; amount: number; source: string; business_date: string; description: string | null; created_by: string | null; created_at: string };
-type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; pending_topup_amount: number; unexplained_difference: number; note: string | null; created_by: string | null; created_at: string };
+type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; pending_topup_amount: number; qris_unsettled_amount: number; unexplained_difference: number; note: string | null; created_by: string | null; created_at: string };
 
 type MoneyMap = {
   account_id: string | null; ledger_balance: number; reference_balance: number; reference_source: 'ACTUAL' | 'LEDGER'; plotted_total: number; company_free_money: number; shortfall: boolean;
@@ -17,6 +17,8 @@ type MoneyMap = {
   merchant_sales_record: number;
   separate_accounts: { transfer_claims: { name: string; balance: number }[] };
 };
+
+type QrisUnsettled = { count: number; amount: number; days: { date: string; count: number; amount: number; ids: string[] }[]; settled: { settled_at: string; settled_by: string | null; count: number; amount: number }[] };
 
 type DanaDenda = { since: string; income: number; spent: number; balance: number; income_month: number; spent_month: number; recent: { id: string; category: string; amount: number; expense_date: string; description: string | null }[] };
 
@@ -98,6 +100,12 @@ function openReconcile(account: Account, onSaved: () => void): void {
   const asOf = field({ name: 'as_of_date', label: 'Tanggal Potong Saldo Bank', type: 'date', required: true, value: dayKey(), hint: 'Tanggal Saldo Bank Yang Diketik. Hari Ini = Saldo Sekarang; Tanggal Lain (Mis. Akhir Bulan) Dibandingkan Dengan Catatan Pada Tanggal Itu.' });
   const note = field({ name: 'note', label: 'Catatan Penjelasan Selisih', multiline: true, maxlength: 300, hint: 'Wajib Diisi Bila Saldo Riil Berbeda Dari Catatan Aplikasi, Mis. Biaya Bank Atau Salah Catat.' });
   const submit = button('Simpan Crosscheck', { variant: 'primary', icon: 'check', type: 'submit' });
+  const qrisLine = h('div', { class: 'ce-stack' });
+  void get<QrisUnsettled>('admin/finance/qris-unsettled').then(({ data }) => {
+    if (data.amount > 0) mount(qrisLine,
+      h('div', { class: 'ce-row-between' }, h('span', null, 'QRIS Belum Cair'), h('strong', null, rupiah(data.amount))),
+      h('div', { class: 'ce-row-between' }, h('span', null, 'Seharusnya Di Bank Sekarang'), h('strong', { class: 'ce-money' }, rupiah(account.balance - data.amount))));
+  }, () => undefined);
   const form = h('form', { class: 'ce-form', novalidate: true,
     onSubmit: (event: Event) => {
       event.preventDefault();
@@ -112,7 +120,7 @@ function openReconcile(account: Account, onSaved: () => void): void {
       });
     },
   }, h('div', { class: 'ce-row-between' }, h('span', null, 'Saldo Ledger Saat Ini (Realtime)'), h('strong', { class: 'ce-money' }, rupiah(account.balance))),
-  actualBalance.root, asOf.root, note.root, h('div', { class: 'ce-dialog-foot' }, submit));
+  qrisLine, actualBalance.root, asOf.root, note.root, h('div', { class: 'ce-dialog-foot' }, submit));
 
   async function loadHistory(): Promise<void> {
     mount(history, skeleton(2));
@@ -125,7 +133,9 @@ function openReconcile(account: Account, onSaved: () => void): void {
           rupiah(row.ledger_balance),
           rupiah(row.actual_balance),
           h('strong', { class: row.difference === 0 ? '' : row.difference > 0 ? 'ce-money-in' : 'ce-money-out' }, (row.difference > 0 ? '+ ' : row.difference < 0 ? '- ' : '') + rupiah(Math.abs(row.difference))),
-          row.pending_topup_amount > 0 ? h('div', null, rupiah(Math.abs(row.unexplained_difference)), h('small', { class: 'ce-hint ce-block' }, 'Top-up Menunggu ' + rupiah(row.pending_topup_amount))) : rupiah(Math.abs(row.unexplained_difference)),
+          row.pending_topup_amount > 0 || row.qris_unsettled_amount > 0 ? h('div', null, rupiah(Math.abs(row.unexplained_difference)),
+            row.pending_topup_amount > 0 ? h('small', { class: 'ce-hint ce-block' }, 'Top-up Menunggu ' + rupiah(row.pending_topup_amount)) : null,
+            row.qris_unsettled_amount > 0 ? h('small', { class: 'ce-hint ce-block' }, 'QRIS Belum Cair ' + rupiah(row.qris_unsettled_amount)) : null) : rupiah(Math.abs(row.unexplained_difference)),
           h('div', null, row.note ?? '—', row.created_by ? h('small', { class: 'ce-hint ce-block' }, row.created_by) : null),
         ])));
     } catch (error) { mount(history, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.', () => { void loadHistory(); })); }
@@ -204,11 +214,39 @@ async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: b
 }
 
 /** Owner/Finance view of the real company bank accounts — the Saldo account (driver top-ups, opex) and Klaim TF pass-through accounts, kept separate per the Owner's actual business model. */
+/** QRIS yang sudah diverifikasi tetapi belum masuk bank; Finance menandainya per tanggal setelah melihat mutasi (Cak Ed, 27 Des 2026). */
+async function loadQris(host: HTMLElement, accounts: Account[], canManage: boolean, onChanged: () => void): Promise<void> {
+  let data: QrisUnsettled;
+  try { data = (await get<QrisUnsettled>('admin/finance/qris-unsettled')).data; } catch { mount(host); return; }
+  const saldo = accounts.find((account) => account.type === 'SALDO' && account.status === 'ACTIVE');
+  if (!data.count && !data.settled.length) { mount(host); return; }
+  const dayText = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
+  const settle = (day: QrisUnsettled['days'][number], target: HTMLButtonElement): void => { void (async () => {
+    if (!await confirmDialog('Tandai Sudah Cair', rupiah(day.amount) + ' Dari ' + day.count + ' Top-up QRIS Tanggal ' + dayText(day.date) + '. Pastikan uangnya sudah ada di mutasi bank.', 'Sudah Cair')) return;
+    await withBusy(target, async () => {
+      await post('admin/finance/qris-unsettled/settle', { ids: day.ids });
+      toast('QRIS Ditandai Sudah Cair.', 'success');
+      onChanged();
+    });
+  })(); };
+  mount(host, card('QRIS Belum Cair', h('div', { class: 'ce-stack' },
+    h('div', { class: 'ce-row-between' }, h('span', null, data.count + ' Top-up'), h('strong', null, rupiah(data.amount))),
+    saldo ? h('div', { class: 'ce-row-between' }, h('span', null, 'Seharusnya Di Bank'), h('strong', { class: 'ce-money' }, rupiah(saldo.balance - data.amount))) : null,
+    h('div', { class: 'ce-list' }, data.days.map((day) => h('div', { class: 'ce-list-item' },
+      h('div', null, h('strong', null, dayText(day.date)), h('small', { class: 'ce-muted ce-keep' }, day.count + ' Top-up · ' + rupiah(day.amount))),
+      canManage ? button('Sudah Cair', { size: 'sm', variant: 'secondary', icon: 'check', onClick: (_event, target) => settle(day, target) }) : null))),
+    data.settled.length ? h('strong', null, 'Sudah Cair Terakhir') : null,
+    data.settled.length ? h('div', { class: 'ce-list' }, data.settled.map((item) => h('div', { class: 'ce-list-item' },
+      h('div', null, h('strong', null, rupiah(item.amount) + ' · ' + item.count + ' Top-up'),
+        h('small', { class: 'ce-muted ce-keep' }, 'Ditandai ' + (item.settled_by ?? '—') + ', ' + dateTime(item.settled_at)))))) : null)));
+}
+
 export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded = false): void {
   const canManage = app.identity.permissions.includes('settlements.adjust');
   const list = h('div', { class: 'ce-stack ce-acct' });
   const moneyMap = h('div', { class: 'ce-stack' });
   const danaDenda = h('div', { class: 'ce-stack' });
+  const qris = h('div', { class: 'ce-stack' });
 
   async function load(): Promise<void> {
     mount(list, skeleton(3));
@@ -216,6 +254,7 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
       const { data } = await get<Account[]>('admin/accounts');
       void loadMoneyMap(moneyMap, data, canManage, () => { void load(); });
       void loadDanaDenda(danaDenda);
+      void loadQris(qris, data, canManage, () => { void load(); });
       if (!data.length) { mount(list, emptyState('wallet', 'Belum Ada Rekening', 'Tambah Rekening Saldo Dan/Atau Rekening Klaim TF Untuk Mulai Mencatat Mutasi.')); return; }
       mount(list, dataTable([{ label: 'Rekening', title: true }, { label: 'Tipe' }, { label: 'Bank Dan Nomor' }, { label: 'Saldo Berjalan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
         data.map((account) => [
@@ -237,6 +276,6 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Rekening'),
     hubHead('Rekening Saldo Adalah Kas Riil Perusahaan (Top-up Driver Masuk, Biaya Operasional Keluar). Rekening Klaim TF Hanya Tempat Lewat Uang Pelanggan Sebelum Diteruskan Ke Driver — Bukan Uang Perusahaan.',
       canManage ? button('Tambah Rekening', { variant: 'primary', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null),
-    moneyMap, danaDenda, list));
+    qris, moneyMap, danaDenda, list));
   void load();
 }

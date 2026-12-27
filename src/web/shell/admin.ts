@@ -43,6 +43,7 @@ import { renderAdminGame } from '../views/admin-game.js';
 import { renderAdminVoucher } from '../views/admin-voucher.js';
 import { renderAdminKlasemen, renderAdminKlasemenDetail } from '../views/admin-klasemen.js';
 import { renderAdminLeaves } from '../views/leaves.js';
+import { renderAdminKasbon } from '../views/kasbon.js';
 import { renderAdminGacor } from '../views/admin-gacor.js';
 import { renderAdminPartnerMaster, renderAdminPartnerOrders } from '../views/admin-partners.js';
 import { renderAdminAnomalies } from '../views/admin-anomalies.js';
@@ -137,6 +138,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     { label: 'Tim', items: [
       ...tabs(staffPage, staffLinks, ['staff'], undefined, { staff: 'Data Karyawan' }),
       { path: '/absensi', label: 'Absensi Saya', hint: 'Absen Masuk Dan Pulang Staf', icon: 'history', permission: 'staff.attendance.submit.own' },
+      { path: '/kasbon', label: 'Kasbon', hint: 'Kasbon Karyawan Dan Driver', icon: 'wallet', permission: ['payroll.read.own', 'payroll.manage'] },
       ...tabs(staffPage, staffLinks, ['shift-reports', 'recap', 'payroll']),
       ...leftover(staffPage, staffLinks),
     ] },
@@ -366,7 +368,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   ];
   // Owner, 15 Nov 2026: the bottom bar differs per role. Admin Operasional: Dashboard, Order, Absensi (middle, highlighted),
   // Live (STAY queue and each driver's stage). HRD: Dashboard, Driver (applicants, active, resigned), Order, Interview.
-  // Admin Keuangan: Dashboard, Keuangan, Laporan, Order. Owner keeps the bar above. A role without a page falls back to the next candidate.
+  // Admin Keuangan: Dashboard, Verifikasi (Keuangan), Rekening, Transaksi (Cak Ed, 23 Des 2026). Owner keeps the bar above. A role without a page falls back to the next candidate.
   const SLOTS_BY_LAYOUT: Record<string, Slot[][]> = {
     owner: OWNER_SLOTS,
     ops: [
@@ -384,8 +386,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     finance: [
       [{ path: '/dashboard' }],
       [{ path: '/keuangan', gate: 'settlements.read.all' }],
-      [{ path: '/laporan', gate: 'settlements.read.all' }],
-      [{ path: '/order', gate: 'orders.read.all' }, { path: '/driver', gate: 'drivers.read.all' }],
+      [{ path: '/keuangan?tab=accounts', gate: 'settlements.read.all' }],
+      [{ path: '/keuangan?tab=transactions', gate: 'settlements.adjust' }, { path: '/laporan', gate: 'settlements.read.all' }],
     ],
   };
   const heldRoles = new Set(app.identity.roles.map((grant) => grant.role));
@@ -442,6 +444,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     window.scrollTo(0, 0);
   };
   const barNodes = new Map<string, HTMLButtonElement>();
+  const barTabs = new Set(primaryItems.map((item) => item.path));
   const mobileBar = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-admin', 'aria-label': 'Navigasi Utama' },
     ...primaryItems.map((item) => {
       // The Keuangan tab opens the verification queues, so on the bar it is "Verifikasi" with a shield, not the group's wallet (Cak Ed, 22 Des 2026).
@@ -581,7 +584,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     const activeTab = tabItems.find((item) => item.path === tabPrefix + encodeURIComponent(tab ?? '')) ?? (tab ? undefined : tabItems.find((item) => item.tabDefault) ?? tabItems[0]);
     const activePath = activeTab?.path ?? path;
     for (const { item, node, size } of navNodes) {
-      const active = item.path === activePath || (tabItems.length > 0 && item.path === path);
+      // A submenu with its own tab on the bar (Rekening, Transaksi) lights that tab only, not the hub's tab too.
+      const active = item.path === activePath || (tabItems.length > 0 && item.path === path && !barTabs.has(activePath));
       node.classList.toggle('is-active', active);
       node.setAttribute('aria-current', active ? 'page' : 'false');
       node.firstElementChild?.replaceWith(icon(item.icon, { size, filled: active }));
@@ -669,6 +673,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/merchant/pendaftaran': guarded('/merchant/pendaftaran', 'catalog.manage', (host) => renderAdminMerchants(host, can('catalog.manage'), 'pendaftaran')),
       '/driver/collector': guarded('/driver/collector', 'catalog.manage', (host) => renderAdminCollector(host, app)),
       '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', (host) => renderAdminAttendance(host, app)),
+      '/kasbon': guarded('/kasbon', ['payroll.read.own', 'payroll.manage'], (host) => renderAdminKasbon(host, app)),
       '/absensi': guarded('/absensi', 'staff.attendance.submit.own', (host) => renderStaffAttendance(host, app)),
       '/absensi-gaji': guarded('/absensi-gaji', 'staff.attendance.read.all', (host) => renderAdminStaff(host, app)),
       '/keuangan': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app)),

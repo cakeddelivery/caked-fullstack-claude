@@ -22,7 +22,7 @@ export async function unpaidSalaryOf(db: Database, today: string): Promise<Unpai
   const currentMonth = today.slice(0, 7);
   const accrualFrom = await firstMonthFor(db, SALARY_ACCRUAL_FROM);
 
-  const drafts = await db.select({ name: users.displayName, period: payrollSlips.periodMonth, total: payrollSlips.totalAmount }).from(payrollSlips)
+  const drafts = await db.select({ name: users.displayName, period: payrollSlips.periodMonth, total: sql<number>`${payrollSlips.totalAmount} + ${payrollSlips.kasbonDeduction}` }).from(payrollSlips)
     .innerJoin(users, eq(users.id, payrollSlips.userId)).where(eq(payrollSlips.status, 'DRAFT'));
   for (const slip of drafts) {
     if (slip.period < accrualFrom || slip.period > currentMonth || slip.total <= 0) continue;
