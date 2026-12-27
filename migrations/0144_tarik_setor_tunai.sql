@@ -14,6 +14,6 @@ VALUES ('CASH_ADMIN', 'Biaya Admin (Tarik/Setor Tunai)', 'FIXED', 0, 5000, 'ACTI
 ON CONFLICT ("code") DO NOTHING;
 --> statement-breakpoint
 ALTER TABLE "driver_balance_entries" DROP CONSTRAINT "driver_balance_type_valid";--> statement-breakpoint
-ALTER TABLE "driver_balance_entries" ADD CONSTRAINT "driver_balance_type_valid" CHECK ("entry_type" in ('ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE', 'MONTHLY_REWARD', 'PROMO_REIMBURSEMENT', 'CASH_ADMIN_FEE'));--> statement-breakpoint
+ALTER TABLE "driver_balance_entries" ADD CONSTRAINT "driver_balance_type_valid" CHECK ("entry_type" in ('ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE', 'MONTHLY_REWARD', 'PROMO_REIMBURSEMENT', 'KASBON_PAYMENT', 'CASH_ADMIN_FEE'));--> statement-breakpoint
 DROP INDEX "driver_balance_one_commission_per_order";--> statement-breakpoint
 CREATE UNIQUE INDEX "driver_balance_one_commission_per_order" ON "driver_balance_entries" ("order_id","entry_type","driver_id") WHERE "order_id" is not null and "entry_type" in ('ORDER_COMMISSION', 'PROMO_REIMBURSEMENT', 'CASH_ADMIN_FEE');
