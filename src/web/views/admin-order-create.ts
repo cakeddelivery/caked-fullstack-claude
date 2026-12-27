@@ -1,3 +1,5 @@
+import { isOnePlaceService } from '../../shared/cash-service.js';
+import { cashFields } from './cash-service.js';
 import { get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, field, keyValues, openDialog, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { chatReport, fieldLabel, markFieldChecks } from '../ui/chat-report.js';
@@ -16,7 +18,7 @@ type DriverOption = { id: string; driver_code: string; full_name: string; bid_st
 type Created = { status?: string; id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_link: string; portal_message: string; portal_expires_at: string; invoice: { number: string } };
 type Quote = { delivery_fee: number; additional_charge: number; product_subtotal: number; reward_discount: number; total_amount: number };
 
-const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_CAR', label: 'Ed Car' }, { value: 'ED_RANDOM', label: 'Ed-Random' }];
+const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_CASH', label: 'Tarik/Setor Tunai' }, { value: 'ED_CAR', label: 'Ed Car' }, { value: 'ED_RANDOM', label: 'Ed-Random' }];
 const PICKUP_LABEL: Record<string, string> = { ED_FOOD: 'Alamat Pembelian (Toko/Resto)', ED_SHOP: 'Alamat Pembelian (Toko)', ED_BIKE: 'Alamat Jemput', ED_CAR: 'Alamat Jemput', ED_SEND: 'Alamat Pengambilan Barang', ED_RANDOM: 'Lokasi Bantuan' };
 
 /**
@@ -137,6 +139,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const rain = rainDetector({ pickupRegion: () => pickupRegion.value(), destinationRegion: () => region.value(), point: () => point.point(), onChange: () => { void refreshQuote(); } });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi Region Tujuan Untuk Melihat Estimasi Tagihan.');
+  const cashPart = cashFields();
   const submit = button('PROSES ORDER', { variant: 'primary', large: true, icon: 'check', type: 'submit' });
 
   const numberOrUndefined = (value: string): number | undefined => (value === '' || !Number.isFinite(Number(value)) ? undefined : Number(value));
@@ -159,20 +162,24 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     purchase.root.hidden = !(code === 'ED_FOOD' || code === 'ED_SHOP');
     for (const part of [recipientName, recipientWhatsapp]) part.root.hidden = code !== 'ED_SEND';
     item.root.hidden = code !== 'ED_SEND' && code !== 'ED_RANDOM';
+    cashPart.root.hidden = code !== 'ED_CASH';
+    // Tarik/Setor Tunai decides how it is paid from the transaction itself.
+    payment.root.hidden = code === 'ED_CASH';
     const itemLabel = item.root.querySelector('label');
     if (itemLabel) itemLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Butuh Bantuan Apa?' : 'Detail Barang';
     const destinationLabel = destination.root.querySelector('label');
-    if (destinationLabel) destinationLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Lokasi Bantuan' : 'Alamat Tujuan';
+    if (destinationLabel) destinationLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Lokasi Bantuan' : code === 'ED_CASH' ? (cashPart.kind() === 'SETOR' ? 'Alamat Pengambilan Dana' : cashPart.kind() === 'TARIK' ? 'Alamat Pengantaran Dana' : 'Alamat Pelanggan') : 'Alamat Tujuan';
     passengers.root.hidden = code !== 'ED_CAR';
     schedule.root.hidden = code !== 'ED_CAR' && code !== 'ED_RANDOM';
     // Ed-Random is done at one place (Cak Ed, 13 Des 2026): the form asks only for the Lokasi Bantuan, which doubles as the pickup.
-    const single = code === 'ED_RANDOM';
+    const single = isOnePlaceService(code);
     pickup.root.hidden = single; pickupRegion.root.hidden = single;
     pickup.input.required = !single;
     destination.input.required = true;
     void refreshQuote();
   }
   service.input.addEventListener('change', syncService);
+  cashPart.onChange(syncService);
   region.input.addEventListener('change', () => { void refreshQuote(); });
   purchase.input.addEventListener('change', () => { void refreshQuote(); });
   // The voucher a customer saved belongs to their number.
@@ -185,7 +192,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   // the estimate and PROSES ORDER sit in a Ringkasan panel (a column on desktop, a bar at the bottom on phones).
   const serviceCard = card('1. Layanan', h('div', { class: 'ce-stack' }, service.root));
   const customerCard = card('2. Pelanggan', h('div', { class: 'ce-stack' }, whatsapp.root, name.root, recipientName.root, recipientWhatsapp.root));
-  const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, destination.root, point.root, item.root, passengers.root, schedule.root, purchase.root));
+  const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, destination.root, point.root, cashPart.root, item.root, passengers.root, schedule.root, purchase.root));
   const adminCard = card('4. Khusus Admin', h('div', { class: 'ce-stack' }, driver.root, rain.root, payment.root, proof.root, notes.root));
   const side = h('aside', { class: 'ce-om-side' }, h('div', { class: 'ce-card ce-om-summary' }, h('h3', { class: 'ce-om-summary-title' }, 'Ringkasan'), quoteBox, submit));
   const form = h('form', { class: 'ce-form ce-om-form', novalidate: true }, summary, h('div', { class: 'ce-om-grid' },
@@ -195,7 +202,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    const all: Field[] = [service, whatsapp, name, ...(service.value() === 'ED_RANDOM' ? [] : [pickup]), destination, region, ...(service.value() === 'ED_SEND' || service.value() === 'ED_RANDOM' ? [item] : []), ...(service.value() === 'ED_CAR' ? [passengers] : [])];
+    const all: Field[] = [service, whatsapp, name, ...(isOnePlaceService(service.value()) ? [] : [pickup]), destination, region, ...(service.value() === 'ED_CASH' ? cashPart.fields() : []), ...(service.value() === 'ED_SEND' || service.value() === 'ED_RANDOM' ? [item] : []), ...(service.value() === 'ED_CAR' ? [passengers] : [])];
     for (const part of all) part.setError(null);
     summary.hidden = true;
     const missing = all.filter((part) => part.input.required && part.value() === '');
@@ -204,7 +211,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     const hasRecipient = code === 'ED_SEND' && recipientName.value() && recipientWhatsapp.value();
     const payload = {
       service_code: code, customer_name: name.value(), customer_whatsapp: whatsapp.value(),
-      pickup: code === 'ED_RANDOM' ? { address: destination.value(), region_name: region.value() } : { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
+      pickup: isOnePlaceService(code) ? { address: destination.value(), region_name: region.value() } : { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
       destination: { address: destination.value(), region_name: region.value(), ...(point.point() ? { latitude: Number(point.point()!.latitude.toFixed(6)), longitude: Number(point.point()!.longitude.toFixed(6)) } : {}) },
       ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}),
       ...(driver.value() ? { driver_id: driver.value() } : {}),
@@ -212,7 +219,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       ...(code === 'ED_SEND' || code === 'ED_RANDOM' ? { item_description: item.value() } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
       ...(code === 'ED_RANDOM' && schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}),
       ...(code === 'ED_CAR' ? { passenger_count: Number(passengers.value()), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
-      payment_method: payment.value(), ...(proof.value() ? { payment_proof: proof.value() } : {}), ...(notes.value() ? { notes: notes.value() } : {}),
+      ...(code === 'ED_CASH' && cashPart.value() ? { cash: cashPart.value() } : {}),
+      payment_method: code === 'ED_CASH' ? 'CASH_COD' : payment.value(), ...(proof.value() ? { payment_proof: proof.value() } : {}), ...(notes.value() ? { notes: notes.value() } : {}),
     };
     void withBusy(submit, async () => {
       const { data } = await post<Created>('admin/orders', payload, { idempotencyKey, timeoutMs: 45_000 });

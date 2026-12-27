@@ -7,7 +7,8 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf, pageOffset } from '../../shared/pagination.js';
 import { hashToken } from '../../shared/security.js';
-import { TERMINAL } from '../orders/service.js';
+import { cashWithAccount, TERMINAL } from '../orders/service.js';
+import { isOnePlaceService } from '../../shared/cash-service.js';
 import { orderProgressView } from '../orders/progress-view.js';
 import type { FastifyRequest } from 'fastify';
 import type { Principal } from '../auth/service.js';
@@ -18,7 +19,7 @@ import { RATING_REASON_MAX_SCORE, refreshDriverQuality } from '../ratings/qualit
 async function pickupEvidenceId(db: Database, orderId: string): Promise<string | null> {
   // Ed-Random: the photo that matters to the customer is the result photo taken at Selesai (Cak Ed, 13 Des 2026), not a pickup nota.
   const [kind] = await db.select({ code: serviceTypes.code }).from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).where(eq(orders.id, orderId));
-  const [event] = await db.select({ metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.eventType, 'order.progress'), eq(orderEvents.toStatus, kind?.code === 'ED_RANDOM' ? 'COMPLETED' : 'PICKED_UP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+  const [event] = await db.select({ metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.eventType, 'order.progress'), eq(orderEvents.toStatus, isOnePlaceService(kind?.code) ? 'COMPLETED' : 'PICKED_UP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
   return (event?.metadata as { evidence_file_id?: string | null } | null)?.evidence_file_id ?? null;
 }
 
@@ -158,6 +159,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       const destination = order.destinationSnapshot as { address: string; region_name: string | null; additional?: { address: string; region_name: string | null; recipient_name?: string | null; quantity?: number }[] };
       return {
         service_name: service?.name ?? null, service_code: service?.code ?? null,
+        cash: await cashWithAccount(db, order),
         boncengan_driver: partner ? { name: partner.name, plate_number: partner.plate ?? null } : null,
         order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, customer_name: order.customerNameSnapshot,
         delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null,

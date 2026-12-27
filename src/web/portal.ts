@@ -1,3 +1,5 @@
+import { CASH_KIND_LABEL, type CashDetail } from '../shared/cash-service.js';
+import { cashBlock } from './views/cash-service.js';
 import './ui/no-zoom.js';
 import { credentials, get, post, restoreSession, type ApiError, type PageInfo } from './ui/api.js';
 import { badge, button, capitalizeWords, card, confirmDialog, emptyState, errorState, keyValues, openDialog, progressBar, skeleton, toast, withBusy } from './ui/components.js';
@@ -22,6 +24,7 @@ type Line = { kind: string; label: string; amount: number };
 /** Steps of the order as the server sends them to the customer (orders/progress-view.ts). */
 type Progress = Pick<ProgressInput, 'service_code' | 'service_family' | 'stops' | 'events'>;
 type View = {
+  cash?: CashDetail | null;
   service_name: string | null; service_code?: string | null; boncengan_driver: { name: string; plate_number: string | null } | null;
   order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null;
   pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; item_description: string | null; scheduled_pickup_at: string | null;
@@ -176,8 +179,12 @@ function searchingDriver(): HTMLElement {
 function placeRows(view: View): (readonly [string, string])[] {
   const where = view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '');
   if (isRandom(view)) return [['Lokasi Bantuan', where], ['Bantuan', view.item_description ?? '—']];
+  if (view.cash) return [[view.cash.kind === 'SETOR' ? 'Alamat Pengambilan Dana' : 'Alamat Pengantaran Dana', where], ['Transaksi', view.item_description ?? '—']];
   return [['Jemput', view.pickup.address], ['Tujuan', where], ...extraDestinationRows(view.destination), ['Barang', view.item_description ?? '—']];
 }
+
+/** Tarik/Setor Tunai: the Nominal is beside the invoice, which holds only Ongkir and Biaya Admin. */
+const cashCard = (view: View): HTMLElement | null => (view.cash && view.status !== 'CANCELLED' ? card(CASH_KIND_LABEL[view.cash.kind], cashBlock(view.cash, view.invoice?.total_amount ?? 0, 'CUSTOMER')) : null);
 
 /** Lihat Nota and bukti transfer open in the shared preview popup, so the customer never leaves the invoice. */
 const openPhoto = (title: string, url: string, alt: string): void => openFilePreview(title, url, alt);
@@ -185,9 +192,10 @@ const openPhoto = (title: string, url: string, alt: string): void => openFilePre
 /** Progress with the pickup photo at its own step: Lihat Nota at Pesanan Diambil, Foto Bukti at the end of an Ed-Random order. */
 function progressOf(view: View): HTMLElement {
   const steps = stepsOf(view);
-  const photoStep = steps.filter((step) => step.status === (isRandom(view) ? 'COMPLETED' : 'PICKED_UP') && step.at).at(-1);
+  const photoStep = steps.filter((step) => step.status === (isRandom(view) || view.cash ? 'COMPLETED' : 'PICKED_UP') && step.at).at(-1);
   if (photoStep && view.nota_url) {
-    const [label, title, alt] = isRandom(view) ? ['Lihat Foto Bukti', 'Foto Bukti Hasil', 'Foto Bukti Hasil Bantuan'] : ['Lihat Nota', 'Nota', 'Foto Nota Pengambilan'];
+    const [label, title, alt] = view.cash ? (view.cash.kind === 'SETOR' ? ['Lihat Bukti Transfer', 'Bukti Transfer', 'Foto Bukti Transfer'] : ['Lihat Foto Serah Terima', 'Serah Terima Uang', 'Foto Serah Terima Uang'])
+      : isRandom(view) ? ['Lihat Foto Bukti', 'Foto Bukti Hasil', 'Foto Bukti Hasil Bantuan'] : ['Lihat Nota', 'Nota', 'Foto Nota Pengambilan'];
     photoStep.extra = button(label!, { variant: 'ghost', size: 'sm', icon: 'camera', onClick: () => openPhoto(title!, view.nota_url!, alt!) });
   }
   return orderProgress(steps, { key: 'order:' + view.order_code });
@@ -557,6 +565,7 @@ function renderCompleted(view: View): void {
     h('section', { class: 'ce-card ce-completed-praise' }, h('div', { class: 'ce-card-body' }, h('strong', null, praise), h('small', { class: 'ce-hint' }, 'Order ' + view.order_code))),
     // Poin 21 (Cak Ed, 22 Nov 2026): the finished order still shows its details and the bill, above gratis ongkir, the rating and help.
     card('Detail Pesanan', keyValues([...(view.service_name ? [['Layanan', view.service_name] as const] : []), ...placeRows(view), ...(view.driver ? [['Driver', view.driver.name] as const] : [])]), { collapsible: true, open: false }),
+    cashCard(view),
     view.invoice ? card('Rincian Biaya', [
       invoiceTable(view.invoice.lines, view.invoice.total_amount),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),
@@ -593,6 +602,7 @@ function render(view: View): void {
       invoice ? h('div', { class: 'ce-badges' }, badge(invoice.status === 'FINAL' ? 'Invoice Final' : invoice.status === 'VOID' ? 'Invoice Dibatalkan' : 'Invoice Sementara', 'brand', 'file')) : null,
       h('details', { class: 'ce-fold ce-fold-hint' }, h('summary', null, 'Rincian Pengiriman'),
         keyValues([...(view.service_name ? [['Layanan', view.service_name] as const] : []), ...placeRows(view), ...(view.scheduled_pickup_at ? [[isRandom(view) ? 'Jadwal Bantuan' : 'Jadwal Jemput', dateTime(view.scheduled_pickup_at)] as const] : [])])))),
+    cashCard(view),
     driverProfileCard(view, () => { renderChatPage(view); }),
     invoice ? card('Rincian Tagihan', [
       invoiceTable(invoice.lines, invoice.total_amount),

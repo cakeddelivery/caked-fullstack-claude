@@ -960,6 +960,13 @@
       "when": 1798345900000,
       "tag": "0136_komplain_order_target",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1798346800000,
+      "tag": "0144_tarik_setor_tunai",
+      "breakpoints": true
     }
   ]
 }

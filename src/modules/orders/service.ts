@@ -14,10 +14,9 @@ import type { RainPhotoAssessor } from '../../adapters/rain-photo-assessor.js';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
-import {
-  areas, cancelReasons, customers, driverBalanceEntries, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
-  orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, users, rewardRedemptions,
-} from '../../db/schema.js';
+import { areas, cancelReasons, customers, driverBalanceEntries, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes, orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, users, rewardRedemptions, additionalCharges, companyAccounts } from '../../db/schema.js';
+import { CASH_SERVICE_CODE, cashSummary, isOnePlaceService, type CashDetail } from '../../shared/cash-service.js';
+import type { CashRequest } from './contracts.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -410,6 +409,25 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return titleWords(text);
   }
 
+  /**
+   * Tarik/Setor Tunai: what is kept on the order. A rekening TF Cak Ed is read from the server, never taken from the client. The money reaches the
+   * driver in hand except on a Tarik paid into a Cak Ed account, which is a transfer order the driver claims back (Klaim TF, Nominal included).
+   */
+  async function resolveCash(store: Store, input: CashRequest): Promise<{ detail: CashDetail; method: 'CASH_COD' | 'BANK_TRANSFER' }> {
+    if (input.kind === 'SETOR') return { detail: { kind: 'SETOR', amount: input.amount, bank_name: input.bank_name, account_number: input.account_number, account_holder: input.account_holder }, method: 'CASH_COD' };
+    if (input.pay_to === 'DRIVER') return { detail: { kind: 'TARIK', amount: input.amount, channel: 'DRIVER' }, method: 'CASH_COD' };
+    const account = (await cashAccounts(store)).find((row) => row.id === input.pay_to);
+    if (!account) throw new AppError(422, 'ACCOUNT_INVALID', 'Rekening tujuan transfer tidak tersedia. Pilih rekening lain.', { field: 'cash.pay_to' });
+    return { detail: { kind: 'TARIK', amount: input.amount, channel: 'COMPANY', account_id: account.id, bank_name: account.bank_name, account_number: account.account_number, account_holder: account.account_holder }, method: 'BANK_TRANSFER' };
+  }
+
+  /** The rekening TF Cak Ed a customer may transfer to: active pass-through accounts that have a number. */
+  async function cashAccounts(store: Store) {
+    const rows = await store.select({ id: companyAccounts.id, bank_name: companyAccounts.bankName, account_number: companyAccounts.accountNumber, account_holder: companyAccounts.accountHolder, name: companyAccounts.name })
+      .from(companyAccounts).where(and(eq(companyAccounts.type, 'PASS_THROUGH'), eq(companyAccounts.status, 'ACTIVE'), isNull(companyAccounts.deletedAt))).orderBy(companyAccounts.name);
+    return rows.filter((row) => row.account_number).map(({ name, ...row }) => ({ ...row, bank_name: row.bank_name ?? name }));
+  }
+
   async function serviceComputeQuote(store: Store, areaId: string, serviceCode: string, destinationRegion: string, rain = false, route: RouteBasis | null = null) {
     const context = await loadPricingContext(store, areaId, serviceCode);
     return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain, round_trip: false, ...(route ? { route_base: route.base, route_info: route.info } : {}), ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
@@ -752,7 +770,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (!region) return { not_moved: 'BELUM_ADA_TARIF' };
     const now = new Date();
     const moved = (item: Place): Place => ({ ...item, region_name: region, history: [...(item.history ?? []), { region_name: item.region_name ?? null, reason: 'REGION_DIPILIH_DRIVER', at: now.toISOString(), by: by.type }] });
-    const both = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code === 'ED_RANDOM';
+    const both = isOnePlaceService((order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code);
     const at = place.place_index;
     if (place.target === 'TUJUAN' || both) Object.assign(destination, moved(destination));
     if (place.target === 'ASAL' && at === 0) Object.assign(pickup, moved(pickup));
@@ -946,7 +964,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const pricingBefore = (order.pricingSnapshot ?? {}) as { inputs?: Record<string, unknown> } & Record<string, unknown>;
     // Validasi Region starts over at the new place. All recipients count as one place, and so do both sides of Ed-Random.
     const atPickup = input.target === 'PICKUP';
-    const checked = withPlaceChanged(destination, atPickup || serviceCode === 'ED_RANDOM' ? 'ASAL' : 'TUJUAN', atPickup ? input.place_index : 0, atPickup && Boolean(input.remove));
+    const checked = withPlaceChanged(destination, atPickup || isOnePlaceService(serviceCode) ? 'ASAL' : 'TUJUAN', atPickup ? input.place_index : 0, atPickup && Boolean(input.remove));
     const changed = { ...order, pickupSnapshot: { ...pickup, route_plan: plan }, destinationSnapshot: checked, ...(outletChanged ? { pricingSnapshot: { ...pricingBefore, inputs: { ...(pricingBefore.inputs ?? {}), outlet_change_count: changeCount } } } : {}) };
     await tx.update(orders).set({ pickupSnapshot: changed.pickupSnapshot, destinationSnapshot: checked, updatedAt: now }).where(eq(orders.id, order.id));
     const priced = await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, ...(Object.keys(regions).length ? { regions } : {}) }, by, requestId, now);
@@ -1139,7 +1157,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
     id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: nextProgressFor(row) ?? null,
     customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
-    pickup: row.pickupSnapshot, destination: withoutRegionChecks(row.destinationSnapshot), item_description: row.itemDescription, notes: row.notes,
+    pickup: row.pickupSnapshot, destination: withoutRegionChecks(row.destinationSnapshot), item_description: row.itemDescription, notes: row.notes, cash: (row.cashDetail ?? null) as CashDetail | null,
     payment_method: row.paymentMethod, payment_status: row.paymentStatus,
     delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, product_subtotal: row.subtotalAmount, total_amount: row.totalAmount, store_payable: storePayable(row),
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
@@ -1165,7 +1183,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const sizeTiers = rawTiers.map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount, ratio_percent: tier.ratioPercent ?? 0 }));
       return {
         item_size_tiers: sizeTiers,
-        services, regions, cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
+        // Tarik/Setor Tunai is ordered by the customer or Admin, not typed in by a driver.
+        services: services.filter((service) => service.code !== CASH_SERVICE_CODE), regions, cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
         night_window: hours ? { starts_at: hours.nightStartsAt, ends_at: hours.nightEndsAt } : null,
         charges: Object.values(context.rules.charges).filter((rule) => rule?.active).map((rule) => ({ code: rule!.code, name: rule!.name })),
         can_create: driver.bidStatus === 'ON_BID',
@@ -1582,6 +1601,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return [first, ...names.filter((name) => name !== first)];
     },
 
+    /** The Tarik/Setor Tunai form: the flat Biaya Admin and the rekening TF Cak Ed to choose from. */
+    async cashOptions() {
+      const [rule] = await db.select({ amount: additionalCharges.fixedAmount, status: additionalCharges.status }).from(additionalCharges).where(eq(additionalCharges.code, 'CASH_ADMIN'));
+      return { admin_fee: rule?.status === 'ACTIVE' ? rule.amount ?? 0 : 0, accounts: await cashAccounts(db) };
+    },
+
     /** The suggestions of the Ed-Random form (Master Data > Saran Bantuan). */
     async randomOptions() {
       const rows = await db.select({ name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.serviceFamily, 'RANDOM_SARAN'), eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt))).orderBy(asc(serviceUnits.sortOrder), asc(serviceUnits.name));
@@ -1591,10 +1616,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async serviceQuote(input: ServiceQuoteRequest) {
       const area = await loadServiceArea(db);
       // Ed-Random is priced from the region of the place only (Cak Ed, 9 Des 2026), never from a road route.
-      const route = input.service_code === 'ED_RANDOM' ? null : await serviceRouteBasis(area.id, input.service_code, { region_name: input.pickup_region_name, ...input.pickup_point }, { region_name: input.destination_region, ...input.destination_point });
+      const route = isOnePlaceService(input.service_code) ? null : await serviceRouteBasis(area.id, input.service_code, { region_name: input.pickup_region_name, ...input.pickup_point }, { region_name: input.destination_region, ...input.destination_point });
       const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region, false, route);
       // The road line pickup -> destination for the customer's map, whatever the fare basis (Cak Ed, 14 Des 2026).
-      const line = input.service_code !== 'ED_RANDOM' && input.pickup_point && input.destination_point ? await tripRouteLine(db, input.service_code, input.pickup_point, input.destination_point) : null;
+      const line = !isOnePlaceService(input.service_code) && input.pickup_point && input.destination_point ? await tripRouteLine(db, input.service_code, input.pickup_point, input.destination_point) : null;
       return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge, lines: quote.lines, basis: route ? 'ROUTE' : 'REGION', ...(route ? { distance_km: route.info.distance_km } : {}), ...(line ? { route_line: line } : {}) };
     },
 
@@ -1604,7 +1629,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const customerId = requireCustomerIdentity(principal);
       const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
       const routeArea = await loadServiceArea(db);
-      const route = input.service_code === 'ED_RANDOM' ? null : await serviceRouteBasis(routeArea.id, input.service_code, input.pickup, input.destination);
+      const route = isOnePlaceService(input.service_code) ? null : await serviceRouteBasis(routeArea.id, input.service_code, input.pickup, input.destination);
       return db.transaction(async (tx) => {
         const area = await loadServiceArea(tx);
         const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name, false, route);
@@ -1616,31 +1641,35 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const appliedReward = await pickClaimedReward(tx, customer.id, quote.deliveryFee + quote.additionalCharge, true, input.service_code);
         const rewardDiscount = appliedReward?.discount ?? 0;
         const totalAmount = quote.deliveryFee + quote.additionalCharge - rewardDiscount;
+        const cash = input.cash ? await resolveCash(tx, input.cash) : null;
+        const method = cash?.method ?? input.payment_method;
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
         const recipientNote = input.recipient ? 'Penerima: ' + input.recipient.name + ' (' + input.recipient.whatsapp + ')' : null;
         const orderNotes = [recipientNote, input.notes].filter(Boolean).join(' — ') || null;
         // Outlet favorit belum ada (Cak Ed, 13 Des 2026): one line per order item, "Nama — 2 Porsi", shown in full to the driver as the Barang.
         const marketplaceFood = input.service_code === 'ED_FOOD' || input.service_code === 'ED_SHOP';
         const itemDescription = marketplaceFood ? (input.items ?? []).map((line) => line.name + ' — ' + line.quantity + ' ' + (line.unit ?? (input.service_code === 'ED_FOOD' ? 'Porsi' : 'Pcs'))).join('\n')
-          : input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
+          : input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : cash ? cashSummary(cash.detail) : null;
         const [knownOutlet] = marketplaceFood && input.outlet?.id ? await tx.select().from(outlets).where(and(eq(outlets.id, input.outlet.id), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt))) : [];
         const pickupAddress = input.pickup.address ?? knownOutlet?.address ?? ('Titik peta (' + input.pickup.latitude + ', ' + input.pickup.longitude + ')');
         const pickupRegion = input.pickup.region_name ?? knownOutlet?.regionName ?? null;
 
         const orderCode = await nextCode(tx, 'CED');
         const [order] = await tx.insert(orders).values({
-          orderCode, serviceTypeId: service!.id, customerId, areaId: area.id, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
+          orderCode, serviceTypeId: service!.id, customerId, areaId: area.id, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: method, paymentStatus: method === 'BANK_TRANSFER' && uploadedProof ? 'SUBMITTED' : 'PENDING',
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
           pickupSnapshot: { ...(marketplaceFood && input.outlet ? { outlet_name: knownOutlet?.name ?? input.outlet.name, ...(knownOutlet ? { outlet_id: knownOutlet.id } : {}) } : {}), address: pickupAddress, region_name: pickupRegion, notes: input.pickup.notes ?? null, ...(input.pickup.latitude !== undefined && input.pickup.longitude !== undefined ? { latitude: input.pickup.latitude, longitude: input.pickup.longitude } : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.destination.latitude !== undefined && input.destination.longitude !== undefined ? { latitude: input.destination.latitude, longitude: input.destination.longitude } : {}), ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
           itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
           deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: 0, rewardDiscountAmount: rewardDiscount, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,
-          pricingSnapshot: quote.snapshot,
+          pricingSnapshot: quote.snapshot, cashDetail: cash?.detail ?? null,
         }).returning();
 
         const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, principal.userId, requestId) : null;
-        await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+        await tx.insert(payments).values({ orderId: order!.id, method, status: method === 'BANK_TRANSFER' && proof ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+        // Tarik Tunai: the customer's transfer proof also stays with the cash data, whichever account received it.
+        if (cash) await tx.update(orders).set({ cashDetail: cash.detail.kind === 'TARIK' ? { ...cash.detail, proof_file_id: proof } : cash.detail }).where(eq(orders.id, order!.id));
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
         const invoiceLines = [...quote.lines, ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
@@ -1723,24 +1752,27 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const appliedReward = await pickClaimedReward(tx, customer!.id, quote.deliveryFee + quote.additionalCharge, true, input.service_code);
         const rewardDiscount = appliedReward?.discount ?? 0;
         const totalAmount = quote.deliveryFee + quote.additionalCharge + purchase - rewardDiscount;
+        const cash = input.cash ? await resolveCash(tx, input.cash) : null;
+        const method = cash?.method ?? input.payment_method;
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
         const recipientNote = input.recipient ? 'Penerima: ' + input.recipient.name + ' (' + input.recipient.whatsapp + ')' : null;
         const orderNotes = [recipientNote, input.notes].filter(Boolean).join(' — ') || null;
-        const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
+        const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : cash ? cashSummary(cash.detail) : null;
 
         const orderCode = await nextCode(tx, 'CED');
         const [order] = await tx.insert(orders).values({
-          orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: area.id, source: 'ADMIN_INPUT', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' && input.payment_proof ? 'SUBMITTED' : 'PENDING',
+          orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: area.id, source: 'ADMIN_INPUT', status: 'WAITING_ADMIN', paymentMethod: method, paymentStatus: method === 'BANK_TRANSFER' && input.payment_proof ? 'SUBMITTED' : 'PENDING',
           customerNameSnapshot: input.customer_name, customerWhatsappSnapshot: input.customer_whatsapp,
           pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null, },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...point, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
           itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
           deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: purchase, rewardDiscountAmount: rewardDiscount, totalAmount,
-          commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: quote.snapshot,
+          commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: quote.snapshot, cashDetail: cash?.detail ?? null,
         }).returning();
 
         const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, actor.user.id, requestId) : null;
-        await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: proof ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+        await tx.insert(payments).values({ orderId: order!.id, method, status: proof ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+        if (cash?.detail.kind === 'TARIK' && proof) await tx.update(orders).set({ cashDetail: { ...cash.detail, proof_file_id: proof } }).where(eq(orders.id, order!.id));
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
         const invoiceLines = [...quote.lines, ...(purchase > 0 ? [{ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Total pembelian', amount: purchase }] : []), ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
@@ -1899,6 +1931,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const order = await ownOrder(tx, orderId, driver.id, true);
         if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pembayaran tidak dapat diubah setelah order selesai atau dibatalkan.', { current_status: order.status });
         if (order.paymentStatus === 'VERIFIED') throw new AppError(422, 'PAYMENT_ALREADY_VERIFIED', 'Pembayaran sudah diverifikasi dan tidak dapat diubah.');
+        if (order.cashDetail) throw new AppError(422, 'PAYMENT_FIXED', 'Cara bayar Tarik/Setor Tunai mengikuti pilihan saat order dibuat.');
         const now = new Date();
         const isTransfer = input.payment_method === 'BANK_TRANSFER';
         const [existing] = await tx.select({ id: payments.id, proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id));
@@ -1942,7 +1975,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const order = await ownOrder(tx, orderId, driver.id, true);
         if ((TERMINAL as readonly string[]).includes(order.status) || order.status === 'ARRIVED_CUSTOMER') throw new AppError(422, 'ORDER_INVALID_STATE', 'Tempat tidak dapat ditambah setelah tiba di customer, selesai, atau dibatalkan.', { current_status: order.status });
         const ownCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code;
-        if (ownCode === 'ED_BIKE' || ownCode === 'ED_CAR' || ownCode === 'ED_RANDOM') throw new AppError(422, 'VALIDATION_ERROR', 'Tambah tempat hanya untuk Ed Food, Ed Shop, dan Ed Send.');
+        if (ownCode === 'ED_BIKE' || ownCode === 'ED_CAR' || isOnePlaceService(ownCode)) throw new AppError(422, 'VALIDATION_ERROR', 'Tambah tempat hanya untuk Ed Food, Ed Shop, dan Ed Send.');
         const now = new Date();
         const pickup = order.pickupSnapshot as Record<string, unknown> & { additional?: unknown[] };
         const ownService = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
@@ -2256,7 +2289,20 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const isRandomOrder = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code === 'ED_RANDOM';
         // Ed-Random: the photo of the result is required to finish (Cak Ed, 9 Des 2026).
         if (isRandomOrder && input.progress_type === 'COMPLETED' && !uploaded) throw new AppError(422, 'EVIDENCE_REQUIRED', 'Foto bukti hasil wajib untuk menyelesaikan order.', { field: 'evidence_photo' });
+        // Tarik/Setor Tunai: a Tarik leaves with the cash only after the customer's transfer is on record, and every order ends with a photo
+        // (Setor: bukti transfer the customer reads on their invoice; Tarik: the handover).
+        const cashOrder = order.cashDetail as CashDetail | null;
+        const needsTransfer = cashOrder?.kind === 'TARIK' && input.progress_type === 'GOING_TO_PICKUP' && !cashOrder.proof_file_id;
+        if (needsTransfer && !uploaded) throw new AppError(422, 'EVIDENCE_REQUIRED', 'Foto bukti transfer dari pelanggan wajib sebelum uang diantar.', { field: 'evidence_photo' });
+        if (cashOrder && input.progress_type === 'COMPLETED' && !uploaded) throw new AppError(422, 'EVIDENCE_REQUIRED', cashOrder.kind === 'SETOR' ? 'Foto bukti transfer wajib untuk menyelesaikan order.' : 'Foto serah terima uang wajib untuk menyelesaikan order.', { field: 'evidence_photo' });
         const evidence = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id, requestId) : null;
+        if (needsTransfer) {
+          await tx.update(orders).set({ cashDetail: { ...cashOrder, proof_file_id: evidence } }).where(eq(orders.id, order.id));
+          if (order.paymentMethod === 'BANK_TRANSFER') {
+            await tx.update(payments).set({ proofAssetId: evidence, status: 'SUBMITTED', updatedAt: new Date() }).where(eq(payments.orderId, order.id));
+            await tx.update(orders).set({ paymentStatus: 'SUBMITTED' }).where(eq(orders.id, order.id));
+          }
+        }
         const completed = input.progress_type === 'COMPLETED';
         // Several outlets: the step names the outlet it is for; `doneBeforeStop` counts the outlets picked up before this step.
         const doneBeforeStop = (order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0;
@@ -2687,6 +2733,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const [service] = await store.select({ service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
     const base = summary(order, invoice ? { number: invoice.invoiceNumber, status: invoice.status } : null);
     const shaped = includeCommission ? base : adminShape(base, false);
+    const cash = await cashWithAccount(store, order);
     const checkRows = await store.select().from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id)).orderBy(orderItemChecks.recipientIndex);
     const itemChecks = checkRows.map((check) => ({ recipient_index: check.recipientIndex, photo_file_id: check.photoAssetId, size_class: check.sizeClass, length_cm: Number(check.lengthCm), width_cm: Number(check.widthCm), height_cm: Number(check.heightCm), weight_kg: Number(check.weightKg), volumetric_kg: Number(check.volumetricKg), dimension_charge: check.dimensionCharge, weight_charge: check.weightCharge, charge_amount: check.chargeAmount }));
     const itemCheck = itemChecks[0] ?? null;
@@ -2700,14 +2747,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const pickupStopsInfo = { picked: pickupSnap?.picked_stops ?? (pastPickup ? pickupTotal : 0), total: pickupTotal, labels: pickupLabels(pickupSnap), names: pickupNames(pickupSnap), services: [pickupSnap?.service_code ?? null, ...(pickupSnap?.additional ?? []).map((place) => place.service_code ?? null)] };
     // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Food, Shop and Send orders; Bike and Car have no added places.
     const planCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code;
-    const routePlan = planCode === 'ED_BIKE' || planCode === 'ED_CAR' || planCode === 'ED_RANDOM' ? null : await routePlanOf(store, order).then(({ view }) => view, () => null);
+    const routePlan = planCode === 'ED_BIKE' || planCode === 'ED_CAR' || isOnePlaceService(planCode) ? null : await routePlanOf(store, order).then(({ view }) => view, () => null);
     const feeTrail = [...events].reverse().find((entry) => ['order.correction_requested', 'order.correction_approved', 'order.correction_rejected'].includes(entry.event_type));
     const pendingFee = feeTrail?.event_type === 'order.correction_requested' ? { ...(feeTrail.metadata as { delivery_fee: number; current_fee: number; reason: string }), at: feeTrail.occurred_at } : null;
     // Validasi Region: every place with its check, read against the region it has now. `region_checks` is what an app opened before this release reads.
     const regionPlaceViews = regionPlacesView(order);
     const rainRequest = await latestRainRequest(store, order.id);
     const rainIdentified = await latestRainIdentified(store, order.id);
-    return { ...shaped, rain_identified: rainIdentified, rain_changes: await rainChanges(store, order.id), route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, pending_fee_correction: pendingFee, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, region_checks: Object.fromEntries(regionPlaceViews.flatMap((place) => (place.check ? [[place.key, place.check]] : []))), region_places: regionPlaceViews, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    return { ...shaped, cash, rain_identified: rainIdentified, rain_changes: await rainChanges(store, order.id), route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, pending_fee_correction: pendingFee, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, region_checks: Object.fromEntries(regionPlaceViews.flatMap((place) => (place.check ? [[place.key, place.check]] : []))), region_places: regionPlaceViews, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }
 
@@ -2722,4 +2769,12 @@ async function destinationPoint(db: Database, destination: { region_name: string
   const inside = found.regions.find((item) => item.region_key === key) ?? found.regions[0] ?? null;
   return { latitude: destination.latitude, longitude: destination.longitude, ...(destination.accuracy_m !== undefined ? { accuracy_m: destination.accuracy_m } : {}),
     map_region: inside?.region_name ?? null, region_source: inside && inside.region_key === key ? 'MAP' : 'MANUAL' };
+}
+
+/** The order's cash data as staff and driver read it: a Tarik to the driver's own account takes that account from the assigned driver's profile. */
+export async function cashWithAccount(store: Database | Transaction, order: { cashDetail: unknown; assignedDriverId: string | null }): Promise<CashDetail | null> {
+  const detail = (order.cashDetail ?? null) as CashDetail | null;
+  if (!detail || detail.channel !== 'DRIVER' || !order.assignedDriverId) return detail;
+  const [driver] = await store.select({ bank: drivers.bankName, number: drivers.bankAccountNumber, name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
+  return { ...detail, bank_name: driver?.bank ?? null, account_number: driver?.number ?? null, account_holder: driver?.number ? driver.name : null };
 }

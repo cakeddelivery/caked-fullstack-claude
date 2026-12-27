@@ -3,7 +3,7 @@ import { regionKey } from '../master/region.js';
 
 export type TariffType = 'LAMKOT' | 'NO_LAMKOT';
 export type RouteType = 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH';
-export type ChargeCode = 'ORDER' | 'EXTRA_STOP' | 'WAITING' | 'NIGHT' | 'RAIN' | 'OUT_OF_OPERATION' | 'ROUND_TRIP' | 'PARKING' | 'SPECIAL_FEE';
+export type ChargeCode = 'ORDER' | 'EXTRA_STOP' | 'WAITING' | 'NIGHT' | 'RAIN' | 'OUT_OF_OPERATION' | 'ROUND_TRIP' | 'PARKING' | 'SPECIAL_FEE' | 'CASH_ADMIN';
 
 export type QuoteInput = {
   tariff_type: TariffType;
@@ -264,6 +264,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   // Fee Khusus Ed-Random: a fixed amount from Master Data (default Rp10.000); it is part of the commission base like every biaya tambahan.
   const specialRule = usable('SPECIAL_FEE');
   if (isRandom && specialRule) add('SPECIAL_FEE', specialRule.fixedAmount ?? 0, '', 'Biaya Layanan');
+  // Tarik/Setor Tunai: the flat Biaya Admin from Master Data (default Rp5.000), in the commission base like every biaya tambahan.
+  const cashAdminRule = usable('CASH_ADMIN');
+  if (rules.service.code === 'ED_CASH' && cashAdminRule) add('CASH_ADMIN', cashAdminRule.fixedAmount ?? 0, '', 'Biaya Admin');
   const nightRule = usable('NIGHT');
   if (input.night && nightRule && chargeBase >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, chargeBase));
   for (const [flag, code] of [[input.rain, 'RAIN'], [input.out_of_operation, 'OUT_OF_OPERATION'], [input.round_trip, 'ROUND_TRIP']] as const) {

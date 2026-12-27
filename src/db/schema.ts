@@ -460,7 +460,7 @@ export const additionalCharges = pgTable('additional_charges', {
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
 }, (t) => [
-  check('additional_charges_code_valid', sql`${t.code} in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP', 'PARKING', 'SPECIAL_FEE')`),
+  check('additional_charges_code_valid', sql`${t.code} in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP', 'PARKING', 'SPECIAL_FEE', 'CASH_ADMIN')`),
   check('additional_charges_calculation_valid', sql`${t.calculation} in ('RATIO', 'FIXED')`),
   check('additional_charges_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('additional_charges_amounts_valid', sql`${t.minimumAmount} >= 0 and (${t.ratioPercent} is null or ${t.ratioPercent} between 0 and 100)`),
@@ -597,6 +597,8 @@ export const orders = pgTable('orders', {
   source: text('source').notNull(),
   status: text('status').notNull(),
   stateVersion: integer('state_version').notNull().default(1),
+  /** Tarik/Setor Tunai only (shared/cash-service.ts CashDetail): the money that passes through, never part of the totals. */
+  cashDetail: jsonb('cash_detail'),
   paymentMethod: text('payment_method').notNull(),
   paymentStatus: text('payment_status').notNull().default('PENDING'),
   assignedDriverId: uuid('assigned_driver_id').references(() => drivers.id),

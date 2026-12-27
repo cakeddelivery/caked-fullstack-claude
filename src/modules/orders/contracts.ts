@@ -269,7 +269,21 @@ export const marketplaceCartOrderSchema = z.object({
 });
 export type MarketplaceCartOrderRequest = z.infer<typeof marketplaceCartOrderSchema>;
 /** Ed Food / Ed Shop join for "Outlet favorit belum ada" (Cak Ed, 13 Des 2026): the customer names an outlet that is not registered and lists the order lines. */
-export const CUSTOMER_SERVICE_CODES = ['ED_BIKE', 'ED_SEND', 'ED_CAR', 'ED_RANDOM', 'ED_FOOD', 'ED_SHOP'] as const;
+export const CUSTOMER_SERVICE_CODES = ['ED_BIKE', 'ED_SEND', 'ED_CAR', 'ED_RANDOM', 'ED_FOOD', 'ED_SHOP', 'ED_CASH'] as const;
+/**
+ * Tarik/Setor Tunai (Cak Ed, 23 Des 2026). SETOR names the account the driver transfers to; TARIK names where the customer transfers:
+ * 'DRIVER' or the id of a rekening TF Cak Ed. The Nominal has no limit of Cak Ed's own; 1 miliar only keeps the number storable.
+ */
+const cashInput = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('SETOR'), amount: z.number().int().min(1000).max(1_000_000_000), bank_name: text(60, 2), account_number: z.string().trim().regex(/^\d[\d .-]{3,29}$/, 'Nomor rekening hanya angka.'), account_holder: text(120, 2) }).strict(),
+  z.object({ kind: z.literal('TARIK'), amount: z.number().int().min(1000).max(1_000_000_000), pay_to: z.union([z.literal('DRIVER'), z.string().uuid()]) }).strict(),
+]);
+export type CashRequest = z.infer<typeof cashInput>;
+/** The cash block belongs to ED_CASH and only to it. */
+function checkCash(value: { service_code: string; cash?: unknown }, context: z.RefinementCtx): void {
+  if (value.service_code === 'ED_CASH' && !value.cash) context.addIssue({ code: 'custom', path: ['cash'], message: 'Pilih Setor Tunai atau Tarik Tunai.' });
+  if (value.service_code !== 'ED_CASH' && value.cash) context.addIssue({ code: 'custom', path: ['cash'], message: 'Data uang tunai hanya untuk Tarik/Setor Tunai.' });
+}
 const mapPoint = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
 /** pickup_region_name and the two points are optional: with both points the fare follows the road route (ongkir rute marketplace, Cak Ed 8 Des 2026). */
 export const serviceQuoteSchema = z.object({ service_code: z.enum(CUSTOMER_SERVICE_CODES), destination_region: text(120, 2), pickup_region_name: text(120, 2).optional(), pickup_point: mapPoint.optional(), destination_point: mapPoint.optional() }).strict();
@@ -286,9 +300,12 @@ export const serviceOrderSchema = z.object({
   item_description: text(1000, 3).optional(),
   passenger_count: z.number().int().min(1).max(6).optional(),
   scheduled_pickup_at: z.string().datetime({ offset: true }).optional(),
+  cash: cashInput.optional(),
   payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
 }).strict().superRefine((value, context) => {
-  if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
+  checkCash(value, context);
+  // Tarik/Setor Tunai: the server sets how it is paid, and the proof of a Tarik transfer may follow later.
+  if (value.service_code !== 'ED_CASH' && value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
   const marketplaceFood = value.service_code === 'ED_FOOD' || value.service_code === 'ED_SHOP';
   const pointed = value.pickup.latitude !== undefined && value.pickup.longitude !== undefined;
   if ((value.pickup.latitude === undefined) !== (value.pickup.longitude === undefined)) context.addIssue({ code: 'custom', path: ['pickup'], message: 'Isi titik peta lengkap (latitude dan longitude).' });
@@ -328,7 +345,7 @@ export type ServiceOrderRequest = z.infer<typeof serviceOrderSchema>;
 
 // "Order manual" from the Admin (Owner request, 28 Sep 2026): a Customer/WhatsApp order typed in by an admin. It is
 // priced from the destination region like every Customer-facing order and starts at WAITING_ADMIN (AGENTS.md 5.2).
-export const ADMIN_SERVICE_CODES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR', 'ED_RANDOM'] as const;
+export const ADMIN_SERVICE_CODES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR', 'ED_RANDOM', 'ED_CASH'] as const;
 export const adminQuoteSchema = z.object({ service_code: z.enum(ADMIN_SERVICE_CODES), destination_region: text(120, 2), purchase_amount: purchaseAmount.optional(), rain: z.boolean().optional(),
   // Only finds the customer's voucher: a number still being typed gives the price without one.
   customer_whatsapp: phone.optional().catch(undefined) }).strict();
@@ -373,8 +390,10 @@ export const adminOrderSchema = z.object({
   rain: z.boolean().optional(), rain_reason: text(300).optional(),
   // Cak Ed, 30 Nov 2026: a driver picked in Order Manual is assigned right away (one step); empty keeps the usual waiting-for-admin flow.
   driver_id: z.string().uuid().optional(),
+  cash: cashInput.optional(),
   payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
 }).strict().superRefine((value, context) => {
+  checkCash(value, context);
   if (value.service_code === 'ED_SEND' && !value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang wajib untuk Ed Send.' });
   if (value.service_code === 'ED_RANDOM' && !value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Butuh bantuan apa wajib diisi.' });
   if (value.service_code !== 'ED_SEND' && value.service_code !== 'ED_RANDOM' && (value.recipient || value.item_description)) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Penerima dan detail barang hanya untuk Ed Send.' });

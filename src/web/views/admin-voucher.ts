@@ -18,7 +18,7 @@ type Batch = {
 type Listing = { can_approve: boolean; finance_limit: number; finance_used_today: number; items: Batch[] };
 type Code = { id: string; code: string | null; recipient_name: string | null; recipient_whatsapp: string | null; status: string; claimed_at: string | null; customer_name: string | null; state: 'READY' | 'USED' | 'EXPIRED' | null; expires_at: string | null };
 
-const SERVICES: { code: string; label: string }[] = [{ code: 'ED_FOOD', label: 'Ed Food' }, { code: 'ED_SHOP', label: 'Ed Shop' }, { code: 'ED_SEND', label: 'Ed Send' }, { code: 'ED_BIKE', label: 'Ed Bike' }, { code: 'ED_CAR', label: 'Ed Car' }, { code: 'ED_RANDOM', label: 'Ed Random' }];
+const SERVICES: { code: string; label: string }[] = [{ code: 'ED_FOOD', label: 'Ed Food' }, { code: 'ED_SHOP', label: 'Ed Shop' }, { code: 'ED_SEND', label: 'Ed Send' }, { code: 'ED_BIKE', label: 'Ed Bike' }, { code: 'ED_CAR', label: 'Ed Car' }, { code: 'ED_RANDOM', label: 'Ed Random' }, { code: 'ED_CASH', label: 'Tarik/Setor Tunai' }];
 const STATUS: Record<string, { label: string; tone: Tone }> = { ACTIVE: { label: 'Aktif', tone: 'success' }, PENDING_APPROVAL: { label: 'Menunggu Owner', tone: 'warning' }, DISABLED: { label: 'Dimatikan', tone: 'neutral' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 const CODE_STATE: Record<string, { label: string; tone: Tone }> = { READY: { label: 'Tersimpan', tone: 'info' }, USED: { label: 'Terpakai', tone: 'success' }, EXPIRED: { label: 'Kedaluwarsa', tone: 'warning' } };
 const num = (value: number): string => value.toLocaleString('id-ID');
