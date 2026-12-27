@@ -2,9 +2,10 @@ import type { AppContext } from '../session.js';
 import { del, get, patch, post, put } from '../ui/api.js';
 import { backHead, badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, stat, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { authImage } from '../ui/files.js';
+import { authImage, previewTrigger } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
-import { claimJpg, claimPdf, dayText, type ClaimDoc } from '../ui/partner-claim.js';
+import { claimJpg, claimPageImages, claimPdf, dayText, type ClaimDoc } from '../ui/partner-claim.js';
+import { rangePicker, type DateRange } from '../ui/range-picker.js';
 import { orderProgressCard, partnerSteps } from './order-progress.js';
 
 type Service = { id: string; name: string; patient_fee: number; driver_fee: number; out_of_hours_charge: number; margin: number; stops: string[] | null; stop_labels: string[]; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; tariff_type: 'LAMKOT' | 'NO_LAMKOT' | null; commission_percent: number; commission_free_monthly: number; once_per_day: boolean; status: string };
@@ -12,7 +13,7 @@ type Member = { driver_id: string; name: string; username: string | null; is_coo
 type PartnerRow = { id: string; code: string; name: string; kind: 'PER_TUJUAN' | 'KUNJUNGAN'; invoice_prefix: string; allow_parking: boolean; allow_waiting: boolean; status: string; commission_percent: number | null; services: Service[]; drivers: Member[] };
 type Master = { partners: PartnerRow[]; driver_roster: { id: string; name: string; username: string | null }[] };
 type StopRow = { seq: number; label: string; result: 'ADA' | 'KOSONG' | null; reported_at: string | null; latitude: number | null; longitude: number | null; photo_file_id: string | null };
-type SendDetails = { sender_name: string; sender_whatsapp?: string; pickup_address: string; origin_region: string; recipient_name: string; recipient_whatsapp?: string; destination_address: string; destination_region: string; item_description: string };
+type SendDetails = { address: string; region: string; item_description: string };
 type OrderRow = {
   id: string; invoice_code: string; service_name: string; status: string; business_date: string; started_at: string; completed_at: string | null; driver_name: string | null; patient_fee: number; patient_total: number; driver_fee: number;
   out_of_hours_charge: number; waiting_charge: number; parking_amount: number; send: SendDetails | null; driver_total: number; commission_amount: number; driver_net: number; review_flags: { code: string; label: string }[]; stops: StopRow[];
@@ -198,8 +199,7 @@ export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, par
   const canCorrect = app.identity.permissions.includes('orders.correct');
   const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
   const monthStart = today.slice(0, 8) + '01';
-  const from = field({ name: 'from', label: 'Dari', type: 'date', value: monthStart });
-  const to = field({ name: 'to', label: 'Sampai', type: 'date', value: today });
+  let range: DateRange = { from: monthStart, to: today };
   const content = h('div', { class: 'ce-stack' });
   let title = 'Mitra';
 
@@ -212,8 +212,7 @@ export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, par
       h('p', { class: 'ce-hint ce-keep' }, order.invoice_code + ' · ' + dateTime(order.started_at)),
       order.review_flags.length ? h('div', { class: 'ce-inline-notice', role: 'status' }, h('strong', null, 'Perlu Dicek Admin'), h('ul', null, order.review_flags.map((flag) => h('li', null, flag.label)))) : null,
       order.send ? h('div', { class: 'ce-stack' }, badge('Send Tambahan', 'info'),
-        h('p', { class: 'ce-keep' }, 'Pengirim: ' + order.send.sender_name + (order.send.sender_whatsapp ? ' · ' + order.send.sender_whatsapp : '') + ' · ' + order.send.pickup_address + ' (' + order.send.origin_region + ')'),
-        h('p', { class: 'ce-keep' }, 'Penerima: ' + order.send.recipient_name + (order.send.recipient_whatsapp ? ' · ' + order.send.recipient_whatsapp : '') + ' · ' + order.send.destination_address + ' (' + order.send.destination_region + ')'),
+        h('p', { class: 'ce-keep' }, 'Alamat: ' + order.send.address + ' (' + order.send.region + ')'),
         h('p', { class: 'ce-keep' }, 'Barang: ' + order.send.item_description)) : null,
       h('div', { class: 'ce-row ce-row-between' }, h('span', null, 'Ongkir Pasien'), h('strong', null, rupiah(order.patient_fee))),
       h('div', { class: 'ce-row ce-row-between' }, h('span', null, 'Ongkir Driver'), h('strong', null, rupiah(order.driver_fee))),
@@ -249,36 +248,69 @@ export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, par
   async function load(): Promise<void> {
     mount(content, skeleton(4));
     try {
-      const { data } = await get<Orders>('admin/partners/' + partnerId + '/orders?from=' + from.value() + '&to=' + to.value());
+      const { data } = await get<Orders>('admin/partners/' + partnerId + '/orders?from=' + range.from + '&to=' + range.to);
       title = data.partner.name;
       const rows = data.orders.map((order) => {
         const status = STATUS[order.status] ?? { label: order.status, tone: 'info' as never };
         return [h('div', null, h('strong', null, order.invoice_code), h('small', { class: 'ce-hint ce-block' }, dateTime(order.started_at) + (order.driver_name ? ' · ' + order.driver_name : ''))), order.service_name,
-          rupiah(order.patient_total), rupiah(order.driver_total), rupiah(order.commission_amount), h('div', { class: 'ce-stack' }, badge(status.label, status.tone), order.review_flags.length ? badge('Perlu Dicek', 'warning') : null), button('Detail', { size: 'sm', onClick: () => detail(order, () => { void load(); }) })];
+          rupiah(order.patient_total), rupiah(order.driver_total), rupiah(order.commission_amount), h('div', { class: 'ce-stack' }, badge(status.label, status.tone), order.review_flags.length ? badge('Perlu Dicek', 'warning') : null)];
       });
+      const table = rows.length ? dataTable([{ label: 'Invoice', title: true }, { label: 'Tujuan' }, { label: 'Klaim Ke Mitra', num: true }, { label: 'Uang Driver', num: true }, { label: 'Komisi', num: true }, { label: 'Status' }], rows) : emptyState('file', 'Belum Ada Transaksi', 'Tidak Ada Order Mitra Pada Rentang Tanggal Ini.');
+      // A tap anywhere on a row opens its detail (Cak Ed, 27 Des 2026).
+      table.querySelectorAll<HTMLElement>('tbody tr').forEach((row, index) => {
+        const open = (): void => detail(data.orders[index]!, () => { void load(); });
+        row.tabIndex = 0;
+        row.addEventListener('click', open);
+        row.addEventListener('keydown', (event) => { if (event.key === 'Enter') open(); });
+      });
+      table.classList.add('ce-claim-rows');
       mount(content,
         h('div', { class: 'ce-stat-grid' }, stat('Order Selesai', String(data.totals.order_count)), stat('Total Klaim Ke Mitra', rupiah(data.totals.patient_total), 'Ongkir Pasien + Charge + Parkir'), stat('Total Uang Driver', rupiah(data.totals.driver_total), 'Sebelum Komisi'), stat('Komisi Cak Ed', rupiah(data.totals.commission_total), 'Dari Ongkir Driver + Charge')),
-        rows.length ? dataTable([{ label: 'Invoice', title: true }, { label: 'Tujuan' }, { label: 'Klaim Ke Mitra', num: true }, { label: 'Uang Driver', num: true }, { label: 'Komisi', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }], rows) : emptyState('file', 'Belum Ada Transaksi', 'Tidak Ada Order Mitra Pada Rentang Tanggal Ini.'));
+        table);
     } catch (error) { mount(content, errorState(error instanceof Error ? error.message : 'Transaksi Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
-  // Laporan klaim ke mitra, following the Dari and Sampai above.
-  const invoiceNumber = field({ name: 'invoice_number', label: 'No. Invoice (Opsional)', maxlength: 60, placeholder: 'Contoh 01/CE/INV/XII/2026' });
-  const save = (kind: 'jpg' | 'pdf', label: string): HTMLElement => button(label, { icon: 'download', onClick: (_event, target) => {
-    void withBusy(target, async () => {
-      const { data } = await get<ClaimDoc>('admin/partners/' + partnerId + '/claim?from=' + from.value() + '&to=' + to.value());
-      if (!data.lines.length) { toast('Belum Ada Order Selesai Pada Periode Ini.', 'info'); return; }
-      const blob = await (kind === 'jpg' ? claimJpg : claimPdf)(data, invoiceNumber.value().trim());
-      const url = URL.createObjectURL(blob);
-      const link = h('a', { href: url, download: 'klaim-' + data.partner.code + '-' + dayText(data.from).replace(/\//g, '') + '-' + dayText(data.to).replace(/\//g, '') + '.' + kind }) as HTMLAnchorElement;
-      document.body.appendChild(link); link.click(); link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-    }, (error) => toast(error.message, 'error'));
+  // Laporan klaim ke mitra, following the periode above: a preview first, then Unduh or Cetak (Cak Ed, 27 Des 2026).
+  async function preview(kind: 'jpg' | 'pdf'): Promise<void> {
+    const { data } = await get<ClaimDoc>('admin/partners/' + partnerId + '/claim?from=' + range.from + '&to=' + range.to);
+    if (!data.lines.length) { toast('Belum Ada Order Selesai Pada Periode Ini.', 'info'); return; }
+    const invoiceNumber = field({ name: 'invoice_number', label: 'No. Invoice (Opsional)', maxlength: 60, placeholder: 'Contoh 01/CE/INV/XII/2026' });
+    const sheets = h('div', { class: 'ce-claim-preview' });
+    let images: HTMLImageElement[] = [];
+    const redraw = async (): Promise<void> => {
+      images = (await claimPageImages(data, invoiceNumber.value().trim())).map((page, index) => h('img', { src: page.url, alt: 'Halaman ' + (index + 1) }) as HTMLImageElement);
+      // A tap on a page opens it large, to be read on a phone before it is printed.
+      mount(sheets, images.map((image) => previewTrigger(image.alt, image.src, image.alt, image)));
+    };
+    await redraw();
+    invoiceNumber.input.addEventListener('change', () => { void redraw(); });
+    const download = button(kind === 'pdf' ? 'Unduh PDF' : 'Unduh JPG', { variant: 'primary', icon: 'download', onClick: (_event, target) => {
+      void withBusy(target, async () => {
+        const blob = await (kind === 'jpg' ? claimJpg : claimPdf)(data, invoiceNumber.value().trim());
+        const url = URL.createObjectURL(blob);
+        const link = h('a', { href: url, download: 'klaim-' + data.partner.code + '-' + dayText(data.from).replace(/\//g, '') + '-' + dayText(data.to).replace(/\//g, '') + '.' + kind }) as HTMLAnchorElement;
+        document.body.appendChild(link); link.click(); link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }, (error) => toast(error.message, 'error'));
+    } });
+    const print = button('Cetak', { onClick: () => {
+      const sheet = h('div', { class: 'ce-print-sheet' }, images.map((image) => image.cloneNode(true) as HTMLImageElement));
+      const done = (): void => { sheet.remove(); document.body.classList.remove('ce-printing-claim'); };
+      document.body.appendChild(sheet);
+      document.body.classList.add('ce-printing-claim');
+      window.addEventListener('afterprint', done, { once: true });
+      window.print();
+    } });
+    openDialog({ title: 'Pratinjau Klaim ' + data.partner.name, variant: 'modal', guard: false, body: h('div', { class: 'ce-stack' }, invoiceNumber.root, sheets), footer: [print, download] }).root.classList.add('ce-dialog-wide');
+  }
+  const report = (kind: 'jpg' | 'pdf', label: string): HTMLElement => button(label, { icon: 'download', onClick: (_event, target) => {
+    void withBusy(target, () => preview(kind), (error) => toast(error.message, 'error'));
   } });
-  const report = card('Laporan Klaim Ke Mitra', h('div', { class: 'ce-stack' }, h('p', { class: 'ce-hint ce-keep' }, 'Order Selesai Pada Rentang Dari Dan Sampai, Termasuk Send Tambahan.'), invoiceNumber.root, h('div', { class: 'ce-actions' }, save('pdf', 'Unduh PDF'), save('jpg', 'Unduh JPG'))));
 
+  const picker = rangePicker({ label: 'Periode', value: { ...range }, onChange: (picked) => { if (picked) { range = picked; void load(); } } });
   const apply = button('Tampilkan', { variant: 'primary', onClick: () => { void load(); } });
-  mount(host, h('div', { class: 'ce-stack' }, pageHead(name, 'Daftar Order Mitra Beserta Ongkir Pasien, Uang Driver, Dan Komisi.'), h('div', { class: 'ce-row' }, from.root, to.root, apply), report, content));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead(name, 'Daftar Order Mitra Beserta Ongkir Pasien, Uang Driver, Dan Komisi.'),
+    h('div', { class: 'ce-claim-bar' }, picker.root, apply), h('div', { class: 'ce-claim-bar' }, report('pdf', 'Unduh PDF'), report('jpg', 'Unduh JPG')), content));
   void get<Orders>('admin/partners/' + partnerId + '/orders?from=' + today + '&to=' + today).then(({ data }) => { title = data.partner.name; const head = host.querySelector('h1'); if (head) head.textContent = title; }, () => undefined);
   void load();
 }

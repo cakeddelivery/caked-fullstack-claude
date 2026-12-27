@@ -24,14 +24,20 @@ const money = (o: typeof partnerOrders.$inferSelect) => ({ patientFee: o.patient
 
 /** The regular Send price (Master Ongkir by region), supplied by the orders module so both forms charge the same. */
 export type SendQuote = (principal: Principal, input: QuoteRequest) => Promise<{ delivery_fee: number; additional_charge: number }>;
-type SendPriceInput = Pick<PartnerSendDetails, 'tariff_type' | 'route' | 'origin_region' | 'destination_region'>;
-export const SEND_STOP_LABELS = ['Ambil Barang Di Pengirim', 'Serahkan Ke Penerima'];
+type SendPriceInput = Pick<PartnerSendDetails, 'region'>;
+/** Rows written before 27 Des 2026 kept the full Send form; the address outside the mitra was the destination. */
+function sendView(stored: PartnerSendDetails | null): PartnerSendDetails | null {
+  if (!stored) return null;
+  const old = stored as PartnerSendDetails & { destination_address?: string; destination_region?: string };
+  return { address: old.address ?? old.destination_address ?? '', region: old.region ?? old.destination_region ?? '', item_description: old.item_description };
+}
+export const SEND_STOP_LABELS = ['Ambil Barang', 'Serahkan Barang'];
 /** Persentase for a Send tambahan when the mitra has none of its own: the same 10% as the tujuan. */
 const DEFAULT_PARTNER_PERCENT = '10';
 
 export function createPartnerService(db: Database, storage: FileStorage, sendQuote: SendQuote) {
   const priceSend = async (principal: Principal, send: SendPriceInput) => {
-    const quote = await sendQuote(principal, { service_code: 'ED_SEND', tariff_type: send.tariff_type, route: send.route, origin_region: send.origin_region, destination_region: send.destination_region, order_count: 0, item_count: 0, extra_stops: 0, waiting_minutes: 0, parking_amount: 0, night: false, rain: false, out_of_operation: false, round_trip: false, places: [], extra_destinations: [], items: [] });
+    const quote = await sendQuote(principal, { service_code: 'ED_SEND', tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: send.region, order_count: 0, item_count: 0, extra_stops: 0, waiting_minutes: 0, parking_amount: 0, night: false, rain: false, out_of_operation: false, round_trip: false, places: [], extra_destinations: [], items: [] });
     return { fee: quote.delivery_fee, charge: quote.additional_charge };
   };
 
@@ -46,7 +52,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
   const orderView = (o: typeof partnerOrders.$inferSelect, stops: (typeof partnerOrderStops.$inferSelect)[], driverName: string | null, includePatient: boolean) => ({
     id: o.id, invoice_code: o.invoiceCode, service_id: o.serviceId, service_name: o.serviceName, stop_mode: o.stopMode, status: o.status, business_date: o.businessDate, started_at: o.startedAt.toISOString(), completed_at: o.completedAt?.toISOString() ?? null,
     driver_name: driverName, driver_fee: o.driverFee, out_of_hours_charge: o.outOfHoursCharge, waiting_charge: o.waitingCharge, waiting_started_at: o.waitingStartedAt?.toISOString() ?? null, waiting_ended_at: o.waitingEndedAt?.toISOString() ?? null,
-    parking_amount: o.parkingAmount, send: o.sendDetails, driver_total: driverTotal(money(o)), commission_amount: o.commissionAmount, driver_net: driverTotal(money(o)) - o.commissionAmount,
+    parking_amount: o.parkingAmount, send: sendView(o.sendDetails), driver_total: driverTotal(money(o)), commission_amount: o.commissionAmount, driver_net: driverTotal(money(o)) - o.commissionAmount,
     ...(includePatient ? { patient_fee: o.patientFee, patient_total: patientTotal(money(o)), review_flags: reviewFlags(o.startedAt, stops.map((row) => ({ reportedAt: row.reportedAt, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude) }))) } : {}), stops: stops.map(stopView),
   });
 
@@ -120,7 +126,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
         .where(and(eq(partnerOrders.partnerId, partnerId), eq(partnerOrders.status, 'COMPLETED'), gte(partnerOrders.businessDate, range.from), lte(partnerOrders.businessDate, range.to), isNull(partnerOrders.deletedAt))).orderBy(asc(partnerOrders.startedAt));
       const lines = rows.map(({ order, driverName }) => ({
         date: order.businessDate, invoice_code: order.invoiceCode, driver_name: driverName, extra: order.sendDetails !== null,
-        tujuan: order.sendDetails ? 'Send: ' + order.sendDetails.origin_region + ' - ' + order.sendDetails.destination_region : order.serviceName,
+        tujuan: order.sendDetails ? 'Send: ' + sendView(order.sendDetails)!.region : order.serviceName,
         fee: order.patientFee, charge: order.outOfHoursCharge, waiting: order.waitingCharge, parking: order.parkingAmount, total: patientTotal(money(order)),
       }));
       const sum = (key: 'fee' | 'charge' | 'waiting' | 'parking' | 'total') => lines.reduce((total, line) => total + line[key], 0);
@@ -344,7 +350,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
         const [{ seq }] = await tx.update(partners).set({ nextSeq: sql`${partners.nextSeq} + 1` }).where(eq(partners.id, partner.id)).returning({ seq: sql<number>`${partners.nextSeq} - 1` }) as [{ seq: number }];
         const [user] = await tx.select({ name: users.displayName }).from(users).where(eq(users.id, actor.user.id));
         const firstName = driver.username?.trim() || ((user?.name ?? driver.driverCode).trim().split(/\s+/)[0] ?? driver.driverCode);
-        const name = 'Send ' + send.destination_region;
+        const name = 'Send ' + send.region;
         const code = invoiceCode(partner.invoicePrefix, now, seq, firstName, name);
         const [order] = await tx.insert(partnerOrders).values({
           partnerId: partner.id, serviceId: null, sendDetails: send, driverId: driver.id, invoiceCode: code, serviceName: name, stopMode: 'ARRIVAL', patientFee: price.fee, driverFee: price.fee,
