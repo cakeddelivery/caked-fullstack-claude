@@ -18,9 +18,9 @@ export type ReportDocument = {
 };
 
 export type LabaRugiData = { period?: { from: string; to: string }; revenue: number; merchant_revenue?: number; other_revenue?: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components?: { key: string; label: string; kind: 'income' | 'expense'; amount: number }[] };
-export type ArusKasData = { period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number; driver_refund?: number } }; financing?: { capital: number }; reallocation?: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number; promo_to_driver_balance?: number }; net_cash_flow: number };
+export type ArusKasData = { period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number; driver_refund?: number; kasbon?: number } }; financing?: { capital: number }; reallocation?: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number; promo_to_driver_balance?: number }; net_cash_flow: number };
 export type NeracaData = {
-  as_of: string; assets: { cash: number; pass_through_cash?: number; claim_money_pending?: number; receivable_from_drivers: number; receivable_from_merchants?: number; total: number };
+  as_of: string; assets: { cash: number; pass_through_cash?: number; claim_money_pending?: number; receivable_from_drivers: number; receivable_from_merchants?: number; receivable_from_kasbon?: number; total: number };
   liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_bpjs_drivers?: number; payable_salary?: number; payable_tax?: number; total: number };
   equity: { paid_in_capital?: number; prive?: number; retained_earnings: number; unclassified_corrections?: number; total?: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[];
 };
@@ -76,6 +76,7 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
         ...(d.operating.cash_in.other_income ? [{ cells: ['Kas masuk (bunga bank dan pendapatan lain)', d.operating.cash_in.other_income] }] : []),
         { cells: ['Kas keluar (biaya operasional)', -d.operating.cash_out.operating_expense] },
         ...(d.operating.cash_out.driver_refund ? [{ cells: ['Kas keluar (refund saldo driver resign)', -d.operating.cash_out.driver_refund] }] : []),
+        ...(d.operating.cash_out.kasbon ? [{ cells: ['Kas keluar (kasbon dicairkan dikurangi pelunasan)', -d.operating.cash_out.kasbon] }] : []),
         ...(d.financing?.capital ? [{ cells: ['Pendanaan: modal masuk', d.financing.capital] }] : []),
         { cells: ['Arus kas bersih', d.net_cash_flow], strong: true },
         ...(d.other_movement ? [{ cells: ['Mutasi lain (koreksi manual, pembatalan lintas periode)', d.other_movement] }] : []),
@@ -93,7 +94,7 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
     return { ...base, period: 'Per ' + d.as_of, tables: [
       { title: 'Aset', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }], rows: [
         { cells: ['Kas rekening Saldo', d.assets.cash] }, { cells: ['Kas rekening penampung', d.assets.pass_through_cash ?? 0] }, { cells: ['Uang klaim TF di rekening', d.assets.claim_money_pending ?? 0] },
-        { cells: ['Piutang driver', d.assets.receivable_from_drivers] }, { cells: ['Piutang Merchant', d.assets.receivable_from_merchants ?? 0] }, { cells: ['Total aset', d.assets.total], strong: true },
+        { cells: ['Piutang driver', d.assets.receivable_from_drivers] }, { cells: ['Piutang Merchant', d.assets.receivable_from_merchants ?? 0] }, { cells: ['Piutang kasbon karyawan dan driver', d.assets.receivable_from_kasbon ?? 0] }, { cells: ['Total aset', d.assets.total], strong: true },
       ] },
       { title: 'Kewajiban dan ekuitas', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }], rows: [
         { cells: ['Utang ke driver', d.liabilities.payable_to_drivers] }, { cells: ['Utang klaim TF', d.liabilities.payable_transfer_claims] }, { cells: ['Utang BPJS driver', d.liabilities.payable_bpjs_drivers ?? 0] }, { cells: ['Utang gaji', d.liabilities.payable_salary ?? 0] }, { cells: ['Utang pajak', d.liabilities.payable_tax ?? 0] },

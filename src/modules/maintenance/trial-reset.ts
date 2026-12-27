@@ -22,6 +22,7 @@ export const CLEAR_TABLES = [
   'driver_progress_snapshots', 'order_assignments', 'order_offers', 'order_events',
   'partner_claim_signatures', 'partner_claim_documents', 'partner_order_stops', 'partner_orders',
   'driver_deposits', 'driver_balance_entries', 'driver_leaves', 'driver_monthly_rewards',
+  'driver_kasbons', 'staff_kasbon_repayments', 'staff_kasbons',
   'orders',
   'daily_close_runs', 'driver_weekly_close_runs', 'transfer_claims', 'driver_refund_requests',
   'payroll_slips', 'salary_withdrawals', 'staff_bpjstk_payments', 'operating_expenses', 'other_incomes',
@@ -39,7 +40,7 @@ export const CLEAR_TABLES = [
 export const KEEP_TABLES = [
   'account_google_identities', 'additional_charges', 'ai_action_approvals', 'ai_action_proposals', 'ai_action_requests', 'ai_agents', 'app_settings', 'areas', 'audit_logs',
   'cancel_reasons', 'commission_rules', 'company_accounts', 'customer_addresses', 'customers', 'devices', 'driver_announcement_reads', 'driver_announcements',
-  'driver_applications', 'driver_change_requests', 'driver_documents', 'driver_fee_rules', 'driver_reward_levels', 'driver_vehicles', 'drivers', 'file_assets',
+  'driver_applications', 'driver_change_requests', 'driver_documents', 'driver_fee_rules', 'driver_kasbon_access', 'driver_reward_levels', 'driver_vehicles', 'drivers', 'file_assets',
   'geofence_configs', 'item_size_tiers', 'merchant_applications', 'merchant_branch_hours', 'merchant_branches', 'merchant_categories', 'merchant_fee_rules',
   'merchant_product_option_choices', 'merchant_product_option_groups', 'merchant_product_photos', 'merchant_product_skus', 'merchant_product_variant_groups',
   'merchant_product_variant_options', 'merchant_products', 'merchant_promos', 'merchant_staff', 'merchants', 'message_templates', 'operating_hours', 'outlet_changes',
@@ -60,7 +61,7 @@ const KEEP_ARCHIVE_CLAUSE: Partial<Record<(typeof CLEAR_TABLES)[number], ReturnT
 };
 
 /** Pemilik file bukti dan foto transaksi yang ikut terhapus (barisnya; file di R2 dibiarkan). */
-export const FILE_OWNER_TYPES = ['ORDER', 'DRIVER_DEPOSIT', 'DRIVER_REFUND_REQUEST', 'PAYROLL_SLIP', 'STAFF_SHIFT_COMPLAINT', 'TRANSFER_CLAIM', 'DRIVER_ATTENDANCE'] as const;
+export const FILE_OWNER_TYPES = ['ORDER', 'DRIVER_DEPOSIT', 'DRIVER_REFUND_REQUEST', 'PAYROLL_SLIP', 'STAFF_SHIFT_COMPLAINT', 'TRANSFER_CLAIM', 'DRIVER_ATTENDANCE', 'DRIVER_KASBON', 'STAFF_KASBON'] as const;
 
 export type ResetOptions = {
   /** Tanggal pertama pembukuan resmi (YYYY-MM-DD): iuran/denda, gaji, pajak, hadiah, dan game baru dihitung mulai tanggal ini; juga tanggal saldo awal. */

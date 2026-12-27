@@ -965,7 +965,7 @@ export const ratings = pgTable('ratings', {
 
 // ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
 
-export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE', 'MONTHLY_REWARD', 'PROMO_REIMBURSEMENT'] as const;
+export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE', 'MONTHLY_REWARD', 'PROMO_REIMBURSEMENT', 'KASBON_PAYMENT'] as const;
 const entryTypeList = sql.raw(BALANCE_ENTRY_TYPES.map((type) => "'" + type + "'").join(', '));
 
 /** Append-only. The balance is the sum of the entries; drivers.balance_amount is only a locked running copy. */
@@ -1414,6 +1414,8 @@ export const payrollSlips = pgTable('payroll_slips', {
   commissionBase: integer('commission_base'),
   // Employee share of BPJSTK withheld from this slip (Owner, 2 Nov 2026); totalAmount is already net of it.
   bpjstkDeduction: integer('bpjstk_deduction').notNull().default(0),
+  // Kasbon repaid from this salary (Cak Ed, 23 Des 2026); totalAmount is already net of it.
+  kasbonDeduction: integer('kasbon_deduction').notNull().default(0),
   totalAmount: integer('total_amount').notNull(),
   status: text('status').notNull().default('DRAFT'),
   note: text('note'),
@@ -1476,7 +1478,7 @@ export const accountTransactions = pgTable('account_transactions', {
   index('account_transactions_account_index').on(t.accountId, t.businessDate),
   check('account_transactions_direction_valid', sql`${t.direction} in ('IN', 'OUT')`),
   check('account_transactions_amount_valid', sql`${t.amount} > 0`),
-  check('account_transactions_source_valid', sql`${t.source} in ('OPENING_BALANCE', 'DRIVER_DEPOSIT', 'OPERATING_EXPENSE', 'OPERATING_EXPENSE_REVERSAL', 'CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'DRIVER_REFUND', 'MANUAL', 'OTHER_INCOME', 'OTHER_INCOME_REVERSAL')`),
+  check('account_transactions_source_valid', sql`${t.source} in ('OPENING_BALANCE', 'DRIVER_DEPOSIT', 'OPERATING_EXPENSE', 'OPERATING_EXPENSE_REVERSAL', 'CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'DRIVER_REFUND', 'MANUAL', 'OTHER_INCOME', 'OTHER_INCOME_REVERSAL', 'STAFF_KASBON', 'DRIVER_KASBON')`),
 ]);
 
 /** Owner, 12 Okt 2026: Admin Keuangan periodically enters the REAL bank balance so the computed ledger balance
@@ -2357,6 +2359,86 @@ export const staffApplications = pgTable('staff_applications', {
   uniqueIndex('staff_applications_pending_phone').on(t.whatsappNumber).where(sql`${t.status} = 'PENDING'`), uniqueIndex('staff_applications_pending_email').on(sql`lower(${t.email})`).where(sql`${t.status} = 'PENDING'`),
   index('staff_applications_status_idx').on(t.status, t.submittedAt),
 ]);
+
+// ---- Kasbon karyawan dan driver (Cak Ed, 23 Des 2026) ----------------------------------------------------
+
+/** Advance on salary for Admin OPS and HRD: at most half of the base salary earned so far in `periodMonth`, taken back from that month's slip (payday the 2nd). */
+export const staffKasbons = pgTable('staff_kasbons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kasbonNumber: text('kasbon_number').notNull().unique(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  periodMonth: text('period_month').notNull(),
+  amount: integer('amount').notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').notNull().default('REQUESTED'),
+  repaidAmount: integer('repaid_amount').notNull().default(0),
+  dueDate: text('due_date').notNull(),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  proofAssetId: uuid('proof_asset_id').references(() => fileAssets.id),
+  paidOffAt: time('paid_off_at'),
+  ...timestamps(),
+}, (t) => [
+  index('staff_kasbons_user_index').on(t.userId, t.periodMonth),
+  index('staff_kasbons_status_index').on(t.status),
+  uniqueIndex('staff_kasbons_one_request').on(t.userId).where(sql`${t.status} = 'REQUESTED'`),
+  check('staff_kasbons_status_valid', sql`${t.status} in ('REQUESTED', 'ACTIVE', 'PAID', 'REJECTED', 'CANCELLED')`),
+  check('staff_kasbons_amount_valid', sql`${t.amount} > 0 and ${t.repaidAmount} >= 0 and ${t.repaidAmount} <= ${t.amount}`),
+]);
+
+export const staffKasbonRepayments = pgTable('staff_kasbon_repayments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kasbonId: uuid('kasbon_id').notNull().references(() => staffKasbons.id),
+  payrollSlipId: uuid('payroll_slip_id').notNull().references(() => payrollSlips.id),
+  amount: integer('amount').notNull(),
+  voidedAt: time('voided_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [index('staff_kasbon_repayments_slip_index').on(t.payrollSlipId), check('staff_kasbon_repayments_amount_valid', sql`${t.amount} > 0`)]);
+
+/** Driver kasbon: requested by the driver, verified by HRD, approved and paid out by Finance, repaid from the saldo per day or per week. */
+export const driverKasbons = pgTable('driver_kasbons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kasbonNumber: text('kasbon_number').notNull().unique(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  requestedAmount: integer('requested_amount').notNull(),
+  /** The amount Finance paid out; 0 until then. */
+  amount: integer('amount').notNull().default(0),
+  reason: text('reason').notNull(),
+  method: text('method').notNull(),
+  installmentAmount: integer('installment_amount').notNull().default(0),
+  dueDate: text('due_date'),
+  status: text('status').notNull().default('REQUESTED'),
+  repaidAmount: integer('repaid_amount').notNull().default(0),
+  verifiedBy: uuid('verified_by').references(() => users.id),
+  verifiedAt: time('verified_at'),
+  verifyNote: text('verify_note'),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  proofAssetId: uuid('proof_asset_id').references(() => fileAssets.id),
+  disbursedDate: text('disbursed_date'),
+  paidOffDate: text('paid_off_date'),
+  /** An installment was taken while the saldo could not cover it, or the kasbon ended after its due date: the next limit starts again at the first tier. */
+  wasLate: boolean('was_late').notNull().default(false),
+  ...timestamps(),
+}, (t) => [
+  index('driver_kasbons_driver_index').on(t.driverId, t.createdAt),
+  index('driver_kasbons_status_index').on(t.status),
+  uniqueIndex('driver_kasbons_one_open').on(t.driverId).where(sql`${t.status} in ('REQUESTED', 'VERIFIED', 'ACTIVE')`),
+  check('driver_kasbons_status_valid', sql`${t.status} in ('REQUESTED', 'VERIFIED', 'ACTIVE', 'PAID', 'REJECTED', 'CANCELLED')`),
+  check('driver_kasbons_method_valid', sql`${t.method} in ('DAILY', 'WEEKLY')`),
+  check('driver_kasbons_amount_valid', sql`${t.requestedAmount} > 0 and ${t.amount} >= 0 and ${t.repaidAmount} >= 0 and ${t.repaidAmount} <= ${t.amount}`),
+]);
+
+/** The Owner's override of the eligibility rules for one driver. */
+export const driverKasbonAccess = pgTable('driver_kasbon_access', {
+  driverId: uuid('driver_id').primaryKey().references(() => drivers.id),
+  mode: text('mode').notNull(),
+  note: text('note'),
+  setBy: uuid('set_by').references(() => users.id),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [check('driver_kasbon_access_mode_valid', sql`${t.mode} in ('ALLOW', 'BLOCK')`)]);
 
 /** Laporan klaim Mitra RS yang sudah diterbitkan dengan TTD QR: isinya dikunci lewat digest (Cak Ed, 27 Des 2026). */
 export const partnerClaimDocuments = pgTable('partner_claim_documents', {

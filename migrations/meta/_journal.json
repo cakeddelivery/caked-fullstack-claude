@@ -985,7 +985,14 @@
     {
       "idx": 141,
       "version": "7",
-      "when": 1798346450000,
+      "when": 1798346500000,
+      "tag": "0142_kasbon",
+      "breakpoints": true
+    },
+    {
+      "idx": 142,
+      "version": "7",
+      "when": 1798346550000,
       "tag": "0145_ttd_qr_klaim_mitra",
       "breakpoints": true
     }

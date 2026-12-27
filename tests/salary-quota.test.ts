@@ -142,7 +142,7 @@ describe.skipIf(!databaseUrl)('Salary quota, payroll recap, money map and reward
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
     expect(data.reallocation).toMatchObject({ reward_to_driver_balance: expect.any(Number), collector_fee_to_driver_balance: expect.any(Number) });
-    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.operating_expense - data.operating.cash_out.driver_refund);
+    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.operating_expense - data.operating.cash_out.driver_refund - data.operating.cash_out.kasbon);
   });
 
   it('leaves the Saldo account as it found it by voiding the test withdrawals', async () => {

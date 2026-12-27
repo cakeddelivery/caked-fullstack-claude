@@ -19,6 +19,7 @@ import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/trigg
 import { authorize } from '../rbac/policy.js';
 import { findActiveSaldoAccount, postAccountEntry } from './accounts.js';
 import { claimableAmount } from './claims.js';
+import { driverKasbonRemaining } from './driver-kasbon.js';
 import { postEntry } from './ledger.js';
 
 type Tally = { count: number; amount: number };
@@ -73,6 +74,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
         const { actor, driver: ownDriver } = await requireOwnDriver(tx, principal, 'settlements.claim.own');
         const [driver] = await tx.select().from(drivers).where(eq(drivers.id, ownDriver.id)).for('update');
         if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
+        if (await driverKasbonRemaining(tx, driver.id) > 0) throw new AppError(422, 'KASBON_UNPAID', 'Lunasi dulu kasbon Anda sebelum mengajukan refund saldo.');
         if (driver.balanceAmount <= 0) throw new AppError(422, 'NO_BALANCE_TO_REFUND', 'Saldo Anda Rp0 atau kurang, tidak ada yang bisa di-refund.');
         if (driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Selesaikan atau batalkan order aktif Anda sebelum mengajukan resign.', { active_orders: driver.currentActiveOrderCount });
         const [existing] = await tx.select({ id: driverRefundRequests.id }).from(driverRefundRequests).where(and(eq(driverRefundRequests.driverId, driver.id), eq(driverRefundRequests.status, 'SUBMITTED')));
@@ -148,6 +150,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
         }
 
         if (driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Driver punya order aktif baru sejak mengajukan. Selesaikan dulu sebelum menyetujui.', { active_orders: driver.currentActiveOrderCount });
+        if (await driverKasbonRemaining(tx, driver.id) > 0) throw new AppError(422, 'KASBON_UNPAID', 'Driver masih punya kasbon yang belum lunas.');
         // A warning, not a block (Cak Ed, 22 Des 2026): Finance may settle it another way, but never approves without having seen it.
         const outstanding = (await outstandingOf(tx, [driver.id])).get(driver.id);
         if (outstanding && !input.confirm_outstanding) throw new AppError(409, 'REFUND_OUTSTANDING', 'Driver ini masih punya Klaim Transfer atau top-up yang belum beres. Selesaikan dulu, atau setujui dengan konfirmasi.', { outstanding });

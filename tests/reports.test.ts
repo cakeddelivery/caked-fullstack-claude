@@ -244,14 +244,14 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     const data = response.json().data;
     expect(data.operating.cash_in.driver_topup).toBeGreaterThanOrEqual(75000);
     expect(data.operating.cash_out).not.toHaveProperty('driver_claim_payout');
-    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.operating_expense - data.operating.cash_out.driver_refund);
+    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.operating_expense - data.operating.cash_out.driver_refund - data.operating.cash_out.kasbon);
   });
 
   it('computes neraca as-of-today from the real Saldo account balance, with pass-through accounts shown separately', async () => {
     const response = await call('GET', '/admin/reports?type=neraca', owner.token);
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
-    expect(data.assets.total).toBe(data.assets.cash + data.assets.pass_through_cash + data.assets.claim_money_pending + data.assets.receivable_from_drivers + data.assets.receivable_from_merchants);
+    expect(data.assets.total).toBe(data.assets.cash + data.assets.pass_through_cash + data.assets.claim_money_pending + data.assets.receivable_from_drivers + data.assets.receivable_from_merchants + data.assets.receivable_from_kasbon);
     expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims + data.liabilities.payable_bpjs_drivers + data.liabilities.payable_salary + data.liabilities.payable_tax);
     // Built from the journal, so it always balances (audit A1).
     expect(data.unreconciled_difference).toBe(0);

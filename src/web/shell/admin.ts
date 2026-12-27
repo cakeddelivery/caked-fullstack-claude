@@ -43,6 +43,7 @@ import { renderAdminGame } from '../views/admin-game.js';
 import { renderAdminVoucher } from '../views/admin-voucher.js';
 import { renderAdminKlasemen, renderAdminKlasemenDetail } from '../views/admin-klasemen.js';
 import { renderAdminLeaves } from '../views/leaves.js';
+import { renderAdminKasbon } from '../views/kasbon.js';
 import { renderAdminGacor } from '../views/admin-gacor.js';
 import { renderAdminPartnerMaster, renderAdminPartnerOrders } from '../views/admin-partners.js';
 import { renderAdminAnomalies } from '../views/admin-anomalies.js';
@@ -137,6 +138,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     { label: 'Tim', items: [
       ...tabs(staffPage, staffLinks, ['staff'], undefined, { staff: 'Data Karyawan' }),
       { path: '/absensi', label: 'Absensi Saya', hint: 'Absen Masuk Dan Pulang Staf', icon: 'history', permission: 'staff.attendance.submit.own' },
+      { path: '/kasbon', label: 'Kasbon', hint: 'Kasbon Karyawan Dan Driver', icon: 'wallet', permission: ['payroll.read.own', 'payroll.manage'] },
       ...tabs(staffPage, staffLinks, ['shift-reports', 'recap', 'payroll']),
       ...leftover(staffPage, staffLinks),
     ] },
@@ -671,6 +673,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/merchant/pendaftaran': guarded('/merchant/pendaftaran', 'catalog.manage', (host) => renderAdminMerchants(host, can('catalog.manage'), 'pendaftaran')),
       '/driver/collector': guarded('/driver/collector', 'catalog.manage', (host) => renderAdminCollector(host, app)),
       '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', (host) => renderAdminAttendance(host, app)),
+      '/kasbon': guarded('/kasbon', ['payroll.read.own', 'payroll.manage'], (host) => renderAdminKasbon(host, app)),
       '/absensi': guarded('/absensi', 'staff.attendance.submit.own', (host) => renderStaffAttendance(host, app)),
       '/absensi-gaji': guarded('/absensi-gaji', 'staff.attendance.read.all', (host) => renderAdminStaff(host, app)),
       '/keuangan': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app)),

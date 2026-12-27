@@ -522,6 +522,28 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
+    id: 'kasbon', title: 'Kasbon Karyawan Dan Driver', summary: 'Mengajukan kasbon gaji, serta memverifikasi dan menyetujui kasbon driver.', routes: ['/kasbon'], checked: '2026-12-27',
+    features: ['Kasbon Saya untuk Admin OPS dan HRD', 'Persetujuan Kasbon Karyawan', 'Verifikasi HRD untuk kasbon driver', 'Persetujuan Finance: nominal, cara cicil, jatuh tempo, bukti transfer', 'Ubah Jatuh Tempo', 'Aturan Dan Izin Driver (Owner)'],
+    blocks: [
+      { kind: 'list', title: 'Kasbon karyawan (Admin OPS dan HRD)', items: [
+        'Batas kasbon adalah 50% dari gaji pokok yang sudah terkumpul bulan ini, tidak termasuk insentif.',
+        'Ketuk Ajukan Kasbon, isi nominal dan keperluan. Admin Finance atau Owner menyetujui dengan bukti transfer.',
+        'Kasbon dipotong sekaligus dari gaji bulan itu, dibayarkan pada gajian tanggal 2 bulan berikutnya.',
+      ] },
+      { kind: 'steps', title: 'Memproses kasbon driver', items: [
+        'HRD atau Owner memeriksa daftar syarat lalu ketuk Verifikasi, atau Tolak dengan alasan.',
+        'Admin Finance atau Owner ketuk Setujui, isi nominal, cara cicil Harian atau Mingguan, jatuh tempo, dan bukti transfer.',
+        'Cicilan dipotong otomatis dari saldo driver pukul 23:59. Jatuh tempo bisa diubah lewat Ubah Jatuh Tempo.',
+      ] },
+      { kind: 'note', tone: 'info', title: 'Aturan syarat driver', text: 'Hanya Owner yang membuka Aturan Dan Izin Driver: mengubah syarat dan batas, serta mengizinkan atau memblokir driver tertentu.' },
+    ],
+    faq: [
+      { q: 'Kenapa tombol Ajukan Kasbon tidak bisa ditekan?', a: 'Masih ada pengajuan yang menunggu persetujuan, atau sisa batas bulan ini di bawah Rp10.000.' },
+      { q: 'Kenapa driver belum bisa kasbon?', a: 'Ada syarat yang belum terpenuhi. Owner melihat syarat yang kurang di Aturan Dan Izin Driver.' },
+      { q: 'Apakah driver yang punya kasbon bisa resign?', a: 'Belum. Refund saldo dan penonaktifan akun tertahan sampai kasbon lunas.' },
+    ],
+  },
+  {
     id: 'masalah', title: 'Bila Ada Masalah', summary: 'Halaman tidak bisa dimuat, akses ditolak, dan cara menghubungi Owner.', routes: [], checked: '2026-12-22',
     features: ['Pesan "Tidak Dapat Dimuat"', 'Akses Tidak Tersedia', 'Sesi habis atau perangkat hilang', 'Menghubungi Owner'],
     blocks: [
