@@ -43,7 +43,11 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
     else await tx.insert(dailyCloseRuns).values({ businessDate: date, status: 'RUNNING', trigger: input.trigger, runBy: input.runBy });
     return { done: null };
   });
-  if (claimed.done) return { ...claimed.done, already_done: true };
+  if (claimed.done) {
+    // An early manual close marks the day done without the kasbon installments; the 23:59 run still takes them.
+    if (input.trigger === 'SCHEDULE') await runKasbonInstallments(db, date, input.runBy);
+    return { ...claimed.done, already_done: true };
+  }
 
   try {
     const feesFrom = await feesStartDate(db);

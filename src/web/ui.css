@@ -3987,3 +3987,16 @@ body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h
 
 /* Daftar centang QRIS: kotak luar sudah membingkai, baris tidak perlu bingkai lagi (Cak Ed, 27 Des 2026). */
 .ce-qris-checks .ce-check { flex: 1; border: 0; padding: var(--space-1) 0; }
+
+/* Saldo driver: a section with nothing to show must not leave its own gap behind (Cak Ed, 27 Des 2026). */
+.ce-dw-slot:empty { display: none; }
+/* Kasbon (27 Des 2026): repayment progress and the Owner's per-driver choice. */
+.ce-kasbon-progress { display: grid; gap: 4px; }
+.ce-kasbon-driver { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+.ce-kasbon-driver .ce-row-between > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ce-kasbon-driver small, .ce-kasbon-driver li { color: var(--text-secondary); font-size: var(--text-small); }
+.ce-kasbon-driver ul { margin: 0; padding-left: 18px; }
+.ce-kasbon-access { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.ce-kasbon-access .ce-btn, .ce-kasbon-tools .ce-btn { width: 100%; justify-content: center; }
+.ce-kasbon-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+
