@@ -247,10 +247,10 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
 
   it('Send tambahan: ongkir dari Master Ongkir, hanya ongkir yang ditagih, masuk laporan klaim bersama order perjanjian', async () => {
     await db.insert(setupCharges).values(['Sukomulyo', 'Sidoharjo'].map((name) => ({ areaId: driverArea, regionName: name, regionKey: name.toLowerCase(), tariffType: 'LAMKOT' as const, amount: 9_000, status: 'ACTIVE' as const })));
-    const send = { tariff_type: 'LAMKOT', sender_name: 'Lab Prodia', pickup_address: 'Jl. Lamongrejo 1', origin_region: 'Sukomulyo', recipient_name: 'Bu Sari', destination_address: 'Jl. Sunan Giri 3', destination_region: 'Sidoharjo', item_description: 'Berkas hasil lab' };
+    const send = { address: 'Jl. Sunan Giri 3', region: 'Sidoharjo', item_description: 'Berkas hasil lab' };
     const body = { partner_id: ids['PRODIA'], send };
     expect((await post(outsider.token, '/api/v1/driver/partner-send', body)).statusCode).toBe(403);
-    const quoted = await post(driver.token, '/api/v1/driver/partner-send/quote', { partner_id: ids['PRODIA'], send: { tariff_type: 'LAMKOT', origin_region: 'Sukomulyo', destination_region: 'Sidoharjo' } });
+    const quoted = await post(driver.token, '/api/v1/driver/partner-send/quote', { partner_id: ids['PRODIA'], send: { region: 'Sidoharjo' } });
     expect(quoted.statusCode).toBe(200);
     const total = quoted.json().data.total as number;
     expect(total).toBeGreaterThanOrEqual(9_000);
@@ -271,7 +271,7 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     // The test database may hold orders of earlier runs, so this order is picked by its own invoice.
     expect(claim.totals.extra_count).toBe(claim.lines.filter((line) => line.extra).length);
     expect(claim.totals.order_count).toBe(claim.lines.length);
-    expect(claim.lines.find((line) => line.invoice_code === made.json().data.invoice_code)).toMatchObject({ extra: true, tujuan: 'Send: Sukomulyo - Sidoharjo', total });
+    expect(claim.lines.find((line) => line.invoice_code === made.json().data.invoice_code)).toMatchObject({ extra: true, tujuan: 'Send: Sidoharjo', total });
     expect(claim.totals.total).toBe(claim.lines.reduce((sum, line) => sum + line.total, 0));
     expect(Object.keys(claim.lines[0]!)).not.toContain('driver_total');
   });

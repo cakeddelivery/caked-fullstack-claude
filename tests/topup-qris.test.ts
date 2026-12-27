@@ -25,7 +25,7 @@ describe.skipIf(!databaseUrl)('Top-up QRIS belum cair', () => {
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const unsettled = async () => (await call('GET', '/admin/finance/qris-unsettled', finance.token)).json().data;
   const balance = async (): Promise<number> => (await call('GET', '/admin/accounts', finance.token)).json().data.find((row: { id: string }) => row.id === accountId).balance;
-  async function topUp(amount: number, channel?: 'QRIS' | 'TRANSFER') {
+  async function topUp(amount: number, channel?: 'QRIS') {
     const deposit = (await call('POST', '/driver/deposits', driver.token, { amount, proof: tinyJpeg(3) }, idem())).json().data;
     const reviewed = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'APPROVE', ...(channel ? { channel } : {}) });
     expect(reviewed.statusCode).toBe(200);
@@ -57,16 +57,18 @@ describe.skipIf(!databaseUrl)('Top-up QRIS belum cair', () => {
   it('books a QRIS top-up at once, keeps it "belum cair" for the bank crosscheck, then settles it once', async () => {
     // Rekening Saldo bisa sudah minus karena tes lain, sedangkan saldo riil tidak boleh negatif.
     const current = await balance();
-    if (current < 0) await topUp(Math.ceil(-current / 1000) * 1000 + 1_000_000, 'TRANSFER');
+    if (current < 0) await topUp(Math.ceil(-current / 1000) * 1000 + 1_000_000);
+    const stale = (await unsettled()).days.flatMap((day: { ids: string[] }) => day.ids);
+    if (stale.length) await call('POST', '/admin/finance/qris-unsettled/settle', finance.token, { ids: stale });
     const before = await unsettled();
     const start = await balance();
     const qris = await topUp(50_000, 'QRIS');
-    const transfer = await topUp(20_000, 'TRANSFER');
+    const second = await topUp(20_000);
     expect(qris).toMatchObject({ channel: 'QRIS', settled_at: null });
-    expect(transfer.channel).toBe('TRANSFER');
+    expect(second.channel).toBe('QRIS');
     expect(await balance()).toBe(start + 70_000);
     const waiting = await unsettled();
-    expect(waiting.amount).toBe(before.amount + 50_000);
+    expect(waiting.amount).toBe(before.amount + 70_000);
 
     // Bank belum menerima QRIS-nya: saldo riil = catatan dikurangi yang belum cair, tanpa selisih yang harus dijelaskan.
     const check = await call('POST', '/admin/accounts/' + accountId + '/reconciliations', finance.token, { actual_balance: (await balance()) - waiting.amount });
@@ -79,7 +81,11 @@ describe.skipIf(!databaseUrl)('Top-up QRIS belum cair', () => {
     expect((await call('POST', '/admin/finance/qris-unsettled/settle', ops.token, { ids })).statusCode).toBe(403);
     const settled = await call('POST', '/admin/finance/qris-unsettled/settle', finance.token, { ids });
     expect(settled.json().data).toMatchObject({ amount: waiting.amount });
-    expect((await unsettled()).amount).toBe(0);
+    const after = await unsettled();
+    expect(after.amount).toBe(0);
+    expect(after.settled[0]).toMatchObject({ settled_by: 'Finance QRIS', amount: waiting.amount });
+    const listed = (await call('GET', '/admin/finance/deposits?id=' + qris.id, finance.token)).json().data;
+    expect(listed[0].settled_by).toBe('Finance QRIS');
     expect((await call('POST', '/admin/finance/qris-unsettled/settle', finance.token, { ids })).statusCode).toBe(409);
 
     // Sesudah cair, saldo riil harus sama penuh dengan catatan.
@@ -87,7 +93,7 @@ describe.skipIf(!databaseUrl)('Top-up QRIS belum cair', () => {
     expect(short.statusCode).toBe(422);
   });
 
-  it('treats an approval without a channel as an ordinary transfer', async () => {
-    expect((await topUp(15_000)).channel).toBe('TRANSFER');
+  it('books every driver top-up as QRIS, without being asked (Cak Ed, 27 Des 2026)', async () => {
+    expect((await topUp(15_000)).channel).toBe('QRIS');
   });
 });

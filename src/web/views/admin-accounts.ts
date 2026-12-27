@@ -2,7 +2,7 @@ import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, openDialog, hubHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
-import { dayKey, rupiah } from '../ui/format.js';
+import { dateTime, dayKey, rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; account_holder: string | null; opening_balance: number; opening_locked: boolean; status: 'ACTIVE' | 'INACTIVE'; balance: number };
@@ -18,7 +18,7 @@ type MoneyMap = {
   separate_accounts: { transfer_claims: { name: string; balance: number }[] };
 };
 
-type QrisUnsettled = { count: number; amount: number; days: { date: string; count: number; amount: number; ids: string[] }[] };
+type QrisUnsettled = { count: number; amount: number; days: { date: string; count: number; amount: number; ids: string[] }[]; settled: { settled_at: string; settled_by: string | null; count: number; amount: number }[] };
 
 type DanaDenda = { since: string; income: number; spent: number; balance: number; income_month: number; spent_month: number; recent: { id: string; category: string; amount: number; expense_date: string; description: string | null }[] };
 
@@ -219,7 +219,7 @@ async function loadQris(host: HTMLElement, accounts: Account[], canManage: boole
   let data: QrisUnsettled;
   try { data = (await get<QrisUnsettled>('admin/finance/qris-unsettled')).data; } catch { mount(host); return; }
   const saldo = accounts.find((account) => account.type === 'SALDO' && account.status === 'ACTIVE');
-  if (!data.count) { mount(host); return; }
+  if (!data.count && !data.settled.length) { mount(host); return; }
   const dayText = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
   const settle = (day: QrisUnsettled['days'][number], target: HTMLButtonElement): void => { void (async () => {
     if (!await confirmDialog('Tandai Sudah Cair', rupiah(day.amount) + ' Dari ' + day.count + ' Top-up QRIS Tanggal ' + dayText(day.date) + '. Pastikan uangnya sudah ada di mutasi bank.', 'Sudah Cair')) return;
@@ -234,7 +234,11 @@ async function loadQris(host: HTMLElement, accounts: Account[], canManage: boole
     saldo ? h('div', { class: 'ce-row-between' }, h('span', null, 'Seharusnya Di Bank'), h('strong', { class: 'ce-money' }, rupiah(saldo.balance - data.amount))) : null,
     h('div', { class: 'ce-list' }, data.days.map((day) => h('div', { class: 'ce-list-item' },
       h('div', null, h('strong', null, dayText(day.date)), h('small', { class: 'ce-muted ce-keep' }, day.count + ' Top-up · ' + rupiah(day.amount))),
-      canManage ? button('Sudah Cair', { size: 'sm', variant: 'secondary', icon: 'check', onClick: (_event, target) => settle(day, target) }) : null))))));
+      canManage ? button('Sudah Cair', { size: 'sm', variant: 'secondary', icon: 'check', onClick: (_event, target) => settle(day, target) }) : null))),
+    data.settled.length ? h('strong', null, 'Sudah Cair Terakhir') : null,
+    data.settled.length ? h('div', { class: 'ce-list' }, data.settled.map((item) => h('div', { class: 'ce-list-item' },
+      h('div', null, h('strong', null, rupiah(item.amount) + ' · ' + item.count + ' Top-up'),
+        h('small', { class: 'ce-muted ce-keep' }, 'Ditandai ' + (item.settled_by ?? '—') + ', ' + dateTime(item.settled_at)))))) : null)));
 }
 
 export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded = false): void {

@@ -23,7 +23,7 @@ const PAD = 36;
 const ROW = 24;
 const HEADER = 190;
 const TABLE_HEAD = 28;
-const CLOSING = 170;
+const CLOSING = 200;
 export const ROWS_PER_PAGE = Math.floor((PAGE_HEIGHT - HEADER - TABLE_HEAD - PAD - 24) / ROW);
 
 const COLUMNS: { label: string; width: number; right?: boolean }[] = [
@@ -34,14 +34,6 @@ const COLUMNS: { label: string; width: number; right?: boolean }[] = [
 const number = (value: number): string => (value ? value.toLocaleString('id-ID') : '-');
 const idr = (value: number): string => 'Rp ' + value.toLocaleString('id-ID');
 export const dayText = (day: string): string => day.split('-').reverse().join('/');
-
-/** Cuts a text that does not fit its column, with an ellipsis. */
-function fit(ctx: CanvasRenderingContext2D, text: string, width: number): string {
-  if (ctx.measureText(text).width <= width) return text;
-  let cut = text;
-  while (cut.length > 1 && ctx.measureText(cut + '…').width > width) cut = cut.slice(0, -1);
-  return cut + '…';
-}
 
 export type ClaimPage = { start: number; count: number; closing: boolean };
 /** Which rows go on which page; the totals and the signature need their own room, on a new page when the last one is full. */
@@ -69,11 +61,11 @@ function draw(doc: ClaimDoc, logo: HTMLImageElement | null, page: ClaimPage, hei
   ctx.scale(scale, scale);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, WIDTH, height);
-  const text = (value: string, x: number, y: number, font: string, color = INK, align: CanvasTextAlign = 'left'): void => {
+  const text = (value: string, x: number, y: number, font: string, color = INK, align: CanvasTextAlign = 'left', maxWidth?: number): void => {
     ctx.font = font + ' ' + FONT;
     ctx.fillStyle = color;
     ctx.textAlign = align;
-    ctx.fillText(value, x, y);
+    ctx.fillText(value, x, y, maxWidth);
   };
 
   let x = PAD;
@@ -95,8 +87,8 @@ function draw(doc: ClaimDoc, logo: HTMLImageElement | null, page: ClaimPage, hei
   const cells = (values: string[], baseline: number, font: string, color = INK): void => {
     let left = PAD;
     COLUMNS.forEach((column, index) => {
-      ctx.font = font + ' ' + FONT;
-      text(fit(ctx, values[index] ?? '', column.width - 10), column.right ? left + column.width - 5 : left + 5, baseline, font, color, column.right ? 'right' : 'left');
+      // A long text is narrowed to its column rather than cut off.
+      text(values[index] ?? '', column.right ? left + column.width - 5 : left + 5, baseline, font, color, column.right ? 'right' : 'left', column.width - 10);
       left += column.width;
     });
   };
@@ -104,17 +96,27 @@ function draw(doc: ClaimDoc, logo: HTMLImageElement | null, page: ClaimPage, hei
     ctx.strokeStyle = LINE;
     ctx.beginPath(); ctx.moveTo(PAD, top); ctx.lineTo(PAD + tableWidth, top); ctx.stroke();
   };
+  const columnLines = (top: number, bottom: number): void => {
+    ctx.strokeStyle = LINE;
+    let left = PAD;
+    for (const width of [...COLUMNS.map((column) => column.width), 0]) {
+      ctx.beginPath(); ctx.moveTo(left, top); ctx.lineTo(left, bottom); ctx.stroke();
+      left += width;
+    }
+  };
   if (page.count || !doc.lines.length) {
     ctx.fillStyle = BRAND;
     ctx.fillRect(PAD, y, tableWidth, TABLE_HEAD);
     cells(COLUMNS.map((column) => column.label), y + 18, '700 11px', '#ffffff');
     y += TABLE_HEAD;
+    const first = y;
     for (let index = page.start; index < page.start + page.count; index += 1) {
       const line = doc.lines[index]!;
       cells([String(index + 1), dayText(line.date), line.invoice_code, line.tujuan, line.driver_name, number(line.fee), number(line.charge), number(line.waiting), number(line.parking), number(line.total)], y + 16, '400 11px');
       y += ROW;
       ruled(y);
     }
+    columnLines(first, y);
   }
   if (page.closing) {
     ctx.fillStyle = '#f1ebf9';
@@ -122,10 +124,19 @@ function draw(doc: ClaimDoc, logo: HTMLImageElement | null, page: ClaimPage, hei
     cells(['', '', 'TOTAL', '', '', number(doc.totals.fee), number(doc.totals.charge), number(doc.totals.waiting), number(doc.totals.parking), idr(doc.totals.total)], y + 18, '700 11px');
     y += ROW + 24;
     if (doc.totals.extra_count) text('Baris "Send" adalah order tambahan di luar perjanjian (' + doc.totals.extra_count + ' order), ditagih sebesar ongkirnya.', PAD, y, '400 11px', MUTED);
-    const sign = WIDTH - PAD - 110;
-    text('Menyetujui,', sign, y + 8, '400 12px', INK, 'center');
-    text('( ______________________ )', sign, y + 84, '400 12px', INK, 'center');
-    text('Owner ' + doc.company.name, sign, y + 102, '400 11px', MUTED, 'center');
+    // Kolom TTD (Cak Ed, 27 Des 2026): the one who made it, the Owner who approves, and the mitra who receives it.
+    const boxes = [['Dibuat Oleh', 'Admin Keuangan'], ['Menyetujui', 'Owner ' + doc.company.name], ['Diterima Oleh', doc.partner.name]] as const;
+    const width = tableWidth / boxes.length;
+    const top = y + 14;
+    ctx.strokeStyle = LINE;
+    boxes.forEach(([title, who], index) => {
+      const left = PAD + index * width;
+      const middle = left + width / 2;
+      ctx.strokeRect(left, top, width, 118);
+      text(title, middle, top + 20, '700 12px', INK, 'center');
+      text('( ______________________ )', middle, top + 90, '400 12px', INK, 'center');
+      text(who, middle, top + 108, '400 11px', MUTED, 'center', width - 16);
+    });
   }
   return canvas;
 }
@@ -148,14 +159,19 @@ export async function claimJpg(doc: ClaimDoc, invoiceNumber = ''): Promise<Blob>
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('JPG Gagal Dibuat.'))), 'image/jpeg', 0.92));
 }
 
-/** The claim as A4 landscape pages in one PDF. */
-export async function claimPdf(doc: ClaimDoc, invoiceNumber = ''): Promise<Blob> {
+/** Every A4 landscape page as a picture: what the preview shows, what is printed and what the PDF holds. */
+export async function claimPageImages(doc: ClaimDoc, invoiceNumber = ''): Promise<{ url: string; width: number; height: number }[]> {
   const logo = await loadLogo(doc.company.logo_url);
   const pages = claimPages(doc.lines.length);
-  const images = pages.map((page, index) => {
+  return pages.map((page, index) => {
     const canvas = draw(doc, logo, page, PAGE_HEIGHT, invoiceNumber, 'Halaman ' + (index + 1) + ' / ' + pages.length);
-    return { jpeg: dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.92)), width: canvas.width, height: canvas.height };
+    return { url: canvas.toDataURL('image/jpeg', 0.92), width: canvas.width, height: canvas.height };
   });
+}
+
+/** The claim as A4 landscape pages in one PDF. */
+export async function claimPdf(doc: ClaimDoc, invoiceNumber = ''): Promise<Blob> {
+  const images = (await claimPageImages(doc, invoiceNumber)).map((page) => ({ jpeg: dataUrlToBytes(page.url), width: page.width, height: page.height }));
   const bytes = jpegPagesToPdf(images, { width: A4.height, height: A4.width }, 'Klaim ' + doc.partner.code);
   return new Blob([bytes.slice().buffer], { type: 'application/pdf' });
 }

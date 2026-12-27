@@ -2191,12 +2191,10 @@ export const supportStatusEvents = pgTable('support_status_events', {
   occurredAt: time('occurred_at').notNull().defaultNow(),
 }, (t) => [index('support_status_events_request_index').on(t.requestId, t.occurredAt)]);
 
-/** Isian Send untuk order mitra di luar perjanjian (Cak Ed, 23 Des 2026). */
+/** Isian order mitra di luar perjanjian (Send tambahan, Cak Ed 23 dan 27 Des 2026). */
 export type PartnerSendDetails = {
-  tariff_type: 'LAMKOT' | 'NO_LAMKOT'; route: 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH';
-  sender_name: string; sender_whatsapp?: string; pickup_address: string; origin_region: string;
-  recipient_name: string; recipient_whatsapp?: string; destination_address: string; destination_region: string;
-  item_description: string;
+  /** Cak Ed, 27 Des 2026: one end of the order is always the mitra, so only the other address, its region and the goods are kept. */
+  address: string; region: string; item_description: string;
 };
 
 // Mitra Rumah Sakit dan laboratorium (Cak Ed, 15 Nov 2026): RSINU, RSIM, Prodia. Their orders live apart from the regular `orders`

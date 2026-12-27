@@ -21,14 +21,9 @@ const rangeQuery = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).opti
 const adminOrderSchema = z.object({ action: z.enum(['CANCEL', 'CORRECT']), note: z.string().trim().max(300).optional(), started_at: z.string().datetime().optional(), parking_amount: z.number().int().min(0).max(50_000).optional(), waiting_minutes: z.number().int().min(0).max(1440).optional() }).strict();
 const createSchema = z.object({ partner_id: uuid, service_id: uuid }).strict();
 const text = (max: number, min = 2) => z.string().trim().min(min).max(max);
-const sendPhone = z.string().trim().min(8).max(30).optional();
-const sendSchema = z.object({
-  tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']), route: z.enum(['SEARAH', 'SEJALAN', 'BEDA_ARAH']).default('BEDA_ARAH'),
-  sender_name: text(120), sender_whatsapp: sendPhone, pickup_address: text(500, 3), origin_region: text(120),
-  recipient_name: text(120), recipient_whatsapp: sendPhone, destination_address: text(500, 3), destination_region: text(120), item_description: text(500),
-}).strict();
+const sendSchema = z.object({ address: text(500, 3), region: text(120), item_description: text(500) }).strict();
 const partnerSendSchema = z.object({ partner_id: uuid, send: sendSchema }).strict();
-const sendPriceSchema = z.object({ partner_id: uuid, send: sendSchema.pick({ tariff_type: true, route: true, origin_region: true, destination_region: true }).strict() }).strict();
+const sendPriceSchema = z.object({ partner_id: uuid, send: sendSchema.pick({ region: true }).strict() }).strict();
 const commissionSchema = z.object({ commission_percent: z.number().min(0).max(100).multipleOf(0.01).nullable() }).strict();
 const claimQuery = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).strict()
   .refine((value) => value.from <= value.to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['to'] })
@@ -37,9 +32,6 @@ const stopSchema = z.object({
   result: z.enum(['ADA', 'KOSONG']).optional(), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracy_m: z.number().int().min(0).max(100_000).optional(),
   photo: z.string().min(64).max(700_000).optional(), parking_amount: z.number().int().min(0).max(50_000).optional(), note: z.string().trim().max(300).optional(),
 }).strict();
-
-/** Drops the optional numbers the driver left out, so the stored details never carry undefined keys. */
-const clean = ({ sender_whatsapp, recipient_whatsapp, ...send }: z.infer<typeof sendSchema>) => ({ ...send, ...(sender_whatsapp ? { sender_whatsapp } : {}), ...(recipient_whatsapp ? { recipient_whatsapp } : {}) });
 
 export function registerPartnerRoutes(app: FastifyInstance, db: Database, storage: FileStorage, authenticate: (request: FastifyRequest) => Promise<Principal>, sendQuote: SendQuote) {
   const service = createPartnerService(db, storage, sendQuote);
@@ -58,7 +50,7 @@ export function registerPartnerRoutes(app: FastifyInstance, db: Database, storag
   app.put('/api/v1/admin/partners/:partner_id/commission', async (request) => envelope(request, await service.setCommission(await authenticate(request), param(request.params, 'partner_id'), commissionSchema.parse(request.body).commission_percent, request.id)));
   app.get('/api/v1/admin/partners/:partner_id/claim', async (request) => envelope(request, await service.claim(await authenticate(request), param(request.params, 'partner_id'), claimQuery.parse(request.query))));
   app.post('/api/v1/driver/partner-send/quote', async (request) => { const body = sendPriceSchema.parse(request.body); return envelope(request, await service.quoteSend(await authenticate(request), body.partner_id, body.send)); });
-  app.post('/api/v1/driver/partner-send', async (request) => { const body = partnerSendSchema.parse(request.body); return envelope(request, await service.createSendOrder(await authenticate(request), body.partner_id, clean(body.send), request.id)); });
+  app.post('/api/v1/driver/partner-send', async (request) => { const body = partnerSendSchema.parse(request.body); return envelope(request, await service.createSendOrder(await authenticate(request), body.partner_id, body.send, request.id)); });
   app.get('/api/v1/admin/partners/:partner_id/orders', async (request) => envelope(request, await service.orders(await authenticate(request), param(request.params, 'partner_id'), rangeQuery.parse(request.query))));
   app.patch('/api/v1/admin/partner-orders/:order_id', async (request) => envelope(request, await service.adminUpdateOrder(await authenticate(request), param(request.params, 'order_id'), adminOrderSchema.parse(request.body), request.id)));
 

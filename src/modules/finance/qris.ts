@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, asc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
-import { driverDeposits } from '../../db/schema.js';
+import { driverDeposits, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
@@ -42,7 +42,12 @@ export function createQrisService(db: Database) {
         day.count += 1; day.amount += row.amount; day.ids.push(row.id);
         days.set(date, day);
       }
-      return { count: rows.length, amount: rows.reduce((sum, row) => sum + row.amount, 0), days: [...days.values()] };
+      // Satu kali tekan "Sudah Cair" = satu waktu yang sama, jadi dikelompokkan per waktu dan orangnya.
+      const history = await db.select({ at: driverDeposits.settledAt, by: users.displayName, count: sql<number>`count(*)::int`, amount: sql<string>`sum(${driverDeposits.amount})::bigint` })
+        .from(driverDeposits).leftJoin(users, eq(users.id, driverDeposits.settledBy))
+        .where(and(approvedQris, isNotNull(driverDeposits.settledAt))).groupBy(driverDeposits.settledAt, driverDeposits.settledBy, users.displayName)
+        .orderBy(desc(driverDeposits.settledAt)).limit(10);
+      return { count: rows.length, amount: rows.reduce((sum, row) => sum + row.amount, 0), days: [...days.values()], settled: history.map((row) => ({ settled_at: row.at, settled_by: row.by, count: row.count, amount: Number(row.amount) })) };
     },
 
     async settle(principal: Principal, input: z.infer<typeof settleSchema>, requestId: string) {
