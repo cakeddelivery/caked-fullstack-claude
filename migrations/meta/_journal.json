@@ -981,6 +981,13 @@
       "when": 1798346003000,
       "tag": "0139_mitra_setoran_send",
       "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1798346450000,
+      "tag": "0145_ttd_qr_klaim_mitra",
+      "breakpoints": true
     }
   ]
 }

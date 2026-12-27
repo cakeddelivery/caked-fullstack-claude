@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, doublePrecision, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, date, doublePrecision, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { OrderPartiesSnapshot } from '../modules/orders/parties.js';
 import type { Geometry as RegionGeometry } from '../modules/regionmap/geo.js';
 
@@ -2357,3 +2357,28 @@ export const staffApplications = pgTable('staff_applications', {
   uniqueIndex('staff_applications_pending_phone').on(t.whatsappNumber).where(sql`${t.status} = 'PENDING'`), uniqueIndex('staff_applications_pending_email').on(sql`lower(${t.email})`).where(sql`${t.status} = 'PENDING'`),
   index('staff_applications_status_idx').on(t.status, t.submittedAt),
 ]);
+
+/** Laporan klaim Mitra RS yang sudah diterbitkan dengan TTD QR: isinya dikunci lewat digest (Cak Ed, 27 Des 2026). */
+export const partnerClaimDocuments = pgTable('partner_claim_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  periodFrom: date('period_from').notNull(),
+  periodTo: date('period_to').notNull(),
+  invoiceNumber: text('invoice_number').notNull().default(''),
+  digest: text('digest').notNull(),
+  orderCount: integer('order_count').notNull(),
+  totalAmount: integer('total_amount').notNull(),
+  issuedByName: text('issued_by_name').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('partner_claim_documents_content_unique').on(table.partnerId, table.periodFrom, table.periodTo, table.digest)]);
+
+export const partnerClaimSignatures = pgTable('partner_claim_signatures', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  documentId: uuid('document_id').notNull().references(() => partnerClaimDocuments.id),
+  role: text('role', { enum: ['FINANCE_ADMIN', 'OWNER'] }).notNull(),
+  /** Random; the QR opens /verifikasi/klaim/<code>. */
+  code: text('code').notNull(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  signerName: text('signer_name').notNull(),
+  signedAt: timestamp('signed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('partner_claim_signatures_role_unique').on(table.documentId, table.role), uniqueIndex('partner_claim_signatures_code_unique').on(table.code)]);
