@@ -13,11 +13,11 @@ import { authHeader, createActor, createArea, createCustomer, idem, prepareDatab
 const at = (hour: number, minute = 0) => hour * 60 + minute;
 
 describe('Admin OPS day pay (Cak Ed, 23 Des 2026)', () => {
-  it('takes half the day after 10 minutes late and all of it after 30', () => {
+  it('takes half the day after 10 minutes late and a whole day after 30', () => {
     expect(opsDayPay(60_000, at(7, 10), null)).toMatchObject({ late_deduction: 0, absent: false });
     expect(opsDayPay(60_000, at(7, 11), null)).toMatchObject({ late_deduction: 30_000, absent: false });
     expect(opsDayPay(60_000, at(7, 30), null)).toMatchObject({ late_deduction: 30_000, absent: false });
-    expect(opsDayPay(60_000, at(7, 31), at(20))).toMatchObject({ absent: true, late_deduction: 0, overtime_amount: 0 });
+    expect(opsDayPay(60_000, at(7, 31), at(20))).toMatchObject({ absent: true, late_deduction: 60_000, overtime_amount: 0 });
     expect(opsDayPay(60_000, at(14, 41), null)).toMatchObject({ late_minutes: 11, late_deduction: 30_000 });
   });
   it('pays overtime per full 30 minutes after the shift at daily rate / 7.5 hours', () => {
@@ -83,7 +83,7 @@ describe.skipIf(!databaseUrl)('Admin OPS slip with late cut, overtime and order 
     await press(first.userId, 'CHECK_IN', month + '-02', '07:15');
     await press(first.userId, 'CHECK_OUT', month + '-02', '15:30');
     await press(second.userId, 'CHECK_IN', month + '-02', '06:55');
-    // 3 Mei: A more than 30 minutes late: not paid.
+    // 3 Mei: A more than 30 minutes late: the day is listed and cut in full.
     await press(first.userId, 'CHECK_IN', month + '-03', '07:45');
     const areaId = await createArea(db, 'OPP');
     const customer = await createCustomer(db);
@@ -96,12 +96,12 @@ describe.skipIf(!databaseUrl)('Admin OPS slip with late cut, overtime and order 
       });
     }
 
-    const expected = { attendance_days: 2, late_deduction: 30_000, overtime_amount: 8_000, order_incentive_amount: 1_000 };
+    const expected = { attendance_days: 3, late_deduction: 90_000, overtime_amount: 8_000, order_incentive_amount: 1_000 };
     const recap = await call('GET', '/admin/payroll/summary?period_month=' + month, finance.token);
     expect(recap.json().data.rows.find((row: { user_id: string }) => row.user_id === first.userId)).toMatchObject({ ...expected, total: 99_000 });
 
     const slip = await call('POST', '/admin/payroll/slips', finance.token, { user_id: first.userId, period_month: month });
-    expect(slip.json().data).toMatchObject({ ...expected, base_amount: 120_000, total_amount: 99_000 });
+    expect(slip.json().data).toMatchObject({ ...expected, base_amount: 180_000, total_amount: 99_000 });
     expect(slip.json().data.day_details.map((day: { date: string }) => day.date)).toEqual([month + '-02', month + '-03']);
 
     const corrected = await call('POST', '/admin/payroll/slips', finance.token, { user_id: first.userId, period_month: month, overtime_amount: 0 });

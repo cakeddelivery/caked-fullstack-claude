@@ -27,12 +27,12 @@ export const OVERTIME_BLOCK_MINUTES = 30;
 
 export type OpsDayPay = { late_minutes: number; absent: boolean; late_deduction: number; overtime_blocks: number; overtime_amount: number };
 
-/** One day of one admin. More than 10 minutes late takes half the daily rate; more than 30 counts as not present, so
- * nothing is paid for that day, overtime included. */
+/** One day of one admin. More than 10 minutes late takes half the daily rate. More than 30 counts as not present: the
+ * day stays in the salary and is cut in full, so the slip shows the loss (Cak Ed, 27 Des 2026), and earns no overtime. */
 export function opsDayPay(dailyRate: number, checkInMinute: number, checkOutMinute: number | null): OpsDayPay {
   const shift = checkInMinute < 12 * 60 ? SHIFT_1 : SHIFT_2;
   const late = Math.max(checkInMinute - shift.start, 0);
-  if (late > LATE_ABSENT_AFTER_MINUTES) return { late_minutes: late, absent: true, late_deduction: 0, overtime_blocks: 0, overtime_amount: 0 };
+  if (late > LATE_ABSENT_AFTER_MINUTES) return { late_minutes: late, absent: true, late_deduction: dailyRate, overtime_blocks: 0, overtime_amount: 0 };
   const blocks = checkOutMinute === null ? 0 : Math.floor(Math.max(checkOutMinute - shift.end, 0) / OVERTIME_BLOCK_MINUTES);
   return {
     late_minutes: late, absent: false, late_deduction: late > LATE_HALF_AFTER_MINUTES ? Math.round(dailyRate / 2) : 0,

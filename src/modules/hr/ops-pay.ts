@@ -29,7 +29,7 @@ export async function loadOpsPayRules(store: Store): Promise<OpsPayRules> {
 
 export type OpsDay = OpsDayPay & { date: string; orders: number; admins_on_duty: number; order_incentive: number };
 export type OpsPay = {
-  /** Days that are paid: every check-in except those more than 30 minutes late. */
+  /** Every check-in; a day more than 30 minutes late is in here too, with its full rate in late_deduction. */
   paid_days: number; base_amount: number; late_deduction: number; overtime_amount: number; order_incentive_amount: number;
   /** Only the days on which something differs from a plain paid day. */
   days: OpsDay[];
@@ -74,7 +74,8 @@ export async function opsPayOf(store: Store, rates: ReadonlyMap<string, number>,
     const total = ordersOn.get(row.businessDate) ?? 0;
     const admins = onDuty.get(row.businessDate) ?? 0;
     const incentive = figures.absent ? 0 : orderIncentiveShare(total, rules.order_threshold, rules.per_order, admins);
-    if (!figures.absent) { pay.paid_days += 1; pay.base_amount += rate; }
+    pay.paid_days += 1;
+    pay.base_amount += rate;
     pay.late_deduction += figures.late_deduction;
     pay.overtime_amount += figures.overtime_amount;
     pay.order_incentive_amount += incentive;

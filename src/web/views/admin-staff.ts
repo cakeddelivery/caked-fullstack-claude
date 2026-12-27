@@ -61,7 +61,7 @@ async function openOpsRulesDialog(): Promise<void> {
   const perOrder = field({ name: 'per_order', label: 'Insentif Per Order (Rp)', type: 'number', required: true, min: 0, value: String(rules.per_order) });
   formDialog({
     title: 'Aturan Gaji Admin OPS', fields: [from, threshold, perOrder], submitLabel: 'Simpan', successMessage: 'Aturan Gaji Admin OPS Diperbarui.',
-    about: 'Insentif Order Dibagi Rata Admin OPS Yang Bertugas Hari Itu. Lembur Dihitung Per 30 Menit Penuh Sesudah Jam Shift (Gaji Harian / 7,5 Jam). Telat Lebih Dari 10 Menit Dipotong 50%, Lebih Dari 30 Menit Tidak Digaji.',
+    about: 'Insentif Order Dibagi Rata Admin OPS Yang Bertugas Hari Itu. Lembur Dihitung Per 30 Menit Penuh Sesudah Jam Shift (Gaji Harian / 7,5 Jam). Telat Lebih Dari 10 Menit Dipotong 50%, Lebih Dari 30 Menit Dipotong Satu Hari Gaji.',
     onSubmit: async () => { await put('admin/payroll/ops-rules', { effective_from: from.value(), order_threshold: Number(threshold.value()) || 0, per_order: Number(perOrder.value()) || 0 }); },
   });
 }

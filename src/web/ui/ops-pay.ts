@@ -16,7 +16,7 @@ export function opsPayLines(row: OpsPayParts): string[] {
 /** One line per day that differs from a plain paid day. */
 export function opsDayLines(days: readonly OpsPayDay[] | undefined): string[] {
   return (days ?? []).map((day) => dateOnly(day.date) + ': ' + [
-    day.absent ? 'Telat ' + day.late_minutes + ' Menit, Tidak Digaji' : day.late_deduction ? 'Telat ' + day.late_minutes + ' Menit (-' + rupiah(day.late_deduction) + ')' : null,
+    day.late_deduction ? 'Telat ' + day.late_minutes + ' Menit' + (day.absent ? ', Potong Gaji 1 Hari' : '') + ' (-' + rupiah(day.late_deduction) + ')' : null,
     day.overtime_blocks ? 'Lembur ' + day.overtime_blocks * 30 + ' Menit (+' + rupiah(day.overtime_amount) + ')' : null,
     day.order_incentive ? day.orders + ' Order (+' + rupiah(day.order_incentive) + ')' : null,
   ].filter(Boolean).join(', '));
