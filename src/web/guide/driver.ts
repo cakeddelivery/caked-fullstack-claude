@@ -378,8 +378,8 @@ export const driverGuide: Guide = {
       ],
     },
     {
-      id: 'mitra-rs', title: 'Order Mitra Rumah Sakit', summary: 'Order khusus mitra rumah sakit dan laboratorium untuk driver terpilih.', routes: ['/mitra'], checked: '2026-12-22', only: 'mitra',
-      features: ['Kartu Order Mitra', 'Pilih tujuan dan ongkir mitra', 'Mulai order', 'Laporan tiap tempat dengan foto langsung kamera', 'Ada atau Kosong', 'Parkir', 'Charge tunggu', 'Salin Teks WhatsApp', 'Riwayat Order Mitra', 'Kunjungan sudah dilaporkan hari ini'],
+      id: 'mitra-rs', title: 'Order Mitra Rumah Sakit', summary: 'Order khusus mitra rumah sakit dan laboratorium untuk driver terpilih.', routes: ['/mitra'], checked: '2026-12-27', only: 'mitra',
+      features: ['Kartu Order Mitra', 'Pilih tujuan dan ongkir mitra', 'Mulai order', 'Laporan tiap tempat dengan foto langsung kamera', 'Ada atau Kosong', 'Parkir', 'Charge tunggu', 'Salin Teks WhatsApp', 'Riwayat Order Mitra', 'Kunjungan sudah dilaporkan hari ini', 'Send Tambahan di luar perjanjian'],
       blocks: [
         { kind: 'p', text: 'Admin sudah memilih Anda untuk Order Mitra, jadi kartu Order Mitra tampil di Beranda. Bab ini hanya terlihat oleh driver yang dipilih.' },
         { kind: 'steps', items: [
@@ -390,6 +390,10 @@ export const driverGuide: Guide = {
           'Isi parkir bila ada. Parkir tidak dihitung setoran.',
           'Salin Teks WhatsApp bila perlu mengirim laporan. Bila gagal menyalin, salin teks yang tampil.',
           'Lihat riwayat di Riwayat Order Mitra.',
+        ] },
+        { kind: 'list', title: 'Send Tambahan (di luar perjanjian)', items: [
+          'Ketuk Order Di Luar Perjanjian (Send), pilih mitra, lalu isi pengirim, penerima, region, dan barang. Ongkir dihitung otomatis dari region.',
+          'Laporkan dua tempat dengan foto: Ambil Barang Di Pengirim dan Serahkan Ke Penerima. Tidak ada parkir dan charge tunggu.',
         ] },
         { kind: 'list', title: 'Aturan', items: [
           'Charge tunggu Rp5.000 tiap 30 menit, maksimal Rp20.000, dihitung dari klik Tiba Di RS Mitra sampai klik Ambil Berkas.',
