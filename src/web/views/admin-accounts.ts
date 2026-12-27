@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, openDialog, hubHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, openDialog, hubHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { dateTime, dayKey, rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
@@ -18,7 +18,7 @@ type MoneyMap = {
   separate_accounts: { transfer_claims: { name: string; balance: number }[] };
 };
 
-type QrisUnsettled = { count: number; amount: number; days: { date: string; count: number; amount: number; ids: string[] }[]; settled: { settled_at: string; settled_by: string | null; count: number; amount: number }[] };
+type QrisUnsettled = { count: number; amount: number; days: { date: string; count: number; amount: number; ids: string[] }[]; items: { id: string; deposit_number: string; driver_code: string; full_name: string; amount: number; verified_at: string }[]; settled: { settled_at: string; settled_by: string | null; count: number; amount: number }[] };
 
 type DanaDenda = { since: string; income: number; spent: number; balance: number; income_month: number; spent_month: number; recent: { id: string; category: string; amount: number; expense_date: string; description: string | null }[] };
 
@@ -221,20 +221,42 @@ async function loadQris(host: HTMLElement, accounts: Account[], canManage: boole
   const saldo = accounts.find((account) => account.type === 'SALDO' && account.status === 'ACTIVE');
   if (!data.count && !data.settled.length) { mount(host); return; }
   const dayText = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
-  const settle = (day: QrisUnsettled['days'][number], target: HTMLButtonElement): void => { void (async () => {
-    if (!await confirmDialog('Tandai Sudah Cair', rupiah(day.amount) + ' Dari ' + day.count + ' Top-up QRIS Tanggal ' + dayText(day.date) + '. Pastikan uangnya sudah ada di mutasi bank.', 'Sudah Cair')) return;
-    await withBusy(target, async () => {
-      await post('admin/finance/qris-unsettled/settle', { ids: day.ids });
-      toast('QRIS Ditandai Sudah Cair.', 'success');
-      onChanged();
+  const openChecklist = (): void => {
+    // Tidak ada yang tercentang dari awal: Finance hanya mencentang yang benar-benar ada di mutasi bank.
+    const boxes = data.items.map((item) => ({ item, box: h('input', { type: 'checkbox', onChange: () => update() }) as HTMLInputElement }));
+    const summary = h('strong', { class: 'ce-money' });
+    const submit = button('Tandai Sudah Cair', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
+      const ids = boxes.filter((row) => row.box.checked).map((row) => row.item.id);
+      void withBusy(target, async () => {
+        await post('admin/finance/qris-unsettled/settle', { ids });
+        toast(ids.length + ' Top-up QRIS Ditandai Sudah Cair.', 'success');
+        dialog.close();
+        onChanged();
+      });
+    } });
+    function update(): void {
+      const picked = boxes.filter((row) => row.box.checked);
+      summary.textContent = picked.length + ' Top-up · ' + rupiah(picked.reduce((sum, row) => sum + row.item.amount, 0));
+      submit.disabled = picked.length === 0;
+    }
+    const dialog = openDialog({
+      title: 'Verifikasi QRIS Cair',
+      body: h('div', { class: 'ce-stack' },
+        h('p', { class: 'ce-hint ce-keep' }, 'Centang Hanya Transaksi Yang Sudah Ada Di Mutasi Bank.'),
+        h('div', { class: 'ce-check-list ce-qris-checks' }, boxes.map(({ item, box }) => h('div', { class: 'ce-check-row' },
+          h('label', { class: 'ce-check' }, box, h('span', null, h('strong', null, item.full_name), h('small', { class: 'ce-muted ce-block ce-keep' }, item.deposit_number + ' · ' + dateTime(item.verified_at)))),
+          h('span', { class: 'ce-check-end' }, rupiah(item.amount))))),
+        h('div', { class: 'ce-row-between' }, h('span', null, 'Dicentang'), summary)),
+      footer: submit,
     });
-  })(); };
+    update();
+  };
   mount(host, card('QRIS Belum Cair', h('div', { class: 'ce-stack' },
     h('div', { class: 'ce-row-between' }, h('span', null, data.count + ' Top-up'), h('strong', null, rupiah(data.amount))),
     saldo ? h('div', { class: 'ce-row-between' }, h('span', null, 'Seharusnya Di Bank'), h('strong', { class: 'ce-money' }, rupiah(saldo.balance - data.amount))) : null,
+    canManage && data.count ? button('Cek Yang Sudah Cair', { variant: 'secondary', icon: 'check', onClick: openChecklist }) : null,
     h('div', { class: 'ce-list' }, data.days.map((day) => h('div', { class: 'ce-list-item' },
-      h('div', null, h('strong', null, dayText(day.date)), h('small', { class: 'ce-muted ce-keep' }, day.count + ' Top-up · ' + rupiah(day.amount))),
-      canManage ? button('Sudah Cair', { size: 'sm', variant: 'secondary', icon: 'check', onClick: (_event, target) => settle(day, target) }) : null))),
+      h('div', null, h('strong', null, dayText(day.date)), h('small', { class: 'ce-muted ce-keep' }, day.count + ' Top-up · ' + rupiah(day.amount)))))),
     data.settled.length ? h('strong', null, 'Sudah Cair Terakhir') : null,
     data.settled.length ? h('div', { class: 'ce-list' }, data.settled.map((item) => h('div', { class: 'ce-list-item' },
       h('div', null, h('strong', null, rupiah(item.amount) + ' · ' + item.count + ' Top-up'),
