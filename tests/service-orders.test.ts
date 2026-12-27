@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { areas, orders, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
+import { areas, drivers, orderOffers, orders, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { LOYALTY_CODE } from '../src/modules/rewards/service.js';
-import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const regionName = 'Wilayah Layanan ' + Date.now();
@@ -205,5 +205,26 @@ describe.skipIf(!databaseUrl)('Customer service orders: Ed Bike, Ed Send, Ed Car
     const asap = await call('POST', '/customer/service-orders', guest, { ...base, passenger_count: 1 }, idem());
     expect(asap.json().data.scheduled_pickup_at).toBeNull();
     expect((await call('POST', '/customer/service-orders', guest, bike({ scheduled_pickup_at: scheduledAt }), idem())).statusCode).toBe(400);
+  });
+
+  it('lets the customer pick an ON BID driver (who gets the offer at once), but not for a scheduled order', async () => {
+    const [area] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(asc(areas.code)).limit(1);
+    const driver = await createDriver(resources.db, area!.id, { username: 'Ojek' + Date.now().toString(36), bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const list = await call('POST', '/marketplace/drivers', null, { service_code: 'ED_BIKE', destination_region: regionName });
+    expect(list.statusCode).toBe(200);
+    expect((list.json().data as { drivers: { id: string }[] }).drivers.map((row) => row.id)).toContain(driver.driverId);
+    expect((await call('POST', '/marketplace/drivers', null, { destination_region: regionName })).statusCode).toBe(400);
+
+    const created = await call('POST', '/customer/service-orders', guest, bike({ requested_driver_id: driver.driverId }), idem());
+    expect(created.statusCode).toBe(201);
+    expect(created.json().data).toMatchObject({ request_offer: 'SENT' });
+    const [offer] = await resources.db.select().from(orderOffers).where(eq(orderOffers.orderId, created.json().data.id));
+    expect(offer).toMatchObject({ driverId: driver.driverId, tier: 'REQUEST', status: 'PENDING' });
+    // Leave the shared service area as it was: no pending offer and no ON BID driver.
+    await resources.db.update(orderOffers).set({ status: 'DECLINED' }).where(eq(orderOffers.id, offer!.id));
+    await resources.db.update(drivers).set({ bidStatus: 'OFF_BID', currentOperationalState: null }).where(eq(drivers.id, driver.driverId));
+
+    const later = bike({ service_code: 'ED_CAR', passenger_count: 1, scheduled_pickup_at: new Date(Date.now() + 86_400_000).toISOString(), requested_driver_id: driver.driverId });
+    expect((await call('POST', '/customer/service-orders', guest, later, idem())).statusCode).toBe(400);
   });
 });
