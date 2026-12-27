@@ -5,7 +5,9 @@ import type { AppContext } from '../session.js';
 import { regionIndex } from '../../shared/order-chat/regions.js';
 import { chatReport, fieldLabel, markFieldChecks } from '../ui/chat-report.js';
 import { readOrderChat, orderChatSummary, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
-import { regionChoices, type ChatCheckItem } from '../ui/order-manual-draft.js';
+import { regionChoices, type ChatCheckItem, type ParsedChat } from '../ui/order-manual-draft.js';
+import { aiChecks, aiFields } from '../ui/driver-chat-ai.js';
+import { needsAssistant } from '../../shared/order-chat/needs-assistant.js';
 import { driverOrderPartyPayload, PartyFieldError } from '../ui/order-party-form.js';
 import type { CustomerRole, DeliveryFeePayer } from '../../modules/orders/parties.js';
 import { detectOrderService, filterServiceDraft, marketplaceServiceFromOutlets } from '../ui/order-service-schema.js';
@@ -792,17 +794,22 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const classification = outletService && available.includes(outletService) ? { ...detected, code: outletService } : detected;
       const activeService = (draftGuard.protected('service_code') ? f.service_code.value() : null) || classification.code;
       if (!activeService) { chatRead = false; askService(classification); return; }
+      // AI hanya cadangan terakhir (Cak Ed, 23-24 Des 2026): diminta setelah pembacaan di HP tampil dan ternyata belum lengkap.
+      let answer: ParsedChat | null = null;
+      let ai: 'idle' | 'waiting' | 'done' | 'failed' = 'idle';
 
       const applyChat = (): void => {
         if (!host.isConnected || !draftGuard.accept(generation, '')) return;
         const regionsReady = form.regions.length > 0;
         const draft = readOrderChat(text, activeService, { available, regions: regionsReady ? regionIndex(form.regions.map(region => region.name), form.regions.filter(region => region.tariff_types.includes('LAMKOT')).map(region => region.name)) : null });
         if (pickedRegion?.text === text) draft.fields.destination_region = pickedRegion.value;
-        const { item_description: detail, notes, ...rest } = draft.fields;
+        const read = answer ? { ...draft.fields, ...aiFields(draft.fields, answer, activeService) } : draft.fields;
+        const { item_description: detail, notes, ...rest } = read;
         // Poin 1 (Cak Ed, 22 Nov 2026): the order detail from the chat (pesanan, barang, info penumpang) goes into Catatan, the one field the first form still shows.
         const values: Record<string, string> = { ...rest, service_code: activeService, notes: [detail, notes].filter((part): part is string => Boolean(part)).map(capitalizeWords).join('\n').slice(0, 1000) };
         if (!regionsReady) { delete values.destination_region; delete values.origin_region; }
-        const summary = orderChatSummary(draft, activeService, regionsReady);
+        const summary = orderChatSummary({ fields: read, reading: draft.reading }, activeService, regionsReady);
+        if (answer) { summary.checks = aiChecks(summary.checks, answer); if (regionsReady) summary.regions = answer.destination.region_candidates; }
         parserWriting = true;
         try { writeChat(values, summary.checks, generation); } finally { parserWriting = false; }
         chatRead = true;
@@ -811,7 +818,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           destination: f.destination_address, destination_region: f.destination_region, items: f.notes, schedule: f.notes, payment: f.payment_method, payer: deliveryFeePayer, purchase: stop?.purchase }, summary.checks);
         const regions = regionChoices(summary.regions);
         parseNote.hidden = false;
-        mount(parseNote, chatReport({ title: 'Saran Agent Cak Ed Diterima. Periksa Sebelum Membuat Order.', readBy: 'LOCAL', checks: summary.checks, missing: summary.missing, unread: draft.reading.unread,
+        const title = ai === 'waiting' ? 'Sebagian Sudah Terisi. AI Sedang Melengkapi…' : 'Saran Agent Cak Ed Diterima. Periksa Sebelum Membuat Order.';
+        const readBy = answer ? answer.read_by : ai === 'failed' ? 'LOCAL_AI_FAILED' : 'LOCAL';
+        mount(parseNote, chatReport({ title, readBy, checks: summary.checks, missing: summary.missing, unread: answer ? answer.unread : draft.reading.unread,
           regions: regions.length ? { ask: f.destination_region.value() ? 'Region Lain Yang Mirip:' : 'Region Belum Pasti. Pilih:', options: regions, onPick: (value) => {
             // Pilihan ini milik chat ini: bertahan saat chat yang sama dibaca ulang, tidak ikut ke chat pelanggan berikutnya.
             pickedRegion = { text, value };
@@ -821,7 +830,20 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
             scheduleQuote(); toast('Region Tujuan Dipilih.', 'success');
           } } : null }));
       };
+      const local = readOrderChat(text, activeService, { available });
+      if (needsAssistant(local.reading) && navigator.onLine) ai = 'waiting';
       applyChat();
+      if (ai === 'waiting') {
+        void post<ParsedChat>('driver/orders/parse', { text, service_code: activeService }, { timeoutMs: 20_000 }).then(
+          ({ data }) => { answer = data; ai = 'done'; },
+          // AI yang dimatikan bukan kegagalan yang perlu diketahui driver.
+          (error: unknown) => { ai = error instanceof ApiError && error.code === 'AI_PARSER_DISABLED' ? 'idle' : 'failed'; },
+        ).then(() => {
+          if (parseText.value() === text) applyChat();
+          // Chat sudah diubah: laporan "sedang melengkapi" untuk chat lama tidak boleh tertinggal.
+          else if (draftGuard.accept(generation, '')) parseNote.hidden = true;
+        });
+      }
       // Daftar region dimuat menyusul; begitu ada, chat yang sama dicocokkan sekali lagi.
       if (!form.regions.length) pendingRegionApplications.push(applyChat);
     };
