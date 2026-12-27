@@ -241,7 +241,9 @@ const marketplaceItemsField = z.array(z.object({ product_id: z.string().uuid(), 
 export const marketplaceQuoteSchema = z.object({ merchant_branch_id: z.string().uuid(), items: marketplaceItemsField, destination_region: text(120, 2) }).strict();
 export type MarketplaceQuoteRequest = z.infer<typeof marketplaceQuoteSchema>;
 /** Drivers the customer can pick for a Marketplace order (Cak Ed, 13 Nov 2026): who is ON BID, who is free, how long the busy ones take. */
-export const marketplaceDriversSchema = z.object({ merchant_branch_id: z.string().uuid(), destination_region: text(120, 2), gender: z.enum(['L', 'P']).optional() }).strict();
+/** A store order names its branch; Ed Bike / Send / Car / Random name their service instead (Cak Ed, 23 Des 2026). */
+export const marketplaceDriversSchema = z.object({ merchant_branch_id: z.string().uuid().optional(), service_code: z.enum(['ED_BIKE', 'ED_SEND', 'ED_CAR', 'ED_RANDOM']).optional(), destination_region: text(120, 2), gender: z.enum(['L', 'P']).optional() }).strict()
+  .refine((value) => Boolean(value.merchant_branch_id) !== Boolean(value.service_code), { message: 'Isi cabang toko atau layanan.' });
 export type MarketplaceDriversRequest = z.infer<typeof marketplaceDriversSchema>;
 export const marketplaceOrderSchema = z.object({
   merchant_branch_id: z.string().uuid(), items: marketplaceItemsField,
@@ -285,6 +287,8 @@ export const serviceOrderSchema = z.object({
   recipient: z.object({ name: text(120, 2), whatsapp: phone }).strict().optional(),
   item_description: text(1000, 3).optional(),
   passenger_count: z.number().int().min(1).max(6).optional(),
+  /** The driver the customer picked (Ed Bike / Send / Car / Random). */
+  requested_driver_id: z.string().uuid().optional(),
   scheduled_pickup_at: z.string().datetime({ offset: true }).optional(),
   payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
 }).strict().superRefine((value, context) => {
@@ -302,6 +306,7 @@ export const serviceOrderSchema = z.object({
     if (!value.pickup.address) context.addIssue({ code: 'custom', path: ['pickup', 'address'], message: 'Alamat jemput wajib.' });
     if (value.outlet || value.items) context.addIssue({ code: 'custom', path: ['items'], message: 'Daftar pesanan hanya untuk Ed Food dan Ed Shop.' });
   }
+  if (value.requested_driver_id && (marketplaceFood || value.scheduled_pickup_at)) context.addIssue({ code: 'custom', path: ['requested_driver_id'], message: 'Pilih driver tidak tersedia untuk pesanan ini.' });
   if (value.service_code === 'ED_SEND' || marketplaceFood) {
     // Recipient and package detail are optional: WhatsApp drafts may only contain sender/customer and route.
   } else if (value.service_code === 'ED_RANDOM') {
