@@ -80,18 +80,24 @@ export function registerTutorialVideoRoutes(app: FastifyInstance, db: Database, 
   });
 
   // Unggah satu berkas MP4 (isi permintaan = berkasnya); nama berkas dicocokkan dengan video oleh tampilan, lewat `matchUploadName`.
-  app.addContentTypeParser('video/mp4', { parseAs: 'buffer', bodyLimit: MAX_VIDEO_BYTES }, (_request, body, done) => done(null, body));
-  app.put('/api/v1/tutorial-videos/:id/:mode', { bodyLimit: MAX_VIDEO_BYTES }, async (request) => {
-    const { roleCodes } = await context(request);
-    if (!roleCodes.includes('OWNER')) throw new AppError(403, 'FORBIDDEN', 'Hanya Owner yang dapat mengunggah video tutorial.');
-    const params = z.object({ id: idSchema, mode: modeSchema }).parse(request.params);
-    const video = findVideo(params.id);
-    if (!video || video.hold || !video.modes.includes(params.mode)) throw new AppError(404, 'NOT_FOUND', 'Video tidak dikenal atau belum dirilis.');
-    const bytes = request.body;
-    // MP4 yang sah memuat penanda "ftyp" pada byte ke-5 sampai ke-8.
-    if (!Buffer.isBuffer(bytes) || bytes.length < 1024 || bytes.subarray(4, 8).toString('latin1') !== 'ftyp') throw new AppError(422, 'VIDEO_INVALID', 'Berkas bukan video MP4 yang valid.');
-    await storage.put(storageKey(params.id, params.mode), bytes);
-    request.log.info({ video: params.id, mode: params.mode, size: bytes.length }, 'tutorial video uploaded');
-    return envelope(request, { id: params.id, mode: params.mode, size: bytes.length });
+  // Di lingkup sendiri, supaya kiriman video/mp4 sampai 80 MB hanya diterima rute ini. Login dan peran Owner diperiksa di `onRequest`,
+  // yaitu sebelum isi kiriman ditampung di memori (audit 27 Des 2026, N34).
+  app.register(async (upload) => {
+    upload.addContentTypeParser('video/mp4', { parseAs: 'buffer', bodyLimit: MAX_VIDEO_BYTES }, (_request, body, done) => done(null, body));
+    const ownerOnly = async (request: FastifyRequest) => {
+      const { roleCodes } = await context(request);
+      if (!roleCodes.includes('OWNER')) throw new AppError(403, 'FORBIDDEN', 'Hanya Owner yang dapat mengunggah video tutorial.');
+    };
+    upload.put('/api/v1/tutorial-videos/:id/:mode', { bodyLimit: MAX_VIDEO_BYTES, onRequest: ownerOnly }, async (request) => {
+      const params = z.object({ id: idSchema, mode: modeSchema }).parse(request.params);
+      const video = findVideo(params.id);
+      if (!video || video.hold || !video.modes.includes(params.mode)) throw new AppError(404, 'NOT_FOUND', 'Video tidak dikenal atau belum dirilis.');
+      const bytes = request.body;
+      // MP4 yang sah memuat penanda "ftyp" pada byte ke-5 sampai ke-8.
+      if (!Buffer.isBuffer(bytes) || bytes.length < 1024 || bytes.subarray(4, 8).toString('latin1') !== 'ftyp') throw new AppError(422, 'VIDEO_INVALID', 'Berkas bukan video MP4 yang valid.');
+      await storage.put(storageKey(params.id, params.mode), bytes);
+      request.log.info({ video: params.id, mode: params.mode, size: bytes.length }, 'tutorial video uploaded');
+      return envelope(request, { id: params.id, mode: params.mode, size: bytes.length });
+    });
   });
 }
