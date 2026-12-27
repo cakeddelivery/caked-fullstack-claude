@@ -11,6 +11,8 @@ import { CUE_INFO, PROGRESS_STEPS, PROGRESS_STEPS_LABEL, SOUND_CUES, SOUND_IDS, 
 import { SOUND_LABELS, playSound, speak } from '../ui/sounds.js';
 import { PART_LABEL } from '../ui/rating-text.js';
 import { bestPosition } from '../ui/best-position.js';
+import { locationPicker } from '../ui/location-picker.js';
+import { roughPointWarning } from '../../shared/office-check.js';
 import type { HubSection } from './admin-hub.js';
 
 const STATUS_OPTIONS = [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] as const;
@@ -86,30 +88,50 @@ export function parseCoordinates(text: string): { latitude: number; longitude: n
 }
 
 async function officeTab(host: HTMLElement, canWrite: boolean): Promise<void> {
-  const { data } = await get<OfficeSettings>('admin/settings/office-location');
-  const point = field({ name: 'point', label: 'Titik Kantor (Lintang, Bujur)', value: data.office ? data.office.latitude + ', ' + data.office.longitude : '', placeholder: '-7.119400, 112.409400', hint: 'Salin Dari Google Maps: Tekan Lama Di Titik Kantor, Lalu Salin Angkanya. Atau Ketuk Pakai Lokasi Saya Saat Berada Di Kantor.' });
-  const radius = numberField('radius_m', 'Radius (Meter)', data.office?.radius_m ?? data.default_radius_m, { min: data.min_radius_m, max: data.max_radius_m, hint: 'Bawaan ' + data.default_radius_m + ' Meter.' });
+  const [{ data }, map] = await Promise.all([
+    get<OfficeSettings>('admin/settings/office-location'),
+    canWrite ? get<{ style_url: string | null; attribution: string | null }>('public/map-config', { anonymous: true }).then((res) => res.data, () => null) : null,
+  ]);
+  const point = field({ name: 'point', label: 'Titik Kantor (Lintang, Bujur)', value: data.office ? data.office.latitude + ', ' + data.office.longitude : '', placeholder: '-7.119400, 112.409400', hint: 'Geser Peta Sampai Pin Tepat Di Kantor, Atau Salin Angka Dari Google Maps. Pakai Lokasi Saya Paling Tepat Dari HP Di Kantor; Lokasi Komputer Sering Meleset.' });
+  const radius = numberField('radius_m', 'Radius (Meter)', data.office?.radius_m ?? data.default_radius_m, { min: data.min_radius_m, max: data.max_radius_m, hint: 'Bawaan ' + data.default_radius_m + ' Meter. Di Bawah Itu, Absen Di Dalam Gedung Sering Ditolak.' });
   if (!canWrite) { point.input.setAttribute('disabled', ''); radius.input.setAttribute('disabled', ''); }
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const fail = (message: string): void => { notice.hidden = false; notice.textContent = message; };
+  const warning = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  /** The GPS reading the point came from; moving the pin or typing replaces it, and with it the doubt. */
+  let reading: { latitude: number; longitude: number; accuracy_m: number } | null = null;
+  const accuracyOfPoint = (): number | null => {
+    const at = parseCoordinates(point.value());
+    return reading && at && Math.abs(at.latitude - reading.latitude) < 0.00002 && Math.abs(at.longitude - reading.longitude) < 0.00002 ? reading.accuracy_m : null;
+  };
+  const warn = (): void => { const text = roughPointWarning(accuracyOfPoint()); warning.hidden = text === null; warning.textContent = text ?? ''; };
+  const write = (at: { latitude: number; longitude: number }): void => { point.input.value = at.latitude.toFixed(6) + ', ' + at.longitude.toFixed(6); warn(); };
+  // The map opens on the saved office; with none saved it waits at Lamongan, so nothing is filled until the Owner moves it or asks.
+  const picker = canWrite && map?.style_url ? locationPicker({ label: 'Peta', hint: 'Geser Peta Untuk Memindahkan Pin.', styleUrl: map.style_url, attribution: map.attribution, simple: true, autoLocate: false, onChange: (at) => { if (at) write(at); } }) : null;
+  if (data.office) picker?.setPoint(data.office);
+  point.input.addEventListener('change', () => { const at = parseCoordinates(point.value()); if (at) picker?.setPoint(at); warn(); });
   const reload = async (): Promise<void> => { const body = h('div', { class: 'ce-stack' }); await officeTab(body, canWrite); mount(host, body); };
   const locate = button('Pakai Lokasi Saya', { variant: 'secondary', icon: 'pin', onClick: (_event, target) => {
     notice.hidden = true;
     void withBusy(target, async () => {
       const position = await bestPosition(8_000);
       if (!position) { fail('Lokasi Tidak Terbaca. Nyalakan GPS Dan Izinkan Lokasi, Lalu Coba Lagi.'); return; }
-      point.input.value = position.latitude.toFixed(6) + ', ' + position.longitude.toFixed(6);
-      toast('Titik Terisi (Akurasi ±' + position.accuracy_m + ' m). Ketuk Simpan.', 'info');
+      reading = position;
+      picker?.setPoint(position);
+      write(position);
+      toast('Titik Terisi (Akurasi ±' + position.accuracy_m + ' m). Periksa Di Peta, Lalu Simpan.', 'info');
     });
   } });
   mount(host, card(null, h('div', { class: 'ce-form' },
     h('p', { class: 'ce-muted ce-keep' }, data.office ? 'Aktif: Admin OPS Dan HRD Hanya Bisa Absen Masuk Dan Pulang Di Dalam Radius Ini.' : 'Belum Aktif: Absen Masih Bisa Dari Mana Saja Sampai Titik Kantor Disimpan.'),
-    point.root, radius.root, notice,
+    point.root, warning, picker?.root ?? null, radius.root, notice,
     canWrite ? h('div', { class: 'ce-stack' }, locate, saveButton('Simpan Lokasi Kantor', async () => {
       const at = parseCoordinates(point.value());
       if (!at) throw new Error('Isi Titik Kantor Dengan Format Lintang, Bujur.');
       const meters = Number(radius.value());
       if (!Number.isInteger(meters) || meters < data.min_radius_m || meters > data.max_radius_m) throw new Error('Radius Harus ' + data.min_radius_m + ' Sampai ' + data.max_radius_m + ' Meter.');
+      const doubt = roughPointWarning(accuracyOfPoint());
+      if (doubt && !await confirmDialog('Akurasi Titik Rendah', doubt, 'Tetap Simpan')) return;
       await put('admin/settings/office-location', { ...at, radius_m: meters });
       toast('Lokasi Kantor Disimpan.', 'success');
       await reload();
@@ -475,17 +497,22 @@ export function settingsSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('masterdata.manage');
   const notice = canWrite ? null : h('p', { class: 'ce-inline-notice' }, 'Anda Dapat Melihat Pengaturan. Perubahan Hanya Oleh Owner.');
   const run = (tab: (host: HTMLElement, canWrite: boolean) => Promise<void>) => async (panel: HTMLElement) => { const body = h('div', { class: 'ce-stack' }); await tab(body, canWrite); mount(panel, notice ? notice.cloneNode(true) as HTMLElement : null, body); };
+  const can = (permission: string) => app.identity.permissions.includes(permission);
   return [
-    { id: 'loyalty', label: 'Loyalty Pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
-    { id: 'rating', label: 'Rating Driver', heading: 'Pengaturan Rating', group: 'Program', icon: 'chart', render: run(ratingTab) },
-    { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
-    { id: 'office-location', label: 'Lokasi Kantor (Absen)', group: 'Program', icon: 'pin', render: run(officeTab) },
-    { id: 'dispatch', label: 'Dispatch Order Ke Driver', group: 'Program', icon: 'user', render: run(dispatchTab) },
-    { id: 'progress-gaps', label: 'Jeda Progress Driver', group: 'Program', icon: 'progress', render: run(progressGapsTab) },
-    { id: 'sounds', label: 'Sound Notifikasi', group: 'Sistem & Tampilan', icon: 'bell', render: run(soundsTab) },
-    { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
-    { id: 'app-icons', label: 'Logo Aplikasi', group: 'Sistem & Tampilan', icon: 'download', render: run(appIconsTab) },
-    { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },
+    ...(can('settings.tariff.read') ? [
+      { id: 'loyalty', label: 'Loyalty Pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
+      { id: 'rating', label: 'Rating Driver', heading: 'Pengaturan Rating', group: 'Program', icon: 'chart', render: run(ratingTab) },
+      { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
+      { id: 'office-location', label: 'Lokasi Kantor (Absen)', group: 'Program', icon: 'pin', render: run(officeTab) },
+      { id: 'dispatch', label: 'Dispatch Order Ke Driver', group: 'Program', icon: 'user', render: run(dispatchTab) },
+      { id: 'progress-gaps', label: 'Jeda Progress Driver', group: 'Program', icon: 'progress', render: run(progressGapsTab) },
+    ] satisfies HubSection[] : []),
+    ...(can('settings.system.read') ? [
+      { id: 'sounds', label: 'Sound Notifikasi', group: 'Sistem & Tampilan', icon: 'bell', render: run(soundsTab) },
+      { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
+      { id: 'app-icons', label: 'Logo Aplikasi', group: 'Sistem & Tampilan', icon: 'download', render: run(appIconsTab) },
+      { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },
+    ] satisfies HubSection[] : []),
     // Connection settings hold credentials, so they belong to the Owner only.
     ...(canWrite ? [
       { id: 'whatsapp', label: 'WhatsApp (Fonnte)', group: 'Sistem & Tampilan', icon: 'whatsapp' as const, render: run(whatsappTab) },

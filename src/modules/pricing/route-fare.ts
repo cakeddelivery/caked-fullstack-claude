@@ -153,7 +153,7 @@ export function registerRouteFareRoutes(app: FastifyInstance, db: Database, auth
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   app.get('/api/v1/admin/settings/route-fare', async (request) => {
     const principal = await authenticate(request);
-    await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+    await authorize(db, principal.userId, principal.sessionId, 'settings.tariff.read');
     return envelope(request, await loadRouteFareConfig(db));
   });
   app.put('/api/v1/admin/settings/route-fare', async (request) => {

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, doublePrecision, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, date, doublePrecision, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { OrderPartiesSnapshot } from '../modules/orders/parties.js';
 import type { Geometry as RegionGeometry } from '../modules/regionmap/geo.js';
 
@@ -460,7 +460,7 @@ export const additionalCharges = pgTable('additional_charges', {
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
 }, (t) => [
-  check('additional_charges_code_valid', sql`${t.code} in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP', 'PARKING', 'SPECIAL_FEE')`),
+  check('additional_charges_code_valid', sql`${t.code} in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP', 'PARKING', 'SPECIAL_FEE', 'CASH_ADMIN')`),
   check('additional_charges_calculation_valid', sql`${t.calculation} in ('RATIO', 'FIXED')`),
   check('additional_charges_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('additional_charges_amounts_valid', sql`${t.minimumAmount} >= 0 and (${t.ratioPercent} is null or ${t.ratioPercent} between 0 and 100)`),
@@ -597,6 +597,8 @@ export const orders = pgTable('orders', {
   source: text('source').notNull(),
   status: text('status').notNull(),
   stateVersion: integer('state_version').notNull().default(1),
+  /** Tarik/Setor Tunai only (shared/cash-service.ts CashDetail): the money that passes through, never part of the totals. */
+  cashDetail: jsonb('cash_detail'),
   paymentMethod: text('payment_method').notNull(),
   paymentStatus: text('payment_status').notNull().default('PENDING'),
   assignedDriverId: uuid('assigned_driver_id').references(() => drivers.id),
@@ -965,7 +967,7 @@ export const ratings = pgTable('ratings', {
 
 // ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
 
-export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE', 'MONTHLY_REWARD', 'PROMO_REIMBURSEMENT', 'KASBON_PAYMENT'] as const;
+export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE', 'MONTHLY_REWARD', 'PROMO_REIMBURSEMENT', 'KASBON_PAYMENT', 'CASH_ADMIN_FEE'] as const;
 const entryTypeList = sql.raw(BALANCE_ENTRY_TYPES.map((type) => "'" + type + "'").join(', '));
 
 /** Append-only. The balance is the sum of the entries; drivers.balance_amount is only a locked running copy. */
@@ -989,7 +991,7 @@ export const driverBalanceEntries = pgTable('driver_balance_entries', {
   // can't narrow at all — this scans the whole ever-growing table otherwise (perf audit, 13 Okt 2026).
   index('driver_balance_date_type_index').on(t.businessDate, t.entryType),
   // One commission and one discount give-back per driver of an order. Corrections (ADJUSTMENT) are free to repeat: an order may be corrected more than once.
-  uniqueIndex('driver_balance_one_commission_per_order').on(t.orderId, t.entryType, t.driverId).where(sql`${t.orderId} is not null and ${t.entryType} in ('ORDER_COMMISSION', 'PROMO_REIMBURSEMENT')`),
+  uniqueIndex('driver_balance_one_commission_per_order').on(t.orderId, t.entryType, t.driverId).where(sql`${t.orderId} is not null and ${t.entryType} in ('ORDER_COMMISSION', 'PROMO_REIMBURSEMENT', 'CASH_ADMIN_FEE')`),
   uniqueIndex('driver_balance_one_daily_entry').on(t.driverId, t.entryType, t.businessDate).where(sql`${t.entryType} in ('DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD')`),
   check('driver_balance_type_valid', sql`${t.entryType} in (${entryTypeList})`),
   check('driver_balance_amount_nonzero', sql`${t.amount} <> 0`),
@@ -2444,3 +2446,28 @@ export const driverKasbonAccess = pgTable('driver_kasbon_access', {
   setBy: uuid('set_by').references(() => users.id),
   updatedAt: time('updated_at').notNull().defaultNow(),
 }, (t) => [check('driver_kasbon_access_mode_valid', sql`${t.mode} in ('ALLOW', 'BLOCK')`)]);
+
+/** Laporan klaim Mitra RS yang sudah diterbitkan dengan TTD QR: isinya dikunci lewat digest (Cak Ed, 27 Des 2026). */
+export const partnerClaimDocuments = pgTable('partner_claim_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  periodFrom: date('period_from').notNull(),
+  periodTo: date('period_to').notNull(),
+  invoiceNumber: text('invoice_number').notNull().default(''),
+  digest: text('digest').notNull(),
+  orderCount: integer('order_count').notNull(),
+  totalAmount: integer('total_amount').notNull(),
+  issuedByName: text('issued_by_name').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('partner_claim_documents_content_unique').on(table.partnerId, table.periodFrom, table.periodTo, table.digest)]);
+
+export const partnerClaimSignatures = pgTable('partner_claim_signatures', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  documentId: uuid('document_id').notNull().references(() => partnerClaimDocuments.id),
+  role: text('role', { enum: ['FINANCE_ADMIN', 'OWNER'] }).notNull(),
+  /** Random; the QR opens /verifikasi/klaim/<code>. */
+  code: text('code').notNull(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  signerName: text('signer_name').notNull(),
+  signedAt: timestamp('signed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('partner_claim_signatures_role_unique').on(table.documentId, table.role), uniqueIndex('partner_claim_signatures_code_unique').on(table.code)]);

@@ -990,9 +990,30 @@
       "breakpoints": true
     },
     {
+      "idx": 142,
+      "version": "7",
+      "when": 1798346550000,
+      "tag": "0145_ttd_qr_klaim_mitra",
+      "breakpoints": true
+    },
+    {
+      "idx": 143,
+      "version": "7",
+      "when": 1798346800000,
+      "tag": "0144_tarik_setor_tunai",
+      "breakpoints": true
+    },
+    {
       "idx": 144,
       "version": "7",
-      "when": 1798346900000,
+      "when": 1798347000000,
+      "tag": "0146_izin_pengaturan",
+      "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1798347100000,
       "tag": "0141_gaji_admin_ops",
       "breakpoints": true
     }

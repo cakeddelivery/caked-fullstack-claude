@@ -1,5 +1,6 @@
-// Laporan klaim ongkir ke Mitra RS (Cak Ed, 23 Des 2026): drawn on a canvas, saved as one long JPG or as A4 landscape PDF pages.
+// Laporan klaim ongkir ke Mitra RS (Cak Ed, 23 dan 27 Des 2026): drawn on a canvas as A4 landscape pages, saved as JPG (one per page) or PDF.
 // It carries only what the mitra is billed: no driver pay and no setoran.
+import qrcode from '../vendor/qrcode-generator.cjs';
 import { A4, dataUrlToBytes, jpegPagesToPdf } from './pdf-image.js';
 
 /** Mirrors the claim() answer of src/modules/partners/service.ts. */
@@ -8,7 +9,12 @@ export type ClaimDoc = {
   partner: { code: string; name: string }; from: string; to: string;
   lines: { date: string; invoice_code: string; driver_name: string; tujuan: string; extra: boolean; fee: number; charge: number; waiting: number; parking: number; total: number }[];
   totals: { order_count: number; extra_count: number; fee: number; charge: number; waiting: number; parking: number; total: number };
+  signatures?: ClaimSignature[];
+  /** The address the QR codes open, followed by /verifikasi/klaim/<code>. */
+  verify_origin?: string;
 };
+export type ClaimSignature = { role: 'FINANCE_ADMIN' | 'OWNER'; name: string; signed_at: string; code: string };
+export const verifyUrl = (origin: string, code: string): string => origin.replace(/\/+$/, '') + '/verifikasi/klaim/' + code;
 
 const BRAND = '#51159b';
 const INK = '#1d1630';
@@ -23,7 +29,9 @@ const PAD = 36;
 const ROW = 24;
 const HEADER = 190;
 const TABLE_HEAD = 28;
-const CLOSING = 200;
+const SIGN_BOX = 150;
+/** Total row, the Send note and the signature boxes. */
+const CLOSING = 232;
 export const ROWS_PER_PAGE = Math.floor((PAGE_HEIGHT - HEADER - TABLE_HEAD - PAD - 24) / ROW);
 
 const COLUMNS: { label: string; width: number; right?: boolean }[] = [
@@ -51,16 +59,31 @@ export function claimPages(rows: number): ClaimPage[] {
   return pages;
 }
 
-function draw(doc: ClaimDoc, logo: HTMLImageElement | null, page: ClaimPage, height: number, invoiceNumber: string, pageLabel: string): HTMLCanvasElement {
+const QR_SIZE = 90;
+const signedText = (at: string): string => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'short', timeStyle: 'short' }).format(new Date(at));
+
+/** Dark modules as whole canvas pixels, so the printed code stays sharp. */
+function drawQr(ctx: CanvasRenderingContext2D, value: string, x: number, y: number): void {
+  const code = qrcode(0, 'M');
+  code.addData(value);
+  code.make();
+  const count = code.getModuleCount();
+  const cell = Math.floor((QR_SIZE * 2) / (count + 4)) / 2;
+  const offset = (QR_SIZE - cell * count) / 2;
+  ctx.fillStyle = '#000000';
+  for (let row = 0; row < count; row += 1) for (let column = 0; column < count; column += 1) if (code.isDark(row, column)) ctx.fillRect(x + offset + column * cell, y + offset + row * cell, cell, cell);
+}
+
+function draw(doc: ClaimDoc, logo: HTMLImageElement | null, page: ClaimPage, invoiceNumber: string, pageLabel: string): HTMLCanvasElement {
   const scale = 2;
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH * scale;
-  canvas.height = height * scale;
+  canvas.height = PAGE_HEIGHT * scale;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Gambar Tidak Dapat Dibuat Di Perangkat Ini.');
   ctx.scale(scale, scale);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, WIDTH, height);
+  ctx.fillRect(0, 0, WIDTH, PAGE_HEIGHT);
   const text = (value: string, x: number, y: number, font: string, color = INK, align: CanvasTextAlign = 'left', maxWidth?: number): void => {
     ctx.font = font + ' ' + FONT;
     ctx.fillStyle = color;
@@ -124,18 +147,26 @@ function draw(doc: ClaimDoc, logo: HTMLImageElement | null, page: ClaimPage, hei
     cells(['', '', 'TOTAL', '', '', number(doc.totals.fee), number(doc.totals.charge), number(doc.totals.waiting), number(doc.totals.parking), idr(doc.totals.total)], y + 18, '700 11px');
     y += ROW + 24;
     if (doc.totals.extra_count) text('Baris "Send" adalah order tambahan di luar perjanjian (' + doc.totals.extra_count + ' order), ditagih sebesar ongkirnya.', PAD, y, '400 11px', MUTED);
-    // Kolom TTD (Cak Ed, 27 Des 2026): the one who made it, the Owner who approves, and the mitra who receives it.
-    const boxes = [['Dibuat Oleh', 'Admin Keuangan'], ['Menyetujui', 'Owner ' + doc.company.name], ['Diterima Oleh', doc.partner.name]] as const;
+    // Kolom TTD at the foot of the page (Cak Ed, 27 Des 2026): Admin Keuangan and Owner sign with a QR from their own account;
+    // the mitra signs by hand.
+    const boxes = [['Dibuat Oleh', 'Admin Keuangan', 'FINANCE_ADMIN'], ['Menyetujui', 'Owner ' + doc.company.name, 'OWNER'], ['Diterima Oleh', doc.partner.name, null]] as const;
     const width = tableWidth / boxes.length;
-    const top = y + 14;
+    const top = PAGE_HEIGHT - PAD - SIGN_BOX;
     ctx.strokeStyle = LINE;
-    boxes.forEach(([title, who], index) => {
+    boxes.forEach(([title, who, role], index) => {
       const left = PAD + index * width;
       const middle = left + width / 2;
-      ctx.strokeRect(left, top, width, 118);
-      text(title, middle, top + 20, '700 12px', INK, 'center');
-      text('( ______________________ )', middle, top + 90, '400 12px', INK, 'center');
-      text(who, middle, top + 108, '400 11px', MUTED, 'center', width - 16);
+      ctx.strokeRect(left, top, width, SIGN_BOX);
+      text(title, middle, top + 18, '700 12px', INK, 'center');
+      const signature = doc.signatures?.find((entry) => entry.role === role);
+      if (signature) {
+        drawQr(ctx, verifyUrl(doc.verify_origin ?? '', signature.code), middle - QR_SIZE / 2, top + 24);
+        text(signature.name, middle, top + 126, '700 11px', INK, 'center', width - 16);
+        text(who + ' · ' + signedText(signature.signed_at), middle, top + 142, '400 10px', MUTED, 'center', width - 16);
+      } else {
+        text('( ______________________ )', middle, top + 120, '400 12px', INK, 'center');
+        text(who, middle, top + 140, '400 11px', MUTED, 'center', width - 16);
+      }
     });
   }
   return canvas;
@@ -151,22 +182,19 @@ function loadLogo(src: string | null): Promise<HTMLImageElement | null> {
   });
 }
 
-/** The whole claim as one long JPG. */
-export async function claimJpg(doc: ClaimDoc, invoiceNumber = ''): Promise<Blob> {
-  const logo = await loadLogo(doc.company.logo_url);
-  const height = HEADER + TABLE_HEAD + doc.lines.length * ROW + CLOSING + PAD;
-  const canvas = draw(doc, logo, { start: 0, count: doc.lines.length, closing: true }, height, invoiceNumber, '');
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('JPG Gagal Dibuat.'))), 'image/jpeg', 0.92));
-}
-
 /** Every A4 landscape page as a picture: what the preview shows, what is printed and what the PDF holds. */
 export async function claimPageImages(doc: ClaimDoc, invoiceNumber = ''): Promise<{ url: string; width: number; height: number }[]> {
   const logo = await loadLogo(doc.company.logo_url);
   const pages = claimPages(doc.lines.length);
   return pages.map((page, index) => {
-    const canvas = draw(doc, logo, page, PAGE_HEIGHT, invoiceNumber, 'Halaman ' + (index + 1) + ' / ' + pages.length);
+    const canvas = draw(doc, logo, page, invoiceNumber, 'Halaman ' + (index + 1) + ' / ' + pages.length);
     return { url: canvas.toDataURL('image/jpeg', 0.92), width: canvas.width, height: canvas.height };
   });
+}
+
+/** One A4 landscape JPG per page. */
+export async function claimJpgs(doc: ClaimDoc, invoiceNumber = ''): Promise<Blob[]> {
+  return (await claimPageImages(doc, invoiceNumber)).map((page) => new Blob([dataUrlToBytes(page.url).slice().buffer], { type: 'image/jpeg' }));
 }
 
 /** The claim as A4 landscape pages in one PDF. */

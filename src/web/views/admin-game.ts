@@ -28,7 +28,9 @@ function months(): { value: string; label: string }[] {
 const num = (value: number): string => value.toLocaleString('id-ID');
 
 /** Owner > Game Balap: monthly ranking, every score (suspicious ones flagged, disqualify/restore), the vouchers won and the game settings. */
-export function renderAdminGame(host: HTMLElement, _app: AppContext): void {
+export function renderAdminGame(host: HTMLElement, app: AppContext): void {
+  /** Admin OPS sees the settings; the prizes and points are set by the Owner or HRD (Cak Ed, 27 Des 2026). */
+  const canConfigure = app.identity.permissions.includes('game.config.manage');
   let tab: Tab = 'ringkasan';
   let month = months()[0]!.value;
   let flaggedOnly = false;
@@ -106,6 +108,7 @@ export function renderAdminGame(host: HTMLElement, _app: AppContext): void {
     const claim = nf('claim', 'Batas Klaim Voucher (Hari)', config.claim_days);
     const perOrder = nf('per_order', 'Poin Tiap Order Selesai', config.points_per_order); const everyN = nf('every', 'Bonus Tiap Berapa Order Per Bulan', config.bonus_every); const bonus = nf('bonus', 'Poin Bonus', config.bonus_points); const starter = nf('starter', 'Poin Awal Pelanggan Baru', config.starter_points);
     const u1 = nf('u1', 'Biaya Upgrade Level 1 (Poin)', config.upgrade_costs[0]); const u2 = nf('u2', 'Biaya Upgrade Level 2 (Poin)', config.upgrade_costs[1]); const u3 = nf('u3', 'Biaya Upgrade Level 3 (Poin)', config.upgrade_costs[2]); const skin = nf('skin', 'Biaya Warna Motor (Poin)', config.skin_cost);
+    if (!canConfigure) for (const item of [p1, p2, p3, claim, perOrder, everyN, bonus, starter, u1, u2, u3, skin]) item.input.setAttribute('disabled', '');
     const v = (item: { value: () => string }) => Math.max(0, Math.round(Number(item.value()) || 0));
     const save = button('Simpan Pengaturan', { variant: 'primary', icon: 'check', onClick: (_event, target) => { void withBusy(target, async () => {
       await change(() => put('admin/game/config', { prizes: [v(p1), v(p2), v(p3)], claim_days: Math.max(1, v(claim)), points_per_order: v(perOrder), bonus_every: Math.max(1, v(everyN)), bonus_points: v(bonus), starter_points: v(starter), upgrade_costs: [v(u1), v(u2), v(u3)], skin_cost: v(skin) }), 'Pengaturan Game Disimpan.');
@@ -113,7 +116,7 @@ export function renderAdminGame(host: HTMLElement, _app: AppContext): void {
     mount(content, h('div', { class: 'ce-stack' },
       card('Hadiah Bulanan', h('div', { class: 'ce-form' }, p1.root, p2.root, p3.root, claim.root, h('p', { class: 'ce-hint ce-desc-hide' }, 'Berlaku untuk bulan yang ditutup berikutnya. Hadiah ditanggung perusahaan dan berupa voucher potongan ongkir.'))),
       card('Poin Garasi', h('div', { class: 'ce-form' }, perOrder.root, everyN.root, bonus.root, starter.root, u1.root, u2.root, u3.root, skin.root, h('p', { class: 'ce-hint ce-desc-hide' }, 'Poin pelanggan dihitung dari order selesai ditambah poin awal, dikurangi belanja di Garasi. Perubahan biaya tidak mengubah upgrade yang sudah dibeli.'))),
-      save));
+      canConfigure ? save : h('p', { class: 'ce-inline-notice' }, 'Anda Dapat Melihat Pengaturan. Perubahan Hanya Oleh Owner Atau HRD.')));
   }
 
   async function draw(): Promise<void> {

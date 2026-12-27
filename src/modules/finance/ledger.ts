@@ -7,7 +7,7 @@ import { businessDate } from '../../shared/time.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { DEFAULT_MIN_ON_BID_BALANCE, minOnBidBalance } from './min-balance.js';
 
-export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT' | 'BALANCE_REFUND' | 'COLLECTOR_FEE' | 'MONTHLY_REWARD' | 'PROMO_REIMBURSEMENT' | 'KASBON_PAYMENT';
+export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT' | 'BALANCE_REFUND' | 'COLLECTOR_FEE' | 'MONTHLY_REWARD' | 'PROMO_REIMBURSEMENT' | 'KASBON_PAYMENT' | 'CASH_ADMIN_FEE';
 
 export type LedgerPost = {
   driverId: string;
@@ -34,7 +34,7 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
   if (!Number.isInteger(post.amount) || post.amount === 0) return null;
   const [driver] = await tx.select({ id: drivers.id, balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, post.driverId)).for('update');
   if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
-  if (post.orderId && (post.type === 'ORDER_COMMISSION' || post.type === 'PROMO_REIMBURSEMENT')) {
+  if (post.orderId && (post.type === 'ORDER_COMMISSION' || post.type === 'PROMO_REIMBURSEMENT' || post.type === 'CASH_ADMIN_FEE')) {
     const [existing] = await tx.select({ id: driverBalanceEntries.id }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.orderId, post.orderId), eq(driverBalanceEntries.entryType, post.type), eq(driverBalanceEntries.driverId, post.driverId)));
     if (existing) return null;
   }
@@ -76,7 +76,7 @@ export const promoShares = (order: SharedOrder & { rewardDiscountAmount: number 
  * The saldo side of a finished order. The discount goes in before the commission comes out, so a driver near the minimum saldo is not sent to BREAK
  * for a moment by money that is already theirs.
  */
-export async function postOrderSettlement(tx: Transaction, order: SharedOrder & { id: string; orderCode: string; rewardDiscountAmount: number; commissionPercent: string }, by: { userId: string | null; autoCompleted?: boolean }, now: Date): Promise<void> {
+export async function postOrderSettlement(tx: Transaction, order: SharedOrder & { id: string; orderCode: string; rewardDiscountAmount: number; commissionPercent: string; pricingSnapshot?: unknown }, by: { userId: string | null; autoCompleted?: boolean }, now: Date): Promise<void> {
   const day = businessDate(now);
   const suffix = (role: 'MAIN' | 'BONCENGAN') => { const notes = [role === 'BONCENGAN' ? 'boncengan' : '', by.autoCompleted ? 'selesai otomatis' : ''].filter(Boolean); return notes.length ? ' (' + notes.join(', ') + ')' : ''; };
   const auto = by.autoCompleted ? { auto_completed: true } : {};
@@ -86,6 +86,9 @@ export async function postOrderSettlement(tx: Transaction, order: SharedOrder & 
   for (const share of commissionShares(order)) {
     await postEntry(tx, { driverId: share.driverId, type: 'ORDER_COMMISSION', amount: -share.amount, businessDate: day, orderId: order.id, description: 'Komisi order ' + order.orderCode + suffix(share.role), createdBy: by.userId, metadata: { commission_percent: Number(order.commissionPercent), role: share.role, ...auto } });
   }
+  // The driver collected the Biaya Admin with the order's money; when Admin handled it, it is Cak Ed's and comes out of the saldo.
+  const fee = companyFeeOf(order);
+  if (fee > 0 && order.assignedDriverId) await postEntry(tx, { driverId: order.assignedDriverId, type: 'CASH_ADMIN_FEE', amount: -fee, businessDate: day, orderId: order.id, description: 'Biaya Admin order ' + order.orderCode + ' (dikelola Admin)', createdBy: by.userId, metadata: auto });
 }
 
 /**
@@ -109,8 +112,11 @@ export function boncenganSplit(order: { deliveryFeeAmount: number; additionalCha
 
 /** Parkir of an order: passed on to the parking attendant, so it is never omset (Cak Ed, 22 Nov 2026, poin 19). */
 export const orderParkingSql = sql`coalesce(round((${orders.pricingSnapshot} -> 'inputs' ->> 'parking_amount')::numeric), 0)`;
-/** Omset of an order: ongkir + charge + biaya tambahan, without parkir and without the purchases (Cak Ed, 22 Nov 2026, poin 19). */
-export const orderOmsetSql = sql`(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount} - ${orderParkingSql})`;
+/** The part of an order's charges that is Cak Ed's alone (Biaya Admin of a Tarik/Setor handled by Admin). */
+export const companyFeeOf = (order: { pricingSnapshot?: unknown }): number => (order.pricingSnapshot as { company_fee?: number } | null | undefined)?.company_fee ?? 0;
+export const orderCompanyFeeSql = sql`coalesce(round((${orders.pricingSnapshot} ->> 'company_fee')::numeric), 0)`;
+/** Omset of an order: ongkir + charge + biaya tambahan, without parkir, purchases and Cak Ed's own Biaya Admin (Cak Ed, 22 Nov 2026, poin 19; 27 Des 2026). */
+export const orderOmsetSql = sql`(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount} - ${orderParkingSql} - ${orderCompanyFeeSql})`;
 /** SQL for the omset the main driver of an order keeps: the omset minus the boncengan's share. Matches boncenganSplit() less the parkir. */
 export const mainOmsetSql = sql`(${orderOmsetSql} - case when ${orders.boncenganDriverId} is null then 0 else round((${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}) * (100 - coalesce(${orders.boncenganMainPercent}, 100)) / 100.0) end)`;
 /** SQL for the omset a boncengan driver earns of an order (use with `boncenganDriverId = driver`). */

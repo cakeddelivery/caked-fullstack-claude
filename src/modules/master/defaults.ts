@@ -14,6 +14,8 @@ export const SERVICE_DEFAULTS = [
   { code: 'ED_CAR', name: 'Ed Car', family: 'RIDE', sameDirectionSurcharge: 0, sortOrder: 5 },
   // Ed-Random (Cak Ed, 9 Des 2026): bantuan harian, ongkir dari wilayah lokasi bantuan, pengali 1x, minimum Rp7.000.
   { code: 'ED_RANDOM', name: 'Ed-Random', family: 'TASK', sameDirectionSurcharge: 0, sortOrder: 6, minimumFare: 7000 },
+  // Tarik/Setor Tunai (Cak Ed, 23 Des 2026): one address, ongkir from its region plus the flat Biaya Admin.
+  { code: 'ED_CASH', name: 'Tarik/Setor Tunai', family: 'TASK', sameDirectionSurcharge: 0, sortOrder: 7, minimumFare: 7000 },
 ] as const;
 
 /**
@@ -30,6 +32,7 @@ export const CHARGE_DEFAULTS = [
   { code: 'ROUND_TRIP', name: 'Pulang-pergi (PP)', calculation: 'RATIO', ratioPercent: '50', minimumAmount: 4000, fixedAmount: null, thresholdAmount: null },
   // Fee Khusus Ed-Random (Cak Ed, 9 Des 2026): tetap Rp10.000, Admin bisa mengganti di Master Data.
   { code: 'SPECIAL_FEE', name: 'Biaya Layanan (Ed-Random)', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 10000, thresholdAmount: null },
+  { code: 'CASH_ADMIN', name: 'Biaya Admin (Tarik/Setor Tunai)', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 5000, thresholdAmount: null },
 ] as const;
 
 export const DEFAULT_COMMISSION_PERCENT = '15';

@@ -1,8 +1,9 @@
 // Mitra Rumah Sakit dan laboratorium (Cak Ed, 15 Nov 2026), tahap 1: master mitra + tujuan + ongkir, driver terpilih, dan order driver
 // dengan laporan tiap tempat (waktu, GPS, foto). Not a regular order: it never touches saldo, target, reward, Gacor or ON BID.
+import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { drivers, fileAssets, partnerDrivers, partnerOrderStops, partnerOrders, partnerServices, partners, users, type PartnerSendDetails } from '../../db/schema.js';
+import { drivers, fileAssets, partnerClaimDocuments, partnerClaimSignatures, partnerDrivers, partnerOrderStops, partnerOrders, partnerServices, partners, roles, userRoles, users, type PartnerSendDetails } from '../../db/schema.js';
 import { loadBranding } from '../settings/service.js';
 import type { QuoteRequest } from '../orders/contracts.js';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -24,6 +25,8 @@ const money = (o: typeof partnerOrders.$inferSelect) => ({ patientFee: o.patient
 
 /** The regular Send price (Master Ongkir by region), supplied by the orders module so both forms charge the same. */
 export type SendQuote = (principal: Principal, input: QuoteRequest) => Promise<{ delivery_fee: number; additional_charge: number }>;
+const SIGNER_ROLES = ['FINANCE_ADMIN', 'OWNER'] as const;
+type SignerRole = (typeof SIGNER_ROLES)[number];
 type SendPriceInput = Pick<PartnerSendDetails, 'region'>;
 /** Rows written before 27 Des 2026 kept the full Send form; the address outside the mitra was the destination. */
 function sendView(stored: PartnerSendDetails | null): PartnerSendDetails | null {
@@ -55,6 +58,40 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
     parking_amount: o.parkingAmount, send: sendView(o.sendDetails), driver_total: driverTotal(money(o)), commission_amount: o.commissionAmount, driver_net: driverTotal(money(o)) - o.commissionAmount,
     ...(includePatient ? { patient_fee: o.patientFee, patient_total: patientTotal(money(o)), review_flags: reviewFlags(o.startedAt, stops.map((row) => ({ reportedAt: row.reportedAt, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude) }))) } : {}), stops: stops.map(stopView),
   });
+
+  /** Every completed order of the periode, tujuan perjanjian and Send tambahan together. No driver pay or setoran. */
+  async function claimData(partnerId: string, range: { from: string; to: string }, includeDeleted = false) {
+    const [partner] = await db.select().from(partners).where(and(eq(partners.id, partnerId), ...(includeDeleted ? [] : [isNull(partners.deletedAt)])));
+    if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
+    const rows = await db.select({ order: partnerOrders, driverName: sql<string>`coalesce(${drivers.username}, ${users.displayName})` }).from(partnerOrders).innerJoin(drivers, eq(drivers.id, partnerOrders.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+      .where(and(eq(partnerOrders.partnerId, partnerId), eq(partnerOrders.status, 'COMPLETED'), gte(partnerOrders.businessDate, range.from), lte(partnerOrders.businessDate, range.to), isNull(partnerOrders.deletedAt))).orderBy(asc(partnerOrders.startedAt), asc(partnerOrders.invoiceCode));
+    const lines = rows.map(({ order, driverName }) => ({
+      date: order.businessDate, invoice_code: order.invoiceCode, driver_name: driverName, extra: order.sendDetails !== null,
+      tujuan: order.sendDetails ? 'Send: ' + sendView(order.sendDetails)!.region : order.serviceName,
+      fee: order.patientFee, charge: order.outOfHoursCharge, waiting: order.waitingCharge, parking: order.parkingAmount, total: patientTotal(money(order)),
+    }));
+    const sum = (key: 'fee' | 'charge' | 'waiting' | 'parking' | 'total') => lines.reduce((total, line) => total + line[key], 0);
+    // The signature covers what is billed; a driver renaming the account does not change the bill.
+    const digest = createHash('sha256').update(JSON.stringify([partnerId, range.from, range.to, lines.map((line) => [line.invoice_code, line.date, line.tujuan, line.fee, line.charge, line.waiting, line.parking, line.total])])).digest('hex');
+    const branding = await loadBranding(db);
+    return {
+      company: { name: branding.business_name, address: branding.company_address ?? null, phone: branding.company_phone ?? null, logo_url: branding.logo_file_id ? '/api/v1/public/branding/logo' : null },
+      partner: { code: partner.code, name: partner.name }, from: range.from, to: range.to, lines,
+      totals: { order_count: lines.length, extra_count: lines.filter((line) => line.extra).length, fee: sum('fee'), charge: sum('charge'), waiting: sum('waiting'), parking: sum('parking'), total: sum('total') },
+      digest,
+    };
+  }
+
+  const claimDigest = (content: string, invoiceNumber: string): string => createHash('sha256').update(JSON.stringify([content, invoiceNumber])).digest('hex');
+
+  /** Who signs for a position: the one downloading when they hold it, otherwise its longest standing active holder. */
+  async function signerFor(role: SignerRole, actorId: string) {
+    const holders = await db.select({ id: users.id, name: users.displayName }).from(userRoles)
+      .innerJoin(roles, eq(roles.id, userRoles.roleId)).innerJoin(users, eq(users.id, userRoles.userId))
+      .where(and(eq(roles.code, role), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt), isNull(userRoles.revokedAt), eq(users.status, 'ACTIVE'), isNull(users.deletedAt)))
+      .orderBy(asc(userRoles.effectiveFrom), asc(users.id));
+    return holders.find((holder) => holder.id === actorId) ?? holders[0];
+  }
 
   async function partnerWithServices(partnerId?: string) {
     const rows = await db.select().from(partners).where(and(isNull(partners.deletedAt), ...(partnerId ? [eq(partners.id, partnerId)] : []))).orderBy(asc(partners.sortOrder), asc(partners.name));
@@ -89,7 +126,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
     },
 
     async savePartner(principal: Principal, partnerId: string | null, input: PartnerInput, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'partners.tariff.manage');
       const code = input.code.trim().toUpperCase();
       const duplicate = await db.select({ id: partners.id }).from(partners).where(and(eq(partners.code, code), isNull(partners.deletedAt)));
       if (duplicate.some((row) => row.id !== partnerId)) throw new AppError(409, 'PARTNER_CODE_TAKEN', 'Kode mitra sudah dipakai.');
@@ -117,30 +154,54 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
       return { id: partnerId, commission_percent: percent };
     },
 
-    /** The claim to the mitra for a periode: every completed order, tujuan perjanjian and Send tambahan together. No driver pay or setoran. */
+    /** The claim to the mitra for a periode. */
     async claim(principal: Principal, partnerId: string, range: { from: string; to: string }) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
-      const [partner] = await db.select().from(partners).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)));
-      if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
-      const rows = await db.select({ order: partnerOrders, driverName: sql<string>`coalesce(${drivers.username}, ${users.displayName})` }).from(partnerOrders).innerJoin(drivers, eq(drivers.id, partnerOrders.driverId)).innerJoin(users, eq(users.id, drivers.userId))
-        .where(and(eq(partnerOrders.partnerId, partnerId), eq(partnerOrders.status, 'COMPLETED'), gte(partnerOrders.businessDate, range.from), lte(partnerOrders.businessDate, range.to), isNull(partnerOrders.deletedAt))).orderBy(asc(partnerOrders.startedAt));
-      const lines = rows.map(({ order, driverName }) => ({
-        date: order.businessDate, invoice_code: order.invoiceCode, driver_name: driverName, extra: order.sendDetails !== null,
-        tujuan: order.sendDetails ? 'Send: ' + sendView(order.sendDetails)!.region : order.serviceName,
-        fee: order.patientFee, charge: order.outOfHoursCharge, waiting: order.waitingCharge, parking: order.parkingAmount, total: patientTotal(money(order)),
-      }));
-      const sum = (key: 'fee' | 'charge' | 'waiting' | 'parking' | 'total') => lines.reduce((total, line) => total + line[key], 0);
+      return claimData(partnerId, range);
+    },
+
+    /**
+     * The claim as it is printed (Cak Ed, 27 Des 2026: every download carries the QR of the Admin Keuangan and the Owner, without a
+     * separate approval step). The same content keeps the same codes; who opened it is kept for the verification page and the audit.
+     */
+    async issueClaim(principal: Principal, partnerId: string, input: { from: string; to: string; invoice_number: string }, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      const data = await claimData(partnerId, input);
+      if (!data.lines.length) return { ...data, signatures: [] };
+      const digest = claimDigest(data.digest, input.invoice_number);
+      const holders = await Promise.all(SIGNER_ROLES.map(async (role) => ({ role, holder: await signerFor(role, actor.user.id) })));
+      const signatures = await db.transaction(async (tx) => {
+        const [user] = await tx.select({ name: users.displayName }).from(users).where(eq(users.id, actor.user.id));
+        const [created] = await tx.insert(partnerClaimDocuments).values({ partnerId, periodFrom: input.from, periodTo: input.to, invoiceNumber: input.invoice_number, digest, orderCount: data.totals.order_count, totalAmount: data.totals.total, issuedByName: user!.name }).onConflictDoNothing().returning();
+        const [document] = created ? [created] : await tx.select().from(partnerClaimDocuments).where(and(eq(partnerClaimDocuments.partnerId, partnerId), eq(partnerClaimDocuments.periodFrom, input.from), eq(partnerClaimDocuments.periodTo, input.to), eq(partnerClaimDocuments.digest, digest)));
+        for (const { role, holder } of holders) {
+          if (holder) await tx.insert(partnerClaimSignatures).values({ documentId: document!.id, role, code: randomBytes(16).toString('base64url'), userId: holder.id, signerName: holder.name }).onConflictDoNothing();
+        }
+        if (created) await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner.claim_issued', entityType: 'partner_claim_document', entityId: created.id, after: { from: input.from, to: input.to, total: data.totals.total } });
+        return tx.select().from(partnerClaimSignatures).where(eq(partnerClaimSignatures.documentId, document!.id));
+      });
+      return { ...data, signatures: signatures.map((row) => ({ role: row.role, name: row.signerName, signed_at: row.signedAt.toISOString(), code: row.code })) };
+    },
+
+    /** What a scanned QR shows. No login: the code is random and only printed on the report. */
+    async verifySignature(code: string) {
+      const [row] = await db.select({ signature: partnerClaimSignatures, document: partnerClaimDocuments }).from(partnerClaimSignatures)
+        .innerJoin(partnerClaimDocuments, eq(partnerClaimDocuments.id, partnerClaimSignatures.documentId)).where(eq(partnerClaimSignatures.code, code));
+      if (!row) return null;
+      // A mitra that was deleted later keeps its signed reports verifiable.
+      const [partner] = await db.select().from(partners).where(eq(partners.id, row.document.partnerId));
+      const current = await claimData(row.document.partnerId, { from: row.document.periodFrom, to: row.document.periodTo }, true);
       const branding = await loadBranding(db);
       return {
-        company: { name: branding.business_name, address: branding.company_address ?? null, phone: branding.company_phone ?? null, logo_url: branding.logo_file_id ? '/api/v1/public/branding/logo' : null },
-        partner: { code: partner.code, name: partner.name }, from: range.from, to: range.to, lines,
-        totals: { order_count: lines.length, extra_count: lines.filter((line) => line.extra).length, fee: sum('fee'), charge: sum('charge'), waiting: sum('waiting'), parking: sum('parking'), total: sum('total') },
+        company: branding.business_name, partner: partner!.name, from: row.document.periodFrom, to: row.document.periodTo, invoice_number: row.document.invoiceNumber,
+        order_count: row.document.orderCount, total: row.document.totalAmount, role: row.signature.role, signer: row.signature.signerName, signed_at: row.signature.signedAt, issued_by: row.document.issuedByName,
+        changed: claimDigest(current.digest, row.document.invoiceNumber) !== row.document.digest,
       };
     },
 
     /** Deleting a partner hides it and its tujuan; the transactions stay for the reports. */
     async deletePartner(principal: Principal, partnerId: string, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'partners.tariff.manage');
       const now = new Date();
       const open = await db.select({ id: partnerOrders.id }).from(partnerOrders).where(and(eq(partnerOrders.partnerId, partnerId), eq(partnerOrders.status, 'ON_PROGRESS'))).limit(1);
       if (open.length) throw new AppError(409, 'PARTNER_HAS_OPEN_ORDERS', 'Masih ada order mitra yang berjalan. Selesaikan atau batalkan dulu.');
@@ -153,7 +214,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
 
     async saveService(principal: Principal, partnerId: string, serviceId: string | null, input: ServiceInput, requestId: string) {
       // Tariff, commission and free-commission count are money rules: a fresh verification (PIN) is needed (audit 15 Nov, S4).
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage', true);
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'partners.tariff.manage', true);
       const [partner] = await db.select({ id: partners.id }).from(partners).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)));
       if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
       const values = { name: input.name.trim(), patientFee: input.patient_fee, driverFee: input.driver_fee, outOfHoursCharge: input.out_of_hours_charge, stops: input.stops && input.stops.length ? input.stops : null, stopMode: input.stop_mode, tariffType: input.tariff_type ?? null, commissionPercent: String(input.commission_percent), commissionFreeMonthly: input.commission_free_monthly, oncePerDay: input.once_per_day, status: input.status };
@@ -171,7 +232,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
     },
 
     async deleteService(principal: Principal, partnerId: string, serviceId: string, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'partners.tariff.manage');
       const now = new Date();
       const [row] = await db.update(partnerServices).set({ deletedAt: now, status: 'INACTIVE', updatedAt: now }).where(and(eq(partnerServices.id, serviceId), eq(partnerServices.partnerId, partnerId), isNull(partnerServices.deletedAt))).returning({ id: partnerServices.id });
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Tujuan tidak ditemukan.');

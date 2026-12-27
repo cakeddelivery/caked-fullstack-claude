@@ -2929,14 +2929,15 @@ input[type='number']::-webkit-outer-spin-button, input[type='number']::-webkit-i
 .ce-promo-strip > .ce-game-banner .ce-game-mascot { width: 76px; }
 
 /* Revisi header Beranda (Cak Ed, 9 Des 2026): logo resmi putih, jarak ke judul lebih rapat, tombol keranjang putih yang jelas bisa diklik. */
+.ce-mp .ce-service-icon[data-service='cash'] { --svc-main: #51159b; --svc-dark: #34096a; --svc-tint: #ecdffb; --svc-acc: #f7b32b; }
 .ce-mp .ce-service-icon[data-service='random'] { --svc-main: #0e9aa8; --svc-dark: #065a65; --svc-tint: #d3f1f4; --svc-acc: #ff5fa2; }
 .ce-mp-logo { display: block; width: auto; height: 30px; }
 .ce-mp-hero { padding-top: 20px; }
 .ce-mp-hero.is-brand .ce-mp-hero-title { margin-top: var(--space-2); }
 .ce-mp-search-hero { margin-top: var(--space-3); }
 .ce-mp-hero > .ce-mp-cart-btn { top: 16px; right: var(--space-4); width: 44px; height: 44px; color: var(--brand-primary); border-radius: 14px; background: #fff; box-shadow: 0 3px 10px rgb(20 10 45 / 28%); }
-/* Pilihan B (Cak Ed, 9 Des 2026): enam layanan dua baris, tiga kolom, ikon lebih besar. Dipasang lewat kelas is-two-rows. */
-.ce-mp .ce-service-grid.ce-service-row.is-two-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 4px; padding: 16px 8px; }
+/* Pilihan B (Cak Ed, 9 Des 2026): layanan dua baris, ikon lebih besar; tujuh layanan sejak Tarik/Setor memakai empat kolom. Dipasang lewat kelas is-two-rows. */
+.ce-mp .ce-service-grid.ce-service-row.is-two-rows { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 4px; padding: 16px 8px; }
 .ce-mp .ce-service-row.is-two-rows .ce-service-icon { width: 54px; height: 54px; border-radius: 16px; }
 .ce-mp .ce-service-row.is-two-rows .ce-service-icon svg { width: 42px; height: 42px; }
 .ce-mp .ce-service-row.is-two-rows .ce-service-tile > span:last-child { font-size: var(--text-small); }
@@ -3972,8 +3973,30 @@ body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h
 @media print {
   body.ce-printing-claim > *:not(.ce-print-sheet) { display: none !important; }
   body.ce-printing-claim .ce-print-sheet { display: block; page: claim; }
-  @page claim { size: A4 landscape; margin: 8mm; }
+  @page claim { size: A4 landscape; margin: 0; }
   body.ce-printing-claim { display: block !important; width: auto !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: #fff; }
   .ce-print-sheet img { display: block; width: 100%; height: auto; break-after: page; }
   .ce-print-sheet img:last-child { break-after: auto; }
 }
+
+/* Halaman verifikasi tanda tangan QR. */
+.ce-verify { margin: 0; padding: var(--space-4); background: var(--surface-page, #f6f6f8); }
+.ce-verify main { max-width: 420px; margin: 0 auto; justify-items: start; }
+.ce-verify main > * { margin: 0; }
+.ce-verify .ce-kv { width: 100%; }
+
+/* Daftar centang QRIS: kotak luar sudah membingkai, baris tidak perlu bingkai lagi (Cak Ed, 27 Des 2026). */
+.ce-qris-checks .ce-check { flex: 1; border: 0; padding: var(--space-1) 0; }
+
+/* Saldo driver: a section with nothing to show must not leave its own gap behind (Cak Ed, 27 Des 2026). */
+.ce-dw-slot:empty { display: none; }
+/* Kasbon (27 Des 2026): repayment progress and the Owner's per-driver choice. */
+.ce-kasbon-progress { display: grid; gap: 4px; }
+.ce-kasbon-driver { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+.ce-kasbon-driver .ce-row-between > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ce-kasbon-driver small, .ce-kasbon-driver li { color: var(--text-secondary); font-size: var(--text-small); }
+.ce-kasbon-driver ul { margin: 0; padding-left: 18px; }
+.ce-kasbon-access { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.ce-kasbon-access .ce-btn, .ce-kasbon-tools .ce-btn { width: 100%; justify-content: center; }
+.ce-kasbon-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+

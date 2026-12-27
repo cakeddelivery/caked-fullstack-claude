@@ -45,29 +45,30 @@ describe.skipIf(!databaseUrl)('Marketplace banner ads: placements, submissions, 
     rmSync(storageDir, { recursive: true, force: true });
   });
 
-  it('lets Owner or Ops Admin manage the placement catalog, but keeps Finance Admin and Merchant out', async () => {
+  it('lets only the Owner manage the placement catalog; Ops Admin, Finance Admin and Merchant stay out', async () => {
     expect((await call('POST', '/admin/banner-placements', finance.token, { name: 'Terlarang', price: 50000, duration_days: 7 })).statusCode).toBe(403);
+    expect((await call('POST', '/admin/banner-placements', ops.token, { name: 'Terlarang', price: 50000, duration_days: 7 })).statusCode).toBe(403);
     expect((await call('POST', '/admin/banner-placements', merchant.token, { name: 'Terlarang', price: 50000, duration_days: 7 })).statusCode).toBe(403);
 
-    const created = await call('POST', '/admin/banner-placements', ops.token, { name: 'Banner Beranda 7 Hari', description: 'Slot utama halaman depan', price: 50000, duration_days: 7 });
+    const created = await call('POST', '/admin/banner-placements', owner.token, { name: 'Banner Beranda 7 Hari', description: 'Slot utama halaman depan', price: 50000, duration_days: 7 });
     expect(created.statusCode).toBe(200);
     expect(created.json().data).toMatchObject({ name: 'Banner Beranda 7 Hari', price: 50000, duration_days: 7, status: 'ACTIVE' });
 
     const viaOwner = await call('POST', '/admin/banner-placements', owner.token, { name: 'Banner Beranda 30 Hari', price: 150000, duration_days: 30 });
     expect(viaOwner.statusCode).toBe(200);
 
-    const list = await call('GET', '/admin/banner-placements', ops.token);
+    const list = await call('GET', '/admin/banner-placements', owner.token);
     expect(list.json().data.length).toBeGreaterThanOrEqual(2);
 
-    expect((await call('PATCH', '/admin/banner-placements/' + created.json().data.id, ops.token, { price: 60000 })).json().data.price).toBe(60000);
+    expect((await call('PATCH', '/admin/banner-placements/' + created.json().data.id, owner.token, { price: 60000 })).json().data.price).toBe(60000);
     expect((await call('PATCH', '/admin/banner-placements/' + created.json().data.id, finance.token, { price: 1 })).statusCode).toBe(403);
   });
 
   it('lets a Merchant see only ACTIVE placements, submit a banner request, and snapshots price/duration even if the placement changes later', async () => {
-    const placement = await call('POST', '/admin/banner-placements', ops.token, { name: 'Banner Kategori 14 Hari', price: 80000, duration_days: 14 });
+    const placement = await call('POST', '/admin/banner-placements', owner.token, { name: 'Banner Kategori 14 Hari', price: 80000, duration_days: 14 });
     const placementId = placement.json().data.id as string;
-    const inactive = await call('POST', '/admin/banner-placements', ops.token, { name: 'Banner Nonaktif', price: 20000, duration_days: 3 });
-    await call('PATCH', '/admin/banner-placements/' + inactive.json().data.id, ops.token, { status: 'INACTIVE' });
+    const inactive = await call('POST', '/admin/banner-placements', owner.token, { name: 'Banner Nonaktif', price: 20000, duration_days: 3 });
+    await call('PATCH', '/admin/banner-placements/' + inactive.json().data.id, owner.token, { status: 'INACTIVE' });
 
     const activeList = await call('GET', '/merchant/banner-placements', merchant.token);
     expect(activeList.statusCode).toBe(200);
@@ -85,7 +86,7 @@ describe.skipIf(!databaseUrl)('Marketplace banner ads: placements, submissions, 
     const submissionId = submission.json().data.id as string;
 
     // Price changes after the fact never rewrite what this Merchant already agreed to.
-    await call('PATCH', '/admin/banner-placements/' + placementId, ops.token, { price: 999000 });
+    await call('PATCH', '/admin/banner-placements/' + placementId, owner.token, { price: 999000 });
     const ownList = await call('GET', '/merchant/banner-submissions', merchant.token);
     expect(ownList.json().data.find((row: { id: string }) => row.id === submissionId)).toMatchObject({ price_amount: 80000 });
 
@@ -94,7 +95,7 @@ describe.skipIf(!databaseUrl)('Marketplace banner ads: placements, submissions, 
   });
 
   it('isolates submissions per Merchant, and gates the private payment-proof image to Admin or the owning Merchant only', async () => {
-    const placement = await call('POST', '/admin/banner-placements', ops.token, { name: 'Banner Isolasi', price: 30000, duration_days: 7 });
+    const placement = await call('POST', '/admin/banner-placements', owner.token, { name: 'Banner Isolasi', price: 30000, duration_days: 7 });
     const submission = await call('POST', '/merchant/banner-submissions', merchant.token, { placement_id: placement.json().data.id, banner_image: tinyJpeg(5), payment_proof: tinyJpeg(6) });
     const submissionId = submission.json().data.id as string;
     const proofFileId = submission.json().data.payment_proof_id as string;
@@ -116,7 +117,7 @@ describe.skipIf(!databaseUrl)('Marketplace banner ads: placements, submissions, 
   });
 
   it('runs the full approve flow into a live public banner, and the reject-then-resubmit flow back to SUBMITTED', async () => {
-    const placement = await call('POST', '/admin/banner-placements', ops.token, { name: 'Banner Approve Flow', price: 40000, duration_days: 10 });
+    const placement = await call('POST', '/admin/banner-placements', owner.token, { name: 'Banner Approve Flow', price: 40000, duration_days: 10 });
     const approved = await call('POST', '/merchant/banner-submissions', merchant.token, { placement_id: placement.json().data.id, banner_image: tinyJpeg(7), payment_proof: tinyJpeg(8) });
     const approvedId = approved.json().data.id as string;
 

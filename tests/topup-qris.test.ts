@@ -77,13 +77,21 @@ describe.skipIf(!databaseUrl)('Top-up QRIS belum cair', () => {
     const map = (await call('GET', '/admin/accounts/money-map', finance.token)).json().data;
     expect(map.reference_balance).toBe(await balance());
 
+    // Cak Ed, 27 Des 2026: dicentang per transaksi; yang belum masuk tetap tinggal di daftar.
+    expect(waiting.items.find((item: { id: string }) => item.id === second.id)).toMatchObject({ amount: 20_000, deposit_number: second.deposit_number });
+    const partial = await call('POST', '/admin/finance/qris-unsettled/settle', finance.token, { ids: [second.id] });
+    expect(partial.json().data).toMatchObject({ count: 1, amount: 20_000 });
+    const rest = await unsettled();
+    expect(rest.amount).toBe(waiting.amount - 20_000);
+    expect(rest.items.map((item: { id: string }) => item.id)).toContain(qris.id);
+
     const ids = waiting.days.flatMap((day: { ids: string[] }) => day.ids);
     expect((await call('POST', '/admin/finance/qris-unsettled/settle', ops.token, { ids })).statusCode).toBe(403);
     const settled = await call('POST', '/admin/finance/qris-unsettled/settle', finance.token, { ids });
-    expect(settled.json().data).toMatchObject({ amount: waiting.amount });
+    expect(settled.json().data).toMatchObject({ amount: rest.amount });
     const after = await unsettled();
     expect(after.amount).toBe(0);
-    expect(after.settled[0]).toMatchObject({ settled_by: 'Finance QRIS', amount: waiting.amount });
+    expect(after.settled[0]).toMatchObject({ settled_by: 'Finance QRIS', amount: rest.amount });
     const listed = (await call('GET', '/admin/finance/deposits?id=' + qris.id, finance.token)).json().data;
     expect(listed[0].settled_by).toBe('Finance QRIS');
     expect((await call('POST', '/admin/finance/qris-unsettled/settle', finance.token, { ids })).statusCode).toBe(409);

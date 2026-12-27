@@ -3,7 +3,7 @@ import { regionKey } from '../master/region.js';
 
 export type TariffType = 'LAMKOT' | 'NO_LAMKOT';
 export type RouteType = 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH';
-export type ChargeCode = 'ORDER' | 'EXTRA_STOP' | 'WAITING' | 'NIGHT' | 'RAIN' | 'OUT_OF_OPERATION' | 'ROUND_TRIP' | 'PARKING' | 'SPECIAL_FEE';
+export type ChargeCode = 'ORDER' | 'EXTRA_STOP' | 'WAITING' | 'NIGHT' | 'RAIN' | 'OUT_OF_OPERATION' | 'ROUND_TRIP' | 'PARKING' | 'SPECIAL_FEE' | 'CASH_ADMIN';
 
 export type QuoteInput = {
   tariff_type: TariffType;
@@ -44,6 +44,8 @@ export type QuoteInput = {
   item_size_charge?: number | undefined;
   item_size_label?: string | undefined;
   /** Ganti Outlet (Cak Ed, 1 Des 2026): how many times a driver replaced an outlet on this order; the first two are free, every later one is billed. */
+  /** Tarik/Setor Tunai handled by Admin: the Biaya Admin goes to Cak Ed. */
+  company_admin_fee?: boolean | undefined;
   outlet_change_count?: number | undefined;
   /** One entry per Validasi Barang (starting amount + share of the ongkir): the charge is the sum of max(amount, share x ongkir). Without it item_size_charge is a plain Rp amount. */
   item_size_parts?: { amount: number; ratio_percent: number }[] | undefined;
@@ -264,6 +266,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   // Fee Khusus Ed-Random: a fixed amount from Master Data (default Rp10.000); it is part of the commission base like every biaya tambahan.
   const specialRule = usable('SPECIAL_FEE');
   if (isRandom && specialRule) add('SPECIAL_FEE', specialRule.fixedAmount ?? 0, '', 'Biaya Layanan');
+  // Tarik/Setor Tunai: the flat Biaya Admin from Master Data (default Rp5.000), in the commission base like every biaya tambahan.
+  const cashAdminRule = usable('CASH_ADMIN');
+  if (rules.service.code === 'ED_CASH' && cashAdminRule) add('CASH_ADMIN', cashAdminRule.fixedAmount ?? 0, '', 'Biaya Admin');
   const nightRule = usable('NIGHT');
   if (input.night && nightRule && chargeBase >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, chargeBase));
   for (const [flag, code] of [[input.rain, 'RAIN'], [input.out_of_operation, 'OUT_OF_OPERATION'], [input.round_trip, 'ROUND_TRIP']] as const) {
@@ -328,7 +333,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
 
   const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount + itemChargeAmount + itemSizeAmount + parkingAmount + outletChangeAmount;
   // Commission is taken from the ongkir plus every biaya tambahan, but never from parking (Owner decision, 4 Okt 2026).
-  const commissionBase = deliveryFee + additionalCharge - parkingAmount;
+  // Tarik/Setor handled by Admin: the Biaya Admin is Cak Ed's alone, so it is outside the driver's setoran and omset.
+  const companyFee = input.company_admin_fee ? applied.filter((item) => item.code === 'CASH_ADMIN').reduce((sum, item) => sum + item.amount, 0) : 0;
+  const commissionBase = deliveryFee + additionalCharge - parkingAmount - companyFee;
   const commissionAmount = Math.round(commissionBase * (rules.commission.percent / 100));
   return {
     deliveryFee, additionalCharge, parkingAmount, lines, commissionPercent: rules.commission.percent, commissionAmount,
@@ -339,7 +346,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
         destination: destination.selected ? { id: destination.selected.id, region: destination.selected.regionName, tariff_type: destination.selected.tariffType, amount: destination.selected.amount } : null,
         origin: origin.selected ? { id: origin.selected.id, region: origin.selected.regionName, tariff_type: origin.selected.tariffType, amount: origin.selected.amount } : null,
       },
-      base_amount: base, delivery_fee: deliveryFee, charges: applied,
+      base_amount: base, delivery_fee: deliveryFee, charges: applied, ...(companyFee > 0 ? { company_fee: companyFee } : {}),
       commission: { rule_id: rules.commission.ruleId, percent: rules.commission.percent, amount: commissionAmount },
     },
   };

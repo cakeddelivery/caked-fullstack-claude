@@ -1,3 +1,6 @@
+import { CASH_KIND_LABEL, cashAccountText, cashCustomerTotal, isOnePlaceService, type CashDetail, type CashHandler } from '../../shared/cash-service.js';
+import { cashAccountMessage, cashBlock, type CashOptions } from './cash-service.js';
+import { photoField } from './register.js';
 import { routeQuery } from '../ui/router.js';
 import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
@@ -54,10 +57,11 @@ type Detail = {
   boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number; promo?: number }; partner: { gross: number; commission: number; net: number; promo?: number } } | null;
   route_plan?: RoutePlanView | null;
   my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
+  cash?: CashDetail | null;
   purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; rain_identified?: (RainFinding & { at: string }) | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
-const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car', ED_RANDOM: 'Layanan Ed-Random' };
+const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car', ED_RANDOM: 'Layanan Ed-Random', ED_CASH: 'Layanan Tarik/Setor Tunai' };
 type Message = ChatMessage;
 
 /** PICKED_UP and COMPLETED are the only steps that ever show a dialog (they collect an evidence photo); everything else auto-advances on tap. RIDE orders have nothing to photograph at pickup, so PICKED_UP auto-advances for them too. */
@@ -441,6 +445,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const total = order.pickup_stops?.total ?? 1;
     const picked = order.pickup_stops?.picked ?? 0;
     if (next === 'GOING_TO_PICKUP' && order.pickup.outlet_pending) return 'Mulai Mencari Outlet';
+    if (order.cash?.kind === 'TARIK' && next === 'GOING_TO_PICKUP') return 'Uang Siap, Antar Ke Pelanggan';
+    if (order.cash && next === 'PICKED_UP') return order.cash.kind === 'SETOR' ? 'Uang Sudah Diterima' : 'Uang Sudah Diserahkan';
+    if (order.cash?.kind === 'SETOR' && next === 'COMPLETED') return 'Kirim Bukti Transfer Dan Selesai';
     const name = next === 'GOING_TO_PICKUP' && total > 1 ? outletNameAt(order, picked + 1) : null;
     if (name) return 'Mulai Menuju Alamat ' + name;
     return nextActionLabel(next, order.service_family, order.service_code);
@@ -449,6 +456,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function openProgress(order: Detail, next: string): void {
     // The nota popup is for Ed Food, Ed Shop, and Ed Send only (Owner, 5 Okt 2026). Ed Bike and Ed Car keep the plain step.
     if (next === 'PICKED_UP' && (order.service_family === 'MARKETPLACE' || order.service_code === 'ED_SEND')) { void openPickupFlow(order); return; }
+    if (order.cash) { openCashStep(order, order.cash, next); return; }
     const isTask = order.service_family === 'TASK';
     const photoLabel = isTask ? 'Foto Bukti Hasil' : next === 'COMPLETED' ? 'Foto Serah Terima (Opsional)' : pickupPhotoLabel(order.service_family);
     // Nota and serah terima photos are taken live with the camera only (Owner decision, 4 Okt 2026): no gallery file.
@@ -472,8 +480,76 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
   }
 
+  /** Tarik/Setor Tunai: a Tarik needs the customer's transfer proof before the cash leaves; both end with a photo. */
+  const needsCashPhoto = (order: Detail, next: string): boolean => Boolean(order.cash) && (next === 'COMPLETED' || (next === 'GOING_TO_PICKUP' && order.cash!.kind === 'TARIK' && !order.cash!.proof_file_id));
+
+  function openCashStep(order: Detail, cash: CashDetail, next: string): void {
+    const viaAdmin = cash.handler === 'ADMIN';
+    const transfer = next === 'GOING_TO_PICKUP' ? 'Bukti Transfer Dari Pelanggan' : cash.kind === 'SETOR' ? (viaAdmin ? 'Bukti Setor Ke Rekening Cak Ed' : 'Bukti Transfer Ke Rekening Tujuan') : null;
+    // A transfer proof is a screenshot, so it may come from the gallery; the handover of the cash is photographed live like every serah terima.
+    const file = transfer ? photoField('cash_proof', transfer, { required: true }) : null;
+    const camera = transfer ? null : cameraField({ label: 'Foto Serah Terima Uang', hint: 'Ambil Foto Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
+    const confirm = button(stepLabel(order, next), { variant: 'primary', icon: 'check', full: true });
+    const dialog = openDialog({
+      title: stepLabel(order, next), variant: 'sheet', ...(camera ? { onClose: camera.stop } : {}),
+      body: [
+        h('p', { class: 'ce-muted ce-keep' }, next === 'GOING_TO_PICKUP' ? 'Pastikan Uang ' + rupiah(cashCustomerTotal(cash, order.total_amount)) + ' Sudah Masuk Sebelum Mengambil Dan Mengantar Uang Tunai.'
+          : cash.kind === 'SETOR' ? (viaAdmin ? 'Transfer ' + rupiah(cash.amount) + ' Ke Rekening Cak Ed ' + (cash.deposit_account ?? '') + '. Admin Yang Meneruskan Ke Tujuan.' : 'Transfer ' + rupiah(cash.amount) + ' Ke ' + cashAccountText(cash) + '. Buktinya Tampil Di Invoice Pelanggan.') : 'Pastikan Pelanggan Menerima ' + rupiah(cash.amount) + '.'),
+        file ? file.root : camera!.root,
+      ],
+      footer: [camera?.shutter ?? null, confirm],
+    });
+    confirm.addEventListener('click', () => {
+      void withBusy(confirm, async () => {
+        const photo = file ? file.value() : camera!.value();
+        if (!photo) { toast('Foto Wajib Diisi.', 'error'); return; }
+        await submitProgress(order, next, photo);
+        dialog.close();
+      });
+    });
+  }
+
+  /** Who handles the money of a Tarik/Setor; a Tarik the customer was to send to the driver moves to a rekening Cak Ed when Admin takes it. */
+  async function chooseHandler(order: Detail, handler: CashHandler, target: HTMLButtonElement): Promise<void> {
+    const cash = order.cash!;
+    const save = async (button: HTMLButtonElement, accountId?: string): Promise<boolean> => {
+      let saved = false;
+      await withBusy(button, async () => {
+        await post('driver/orders/' + order.id + '/cash-handler', { handler, ...(accountId ? { account_id: accountId } : {}) }, { idempotent: true });
+        saved = true;
+        toast(handler === 'ADMIN' ? 'Admin Yang Handle. Biaya Admin Masuk Cak Ed.' : 'Anda Yang Tangani. Biaya Admin Hak Anda.', 'success');
+        await load();
+      });
+      return saved;
+    };
+    // Setor: the rekening Cak Ed the cash goes to. Tarik to the driver's own account: the rekening the customer transfers to instead.
+    if (handler !== 'ADMIN' || (cash.kind === 'TARIK' && cash.channel !== 'DRIVER')) { await save(target); return; }
+    const accounts = await get<CashOptions>('marketplace/cash-options', { anonymous: true }).then((res) => res.data.accounts, () => []);
+    if (accounts.length <= 1) { await save(target); return; }
+    const account = field({ name: 'cash_company_account', label: 'Rekening Cak Ed', required: true, options: accounts.map((row) => ({ value: row.id, label: cashAccountText(row) })) });
+    const confirm = button('Pakai Rekening Ini', { variant: 'primary', icon: 'check', full: true });
+    const dialog = openDialog({ title: 'Admin Yang Handle', variant: 'sheet', body: [account.root], footer: confirm });
+    confirm.addEventListener('click', () => { void save(confirm, account.value()).then((saved) => { if (saved) dialog.close(); }); });
+  }
+
+  function cashCard(order: Detail): HTMLElement | null {
+    const cash = order.cash;
+    if (!cash) return null;
+    const open = !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status);
+    return card(CASH_KIND_LABEL[cash.kind], h('div', { class: 'ce-stack' },
+      cashBlock(cash, order.total_amount, 'DRIVER'),
+      ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status) ? h('div', { class: 'ce-stack' },
+        h('p', { class: 'ce-muted ce-keep' }, 'Siapa Yang Menangani Uangnya? Pilih Saya Bila Uang Anda Cukup, Biaya Admin Jadi Hak Anda.'),
+        h('div', { class: 'ce-actions ce-actions-row' },
+          button('Saya Tangani', { variant: cash.handler === 'DRIVER' ? 'primary' : 'secondary', full: true, onClick: (event) => { void chooseHandler(order, 'DRIVER', event.currentTarget as HTMLButtonElement); } }),
+          button('Admin Yang Handle', { variant: cash.handler === 'ADMIN' ? 'primary' : 'secondary', full: true, onClick: (event) => { void chooseHandler(order, 'ADMIN', event.currentTarget as HTMLButtonElement); } }))) : null,
+      cash.kind === 'TARIK' && open && cash.account_number ? button('Kirim Rekening Ke Pelanggan', { variant: 'primary', icon: 'phone', full: true, onClick: () => { window.open(whatsappUrl(order.customer_whatsapp, cashAccountMessage(cash, order.total_amount, order.order_code)), '_blank', 'noopener,noreferrer'); } }) : null,
+      cash.proof_file_id ? authImage(cash.proof_file_id, 'Bukti Transfer Pelanggan') : null,
+      cash.admin_proof_file_id ? authImage(cash.admin_proof_file_id, 'Bukti Transfer Admin') : null));
+  }
+
   function canChangePayment(order: Detail): boolean {
-    return !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status) && order.payment_status !== 'VERIFIED';
+    return !order.cash && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status) && order.payment_status !== 'VERIFIED';
   }
 
   function openFeePayerDialog(order: Detail): void {
@@ -644,13 +720,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const pickups = [order.pickup, ...(order.pickup.additional ?? [])].map((place, index) => index === 0 && order.pickup.outlet_pending
       ? row('Outlet Terserah (Belum Ditetapkan)', 'Mencari Di Region ' + (order.pickup.search_region ?? order.pickup.region_name ?? '—'), undefined)
       : row(place.outlet_name || word + (index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'PICKUP' && item.index === index)));
-    const destinations = [order.destination as { address: string; region_name: string | null; recipient_name?: string | null }, ...(order.destination.additional ?? [])].map((place, index) => row((order.service_code === 'ED_RANDOM' ? 'Lokasi Bantuan' : 'Tujuan') + (place.recipient_name ? ': ' + place.recipient_name : index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'DESTINATION' && item.index === index)));
+    const destinations = [order.destination as { address: string; region_name: string | null; recipient_name?: string | null }, ...(order.destination.additional ?? [])].map((place, index) => row((order.service_code === 'ED_RANDOM' ? 'Lokasi Bantuan' : order.service_code === 'ED_CASH' ? 'Alamat' : 'Tujuan') + (place.recipient_name ? ': ' + place.recipient_name : index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'DESTINATION' && item.index === index)));
     // Cak Ed, 1 Des 2026: after the second outlet change the driver can reach the customer at once, with words the Admin edits (Pesan Otomatis).
     const contact = (order.outlet_changes ?? 0) >= (order.outlet_change_free ?? 2) && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
       ? [h('div', { class: 'ce-inline-notice', role: 'status' }, h('span', null, 'Outlet Sudah Diganti ' + order.outlet_changes + ' Kali. Ganti Outlet Ketiga Dan Seterusnya Dikenakan ' + rupiah(order.outlet_change_fee ?? 2000) + ' Per Tempat. Bila Pelanggan Membatalkan Setelah Outlet Kedua, Berlaku Biaya Pembatalan ' + rupiah(order.cancel_fee_two_places ?? 3000) + '.')),
         button('Hubungi Pelanggan', { variant: 'primary', icon: 'whatsapp', full: true, onClick: () => { void openOutletContact(order); } })]
       : [];
-    return h('div', { class: 'ce-place-list' }, ...(order.service_code === 'ED_RANDOM' ? [] : pickups), ...destinations, ...contact);
+    return h('div', { class: 'ce-place-list' }, ...(isOnePlaceService(order.service_code) ? [] : pickups), ...destinations, ...contact);
   }
   async function openOutletContact(order: Detail): Promise<void> {
     try {
@@ -838,6 +914,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     if (order.service_family === 'RIDE' || order.service_code === 'ED_BIKE' || order.service_code === 'ED_CAR') return 'Penumpang';
     if (order.service_code === 'ED_SEND') return 'Barang';
     if (order.service_code === 'ED_RANDOM') return 'Bantuan';
+    if (order.service_code === 'ED_CASH') return 'Transaksi';
     return 'Pesanan';
   }
 
@@ -928,7 +1005,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       : !next ? (waitingAll.length ? badge('Menunggu Koneksi Untuk Mengirim', 'info', 'progress') : h('span'))
       : button(stepLabel(order, next), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
           if (navigator.onLine && performance.now() < progressReadyAt) { toast(PROGRESS_APPEAL, 'info'); return; }
-          if (needsPhotoDialog(next, order.service_family)) openProgress(order, next);
+          if (order.cash ? needsCashPhoto(order, next) : needsPhotoDialog(next, order.service_family)) openProgress(order, next);
           else void withBusy(target, () => submitProgress(order, next));
         } });
     const actionBar = terminal ? null : h('div', { class: 'ce-sticky-action' },
@@ -948,8 +1025,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       rainTools.notice,
       outletSearchCard(order),
       progressCard(order),
+      cashCard(order),
       card('Pelanggan', [
-        keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], [order.service_code === 'ED_RANDOM' ? 'Lokasi Bantuan' : 'Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),
+        keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], [order.service_code === 'ED_RANDOM' ? 'Lokasi Bantuan' : order.cash ? (order.cash.kind === 'SETOR' ? 'Ambil Uang Di' : 'Antar Uang Ke') : 'Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),
         h('div', { class: 'ce-actions ce-actions-row' + (order.has_merchant ? ' is-pairs' : '') },
           chatButton(order),
           order.has_merchant ? merchantChatButton(order) : null,
@@ -977,7 +1055,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('small', { class: 'ce-hint' }, order.boncengan
           ? 'Boncengan Dengan ' + (order.boncengan_driver?.name ?? 'Driver Lain') + ': Ongkir 2,5x Dibagi ' + order.boncengan.main_percent + ':' + (100 - order.boncengan.main_percent) + '. Setoran Anda ' + order.commission_percent + '% Dari Bagian Anda = ' + rupiah(order.commission_amount - Math.round(order.commission_amount * (100 - order.boncengan.main_percent) / 100)) + '.'
           : 'Setoran Anda ' + order.commission_percent + '% Dari Ongkos Kirim = ' + rupiah(order.commission_amount) + '.'),
-        !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
+        !order.cash && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
           ? (order.boncengan ? button('Batalkan Boncengan', { variant: 'secondary', full: true, onClick: (_event, target) => { void removeBoncengan(order, target); } }) : button('Tandai Boncengan', { variant: 'secondary', icon: 'user', full: true, onClick: () => void openBoncenganDialog(order) }))
           : null,
       ]),

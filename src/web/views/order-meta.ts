@@ -40,6 +40,7 @@ export function progressWord(serviceCode?: string | null, family?: Family | null
   if (serviceCode === 'ED_SEND') return 'Ambil';
   if (serviceCode === 'ED_BIKE' || serviceCode === 'ED_CAR') return 'Jemput';
   if (serviceCode === 'ED_RANDOM') return 'Lokasi Bantuan';
+  if (serviceCode === 'ED_CASH') return 'Pelanggan';
   return family ? PICKUP_WORD[family] : 'Jemput';
 }
 
@@ -47,7 +48,7 @@ export function familyOf(serviceCode?: string | null): Family | null {
   if (serviceCode === 'ED_FOOD' || serviceCode === 'ED_SHOP') return 'MARKETPLACE';
   if (serviceCode === 'ED_SEND') return 'DELIVERY';
   if (serviceCode === 'ED_BIKE' || serviceCode === 'ED_CAR') return 'RIDE';
-  return serviceCode === 'ED_RANDOM' ? 'TASK' : null;
+  return serviceCode === 'ED_RANDOM' || serviceCode === 'ED_CASH' ? 'TASK' : null;
 }
 
 /** The general name of a step for the horizontal progress: two or three short words, never an outlet name (Cak Ed, 22 Des 2026). */
@@ -58,7 +59,7 @@ export function shortStatusLabel(status: string, serviceCode?: string | null, fa
     case 'WAITING_ADMIN': case 'WAITING_DRIVER': return 'Mencari Driver';
     case 'GOING_TO_PICKUP': return 'Menuju ' + pickup;
     case 'ARRIVED_PICKUP': return 'Tiba Di ' + pickup;
-    case 'PICKED_UP': return family === 'TASK' ? 'Dikerjakan' : family === 'DELIVERY' ? 'Barang Diambil' : 'Pesanan Diambil';
+    case 'PICKED_UP': return serviceCode === 'ED_CASH' ? 'Serah Uang' : family === 'TASK' ? 'Dikerjakan' : family === 'DELIVERY' ? 'Barang Diambil' : 'Pesanan Diambil';
     case 'GOING_TO_CUSTOMER': return 'Menuju ' + target;
     case 'ARRIVED_CUSTOMER': return 'Tiba Di ' + target;
     default: return STATUS_LABEL[status] ?? status;
@@ -73,6 +74,9 @@ export function stopWord(serviceCode?: string | null): string {
 }
 
 export function statusLabel(status: string, family?: Family | null, serviceCode?: string | null): string {
+  if (serviceCode === 'ED_CASH' && status === 'PICKED_UP') return 'Serah Terima Uang';
+  if (serviceCode === 'ED_CASH' && status === 'GOING_TO_PICKUP') return 'Menuju Alamat Pelanggan';
+  if (serviceCode === 'ED_CASH' && status === 'ARRIVED_PICKUP') return 'Tiba Di Alamat Pelanggan';
   if (family === 'TASK' && status === 'PICKED_UP') return 'Mulai Mengerjakan';
   if (family === 'RIDE' && status === 'GOING_TO_CUSTOMER') return 'Menuju Alamat Tujuan';
   if (family === 'DELIVERY' && (status === 'PICKED_UP' || status === 'GOING_TO_CUSTOMER' || status === 'ARRIVED_CUSTOMER')) return shortStatusLabel(status, serviceCode, family);

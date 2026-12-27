@@ -78,7 +78,7 @@ export function createCompanySiteService(db: Database, storage: FileStorage, sit
       return image;
     },
     async adminGet(principal: Principal) {
-      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      await authorize(db, principal.userId, principal.sessionId, 'settings.system.read');
       return view(await load(), null);
     },
     update: (principal: Principal, input: z.infer<typeof contentSchema>, requestId: string) =>

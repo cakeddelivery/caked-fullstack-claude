@@ -78,6 +78,11 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const { q } = z.object({ q: z.string().max(40).default('') }).parse(request.query);
     return envelope(request, await service.boncenganCandidates(principal, q));
   });
+  app.post('/api/v1/driver/orders/:order_id/cash-handler', async (request) => {
+    const principal = await authenticate(request);
+    const input = z.object({ handler: z.enum(['DRIVER', 'ADMIN']), account_id: z.string().uuid().optional() }).strict().parse(request.body);
+    return envelope(request, await service.setCashHandler(principal, id(request.params), input, request.id));
+  });
   app.post('/api/v1/driver/orders/:order_id/boncengan', async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.setBoncengan(principal, id(request.params), boncenganSchema.parse(request.body), request.id));
@@ -136,6 +141,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   });
   app.get('/api/v1/marketplace/service-regions', async (request) => envelope(request, await service.serviceRegions(z.object({ detail: z.enum(['0', '1']).optional() }).parse(request.query).detail === '1')));
   app.get('/api/v1/marketplace/order-units', async (request) => envelope(request, await service.orderUnits(z.object({ service: z.enum(['ED_FOOD', 'ED_SHOP']) }).parse(request.query).service)));
+  app.get('/api/v1/marketplace/cash-options', async (request) => envelope(request, await service.cashOptions()));
   app.get('/api/v1/marketplace/random-options', async (request) => envelope(request, await service.randomOptions()));
   app.post('/api/v1/marketplace/service-quote', publicQuoteLimit, async (request) => envelope(request, await service.serviceQuote(serviceQuoteSchema.parse(request.body))));
   app.post('/api/v1/customer/service-orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
@@ -170,6 +176,11 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   });
   app.get('/api/v1/admin/order-cancel-reasons', async (request) => envelope(request, await service.adminCancelReasons(await authenticate(request))));
   app.post('/api/v1/admin/orders/:order_id/cancel', async (request) => envelope(request, await service.adminCancel(await authenticate(request), id(request.params), cancelSchema.parse(request.body), request.id)));
+  app.post('/api/v1/admin/orders/:order_id/cash-proof', { bodyLimit: 1_200_000 }, async (request) => {
+    const principal = await authenticate(request);
+    const input = z.object({ photo: z.string().min(20) }).strict().parse(request.body);
+    return envelope(request, await service.uploadCashProof(principal, id(request.params), input, request.id));
+  });
   app.post('/api/v1/admin/orders/:order_id/correct-completed', async (request) => envelope(request, await service.correctCompleted(await authenticate(request), id(request.params), completedCorrectionSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/correction-review', async (request) => envelope(request, await service.reviewCorrection(await authenticate(request), id(request.params), correctionReviewSchema.parse(request.body), request.id)));
   // The order page reads the rain by itself, at every visit and every ten minutes, so the budget covers a busy driver with several orders.

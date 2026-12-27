@@ -1,3 +1,4 @@
+import { isOnePlaceService } from '../../shared/cash-service.js';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { regionBoundaries } from '../../db/schema.js';
@@ -31,7 +32,7 @@ function currentStop(order: OrderPlaces): number {
   const pickup = order.pickupSnapshot as Place;
   return Math.min(pickup?.picked_stops ?? 0, pickupStops(pickup as PickupSnapshot) - 1);
 }
-const isRandom = (order: OrderPlaces): boolean => (order.pricingSnapshot as { service?: { code?: string } } | null | undefined)?.service?.code === 'ED_RANDOM';
+const isRandom = (order: OrderPlaces): boolean => isOnePlaceService((order.pricingSnapshot as { service?: { code?: string } } | null | undefined)?.service?.code);
 /** Has the driver said they are at the place they are busy with? Before that the Validasi Region button only looks ahead. */
 export const arrivedAtPlace = (order: OrderPlaces): boolean => order.status === 'ARRIVED_PICKUP' || order.status === 'ARRIVED_CUSTOMER' || (order.status === 'PICKED_UP' && isRandom(order));
 /** Without a step pressed: is the driver still busy with the pickup side? After the first of two outlets the next outlet comes, not the customer. */
@@ -78,6 +79,8 @@ export function regionPlaces(order: OrderPlaces): RegionPlace[] {
 
 /** The place a step is pressed at, null for a step on the way. Without a step (the Validasi Region button): the place the driver is at or heading to. */
 export function regionPlaceFor(order: OrderPlaces, progress: string | null): RegionPlace | null {
+  // Setor Tunai is finished after the transfer, which may be made anywhere, so Selesai does not check the region.
+  if (progress === 'COMPLETED' && (order.pricingSnapshot as { service?: { code?: string } } | null | undefined)?.service?.code === 'ED_CASH') return null;
   const places = regionPlaces(order);
   const pickup = progress === null ? atPickup(order) : progress === 'ARRIVED_PICKUP' || progress === 'PICKED_UP';
   if (progress !== null && !pickup && progress !== 'ARRIVED_CUSTOMER' && progress !== 'COMPLETED') return null;

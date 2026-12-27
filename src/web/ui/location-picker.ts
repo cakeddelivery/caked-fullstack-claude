@@ -21,7 +21,7 @@ type PickerMap = {
  * current location, with a button to jump back to it. Without a map (no WebGL, or the library fails) it falls back to
  * two number boxes, so registration never stops on the map.
  */
-export function locationPicker(options: { label: string; hint: string; styleUrl: string | null; attribution: string | null; onChange?: (point: LatLng | null) => void; simple?: boolean }): LocationPickerField {
+export function locationPicker(options: { label: string; hint: string; styleUrl: string | null; attribution: string | null; onChange?: (point: LatLng | null) => void; simple?: boolean; /** false: do not jump to the phone's location on its own (Lokasi Kantor). */ autoLocate?: boolean }): LocationPickerField {
   let current: LatLng | null = null;
   let map: PickerMap | null = null;
   const status = h('small', { class: 'ce-hint', role: 'status' }, 'Titik Lokasi Belum Dipilih.');
@@ -74,7 +74,7 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
       const created = new library.Map({ container: mapHost, style: options.styleUrl, center: [center.longitude, center.latitude], zoom: current ? 16 : 14, attributionControl: { compact: true, customAttribution: options.attribution ?? undefined } }) as unknown as PickerMap;
       map = created;
       created.on('moveend', () => { const point = created.getCenter(); setCurrent({ latitude: point.lat, longitude: point.lng }); latBox.value = String(point.lat); lngBox.value = String(point.lng); });
-      if (!current) useMyLocation(); // a searched place or saved address already set the pin
+      if (!current && options.autoLocate !== false) useMyLocation(); // a searched place or saved address already set the pin
     } catch {
       numbers.hidden = options.simple === true;
       status.textContent = options.simple ? 'Peta Belum Tersedia. Pilih Region Dari Daftar.' : 'Peta Belum Tersedia. Isi Koordinat Outlet, Atau Pakai Lokasi Saya.';

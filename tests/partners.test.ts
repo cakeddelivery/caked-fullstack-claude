@@ -39,7 +39,7 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     const areaId = await createArea(db, 'MTR');
     driverArea = areaId;
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3141));
-    admin = await createActor(db, 'OPS_ADMIN', 'Ops Mitra', { type: 'GLOBAL' }, { elevated: true });
+    admin = await createActor(db, 'HRD', 'HRD Mitra', { type: 'GLOBAL' }, { elevated: true });
     finance = await createActor(db, 'FINANCE_ADMIN', 'Finance Mitra');
     driver = await createDriver(db, areaId);
     outsider = await createDriver(db, areaId);
@@ -110,7 +110,7 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
   });
 
   it('mengubah tarif dan mengoreksi order Mitra butuh verifikasi tambahan, membatalkan tidak', async () => {
-    const plain = await createActor(db, 'OPS_ADMIN', 'Ops Biasa');
+    const plain = await createActor(db, 'HRD', 'HRD Biasa');
     const lamongan = await service('RSINU', 'PMI LAMONGAN');
     const body = { name: 'PMI LAMONGAN', patient_fee: 14_000, driver_fee: 12_000, out_of_hours_charge: 3_000, stops: null, stop_mode: 'ARRIVAL', commission_percent: 10, commission_free_monthly: 0, once_per_day: false, status: 'ACTIVE' };
     const refused = await post(plain.token, '/api/v1/admin/partners/' + ids.RSINU + '/services/' + lamongan, body, 'PATCH');
@@ -274,5 +274,26 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     expect(claim.lines.find((line) => line.invoice_code === made.json().data.invoice_code)).toMatchObject({ extra: true, tujuan: 'Send: Sidoharjo', total });
     expect(claim.totals.total).toBe(claim.lines.reduce((sum, line) => sum + line.total, 0));
     expect(Object.keys(claim.lines[0]!)).not.toContain('driver_total');
+  });
+
+  it('TTD QR laporan klaim: tercetak otomatis untuk Admin Keuangan dan Owner, dan halaman verifikasi mencocokkan isinya', async () => {
+    const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+    const url = '/api/v1/admin/partners/' + ids['PRODIA'] + '/claim/issue';
+    await createActor(db, 'OWNER', 'Owner TTD');
+    const body = { from: today, to: today, invoice_number: '01/CE/INV/XII/2026' };
+    expect((await post(driver.token, url, body)).statusCode).toBe(403);
+    const first = (await post(finance.token, url, body)).json().data as { signatures: { role: string; code: string; name: string }[] };
+    expect(first.signatures.map((entry) => entry.role).sort()).toEqual(['FINANCE_ADMIN', 'OWNER']);
+    // The same content keeps the same codes, whoever downloads it again.
+    const again = (await post(admin.token, url, body)).json().data as typeof first;
+    expect(again.signatures.map((entry) => entry.code).sort()).toEqual(first.signatures.map((entry) => entry.code).sort());
+    const other = (await post(finance.token, url, { ...body, invoice_number: '02/CE/INV/XII/2026' })).json().data as typeof first;
+    expect(other.signatures[0]!.code).not.toBe(first.signatures[0]!.code);
+    const page = await app.inject({ url: '/verifikasi/klaim/' + first.signatures[0]!.code });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain('Dokumen Terdaftar');
+    expect(page.body).toContain('01/CE/INV/XII/2026');
+    expect(page.body).toContain('dibuat otomatis');
+    expect((await app.inject({ url: '/verifikasi/klaim/' + 'x'.repeat(22) })).statusCode).toBe(404);
   });
 });

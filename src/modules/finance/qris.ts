@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
-import { driverDeposits, users } from '../../db/schema.js';
+import { driverDeposits, drivers, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
@@ -33,7 +33,8 @@ export function createQrisService(db: Database) {
     /** Per tanggal verifikasi (WIB), karena bank mencairkan per hari. */
     async unsettled(principal: Principal) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
-      const rows = await db.select({ id: driverDeposits.id, amount: driverDeposits.amount, reviewedAt: driverDeposits.reviewedAt }).from(driverDeposits)
+      const rows = await db.select({ id: driverDeposits.id, amount: driverDeposits.amount, reviewedAt: driverDeposits.reviewedAt, number: driverDeposits.depositNumber, driverCode: drivers.driverCode, name: users.displayName }).from(driverDeposits)
+        .innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(approvedQris, isNull(driverDeposits.settledAt))).orderBy(asc(driverDeposits.reviewedAt));
       const days = new Map<string, { date: string; count: number; amount: number; ids: string[] }>();
       for (const row of rows) {
@@ -42,12 +43,14 @@ export function createQrisService(db: Database) {
         day.count += 1; day.amount += row.amount; day.ids.push(row.id);
         days.set(date, day);
       }
+      // Finance mencentang satu per satu (Cak Ed, 27 Des 2026): tidak semua transaksi satu tanggal masuk bersamaan.
+      const items = rows.map((row) => ({ id: row.id, deposit_number: row.number, driver_code: row.driverCode, full_name: row.name, amount: row.amount, verified_at: row.reviewedAt }));
       // Satu kali tekan "Sudah Cair" = satu waktu yang sama, jadi dikelompokkan per waktu dan orangnya.
       const history = await db.select({ at: driverDeposits.settledAt, by: users.displayName, count: sql<number>`count(*)::int`, amount: sql<string>`sum(${driverDeposits.amount})::bigint` })
         .from(driverDeposits).leftJoin(users, eq(users.id, driverDeposits.settledBy))
         .where(and(approvedQris, isNotNull(driverDeposits.settledAt))).groupBy(driverDeposits.settledAt, driverDeposits.settledBy, users.displayName)
         .orderBy(desc(driverDeposits.settledAt)).limit(10);
-      return { count: rows.length, amount: rows.reduce((sum, row) => sum + row.amount, 0), days: [...days.values()], settled: history.map((row) => ({ settled_at: row.at, settled_by: row.by, count: row.count, amount: Number(row.amount) })) };
+      return { count: rows.length, amount: rows.reduce((sum, row) => sum + row.amount, 0), days: [...days.values()], items, settled: history.map((row) => ({ settled_at: row.at, settled_by: row.by, count: row.count, amount: Number(row.amount) })) };
     },
 
     async settle(principal: Principal, input: z.infer<typeof settleSchema>, requestId: string) {

@@ -39,7 +39,7 @@ const FAMILY_OF: Record<string, string> = UNIT_GROUP;
  * the result table on the right; on phones the result sits just above the bottom navigation. The route is asked only for
  * NO LAMKOT. Nothing is saved, and payment, notes, customer, and the chat are not asked.
  */
-export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): void {
+export function renderAdminShippingCheck(host: HTMLElement, app: AppContext): void {
   let regions: RegionOption[] = [];
   let units: MasterUnit[] = [];
   const service = field({ name: 'service_code', label: 'Layanan', required: true, buttons: true, options: SERVICES, value: 'ED_FOOD' });
@@ -289,7 +289,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   // The older per-km experiment stays below, folded; its map only starts when it is opened.
   const experiment = h('details', { class: 'ce-stack' }, h('summary', null, 'Percobaan Ongkir Per Km (OSRM)'));
   experiment.addEventListener('toggle', () => {
-    if ((experiment as HTMLDetailsElement).open && experiment.childElementCount === 1) experiment.append(routeFareTrial({ service: () => service.value(), origin: () => origin.value(), destination: () => destination.value() }));
+    if ((experiment as HTMLDetailsElement).open && experiment.childElementCount === 1) experiment.append(routeFareTrial({ service: () => service.value(), origin: () => origin.value(), destination: () => destination.value(), canConfigure: app.identity.permissions.includes('masterdata.manage') }));
   });
 
   mount(host, h('div', { class: 'ce-stack ce-shipcheck' },

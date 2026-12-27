@@ -341,6 +341,7 @@ export const driverGuide: Guide = {
         ] },
         { kind: 'list', title: 'Cicilan', items: [
           'Cicilan dipotong otomatis dari saldo pukul 23:59, juga pada hari libur.',
+          'Cicilan harian mulai sehari setelah disetujui. Cicilan mingguan dipotong tiap 7 hari sejak disetujui. Progress bar menunjukkan yang sudah terbayar.',
           'Ketuk Bayar Dari Saldo untuk membayar lebih cepat di luar cicilan.',
           'Bila potongan membuat saldo minus, atau lunas lewat jatuh tempo, kasbon tercatat telat. Batas Anda kembali ke tahap 1 dan Anda menunggu dulu sebelum bisa kasbon lagi.',
         ] },

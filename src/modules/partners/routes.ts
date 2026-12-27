@@ -4,6 +4,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Database } from '../../db/client.js';
 import type { Principal } from '../auth/service.js';
 import { createPartnerService, type SendQuote } from './service.js';
+import { verificationPage } from './verification-page.js';
 
 const uuid = z.string().uuid();
 const partnerSchema = z.object({
@@ -24,6 +25,9 @@ const text = (max: number, min = 2) => z.string().trim().min(min).max(max);
 const sendSchema = z.object({ address: text(500, 3), region: text(120), item_description: text(500) }).strict();
 const partnerSendSchema = z.object({ partner_id: uuid, send: sendSchema }).strict();
 const sendPriceSchema = z.object({ partner_id: uuid, send: sendSchema.pick({ region: true }).strict() }).strict();
+const issueSchema = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), invoice_number: z.string().trim().max(60).default('') }).strict()
+  .refine((value) => value.from <= value.to && (Date.parse(value.to) - Date.parse(value.from)) / 86_400_000 <= 92, { message: 'Rentang klaim maksimal 3 bulan.', path: ['to'] });
+const codeParams = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{22}$/) });
 const commissionSchema = z.object({ commission_percent: z.number().min(0).max(100).multipleOf(0.01).nullable() }).strict();
 const claimQuery = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).strict()
   .refine((value) => value.from <= value.to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['to'] })
@@ -49,6 +53,12 @@ export function registerPartnerRoutes(app: FastifyInstance, db: Database, storag
   app.put('/api/v1/admin/partners/:partner_id/drivers', async (request) => envelope(request, await service.setDrivers(await authenticate(request), param(request.params, 'partner_id'), driversSchema.parse(request.body).drivers, request.id)));
   app.put('/api/v1/admin/partners/:partner_id/commission', async (request) => envelope(request, await service.setCommission(await authenticate(request), param(request.params, 'partner_id'), commissionSchema.parse(request.body).commission_percent, request.id)));
   app.get('/api/v1/admin/partners/:partner_id/claim', async (request) => envelope(request, await service.claim(await authenticate(request), param(request.params, 'partner_id'), claimQuery.parse(request.query))));
+  app.post('/api/v1/admin/partners/:partner_id/claim/issue', async (request) => envelope(request, await service.issueClaim(await authenticate(request), param(request.params, 'partner_id'), issueSchema.parse(request.body), request.id)));
+  app.get('/verifikasi/klaim/:code', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const parsed = codeParams.safeParse(request.params);
+    const found = parsed.success ? await service.verifySignature(parsed.data.code) : null;
+    return reply.code(found ? 200 : 404).type('text/html; charset=utf-8').header('cache-control', 'no-store').header('x-robots-tag', 'noindex').send(verificationPage(found));
+  });
   app.post('/api/v1/driver/partner-send/quote', async (request) => { const body = sendPriceSchema.parse(request.body); return envelope(request, await service.quoteSend(await authenticate(request), body.partner_id, body.send)); });
   app.post('/api/v1/driver/partner-send', async (request) => { const body = partnerSendSchema.parse(request.body); return envelope(request, await service.createSendOrder(await authenticate(request), body.partner_id, body.send, request.id)); });
   app.get('/api/v1/admin/partners/:partner_id/orders', async (request) => envelope(request, await service.orders(await authenticate(request), param(request.params, 'partner_id'), rangeQuery.parse(request.query))));

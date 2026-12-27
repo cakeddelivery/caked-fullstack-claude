@@ -38,7 +38,9 @@ export const rulesSchema = z.object({
 export type KasbonRules = z.infer<typeof rulesSchema>;
 export const DEFAULT_KASBON_RULES: KasbonRules = { min_tenure_months: 3, min_on_bid_days: 20, min_orders: 100, min_rating: 4.5, min_rating_count: 10, violation_months: 3, tiers: [300_000, 500_000, 1_000_000], max_installment_percent: 20, late_wait_days: 30 };
 export const KASBON_MIN_AMOUNT = 50_000;
-export const HRD_ROLES = ['HRD', 'OWNER'];
+/** Cak Ed, 27 Des 2026: HRD verifies first, then Finance decides. The Owner only watches these. */
+export const HRD_ROLES = ['HRD'];
+const FINANCE_ROLES = ['FINANCE_ADMIN'];
 
 const requestSchema = z.object({ amount: z.number().int().min(KASBON_MIN_AMOUNT).max(100_000_000), method: z.enum(['DAILY', 'WEEKLY']), reason: z.string().trim().min(3).max(300) }).strict();
 const paySchema = z.object({ amount: z.number().int().min(1000).max(100_000_000) }).strict();
@@ -133,8 +135,8 @@ export async function driverKasbonRemaining(db: Database | Transaction, driverId
 }
 
 /** Takes `amount` from the saldo against a running kasbon. The caller holds the kasbon row lock. */
-async function repay(tx: Transaction, row: typeof driverKasbons.$inferSelect, amount: number, date: string, by: string | null, auto: boolean) {
-  const entry = await postEntry(tx, { driverId: row.driverId, type: 'KASBON_PAYMENT', amount: -amount, businessDate: date, createdBy: by, description: (auto ? 'Cicilan kasbon ' : 'Bayar kasbon ') + row.kasbonNumber, metadata: { kasbon_id: row.id, auto, date } });
+async function repay(tx: Transaction, row: typeof driverKasbons.$inferSelect, amount: number, date: string, by: string | null, auto: boolean, periodsThrough?: number) {
+  const entry = await postEntry(tx, { driverId: row.driverId, type: 'KASBON_PAYMENT', amount: -amount, businessDate: date, createdBy: by, description: (auto ? 'Cicilan kasbon ' : 'Bayar kasbon ') + row.kasbonNumber, metadata: { kasbon_id: row.id, auto, date, ...(periodsThrough === undefined ? {} : { periods_through: periodsThrough }) } });
   const repaid = row.repaidAmount + amount;
   const done = repaid >= row.amount;
   const late = row.wasLate || (auto && entry!.balanceAfter < 0) || (done && date > row.dueDate!);
@@ -151,13 +153,17 @@ export async function runKasbonInstallments(db: Database, date: string, runBy: s
       const [row] = await tx.select().from(driverKasbons).where(eq(driverKasbons.id, item.id)).for('update');
       if (!row || row.status !== 'ACTIVE' || !row.disbursedDate || date <= row.disbursedDate) return;
       const overdue = date >= row.dueDate!;
-      if (!overdue && row.method === 'WEEKLY' && daysBetween(row.disbursedDate, date) % 7 !== 0) return;
-      const [done] = await tx.select({ id: driverBalanceEntries.id }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, row.driverId), eq(driverBalanceEntries.entryType, 'KASBON_PAYMENT'),
-        sql`${driverBalanceEntries.metadata}->>'kasbon_id' = ${row.id}`, sql`${driverBalanceEntries.metadata}->>'date' = ${date}`, sql`${driverBalanceEntries.metadata}->>'auto' = 'true'`)).limit(1);
-      if (done) return;
+      // Periods that have passed since the payout: every day, or every seventh day. Each automatic posting records how
+      // many it covered, so a missed night is taken with the next run and no period is ever taken twice.
+      const passed = Math.floor(daysBetween(row.disbursedDate, date) / (row.method === 'WEEKLY' ? 7 : 1));
+      const [taken] = await tx.select({ periods: sql<number>`coalesce(max((${driverBalanceEntries.metadata}->>'periods_through')::int), count(*))::int`, today: sql<number>`count(*) filter (where ${driverBalanceEntries.metadata}->>'date' = ${date})::int` })
+        .from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, row.driverId), eq(driverBalanceEntries.entryType, 'KASBON_PAYMENT'),
+          sql`${driverBalanceEntries.metadata}->>'kasbon_id' = ${row.id}`, sql`${driverBalanceEntries.metadata}->>'auto' = 'true'`));
+      const owed = passed - (taken?.periods ?? 0);
+      if ((taken?.today ?? 0) > 0 || (!overdue && owed <= 0)) return;
       const remaining = row.amount - row.repaidAmount;
-      const amount = overdue ? remaining : Math.min(row.installmentAmount, remaining);
-      await repay(tx, row, amount, date, runBy, true);
+      const amount = overdue ? remaining : Math.min(row.installmentAmount * owed, remaining);
+      await repay(tx, row, amount, date, runBy, true, passed);
       total += amount;
     });
   }
@@ -277,7 +283,7 @@ export function createDriverKasbonService(db: Database, storage: FileStorage) {
         }));
       }
       const [outstanding] = await db.select({ total: sql<number>`coalesce(sum(${driverKasbons.amount} - ${driverKasbons.repaidAmount}), 0)::int` }).from(driverKasbons).where(eq(driverKasbons.status, 'ACTIVE'));
-      return { items, outstanding: outstanding?.total ?? 0, can_verify: context.roleCodes.some((code) => HRD_ROLES.includes(code)), can_approve: context.permissionKeys.includes('settlements.adjust'), is_owner: context.roleCodes.includes('OWNER') };
+      return { items, outstanding: outstanding?.total ?? 0, can_verify: context.roleCodes.some((code) => HRD_ROLES.includes(code)), can_approve: context.roleCodes.some((code) => FINANCE_ROLES.includes(code)) && context.permissionKeys.includes('settlements.adjust'), is_owner: context.roleCodes.includes('OWNER') };
     },
 
     async verify(principal: Principal, kasbonId: string, input: z.infer<typeof verifySchema>, requestId: string) {
@@ -296,6 +302,7 @@ export function createDriverKasbonService(db: Database, storage: FileStorage) {
 
     /** Finance: approve and transfer, or reject. */
     async approve(principal: Principal, kasbonId: string, input: z.infer<typeof approveSchema>, requestId: string) {
+      await staff(principal, FINANCE_ROLES, 'Persetujuan kasbon driver dilakukan Admin Finance.');
       const image = input.decision === 'APPROVE' && input.proof ? decodeImageDataUrl(input.proof, 'bukti transfer') : null;
       const stored = image ? await storage.put(image.bytes, image.extension, 'kasbon') : null;
       return db.transaction(async (tx) => {
@@ -337,6 +344,7 @@ export function createDriverKasbonService(db: Database, storage: FileStorage) {
 
     /** Finance moves the due date of a running kasbon; the installment is recalculated over what is left. */
     async setDueDate(principal: Principal, kasbonId: string, input: z.infer<typeof dueSchema>, requestId: string) {
+      await staff(principal, FINANCE_ROLES, 'Jatuh tempo kasbon diubah Admin Finance.');
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
         const row = await locked(tx, kasbonId, ['ACTIVE']);
@@ -358,7 +366,8 @@ export function createDriverKasbonService(db: Database, storage: FileStorage) {
       const rows = [];
       for (const { driver, full_name } of people) {
         const state = await eligibilityOf(db, driver);
-        rows.push({ driver_id: driver.id, driver_code: driver.driverCode, full_name, eligible: state.eligible, access: state.access, limit: state.limit, unmet: state.checks.filter((check) => !check.ok).map((check) => check.label) });
+        rows.push({ driver_id: driver.id, driver_code: driver.driverCode, full_name, eligible: state.eligible, access: state.access, limit: state.limit, // "Izinkan" waives the performance rules, so only the two that still apply are listed for such a driver.
+        unmet: state.checks.filter((check) => !check.ok && (state.access !== 'ALLOW' || check.key === 'ACTIVE' || check.key === 'NO_OPEN')).map((check) => check.label) });
       }
       return { rules: await kasbonRules(db), drivers: rows };
     },
