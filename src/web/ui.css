@@ -3983,3 +3983,6 @@ body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h
 .ce-verify main { max-width: 420px; margin: 0 auto; justify-items: start; }
 .ce-verify main > * { margin: 0; }
 .ce-verify .ce-kv { width: 100%; }
+
+/* Daftar centang QRIS: kotak luar sudah membingkai, baris tidak perlu bingkai lagi (Cak Ed, 27 Des 2026). */
+.ce-qris-checks .ce-check { flex: 1; border: 0; padding: var(--space-1) 0; }
