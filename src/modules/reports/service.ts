@@ -98,7 +98,17 @@ export function createReportService(db: Database) {
         trend.push({ date: key, completed: byDay.get(key)?.completed ?? 0, omset: byDay.get(key)?.omset ?? 0 });
       }
 
-      return { days, total: total ?? { completed: 0, omset: 0, commission: 0, revenue: 0 }, by_category: byCategory, by_payment: byPayment.map((row) => ({ method: row.method, count: row.count, amount: row.amount })), trend };
+      // Satu hari (Cak Ed, 23 Des 2026): tren dibaca per jam selesai (WIB), bukan satu titik.
+      let hourly: { hour: number; completed: number; omset: number }[] | undefined;
+      if (days === 1) {
+        const hour = sql<number>`extract(hour from ${orders.completedAt} at time zone 'Asia/Jakarta')::int`;
+        const rows = await db.select({ hour, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::float8` })
+          .from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(sql`1`);
+        const byHour = new Map(rows.map((row) => [row.hour, row]));
+        hourly = Array.from({ length: 24 }, (_, index) => ({ hour: index, completed: byHour.get(index)?.completed ?? 0, omset: byHour.get(index)?.omset ?? 0 }));
+      }
+
+      return { days, total: total ?? { completed: 0, omset: 0, commission: 0, revenue: 0 }, by_category: byCategory, by_payment: byPayment.map((row) => ({ method: row.method, count: row.count, amount: row.amount })), trend, ...(hourly ? { hourly } : {}) };
     },
 
     async setoran(principal: Principal, days: number) {
@@ -305,7 +315,7 @@ export function createReportService(db: Database) {
       else if (completed) { const window = windowOf(input.days); sinceAt = window.since; endAt = window.end; }
       else sinceAt = new Date(Date.now() - input.days * 86_400_000);
       const region = sql<string>`coalesce(nullif(${orders.pricingSnapshot}->'rates'->'destination'->>'region', ''), nullif(${orders.destinationSnapshot}->>'region_name', ''), 'Tanpa Wilayah')`;
-      const hour = sql<number>`extract(hour from ${orders.createdAt} at time zone 'Asia/Jakarta')::int`;
+      const hour = sql<number>`extract(hour from ${timeColumn} at time zone 'Asia/Jakarta')::int`;
       const weekday = sql<number>`extract(isodow from ${orders.createdAt} at time zone 'Asia/Jakarta')::int`;
       const where = and(
         completed ? eq(orders.status, 'COMPLETED') : undefined, gte(timeColumn, sinceAt), endAt ? lt(timeColumn, endAt) : undefined,

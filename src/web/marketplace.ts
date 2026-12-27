@@ -1,4 +1,5 @@
 import { watchForNewVersion } from './ui/auto-update.js';
+import { tripPlanner, type StopSpec, type TripStop } from './ui/trip-planner.js';
 import './ui/no-zoom.js';
 import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession } from './ui/api.js';
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
@@ -823,7 +824,7 @@ type DriverList = { drivers: DriverChoice[]; gender_counts: { all: number; L: nu
 type RequestResult = { name: string | null; offer: 'SENT' | 'FALLBACK' | null };
 
 /** The customer may pick any ON BID driver (no gender filter since 16 Nov 2026). A driver still on the road needs an explicit "Bersedia Menunggu" first, showing the estimated minutes. */
-function driverChoiceCard(branchId: string, region: Field) {
+function driverChoiceCard(order: () => { merchant_branch_id: string } | { service_code: string }, region: () => string) {
   let chosen: DriverChoice | null = null;
   let data: DriverList | null = null;
   let failed = false;
@@ -879,12 +880,12 @@ function driverChoiceCard(branchId: string, region: Field) {
   }
 
   async function load(): Promise<void> {
-    const value = region.value();
+    const value = region();
     if (!value) { root.hidden = true; chosen = null; return; }
     root.hidden = false;
     const mine = ++ticket;
     try {
-      const { data: next } = await post<DriverList>('marketplace/drivers', { merchant_branch_id: branchId, destination_region: value }, { anonymous: true });
+      const { data: next } = await post<DriverList>('marketplace/drivers', { ...order(), destination_region: value }, { anonymous: true });
       if (mine !== ticket) return;
       data = next; failed = false;
       if (chosen) {
@@ -972,7 +973,7 @@ async function showCheckout(): Promise<void> {
   const submit = button(submitLabel, { variant: 'primary', type: 'submit', icon: 'check', full: true });
   const all: Field[] = [...(needsIdentity ? [name, phone] : []), address, region, notes];
   let quoted = false;
-  const driverCard = driverChoiceCard(branch.id, region);
+  const driverCard = driverChoiceCard(() => ({ merchant_branch_id: branch.id }), () => region.value());
 
   // The cart lives on this page: each store keeps its own lines with a quantity box and the estimate follows every change.
   const storeCards = h('div', { class: 'ce-stack' });
@@ -1061,28 +1062,13 @@ const SERVICE_ORDER = {
   RANDOM: { code: 'ED_RANDOM', label: 'Ed-Random', intro: 'Bantuan Harian Dikerjakan Driver Kami.' },
 } as const;
 
-/** The map point behind an address (searched place, saved address or pin), as order coordinates; nothing when there is none. */
-function pointOf(region: Field): { latitude?: number; longitude?: number } {
-  const at = regionLocator(region).point();
-  return at ? { latitude: Number(at.latitude.toFixed(6)), longitude: Number(at.longitude.toFixed(6)) } : {};
-}
-
 async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void> {
   const service = SERVICE_ORDER[kind];
   await restoreSession(); // a returning Customer has no token yet on a fresh page load; without this the form would ask for name and number again
   const needsIdentity = !credentials.token;
   const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
-  const pickupAddress = addressSuggestions(field({ name: 'pickup_address', label: kind === 'SEND' ? 'Alamat Pengirim' : 'Alamat Jemput', required: true, multiline: true, maxlength: 500, capitalize: true }));
-  const destAddress = addressSuggestions(field({ name: 'dest_address', label: kind === 'SEND' ? 'Alamat Penerima' : 'Alamat Tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }));
-  const region = field({ name: 'region', label: 'Wilayah Tujuan', required: true, maxlength: 120, placeholder: 'Ketik Nama Wilayah…', capitalize: true });
   let regionOptions: RegionOption[] = [];
-  attachRegionCombobox(region, () => regionOptions);
-  attachRegionSuggestion(destAddress, region, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
-  // The pickup region sits right under its address too; it is saved with the order (the price still follows the destination region).
-  const pickupRegion = field({ name: 'pickup_region', label: 'Wilayah Asal', required: true, maxlength: 120, placeholder: 'Ketik Nama Wilayah…', capitalize: true });
-  attachRegionCombobox(pickupRegion, () => regionOptions);
-  attachRegionSuggestion(pickupAddress, pickupRegion, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
   const senderName = field({ name: 'sender_name', label: 'Nama Pengirim (Opsional)', maxlength: 120, capitalize: true });
   const senderPhone = field({ name: 'sender_whatsapp', label: 'WhatsApp Pengirim (Opsional)', type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
   // Ed Send: the customer is either the sender (the pickup is their address) or the receiver (the destination is).
@@ -1105,89 +1091,120 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   const quoteBox = h('div', { class: 'ce-mp-quote', role: 'status' }, h('small', { class: 'ce-hint' }, kind === 'RANDOM' ? 'Pilih Wilayah Untuk Melihat Estimasi Biaya.' : 'Pilih Wilayah Tujuan Untuk Melihat Estimasi Ongkir.'));
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const submit = button('Buat Pesanan', { variant: 'primary', type: 'submit', icon: 'check', full: true });
-  const all: Field[] = [...(needsIdentity ? [name, phone] : []), ...(kind === 'RANDOM' ? [itemDescription, destAddress, region] : [pickupAddress, pickupRegion, destAddress, region]),
-    ...(kind === 'SEND' ? [itemDescription] : []), ...(kind === 'CAR' ? [passengers, schedule] : []), notes];
+  const all: Field[] = [...(needsIdentity ? [name, phone] : []), ...(kind === 'RANDOM' || kind === 'SEND' ? [itemDescription] : []), ...(kind === 'CAR' ? [passengers, schedule] : []), notes];
 
-  // The trip route (Cak Ed, 14 Des 2026): drawn inside the destination address map, no separate map. The road route, or a straight line when the route server cannot answer; the fare stays on the region tariff.
-  const showTripRoute = (from: { latitude: number; longitude: number } | null, to: { latitude: number; longitude: number } | null, road: [number, number][] | null): void => {
-    if (kind === 'RANDOM') return;
-    const line: [number, number][] | null = road && road.length > 1 ? road : from && to ? [[from.longitude, from.latitude], [to.longitude, to.latitude]] : null;
-    regionLocator(region).setRoute(from && to ? line : null, from && to ? from : null);
-  };
+  // Ed-Random has one place (where the help is needed); the others go from a pickup (from) to a destination (to).
+  const planner = tripPlanner({
+    regions: () => regionOptions,
+    saved: async () => (await loadSavedAddresses()).map((row) => ({ label: addressLabelText(row.label), address: row.address, region: row.region_name, point: row.latitude !== null && row.longitude !== null ? { latitude: row.latitude, longitude: row.longitude } : null })),
+    onChange: () => { void refreshQuote(); void driverCard.load(); },
+  });
+  const place = (): TripStop | null => planner.stop('to');
+  const driverCard = driverChoiceCard(() => ({ service_code: service.code }), () => place()?.region ?? '');
+  const scheduled = (): boolean => (kind === 'CAR' || kind === 'RANDOM') && schedule.value() !== '';
+  // A scheduled order gets its driver nearer the time, so no driver is picked for it now.
+  const driverSlot = h('div', null, driverCard.root);
+  schedule.input.addEventListener('change', () => { driverSlot.hidden = scheduled(); });
 
+  let quoteTicket = 0;
   async function refreshQuote(): Promise<void> {
-    if (!region.value()) return;
+    const to = place(); const from = planner.stop('from');
+    const mine = ++quoteTicket;
+    planner.setFare(null);
+    if (!to) return;
     try {
       // Ed-Random is priced from the region of the place only (Cak Ed, 9 Des 2026).
-      const from = kind === 'RANDOM' ? null : regionLocator(pickupRegion).point(); const to = kind === 'RANDOM' ? null : regionLocator(region).point();
+      const points = kind !== 'RANDOM' && from?.point && to.point ? { pickup_point: from.point, destination_point: to.point } : {};
       const { data } = await post<{ delivery_fee: number; additional_charge: number; total_amount: number; basis?: 'ROUTE' | 'REGION'; distance_km?: number; route_line?: { distance_km: number; geometry: [number, number][] } }>('marketplace/service-quote', {
-        service_code: service.code, destination_region: region.value(),
-        ...(kind !== 'RANDOM' && pickupRegion.value() ? { pickup_region_name: pickupRegion.value() } : {}),
-        ...(from && to ? { pickup_point: { latitude: Number(from.latitude.toFixed(6)), longitude: Number(from.longitude.toFixed(6)) }, destination_point: { latitude: Number(to.latitude.toFixed(6)), longitude: Number(to.longitude.toFixed(6)) } } : {}),
+        service_code: service.code, destination_region: to.region, ...(kind !== 'RANDOM' && from ? { pickup_region_name: from.region } : {}), ...points,
       }, { anonymous: true });
-      showTripRoute(from && to ? from : null, from && to ? to : null, data.route_line?.geometry ?? null);
+      if (mine !== quoteTicket) return;
+      // The road route, or a straight line when the route server cannot answer.
+      if (kind !== 'RANDOM' && from?.point && to.point) planner.drawRoute(data.route_line && data.route_line.geometry.length > 1 ? data.route_line.geometry : [[from.point.longitude, from.point.latitude], [to.point.longitude, to.point.latitude]]);
+      // The map shows the price once the trip is complete.
+      planner.setFare(kind === 'RANDOM' || from ? 'Ongkir ' + rupiah(data.delivery_fee) : null);
       mount(quoteBox, keyValues([...(data.basis === 'ROUTE' && data.distance_km ? [['Jarak Rute', data.distance_km.toLocaleString('id-ID') + ' km'] as const] : []), ['Ongkos', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [[kind === 'RANDOM' ? 'Biaya Layanan' : 'Biaya Tambahan', rupiah(data.additional_charge)] as const] : []), ['Total', rupiah(data.total_amount)]]));
-    } catch (error) { mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
+    } catch (error) { if (mine === quoteTicket) mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
   }
-  for (const part of [region, pickupRegion]) { part.input.addEventListener('change', () => { void refreshQuote(); }); part.input.addEventListener('pointchange', () => { void refreshQuote(); }); }
 
-  const routeHost = h('div', { class: 'ce-stack' });
   const section = (title: string, ...children: Child[]) => h('section', { class: 'ce-mp-card' }, h('h2', null, title), ...children);
   const roleSwitch = h('div', { class: 'ce-stack' }, h('strong', { class: 'ce-mp-picker-label' }, 'Kamu Sebagai'), h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Kamu Sebagai' }));
-  const drawRoute = (): void => {
+  // Ed Send: the other person's name and number follow the role.
+  const otherHost = h('div', { class: 'ce-stack' });
+  const stopSpecs = (): StopSpec[] => {
+    if (kind === 'RANDOM') return [{ key: 'to', title: 'Lokasi Bantuan', empty: 'Bantuan Di Alamat Mana?', addressLabel: 'Alamat Bantuan' }];
+    if (kind === 'SEND') return [
+      { key: 'from', title: 'Barang Diambil Di', empty: 'Pilih Titik Pengambilan', addressLabel: 'Alamat Pengirim' },
+      { key: 'to', title: 'Dikirim Ke', empty: 'Pilih Titik Penerima', addressLabel: 'Alamat Penerima' }];
+    return [
+      { key: 'from', title: 'Titik Jemput', empty: 'Dijemput Dari Mana?', addressLabel: 'Alamat Jemput' },
+      { key: 'to', title: 'Tujuan', empty: 'Mau Ke Mana?', addressLabel: 'Alamat Tujuan' }];
+  };
+  const drawTrip = (): void => {
+    planner.setStops(stopSpecs());
+    mount(quoteBox, h('small', { class: 'ce-hint' }, kind === 'RANDOM' ? 'Pilih Lokasi Untuk Melihat Estimasi Biaya.' : 'Pilih Tujuan Untuk Melihat Estimasi Ongkir.'));
+    void driverCard.load();
     if (kind === 'SEND') {
       mount(roleSwitch.lastElementChild as HTMLElement, ([['sender', 'Pengirim'], ['receiver', 'Penerima']] as const).map(([value, text]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(role === value), onClick: () => {
         if (role === value) return;
         role = value;
-        for (const part of [pickupAddress, pickupRegion, destAddress, region]) { part.input.value = ''; part.setError(null); }
-        drawRoute();
+        drawTrip();
       } }, text)));
-      mount(routeHost, roleSwitch, role === 'sender'
-        ? [section('Barang Diambil Di', addressPicker({ label: 'Alamat Saya (Pengirim)', address: pickupAddress, region: pickupRegion })),
-          section('Dikirim Ke Penerima', destAddress.root, regionLocator(region, { address: destAddress, mineHint: SEARCH_HINT }).root, recipientName.root, recipientPhone.root)]
-        : [section('Barang Diambil Di', pickupAddress.root, regionLocator(pickupRegion, { address: pickupAddress, mineHint: SEARCH_HINT }).root, senderName.root, senderPhone.root),
-          section('Dikirim Ke Alamat Saya', addressPicker({ label: 'Alamat Saya (Penerima)', address: destAddress, region }))]);
-      return;
+      mount(otherHost, role === 'sender' ? section('Penerima', recipientName.root, recipientPhone.root) : section('Pengirim', senderName.root, senderPhone.root));
     }
-    if (kind === 'RANDOM') {
-      mount(routeHost, section('Butuh Bantuan Apa?', itemDescription.root, suggestionHost), section('Lokasi Bantuan', addressPicker({ label: 'Bantuan Di Alamat Mana?', address: destAddress, region, manualFirst: true })));
-      return;
-    }
-    mount(routeHost,
-      section('Posisi Kamu Sekarang', addressPicker({ label: 'Dijemput Dari Alamat Mana?', address: pickupAddress, region: pickupRegion })),
-      section('Tujuan', addressPicker({ label: 'Diantar Ke Alamat Mana?', address: destAddress, region, manualFirst: true })));
+    // The customer's own side starts on their first saved address: the pickup, or for a receiver the destination.
+    if (kind === 'RANDOM') return;
+    const own = kind === 'SEND' && role === 'receiver' ? 'to' : 'from';
+    const wanted = role;
+    void loadSavedAddresses().then(([first]) => {
+      if (first && role === wanted && first.latitude !== null && first.longitude !== null) planner.fill(own, { address: first.address, region: first.region_name, point: { latitude: first.latitude, longitude: first.longitude } });
+    });
   };
-  drawRoute();
+  drawTrip();
 
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
     summary, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null,
-    routeHost,
-    ...(kind === 'SEND' ? [itemDescription.root] : []),
+    ...(kind === 'RANDOM' ? [section('Butuh Bantuan Apa?', itemDescription.root, suggestionHost)] : []),
+    ...(kind === 'SEND' ? [roleSwitch] : []),
+    planner.root,
+    ...(kind === 'SEND' ? [otherHost, itemDescription.root] : []),
     ...(kind === 'CAR' || kind === 'RANDOM' ? [...(kind === 'CAR' ? [passengers.root] : []), schedule.root] : []),
-    notes.root, h('section', { class: 'ce-mp-card' }, h('h2', null, 'Estimasi'), quoteBox), submit);
+    driverSlot, notes.root, h('section', { class: 'ce-mp-card' }, h('h2', null, 'Estimasi'), quoteBox), submit);
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     summary.hidden = true;
     for (const part of all) part.setError(null);
     const missing = all.filter((part) => part.input.required && part.value() === '');
-    if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib.'; missing[0]!.input.focus(); return; }
+    for (const part of missing) part.setError('Wajib Diisi.');
+    const unset = stopSpecs().filter((spec) => !planner.stop(spec.key));
+    for (const spec of unset) planner.setError(spec.key, 'Wajib Diisi.');
+    if (missing.length || unset.length) {
+      summary.hidden = false; summary.textContent = 'Lengkapi ' + (missing.length + unset.length) + ' Isian Wajib.';
+      if (missing[0]) missing[0].input.focus(); else planner.open(unset[0]!.key);
+      return;
+    }
     // Recipient is optional, but a half-filled recipient is not accepted by the server: both or neither.
     if (kind === 'SEND' && role === 'sender' && (recipientName.value() === '') !== (recipientPhone.value() === '')) { const empty = recipientName.value() === '' ? recipientName : recipientPhone; empty.setError('Isi Nama Dan WhatsApp Penerima, Atau Kosongkan Keduanya.'); empty.input.focus(); return; }
+    const to = place()!; const from = kind === 'RANDOM' ? to : planner.stop('from')!;
+    const body = (stop: TripStop) => ({ address: stop.address, region_name: stop.region, ...stop.point });
+    const wanted = scheduled() ? {} : driverCard.selection();
+    const wantedName = scheduled() ? null : driverCard.result();
     void withBusy(submit, async () => {
       if (needsIdentity) await ensureCustomerSession(name, phone);
-      const { data } = await post<{ order_code: string; total_amount: number; delivery_fee: number; portal_url: string; scheduled_pickup_at: string | null }>('customer/service-orders', {
+      const { data } = await post<{ order_code: string; total_amount: number; delivery_fee: number; portal_url: string; scheduled_pickup_at: string | null; request_offer: RequestResult['offer'] }>('customer/service-orders', {
         service_code: service.code,
-        pickup: kind === 'RANDOM' ? { address: destAddress.value(), region_name: region.value(), ...pointOf(region) } : { address: pickupAddress.value(), region_name: pickupRegion.value(), ...pointOf(pickupRegion), ...(kind === 'SEND' && role === 'receiver' && (senderName.value() || senderPhone.value()) ? { notes: ('Pengirim: ' + senderName.value() + ' ' + senderPhone.value()).trim().slice(0, 300) } : {}) },
-        destination: { address: destAddress.value(), region_name: region.value(), ...pointOf(region) },
+        pickup: { ...body(from), ...(kind === 'SEND' && role === 'receiver' && (senderName.value() || senderPhone.value()) ? { notes: ('Pengirim: ' + senderName.value() + ' ' + senderPhone.value()).trim().slice(0, 300) } : {}) },
+        destination: body(to),
         ...(kind === 'SEND' ? { ...(role === 'sender' && recipientName.value() ? { recipient: { name: recipientName.value(), whatsapp: recipientPhone.value() } } : {}), item_description: itemDescription.value() } : {}),
         ...(kind === 'RANDOM' ? { item_description: itemDescription.value(), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
         ...(kind === 'CAR' ? { passenger_count: Number(passengers.value()) || undefined, ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
         ...(notes.value() ? { notes: notes.value() } : {}),
+        ...(wanted.driverId ? { requested_driver_id: wanted.driverId } : {}),
         payment_method: 'CASH_COD',
       }, { idempotent: true });
-      showSuccess({ ...data, promo_discount: 0 }, data.scheduled_pickup_at);
-    }, (error) => { toast(error.message, 'error'); });
+      showSuccess({ ...data, promo_discount: 0 }, data.scheduled_pickup_at, { name: wantedName, offer: data.request_offer });
+    }, (error) => { toast(error.message, 'error'); void driverCard.load(); });
   });
 
   mountPage(h('div', { class: 'ce-marketplace ce-mp' },

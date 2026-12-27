@@ -1406,11 +1406,19 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
     /** Drivers ON BID the customer can pick for this order, free ones first; a driver still on the road comes with the minutes to wait. Public like the quote: it needs no identity and shows only nicknames. */
     async marketplaceDrivers(input: MarketplaceDriversRequest) {
-      const { branch, merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
-      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region, branchOrigin(branch));
+      let areaId: string;
+      let commissionAmount: number;
+      if (input.merchant_branch_id) {
+        const { branch, merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
+        areaId = merchant.areaId;
+        commissionAmount = (await marketplaceComputeQuote(db, areaId, merchant.merchantType, input.destination_region, branchOrigin(branch))).commissionAmount;
+      } else {
+        areaId = (await loadServiceArea(db)).id;
+        commissionAmount = (await serviceComputeQuote(db, areaId, input.service_code!, input.destination_region)).commissionAmount;
+      }
       // The list is public and each build reads 60 days of orders, so one build per area, region and gender is shared for 20 seconds (audit 15 Nov, S6).
-      const key = [merchant.areaId, quote.commissionAmount, regionKey(input.destination_region), input.gender ?? ''].join('|');
-      return requestableDriversCache.getOrLoad(key, db, () => listRequestableDrivers(db, { areaId: merchant.areaId, commissionAmount: quote.commissionAmount, gender: input.gender }));
+      const key = [areaId, commissionAmount, regionKey(input.destination_region), input.gender ?? ''].join('|');
+      return requestableDriversCache.getOrLoad(key, db, () => listRequestableDrivers(db, { areaId, commissionAmount, gender: input.gender }));
     },
 
     /** Price preview of a cart with one or more stores (Cak Ed, 7 Des 2026). Public like the single-store quote. The answer shows each place's charge by name only. */
@@ -1610,6 +1618,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name, false, route);
         const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
         if (!customer) throw new AppError(404, 'NOT_FOUND', 'Data pelanggan tidak ditemukan.');
+        const requested = await resolveDriverRequest(tx, area.id, quote.commissionAmount, input.requested_driver_id, undefined, customer.whatsappNumber);
         // Owner decision, 4 Okt 2026: the "10 orders in 90 days" free-shipping reward now also applies to Marketplace
         // checkout (previously Driver self-input only) — Ed Bike/Send/Car included, since they are CUSTOMER_PORTAL orders too.
         await expireDue(tx, customer.id);
@@ -1630,6 +1639,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const orderCode = await nextCode(tx, 'CED');
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId, areaId: area.id, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
+          requestedDriverId: requested.driverId,
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
           pickupSnapshot: { ...(marketplaceFood && input.outlet ? { outlet_name: knownOutlet?.name ?? input.outlet.name, ...(knownOutlet ? { outlet_id: knownOutlet.id } : {}) } : {}), address: pickupAddress, region_name: pickupRegion, notes: input.pickup.notes ?? null, ...(input.pickup.latitude !== undefined && input.pickup.longitude !== undefined ? { latitude: input.pickup.latitude, longitude: input.pickup.longitude } : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.destination.latitude !== undefined && input.destination.longitude !== undefined ? { latitude: input.destination.latitude, longitude: input.destination.longitude } : {}), ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
@@ -1650,8 +1660,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, service_code: input.service_code } });
         const link = await issuePortalLink(tx, order!.id);
         await startDispatch(tx, order!);
-        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL', service_code: input.service_code } });
-        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt };
+        const requestOffer = requested.driverId ? (await hasLiveOffer(tx, order!.id) ? 'SENT' as const : 'FALLBACK' as const) : null;
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL', service_code: input.service_code, ...(requested.driverId ? { requested_driver_id: requested.driverId, request_offer: requestOffer } : {}) } });
+        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt, request_offer: requestOffer };
       });
     },
 
