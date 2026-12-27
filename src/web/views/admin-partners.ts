@@ -4,7 +4,8 @@ import { backHead, badge, button, card, confirmDialog, dataTable, emptyState, er
 import { h, mount } from '../ui/dom.js';
 import { authImage, previewTrigger } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
-import { claimJpg, claimPageImages, claimPdf, dayText, type ClaimDoc } from '../ui/partner-claim.js';
+import { claimJpgs, claimPageImages, claimPdf, dayText, type ClaimDoc } from '../ui/partner-claim.js';
+import { customerOrigin } from '../ui/store-catalog.js';
 import { rangePicker, type DateRange } from '../ui/range-picker.js';
 import { orderProgressCard, partnerSteps } from './order-progress.js';
 
@@ -272,25 +273,37 @@ export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, par
 
   // Laporan klaim ke mitra, following the periode above: a preview first, then Unduh or Cetak (Cak Ed, 27 Des 2026).
   async function preview(kind: 'jpg' | 'pdf'): Promise<void> {
-    const { data } = await get<ClaimDoc>('admin/partners/' + partnerId + '/claim?from=' + range.from + '&to=' + range.to);
+    const period = { ...range };
+    const issue = async (invoice: string): Promise<ClaimDoc> => (await post<ClaimDoc>('admin/partners/' + partnerId + '/claim/issue', { ...period, invoice_number: invoice })).data;
+    let data = await issue('');
     if (!data.lines.length) { toast('Belum Ada Order Selesai Pada Periode Ini.', 'info'); return; }
+    const origin = await customerOrigin();
     const invoiceNumber = field({ name: 'invoice_number', label: 'No. Invoice (Opsional)', maxlength: 60, placeholder: 'Contoh 01/CE/INV/XII/2026' });
     const sheets = h('div', { class: 'ce-claim-preview' });
     let images: HTMLImageElement[] = [];
+    const current = (): ClaimDoc => ({ ...data, verify_origin: origin });
+    const number = (): string => invoiceNumber.value().trim();
     const redraw = async (): Promise<void> => {
-      images = (await claimPageImages(data, invoiceNumber.value().trim())).map((page, index) => h('img', { src: page.url, alt: 'Halaman ' + (index + 1) }) as HTMLImageElement);
+      images = (await claimPageImages(current(), number())).map((page, index) => h('img', { src: page.url, alt: 'Halaman ' + (index + 1) }) as HTMLImageElement);
       // A tap on a page opens it large, to be read on a phone before it is printed.
       mount(sheets, images.map((image) => previewTrigger(image.alt, image.src, image.alt, image)));
     };
     await redraw();
-    invoiceNumber.input.addEventListener('change', () => { void redraw(); });
+    // The invoice number is part of the signed content, so a change issues the report (and its QR) again.
+    invoiceNumber.input.addEventListener('change', () => { void (async () => {
+      try { data = await issue(number()); await redraw(); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal Memuat Pratinjau.', 'error'); }
+    })(); });
+    const save = (blob: Blob, suffix: string): void => {
+      const url = URL.createObjectURL(blob);
+      const link = h('a', { href: url, download: 'klaim-' + data.partner.code + '-' + dayText(data.from).replace(/\//g, '') + '-' + dayText(data.to).replace(/\//g, '') + suffix }) as HTMLAnchorElement;
+      document.body.appendChild(link); link.click(); link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    };
     const download = button(kind === 'pdf' ? 'Unduh PDF' : 'Unduh JPG', { variant: 'primary', icon: 'download', onClick: (_event, target) => {
       void withBusy(target, async () => {
-        const blob = await (kind === 'jpg' ? claimJpg : claimPdf)(data, invoiceNumber.value().trim());
-        const url = URL.createObjectURL(blob);
-        const link = h('a', { href: url, download: 'klaim-' + data.partner.code + '-' + dayText(data.from).replace(/\//g, '') + '-' + dayText(data.to).replace(/\//g, '') + '.' + kind }) as HTMLAnchorElement;
-        document.body.appendChild(link); link.click(); link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+        if (kind === 'pdf') { save(await claimPdf(current(), number()), '.pdf'); return; }
+        const pages = await claimJpgs(current(), number());
+        pages.forEach((blob, index) => save(blob, (pages.length > 1 ? '-hal' + (index + 1) : '') + '.jpg'));
       }, (error) => toast(error.message, 'error'));
     } });
     const print = button('Cetak', { onClick: () => {

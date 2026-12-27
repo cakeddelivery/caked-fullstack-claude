@@ -167,6 +167,11 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'arah', 'identifikasi', 'link', 'usaha'] as const,
     body: 'ORDER ANOMALI: {nama} {arah} charge hujan pada order {kode_order}. Cuaca menurut data: {identifikasi}. Mohon cek foto bukti dan ubah charge hujan bila perlu.\nBuka order: {link}\n— {usaha}',
   },
+  ADMIN_CASH_TRANSFER: {
+    label: 'Tarik/Setor Tunai dikelola Admin: perlu transfer dari rekening Cak Ed (ke Finance Admin, Owner)',
+    placeholders: ['nama', 'kode_order', 'keterangan', 'link', 'usaha'] as const,
+    body: 'Order {kode_order} ({nama}): {keterangan}\nSetelah transfer, unggah buktinya di detail order: {link}\n— {usaha}',
+  },
   ADMIN_SAME_SPOT: {
     label: 'Order anomali: dua progress berurutan di lokasi yang sama (ke HRD, Ops Admin, Owner, untuk dicek)',
     placeholders: ['nama', 'kode_order', 'progress_sebelum', 'progress_sesudah', 'link', 'usaha'] as const,

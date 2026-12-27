@@ -13,7 +13,7 @@ if (!root) throw new Error('App Container Missing');
 
 type Preview = { code: string | null; name: string; amount: number; service_codes: string[] | null; validity_days: number | null; valid_until: string | null; claim_until: string | null; usable: boolean; problem: string | null };
 type Mine = { id: string; name: string; amount: number; service_codes: string[] | null; saved_at: string; expires_at: string | null; state: 'READY' | 'USED' | 'EXPIRED' };
-const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Ed Food', ED_SHOP: 'Ed Shop', ED_SEND: 'Ed Send', ED_BIKE: 'Ed Bike', ED_CAR: 'Ed Car', ED_RANDOM: 'Ed Random' };
+const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Ed Food', ED_SHOP: 'Ed Shop', ED_SEND: 'Ed Send', ED_BIKE: 'Ed Bike', ED_CAR: 'Ed Car', ED_RANDOM: 'Ed Random', ED_CASH: 'Tarik/Setor Tunai' };
 const servicesText = (codes: string[] | null): string => (codes && codes.length ? codes.map((code) => SERVICE_LABEL[code] ?? code).join(', ') : 'Semua Layanan');
 const STATE: Record<Mine['state'], { label: string; tone: 'success' | 'neutral' | 'warning' }> = { READY: { label: 'Siap Dipakai', tone: 'success' }, USED: { label: 'Terpakai', tone: 'neutral' }, EXPIRED: { label: 'Kedaluwarsa', tone: 'warning' } };
 
