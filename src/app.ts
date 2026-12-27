@@ -403,7 +403,6 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerMonthlyRewardRoutes(app, resources.db, authenticate);
   registerGameRoutes(app, resources.db, authenticate);
   registerVoucherRoutes(app, resources.db, authenticate);
-  registerPartnerRoutes(app, resources.db, storage, authenticate);
   registerAnomalyRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);
   registerAppIconRoutes(app, resources.db, storage, config, authenticate);
@@ -469,7 +468,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerRefundRoutes(app, resources.db, storage, authenticate);
   // Weather photos of the charge hujan: the same Gemini, advice for the driver and Admin (Cak Ed, 22 Des 2026).
   const rainPhotoAssessor = options.rainPhotoAssessor ?? (config.geminiApiKey ? createGeminiRainPhotoAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? DEFAULT_GEMINI_MODEL }) : disabledRainPhotoAssessor);
-  registerOrderRoutes(app, resources.db, storage, config, authenticate, { rainSatellite, rainPhotoAssessor });
+  const orderService = registerOrderRoutes(app, resources.db, storage, config, authenticate, { rainSatellite, rainPhotoAssessor });
+  registerPartnerRoutes(app, resources.db, storage, authenticate, (principal, input) => orderService.quote(principal, input));
   registerRouteSuggestRoutes(app, resources.db, authenticate, options.routeFetcher);
   registerCustomerAddressRoutes(app, resources.db, authenticate);
   registerPortalRoutes(app, resources.db, config, storage, authenticate);
