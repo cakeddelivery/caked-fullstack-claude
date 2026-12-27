@@ -50,7 +50,8 @@ const api = async (method, path, token, payload) => {
 
 const browser = await chromium.launch();
 async function openAs(token, viewport) {
-  const context = await browser.newContext({ viewport });
+  // A driver phone with the GPS on: without it the app reports GPS off and progress is locked.
+  const context = await browser.newContext({ viewport, geolocation: { latitude: -7.119, longitude: 112.415 }, permissions: ['geolocation'] });
   await context.addCookies([{ name: 'ce_s', value: '1', url: base }]);
   const page = await context.newPage();
   await page.route('**/api/v1/auth/refresh', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { session: { access_token: token, expires_at: new Date(Date.now() + 3600e3).toISOString() } } }) }));
