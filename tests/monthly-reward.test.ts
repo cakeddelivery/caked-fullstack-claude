@@ -120,8 +120,8 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
     expect(mine.length).toBeGreaterThanOrEqual(2);
     expect(await call('GET', '/driver/monthly-rewards', c.token).then((response) => (response.json().data as { items: unknown[] }).items)).toHaveLength(0);
     expect(winners.size).toBe(2);
-    const list = (await call('GET', '/admin/monthly-rewards', finance.token)).json().data as { items: { driver_id: string; category: string; prize_amount: number; status: string }[] };
-    expect(list.items.filter((item) => item.status === 'PENDING_CLAIM').map((item) => [item.category, item.driver_id, item.prize_amount]).sort()).toEqual([['FEE', b.driverId, 200_000], ['ORDERS', a.driverId, 100_000]]);
+    const list = (await call('GET', '/admin/monthly-rewards', finance.token)).json().data as { items: { month: string; driver_id: string; category: string; prize_amount: number; status: string }[] };
+    expect(list.items.filter((item) => item.month === month && item.status === 'PENDING_CLAIM').map((item) => [item.category, item.driver_id, item.prize_amount]).sort()).toEqual([['FEE', b.driverId, 200_000], ['ORDERS', a.driverId, 100_000]]);
   });
 
   it('klaim Saldo: hanya pemenang yang bisa klaim, Finance memverifikasi, saldo bertambah sekali', async () => {
@@ -231,7 +231,8 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
   });
 
   it('dua hadiah bulan itu sudah selesai', async () => {
-    const list = (await call('GET', '/admin/monthly-rewards', finance.token)).json().data as { items: { id: string; status: string }[] };
-    expect(list.items.filter((item) => item.status === 'PAID')).toHaveLength(2);
+    const list = (await call('GET', '/admin/monthly-rewards', finance.token)).json().data as { items: { id: string; month: string; status: string }[] };
+    // Only this file's month: other test files leave their own rewards in the shared database.
+    expect(list.items.filter((item) => item.month === month && item.status === 'PAID')).toHaveLength(2);
   });
 });
