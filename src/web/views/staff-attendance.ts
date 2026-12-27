@@ -1,12 +1,13 @@
 import type { AppContext, Identity } from '../session.js';
 import { numberStepper } from '../ui/number-stepper.js';
-import { get, post } from '../ui/api.js';
+import { get, post, type ApiError } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { bestPosition } from '../ui/best-position.js';
+import { openLocationPermissionDialog, type Office } from './location-permission.js';
 import { photoField } from './register.js';
 
 /** `report_on_phone`: the report is written on HP Cak Ed and Absen Pulang waits for it; otherwise the form opens with Absen Pulang. */
@@ -16,7 +17,7 @@ const OFFICE_GPS_WAIT_MS = 8_000;
 const officePosition = async (needed: boolean) => (needed ? await bestPosition(OFFICE_GPS_WAIT_MS) ?? {} : {});
 const distanceText = (checkIn: number | null | undefined, checkOut: number | null | undefined): string | null =>
   [checkIn == null ? null : 'Masuk ' + checkIn + ' m', checkOut == null ? null : 'Pulang ' + checkOut + ' m'].filter(Boolean).join(' · ') || null;
-type Today = { office: { radius_m: number } | null; report_on_phone: boolean; report_done: boolean; checked_in: { occurred_at: string } | null; checked_out: { occurred_at: string } | null };
+type Today = { office: Office | null; report_on_phone: boolean; report_done: boolean; checked_in: { occurred_at: string } | null; checked_out: { occurred_at: string } | null };
 type Complaint = { id: string; reason: string; customer_id: string | null; customer_name: string | null; driver_id: string | null; driver_name: string | null; order_code: string | null; target: ComplaintTarget | null; admin_name: string | null; evidence_file_id: string; resolution_file_id: string | null; status: 'PROSES' | 'CLEAR'; resolved_at: string | null };
 type ShiftReport = { id: string; business_date: string; rejected_order_count: number; pending_order_count: number; saved_contact_count: number; cancels: { reason: string; count: number }[]; shift_started_at: string | null; submitted_at: string; checked_out_at?: string | null; check_in_distance_m?: number | null; check_out_distance_m?: number | null; complaints: Complaint[]; display_name?: string | null };
 type ShiftSummary = { display_name: string; shift_started_at: string; completed_order_count: number; cancelled_by_reason: { code: string | null; label: string; total: number }[] };
@@ -311,10 +312,12 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
     try {
       const { data } = await get<Today>('staff/attendance/today');
       const refresh = (): void => { void loadStatus(); void loadHistory(); };
-      const checkInBtn = button('Absen Masuk', { variant: 'primary', icon: 'check', full: true, onClick: (_e, target) => { void withBusy(target, async () => { await post('staff/attendance/check-in', await officePosition(Boolean(data.office))); toast('Absen Masuk Tercatat.', 'success'); refresh(); }); } });
+      /** A refusal for the place opens Izin Lokasi beside the message, so the admin sees what to fix. */
+      const refused = (error: ApiError): void => { toast(error.message, 'error'); if (error.code.startsWith('OFFICE_')) openLocationPermissionDialog(data.office); };
+      const checkInBtn = button('Absen Masuk', { variant: 'primary', icon: 'check', full: true, onClick: (_e, target) => { void withBusy(target, async () => { await post('staff/attendance/check-in', await officePosition(Boolean(data.office))); toast('Absen Masuk Tercatat.', 'success'); refresh(); }, refused); } });
       const checkOutBtn = button('Absen Pulang', { variant: 'secondary', icon: 'cross', full: true, onClick: (_e, target) => {
         if (!data.report_on_phone && !data.report_done) { openShiftReportDialog({ onDutyPhone: false, atOffice: Boolean(data.office), onDone: refresh }); return; }
-        void withBusy(target, async () => { await post('staff/attendance/check-out', await officePosition(Boolean(data.office))); toast('Absen Pulang Tercatat.', 'success'); refresh(); });
+        void withBusy(target, async () => { await post('staff/attendance/check-out', await officePosition(Boolean(data.office))); toast('Absen Pulang Tercatat.', 'success'); refresh(); }, refused);
       } });
       checkInBtn.disabled = Boolean(data.checked_in);
       checkOutBtn.disabled = !data.checked_in || Boolean(data.checked_out) || (data.report_on_phone && !data.report_done);
@@ -328,6 +331,7 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
         h('div', { class: 'ce-row-between' }, h('span', null, 'Pulang'), data.checked_out ? badge(dateTime(data.checked_out.occurred_at), 'success') : badge('Belum Absen', 'neutral')),
         data.checked_in && data.report_on_phone ? h('div', { class: 'ce-row-between' }, h('span', null, 'Laporan Shift'), data.report_done ? badge('Sudah Dikirim', 'success') : badge('Isi Di HP Cak Ed Dulu', 'warning')) : null,
         data.office ? h('div', { class: 'ce-row-between' }, h('span', null, 'Lokasi Absen'), badge('Wajib Di Kantor (' + data.office.radius_m + ' m)', 'info')) : null,
+        button('Izin Lokasi', { variant: 'secondary', icon: 'pin', full: true, onClick: () => openLocationPermissionDialog(data.office) }),
         data.checked_in ? h('div', { class: 'ce-row-between' }, h('span', null, 'Shift'), badge(shiftLabel(data.checked_in.occurred_at), 'info')) : null,
       )));
     } catch (error) { if (!quiet) mount(statusHost, errorState(error instanceof Error ? error.message : 'Status Absensi Tidak Dapat Dimuat.', () => { void loadStatus(); })); }

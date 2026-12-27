@@ -46,7 +46,7 @@ export function checkAtOffice(office: OfficeLocation, position: AttendancePositi
   }
   const distanceM = distanceMeters({ lat: latitude, lng: longitude }, { lat: office.latitude, lng: office.longitude });
   if (distanceM > office.radius_m) {
-    throw new AppError(422, 'OFFICE_OUTSIDE', 'Anda di luar kantor (' + distanceM + ' m dari titik kantor, batas ' + office.radius_m + ' m).', { distance_m: distanceM, radius_m: office.radius_m });
+    throw new AppError(422, 'OFFICE_OUTSIDE', 'Anda di luar kantor (' + distanceM + ' m dari titik kantor, batas ' + office.radius_m + ' m, akurasi ±' + Math.round(accuracy) + ' m).', { distance_m: distanceM, radius_m: office.radius_m });
   }
   return { latitude, longitude, accuracyM: Math.round(accuracy), distanceM };
 }

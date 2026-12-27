@@ -490,7 +490,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Buka Absensi di bilah bawah, lalu ketuk Absen Masuk.',
         'Jam masuk tampil dan tombol berganti menjadi Absen Pulang.',
       ] },
-      { kind: 'note', tone: 'info', title: 'Absen hanya di kantor', text: 'Bila Owner sudah mengatur Lokasi Kantor, Absen Masuk dan Absen Pulang hanya diterima di dalam radius kantor. Nyalakan GPS HP dan izinkan Lokasi. Pakai HP, karena lokasi komputer sering tidak akurat.' },
+      { kind: 'note', tone: 'info', title: 'Absen hanya di kantor', text: 'Bila Owner sudah mengatur Lokasi Kantor, Absen Masuk dan Absen Pulang hanya diterima di dalam radius kantor. Nyalakan GPS HP dan izinkan Lokasi. Pakai HP, karena lokasi komputer sering tidak akurat. Bila ditolak, ketuk Izin Lokasi di halaman Absensi: tampil status izin, GPS, akurasi, jarak ke kantor, dan cara memperbaikinya.' },
       { kind: 'steps', title: 'Mulai bertugas di HP Cak Ed', items: [
         'Setelah Absen Masuk di akun pribadi, buka aplikasi di HP Cak Ed. Nama Anda muncul di "Siapa Yang Bertugas?".',
         'Ketuk nama Anda, masukkan PIN pribadi 6 digit (sama dengan PIN Verifikasi Tambahan di akun Anda), lalu ketuk Mulai Bertugas. Cukup sekali per shift.',
