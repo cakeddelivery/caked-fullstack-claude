@@ -160,6 +160,16 @@ describe.skipIf(!databaseUrl)('Tutorial video API', () => {
     expect((await upload(owner.token, 'admin-dashboard', 'desktop', mp4())).statusCode).toBe(200);
   });
 
+  // Audit 27 Des 2026, N34: a stranger must be turned away before the body is taken into memory.
+  it('refuses an upload before reading it, and takes video bodies on no other route', async () => {
+    // Not an MP4 and over the limit: a login error (not 413 or 422) shows the answer came before the body was looked at.
+    const anonymous = await app.inject({ method: 'PUT', url: '/api/v1/tutorial-videos/on-bid/hp', headers: { 'content-type': 'video/mp4' }, payload: Buffer.alloc(81 * 1024 * 1024) });
+    expect(anonymous.statusCode).toBe(401);
+    expect((await upload(driver.token, 'on-bid', 'hp', Buffer.alloc(81 * 1024 * 1024))).statusCode).toBe(403);
+    const elsewhere = await app.inject({ method: 'POST', url: '/api/v1/auth/guest', headers: { 'content-type': 'video/mp4' }, payload: mp4() });
+    expect(elsewhere.statusCode).toBe(415);
+  });
+
   it('releases the Promo Merchant video now that the promo form fix is live', async () => {
     expect((await upload(owner.token, 'merchant-promo', 'hp', mp4())).statusCode).toBe(200);
   });

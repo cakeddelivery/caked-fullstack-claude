@@ -94,6 +94,15 @@ describe.skipIf(!databaseUrl)('Password sign-in, the fallback when Google is una
     expect((await login(actor.email, 'kata-sandi-panjang1')).statusCode).toBe(200);
   });
 
+  // Audit 27 Des 2026, N35: guesses sent at the same moment used to be counted as one.
+  it('counts every password guess sent at the same moment', async () => {
+    const actor = await accountWithEmail('FINANCE_ADMIN', { elevated: true });
+    await setPassword(actor.token, 'kata-sandi-panjang1');
+    const answers = await Promise.all(Array.from({ length: 12 }, (_, index) => login(actor.email, 'tebakan-salah-' + index)));
+    expect(answers.filter((answer) => answer.statusCode === 401)).toHaveLength(5);
+    expect(answers.filter((answer) => answer.statusCode === 429)).toHaveLength(7);
+  });
+
   it('requires the current password to change it, and lets a forgotten one be removed with an elevated session', async () => {
     const actor = await accountWithEmail('OWNER', { elevated: true });
     await setPassword(actor.token, 'kata-sandi-panjang1');
