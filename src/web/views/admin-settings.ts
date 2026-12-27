@@ -10,6 +10,7 @@ import { photoField } from './register.js';
 import { CUE_INFO, PROGRESS_STEPS, PROGRESS_STEPS_LABEL, SOUND_CUES, SOUND_IDS, SOUND_ROLES, SOUND_ROLE_LABELS, type SoundSettings } from '../../shared/sound-catalog.js';
 import { SOUND_LABELS, playSound, speak } from '../ui/sounds.js';
 import { PART_LABEL } from '../ui/rating-text.js';
+import { bestPosition } from '../ui/best-position.js';
 import type { HubSection } from './admin-hub.js';
 
 const STATUS_OPTIONS = [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] as const;
@@ -70,6 +71,51 @@ async function minBalanceTab(host: HTMLElement, canWrite: boolean): Promise<void
       await put('admin/settings/min-on-bid-balance', { amount: num(amount) });
       toast('Saldo Minimal ON BID Disimpan.', 'success');
     }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Pengaturan Hanya Oleh Owner.')), { className: 'ce-settings' }));
+}
+
+// ---- Lokasi kantor untuk absen staf (Cak Ed, 27 Des 2026) -----------------------------------------
+
+type OfficeSettings = { office: { latitude: number; longitude: number; radius_m: number } | null; default_radius_m: number; min_radius_m: number; max_radius_m: number };
+
+/** "-7.119400, 112.409400" as Google Maps copies it; null when it is not two coordinates. */
+export function parseCoordinates(text: string): { latitude: number; longitude: number } | null {
+  const match = /^\s*\(?\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*\)?\s*$/.exec(text);
+  if (!match) return null;
+  const latitude = Number(match[1]); const longitude = Number(match[2]);
+  return Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? { latitude, longitude } : null;
+}
+
+async function officeTab(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const { data } = await get<OfficeSettings>('admin/settings/office-location');
+  const point = field({ name: 'point', label: 'Titik Kantor (Lintang, Bujur)', value: data.office ? data.office.latitude + ', ' + data.office.longitude : '', placeholder: '-7.119400, 112.409400', hint: 'Salin Dari Google Maps: Tekan Lama Di Titik Kantor, Lalu Salin Angkanya. Atau Ketuk Pakai Lokasi Saya Saat Berada Di Kantor.' });
+  const radius = numberField('radius_m', 'Radius (Meter)', data.office?.radius_m ?? data.default_radius_m, { min: data.min_radius_m, max: data.max_radius_m, hint: 'Bawaan ' + data.default_radius_m + ' Meter.' });
+  if (!canWrite) { point.input.setAttribute('disabled', ''); radius.input.setAttribute('disabled', ''); }
+  const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const fail = (message: string): void => { notice.hidden = false; notice.textContent = message; };
+  const reload = async (): Promise<void> => { const body = h('div', { class: 'ce-stack' }); await officeTab(body, canWrite); mount(host, body); };
+  const locate = button('Pakai Lokasi Saya', { variant: 'secondary', icon: 'pin', onClick: (_event, target) => {
+    notice.hidden = true;
+    void withBusy(target, async () => {
+      const position = await bestPosition(8_000);
+      if (!position) { fail('Lokasi Tidak Terbaca. Nyalakan GPS Dan Izinkan Lokasi, Lalu Coba Lagi.'); return; }
+      point.input.value = position.latitude.toFixed(6) + ', ' + position.longitude.toFixed(6);
+      toast('Titik Terisi (Akurasi ±' + position.accuracy_m + ' m). Ketuk Simpan.', 'info');
+    });
+  } });
+  mount(host, card(null, h('div', { class: 'ce-form' },
+    h('p', { class: 'ce-muted ce-keep' }, data.office ? 'Aktif: Admin OPS Dan HRD Hanya Bisa Absen Masuk Dan Pulang Di Dalam Radius Ini.' : 'Belum Aktif: Absen Masih Bisa Dari Mana Saja Sampai Titik Kantor Disimpan.'),
+    point.root, radius.root, notice,
+    canWrite ? h('div', { class: 'ce-stack' }, locate, saveButton('Simpan Lokasi Kantor', async () => {
+      const at = parseCoordinates(point.value());
+      if (!at) throw new Error('Isi Titik Kantor Dengan Format Lintang, Bujur.');
+      const meters = Number(radius.value());
+      if (!Number.isInteger(meters) || meters < data.min_radius_m || meters > data.max_radius_m) throw new Error('Radius Harus ' + data.min_radius_m + ' Sampai ' + data.max_radius_m + ' Meter.');
+      await put('admin/settings/office-location', { ...at, radius_m: meters });
+      toast('Lokasi Kantor Disimpan.', 'success');
+      await reload();
+    }, notice), data.office ? button('Matikan Cek Lokasi', { variant: 'secondary', icon: 'cross', onClick: (_event, target) => {
+      void withBusy(target, async () => { await del('admin/settings/office-location'); toast('Cek Lokasi Absen Dimatikan.', 'success'); await reload(); }, (error) => fail(friendlyError(error)));
+    } }) : null) : h('p', { class: 'ce-hint' }, 'Perubahan Pengaturan Hanya Oleh Owner.')), { className: 'ce-settings' }));
 }
 
 // ---- Jeda progress driver (Cak Ed, 22 Nov 2026) ----------------------------------------------------
@@ -433,6 +479,7 @@ export function settingsSections(app: AppContext): HubSection[] {
     { id: 'loyalty', label: 'Loyalty Pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
     { id: 'rating', label: 'Rating Driver', heading: 'Pengaturan Rating', group: 'Program', icon: 'chart', render: run(ratingTab) },
     { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
+    { id: 'office-location', label: 'Lokasi Kantor (Absen)', group: 'Program', icon: 'pin', render: run(officeTab) },
     { id: 'dispatch', label: 'Dispatch Order Ke Driver', group: 'Program', icon: 'user', render: run(dispatchTab) },
     { id: 'progress-gaps', label: 'Jeda Progress Driver', group: 'Program', icon: 'progress', render: run(progressGapsTab) },
     { id: 'sounds', label: 'Sound Notifikasi', group: 'Sistem & Tampilan', icon: 'bell', render: run(soundsTab) },
