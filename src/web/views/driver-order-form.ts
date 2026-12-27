@@ -7,6 +7,7 @@ import { chatReport, fieldLabel, markFieldChecks } from '../ui/chat-report.js';
 import { readOrderChat, orderChatSummary, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
 import { regionChoices, type ChatCheckItem, type ParsedChat } from '../ui/order-manual-draft.js';
 import { aiChecks, aiFields } from '../ui/driver-chat-ai.js';
+import { watchChat } from '../ui/chat-sync.js';
 import { needsAssistant } from '../../shared/order-chat/needs-assistant.js';
 import { driverOrderPartyPayload, PartyFieldError } from '../ui/order-party-form.js';
 import type { CustomerRole, DeliveryFeePayer } from '../../modules/orders/parties.js';
@@ -779,8 +780,34 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     /** Isian yang ditulis dari chat dan isi kolomnya sebelum itu, supaya sisa chat pelanggan A tidak ikut ke order pelanggan B. */
     let fromChat = new Map<Field['input'], { key: string; before: string; written: string }>();
     let chatRead = false;
+    /** Sudah ada chat yang diterapkan: chat berikutnya (atau ubahannya) menentukan semua kolom yang bisa diisi dari chat. */
+    let applied = false;
+    const chatDefaults = new Map<string, string>();
     let pickedRegion: { text: string; value: string } | null = null;
     // Parsing runs by itself once chat is pasted (Owner, 6 Okt 2026): no separate "Isi form otomatis" button.
+    const CHAT_COLUMNS = ['customer_name', 'customer_whatsapp', 'recipient_name', 'recipient_whatsapp', 'delivery_fee_payer', 'pickup_outlet_name', 'pickup_address', 'origin_region', 'destination_address', 'destination_region', 'item_description', 'notes', 'payment_method', 'purchase_amount', 'parking_amount', 'order_count', 'order_unit'];
+    /** Kolom yang tidak disebut chat kembali ke isi awalnya. */
+    function clearColumns(keep: ReadonlySet<Field['input']>, generation: number, skip: readonly string[] = []): void {
+      for (const key of CHAT_COLUMNS) {
+        const node = chatTarget(key)?.input; const initial = chatDefaults.get(key) ?? '';
+        if (!node || keep.has(node) || skip.includes(key) || node.value === initial || !draftGuard.accept(generation, key)) continue;
+        if (key === 'parking_amount') { node.value = initial; node.dispatchEvent(new Event('change', { bubbles: true })); } else putChat(node, key, initial);
+      }
+    }
+    function clearChat(): void {
+      pendingRegionApplications = [];
+      parseText.setError(null);
+      parseNote.hidden = true;
+      chatRead = false; pickedRegion = null;
+      if (!applied) return;
+      draftGuard.release(['service_code']);
+      const generation = draftGuard.begin();
+      parserWriting = true;
+      try { clearColumns(new Set(), generation); } finally { parserWriting = false; }
+      for (const part of [f.customer_name, customerPhone, recipientName, recipientPhone, stops[0]?.outlet, stops[0]?.address, stops[0]?.region, f.destination_address, f.destination_region, f.notes, f.payment_method, deliveryFeePayer, stops[0]?.purchase]) part?.root.querySelector(':scope > .ce-chat-mark')?.remove();
+      fromChat = new Map(); applied = false;
+      scheduleQuote(); saveNow();
+    }
     const runParse = (): void => {
       const text = parseText.value();
       parseText.setError(null);
@@ -795,6 +822,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const activeService = (draftGuard.protected('service_code') ? f.service_code.value() : null) || classification.code;
       if (!activeService) { chatRead = false; askService(classification); return; }
       // AI hanya cadangan terakhir (Cak Ed, 23-24 Des 2026): diminta setelah pembacaan di HP tampil dan ternyata belum lengkap.
+      const mirror = applied;
       let answer: ParsedChat | null = null;
       let ai: 'idle' | 'waiting' | 'done' | 'failed' = 'idle';
 
@@ -811,8 +839,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const summary = orderChatSummary({ fields: read, reading: draft.reading }, activeService, regionsReady);
         if (answer) { summary.checks = aiChecks(summary.checks, answer); if (regionsReady) summary.regions = answer.destination.region_candidates; }
         parserWriting = true;
-        try { writeChat(values, summary.checks, generation); } finally { parserWriting = false; }
-        chatRead = true;
+        try { writeChat(values, summary.checks, generation, mirror, regionsReady); } finally { parserWriting = false; }
+        chatRead = true; applied = true;
         const stop = stops[0];
         markFieldChecks({ customer_name: f.customer_name, customer_phone: customerPhone, recipient_name: recipientName, recipient_phone: recipientPhone, outlet: stop?.outlet, pickup: stop?.address, pickup_region: stop?.region,
           destination: f.destination_address, destination_region: f.destination_region, items: f.notes, schedule: f.notes, payment: f.payment_method, payer: deliveryFeePayer, purchase: stop?.purchase }, summary.checks);
@@ -847,14 +875,15 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       // Daftar region dimuat menyusul; begitu ada, chat yang sama dicocokkan sekali lagi.
       if (!form.regions.length) pendingRegionApplications.push(applyChat);
     };
-    function writeChat(values: Record<string, string>, checks: ChatCheckItem[], generation: number): void {
+    function writeChat(values: Record<string, string>, checks: ChatCheckItem[], generation: number, mirror: boolean, regionsReady: boolean): void {
       const written: typeof fromChat = new Map();
       const { service_code: service, ...rest } = filterServiceDraft(values, values.service_code!);
       const entries = Object.entries(rest).filter(([, value]) => value);
       // Layanan lebih dulu karena menentukan kolomnya, lalu sisa chat sebelumnya dibersihkan (mengosongkan nama tempat ikut mengosongkan alamatnya), baru isian baru ditulis.
       if (service && draftGuard.accept(generation, 'service_code')) putChat(f.service_code.input, 'service_code', service);
       const targets = new Set(entries.map(([key]) => chatTarget(key)?.input));
-      for (const [node, old] of fromChat) if (!targets.has(node) && node.isConnected && node.value === old.written && draftGuard.accept(generation, old.key)) putChat(node, old.key, old.before);
+      if (mirror) clearColumns(new Set([...targets].filter((node): node is Field['input'] => node !== undefined)), generation, regionsReady ? [] : ['destination_region', 'origin_region']);
+      else for (const [node, old] of fromChat) if (!targets.has(node) && node.isConnected && node.value === old.written && draftGuard.accept(generation, old.key)) putChat(node, old.key, old.before);
       for (const [key, value] of entries) {
         const target = chatTarget(key);
         if (!target) continue;
@@ -910,10 +939,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     // Tempel sits to the right of the chat box: it pastes the clipboard into the box (Owner, 5 Okt 2026).
     const pasteChat = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel Chat Dari Papan Klip', onClick: () => {
       if (!navigator.clipboard?.readText) { toast('Tidak Dapat Membaca Papan Klip. Tekan Lama Pada Kotak Chat Lalu Pilih Tempel.', 'info'); return; }
-      void navigator.clipboard.readText().then((text) => { const area = parseText.input as HTMLTextAreaElement; area.value = text.slice(0, 4000); area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); runParse(); }, () => toast('Tidak Bisa Membaca Papan Klip. Tekan Lama Kolom Chat Lalu Pilih Tempel.', 'info'));
+      void navigator.clipboard.readText().then((text) => { const area = parseText.input as HTMLTextAreaElement; area.value = text.slice(0, 4000); area.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); area.focus(); }, () => toast('Tidak Bisa Membaca Papan Klip. Tekan Lama Kolom Chat Lalu Pilih Tempel.', 'info'));
     } });
     // A paste into the box (long-press Tempel) parses straight away too.
-    parseText.input.addEventListener('input', (event) => { if ((event as InputEvent).inputType === 'insertFromPaste') setTimeout(() => runParse(), 0); });
+    // Chat diubah berarti chat yang berlaku: ketikan sebelumnya di kolom lain ikut diganti (Cak Ed, 23 Des 2026). Layanan pilihan driver tetap.
+    const chatWatch = watchChat(parseText.input as HTMLTextAreaElement, { read: () => { if (!host.isConnected) return; draftGuard.release(['service_code']); runParse(); }, clear: clearChat });
     // The paste icon sits inside the chat box at its top-right, one tap pastes and fills the form (Owner, 6 Okt 2026).
     const pasteBox = h('div', { class: 'ce-paste-box' }, h('div', { class: 'ce-paste-inside' }, pasteChat));
     parseText.input.replaceWith(pasteBox);
@@ -1095,6 +1125,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     formNode.addEventListener('submit', (event) => {
       event.preventDefault();
+      chatWatch.cancel();
       draftGuard.stop();
       const all = allFields();
       for (const item of all) item.setError(null);
@@ -1305,6 +1336,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const saved = loadDraft(DRAFT_KEY);
     const savedStops = (saved?.['_stops'] ?? '').split(',').map(Number).filter((value) => Number.isInteger(value) && value > 0);
     if (savedStops.length) for (const id of savedStops) addStop(id); else addStop();
+    for (const key of CHAT_COLUMNS) chatDefaults.set(key, chatTarget(key)?.input.value ?? '');
     const page = h('div', { class: 'ce-stack ce-has-sticky' },
       // The bottom nav is hidden on this page (its raised FAB collides with the sticky action bar below), so this
       // is the only way back; the draft is already auto-saved, so leaving loses nothing.

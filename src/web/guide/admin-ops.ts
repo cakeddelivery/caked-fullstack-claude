@@ -113,6 +113,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Bila muncul Region Belum Pasti, ketuk region yang benar. Region dari order sebelumnya diberi keterangan jumlah ordernya. Region menentukan ongkir, jadi tidak pernah ditebak diam-diam.',
         'Bila layanannya belum jelas atau salah, pilih layanan yang benar lalu ketuk Baca Ulang Chat Sebagai layanan itu. Isian yang sudah Anda ketik tetap dipertahankan.',
         'Cocokkan semua isian dengan chat, lalu proses order. Pesanan Ed Food dan Ed Shop, uang parkir, dan jam antar masuk ke Catatan. Chat tidak disimpan.',
+        'Setelah form terisi, mengubah kotak chat membacanya lagi sendiri dan kolom mengikuti chat terbaru, termasuk yang sempat Anda ketik. Menghapus chat mengosongkan kolomnya.',
       ] },
       { kind: 'demo', id: 'tugaskan-driver' },
       { kind: 'steps', title: 'Menugaskan driver', items: [
