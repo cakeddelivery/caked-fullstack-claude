@@ -18,13 +18,14 @@ export type CashFields = {
   onChange: (listener: () => void) => void;
 };
 
-export function cashFields(): CashFields {
+/** `driverAccount`: only Admin's Order Manual may send the transfer to the Driver; the customer sees the rekening TF Cak Ed alone. */
+export function cashFields({ driverAccount = false }: { driverAccount?: boolean } = {}): CashFields {
   const kind = field({ name: 'cash_kind', label: 'Jenis Transaksi', required: true, buttons: true, options: [{ value: 'SETOR', label: 'Setor Tunai' }, { value: 'TARIK', label: 'Tarik Tunai' }] });
   const amount = field({ name: 'cash_amount', label: 'Nominal Uang (Rp)', required: true, type: 'number', inputmode: 'numeric', min: 1000, placeholder: '500000' });
   const bank = field({ name: 'cash_bank', label: 'Bank / E-Wallet Tujuan', required: true, maxlength: 60, placeholder: 'BCA, BRI, Dana…' });
   const number = field({ name: 'cash_account', label: 'Nomor Rekening Tujuan', required: true, inputmode: 'numeric', maxlength: 30 });
   const holder = field({ name: 'cash_holder', label: 'Atas Nama', required: true, maxlength: 120, capitalize: true });
-  const payTo = field({ name: 'cash_pay_to', label: 'Transfer Ke Rekening', required: true, options: [{ value: 'DRIVER', label: 'Rekening Driver' }] });
+  const payTo = field({ name: 'cash_pay_to', label: 'Transfer Ke Rekening', required: true, options: driverAccount ? [{ value: 'DRIVER', label: 'Rekening Driver' }] : [] });
   const note = h('small', { class: 'ce-hint ce-keep' });
   const setor = h('div', { class: 'ce-stack' }, bank.root, number.root, holder.root);
   const tarik = h('div', { class: 'ce-stack' }, payTo.root);
@@ -42,8 +43,8 @@ export function cashFields(): CashFields {
   sync();
   // The rekening TF Cak Ed are read from the server; the Driver's own account is shown once a driver has the order.
   void get<CashOptions>('marketplace/cash-options', { anonymous: true }).then(({ data }) => {
-    for (const account of data.accounts) payTo.input.append(h('option', { value: account.id }, 'Rekening Cak Ed · ' + cashAccountText(account)));
-  }, () => { /* the Driver's account stays available */ });
+    for (const account of data.accounts) payTo.input.append(h('option', { value: account.id }, 'Rekening TF Cak Ed · ' + cashAccountText(account)));
+  }, () => { toast('Daftar Rekening TF Gagal Dimuat. Muat Ulang Halaman.', 'error'); });
   return {
     kind: chosen,
     root,
@@ -78,9 +79,13 @@ export function cashBlock(cash: CashDetail, total: number, reader: CashReader): 
   const block = h('div', { class: 'ce-stack' });
   mount(block,
     keyValues([
-      ['Jenis', CASH_KIND_LABEL[cash.kind]], ['Nominal', rupiah(cash.amount)], ['Ongkir + Biaya Admin', rupiah(total)], [totalLabel, h('strong', null, rupiah(cashCustomerTotal(cash, total)))],
+      ['Jenis', CASH_KIND_LABEL[cash.kind]],
+      ...(reader !== 'CUSTOMER' ? [['Uang Ditangani', cash.handler === 'ADMIN' ? 'Admin (Biaya Admin Masuk Cak Ed)' : cash.handler === 'DRIVER' ? 'Driver (Biaya Admin Hak Driver)' : 'Belum Dipilih'] as const] : []),
+      ['Nominal', rupiah(cash.amount)], ['Ongkir + Biaya Admin', rupiah(total)], [totalLabel, h('strong', null, rupiah(cashCustomerTotal(cash, total)))],
       [cash.kind === 'SETOR' ? 'Setor Ke Rekening' : cash.channel === 'DRIVER' ? 'Rekening Driver' : 'Rekening Cak Ed', waiting ? (reader === 'ADMIN' ? 'Driver Belum Ditugaskan Atau Belum Punya Rekening' : 'Tampil Setelah Driver Ditugaskan') : account],
       ...(cash.kind === 'SETOR' && reader === 'DRIVER' ? [['Uang Yang Ditransfer Driver', rupiah(cash.amount)] as const] : []),
+      ...(cash.deposit_account && reader !== 'CUSTOMER' ? [['Driver Setor Ke', cash.deposit_account] as const] : []),
+      ...(cash.handler === 'ADMIN' && reader !== 'CUSTOMER' ? [['Transfer Admin', cash.admin_proof_file_id ? 'Sudah Ditransfer' : cash.kind === 'TARIK' ? 'Menunggu, Ke Rekening Driver' : 'Menunggu, Ke Rekening Tujuan'] as const] : []),
     ]),
     cash.account_number ? h('div', { class: 'ce-actions ce-actions-row' }, button('Salin No. Rekening', { size: 'sm', icon: 'file', onClick: () => { void copyText(cash.account_number!); } })) : null);
   return block;

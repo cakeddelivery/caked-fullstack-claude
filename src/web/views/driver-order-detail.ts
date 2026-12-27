@@ -1,5 +1,5 @@
-import { CASH_KIND_LABEL, cashAccountText, cashCustomerTotal, isOnePlaceService, type CashDetail } from '../../shared/cash-service.js';
-import { cashAccountMessage, cashBlock } from './cash-service.js';
+import { CASH_KIND_LABEL, cashAccountText, cashCustomerTotal, isOnePlaceService, type CashDetail, type CashHandler } from '../../shared/cash-service.js';
+import { cashAccountMessage, cashBlock, type CashOptions } from './cash-service.js';
 import { photoField } from './register.js';
 import { routeQuery } from '../ui/router.js';
 import type { AppContext } from '../session.js';
@@ -484,7 +484,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   const needsCashPhoto = (order: Detail, next: string): boolean => Boolean(order.cash) && (next === 'COMPLETED' || (next === 'GOING_TO_PICKUP' && order.cash!.kind === 'TARIK' && !order.cash!.proof_file_id));
 
   function openCashStep(order: Detail, cash: CashDetail, next: string): void {
-    const transfer = next === 'GOING_TO_PICKUP' ? 'Bukti Transfer Dari Pelanggan' : cash.kind === 'SETOR' ? 'Bukti Transfer Ke Rekening Tujuan' : null;
+    const viaAdmin = cash.handler === 'ADMIN';
+    const transfer = next === 'GOING_TO_PICKUP' ? 'Bukti Transfer Dari Pelanggan' : cash.kind === 'SETOR' ? (viaAdmin ? 'Bukti Setor Ke Rekening Cak Ed' : 'Bukti Transfer Ke Rekening Tujuan') : null;
     // A transfer proof is a screenshot, so it may come from the gallery; the handover of the cash is photographed live like every serah terima.
     const file = transfer ? photoField('cash_proof', transfer, { required: true }) : null;
     const camera = transfer ? null : cameraField({ label: 'Foto Serah Terima Uang', hint: 'Ambil Foto Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
@@ -493,7 +494,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       title: stepLabel(order, next), variant: 'sheet', ...(camera ? { onClose: camera.stop } : {}),
       body: [
         h('p', { class: 'ce-muted ce-keep' }, next === 'GOING_TO_PICKUP' ? 'Pastikan Uang ' + rupiah(cashCustomerTotal(cash, order.total_amount)) + ' Sudah Masuk Sebelum Mengambil Dan Mengantar Uang Tunai.'
-          : cash.kind === 'SETOR' ? 'Transfer ' + rupiah(cash.amount) + ' Ke ' + cashAccountText(cash) + '. Buktinya Tampil Di Invoice Pelanggan.' : 'Pastikan Pelanggan Menerima ' + rupiah(cash.amount) + '.'),
+          : cash.kind === 'SETOR' ? (viaAdmin ? 'Transfer ' + rupiah(cash.amount) + ' Ke Rekening Cak Ed ' + (cash.deposit_account ?? '') + '. Admin Yang Meneruskan Ke Tujuan.' : 'Transfer ' + rupiah(cash.amount) + ' Ke ' + cashAccountText(cash) + '. Buktinya Tampil Di Invoice Pelanggan.') : 'Pastikan Pelanggan Menerima ' + rupiah(cash.amount) + '.'),
         file ? file.root : camera!.root,
       ],
       footer: [camera?.shutter ?? null, confirm],
@@ -508,14 +509,43 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
   }
 
+  /** Who handles the money of a Tarik/Setor; a Tarik the customer was to send to the driver moves to a rekening Cak Ed when Admin takes it. */
+  async function chooseHandler(order: Detail, handler: CashHandler, target: HTMLButtonElement): Promise<void> {
+    const cash = order.cash!;
+    const save = async (button: HTMLButtonElement, accountId?: string): Promise<boolean> => {
+      let saved = false;
+      await withBusy(button, async () => {
+        await post('driver/orders/' + order.id + '/cash-handler', { handler, ...(accountId ? { account_id: accountId } : {}) }, { idempotent: true });
+        saved = true;
+        toast(handler === 'ADMIN' ? 'Admin Yang Handle. Biaya Admin Masuk Cak Ed.' : 'Anda Yang Tangani. Biaya Admin Hak Anda.', 'success');
+        await load();
+      });
+      return saved;
+    };
+    // Setor: the rekening Cak Ed the cash goes to. Tarik to the driver's own account: the rekening the customer transfers to instead.
+    if (handler !== 'ADMIN' || (cash.kind === 'TARIK' && cash.channel !== 'DRIVER')) { await save(target); return; }
+    const accounts = await get<CashOptions>('marketplace/cash-options', { anonymous: true }).then((res) => res.data.accounts, () => []);
+    if (accounts.length <= 1) { await save(target); return; }
+    const account = field({ name: 'cash_company_account', label: 'Rekening Cak Ed', required: true, options: accounts.map((row) => ({ value: row.id, label: cashAccountText(row) })) });
+    const confirm = button('Pakai Rekening Ini', { variant: 'primary', icon: 'check', full: true });
+    const dialog = openDialog({ title: 'Admin Yang Handle', variant: 'sheet', body: [account.root], footer: confirm });
+    confirm.addEventListener('click', () => { void save(confirm, account.value()).then((saved) => { if (saved) dialog.close(); }); });
+  }
+
   function cashCard(order: Detail): HTMLElement | null {
     const cash = order.cash;
     if (!cash) return null;
     const open = !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status);
     return card(CASH_KIND_LABEL[cash.kind], h('div', { class: 'ce-stack' },
       cashBlock(cash, order.total_amount, 'DRIVER'),
+      ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status) ? h('div', { class: 'ce-stack' },
+        h('p', { class: 'ce-muted ce-keep' }, 'Siapa Yang Menangani Uangnya? Pilih Saya Bila Uang Anda Cukup, Biaya Admin Jadi Hak Anda.'),
+        h('div', { class: 'ce-actions ce-actions-row' },
+          button('Saya Tangani', { variant: cash.handler === 'DRIVER' ? 'primary' : 'secondary', full: true, onClick: (event) => { void chooseHandler(order, 'DRIVER', event.currentTarget as HTMLButtonElement); } }),
+          button('Admin Yang Handle', { variant: cash.handler === 'ADMIN' ? 'primary' : 'secondary', full: true, onClick: (event) => { void chooseHandler(order, 'ADMIN', event.currentTarget as HTMLButtonElement); } }))) : null,
       cash.kind === 'TARIK' && open && cash.account_number ? button('Kirim Rekening Ke Pelanggan', { variant: 'primary', icon: 'phone', full: true, onClick: () => { window.open(whatsappUrl(order.customer_whatsapp, cashAccountMessage(cash, order.total_amount, order.order_code)), '_blank', 'noopener,noreferrer'); } }) : null,
-      cash.proof_file_id ? authImage(cash.proof_file_id, 'Bukti Transfer Pelanggan') : null));
+      cash.proof_file_id ? authImage(cash.proof_file_id, 'Bukti Transfer Pelanggan') : null,
+      cash.admin_proof_file_id ? authImage(cash.admin_proof_file_id, 'Bukti Transfer Admin') : null));
   }
 
   function canChangePayment(order: Detail): boolean {

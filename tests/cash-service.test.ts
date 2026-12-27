@@ -2,10 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { areas, companyAccounts, drivers, orders, payments, setupCharges } from '../src/db/schema.js';
+import { mainOmsetSql } from '../src/modules/finance/ledger.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
@@ -19,7 +20,7 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
   const region = 'Tunai ' + Date.now();
   let app: Awaited<ReturnType<typeof buildApp>>;
   let areaId = ''; let accountId = '';
-  let ops: { token: string };
+  let ops: { token: string }; let finance: { token: string };
   const call = (method: 'GET' | 'POST', url: string, token: string, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...idem(), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const orderRow = async (id: string) => (await db.select().from(orders).where(eq(orders.id, id)))[0]!;
@@ -35,6 +36,7 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
     accountId = account!.id;
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3132));
     ops = await createActor(db, 'OPS_ADMIN', 'Ops Tunai');
+    finance = await createActor(db, 'FINANCE_ADMIN', 'Finance Tunai');
   }, 60_000);
   afterAll(async () => {
     if (accountId) await db.update(companyAccounts).set({ status: 'INACTIVE' }).where(eq(companyAccounts.id, accountId));
@@ -55,6 +57,8 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
     return { driver, id: created.json().data.id as string };
   }
   const step = (token: string, id: string, progress_type: string, extra: Record<string, unknown> = {}) => call('POST', '/driver/orders/' + id + '/progress', token, { progress_type, ...extra });
+  const handle = (token: string, id: string, handler: 'DRIVER' | 'ADMIN') => call('POST', '/driver/orders/' + id + '/cash-handler', token, { handler });
+  const balanceOf = async (driverId: string) => (await db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driverId)))[0]!.balance;
   const press = async (token: string, id: string, progress_type: string, extra: Record<string, unknown> = {}) => {
     const response = await step(token, id, progress_type, extra);
     expect(response.statusCode, progress_type + ' ' + response.body).toBe(200);
@@ -65,6 +69,8 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
     const order = await orderRow(id);
     expect([order.deliveryFeeAmount, order.additionalChargeAmount, order.totalAmount, order.paymentMethod]).toEqual([10_000, 5_000, 15_000, 'CASH_COD']);
     expect(order.itemDescription).toBe('Setor Tunai Rp2.000.000 ke Mandiri 9001 a.n. Pak Tujuan');
+    expect((await step(driver.token, id, 'GOING_TO_PICKUP')).json().error.code).toBe('CASH_HANDLER_REQUIRED');
+    expect((await handle(driver.token, id, 'DRIVER')).statusCode).toBe(200);
     for (const progress of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP']) await press(driver.token, id, progress);
     expect((await step(driver.token, id, 'COMPLETED')).json().error.code).toBe('EVIDENCE_REQUIRED');
     await press(driver.token, id, 'COMPLETED', { evidence_photo: tinyJpeg() });
@@ -76,6 +82,7 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
     const { driver, id } = await cashOrder({ kind: 'TARIK', amount: 500_000, pay_to: 'DRIVER' });
     const detail = (await call('GET', '/driver/orders/' + id, driver.token)).json().data as { cash: { account_number: string; bank_name: string } };
     expect(detail.cash).toMatchObject({ bank_name: 'BCA', account_number: '555000111' });
+    await handle(driver.token, id, 'DRIVER');
     expect((await step(driver.token, id, 'GOING_TO_PICKUP')).json().error.code).toBe('EVIDENCE_REQUIRED');
     await press(driver.token, id, 'GOING_TO_PICKUP', { evidence_photo: tinyJpeg(1) });
     await press(driver.token, id, 'ARRIVED_PICKUP');
@@ -91,6 +98,7 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
     expect(options.accounts.map((account) => account.id)).toContain(accountId);
     const { driver, id } = await cashOrder({ kind: 'TARIK', amount: 750_000, pay_to: accountId });
     expect((await orderRow(id)).paymentMethod).toBe('BANK_TRANSFER');
+    await handle(driver.token, id, 'DRIVER');
     await press(driver.token, id, 'GOING_TO_PICKUP', { evidence_photo: tinyJpeg(3) });
     expect(await paymentRow(id)).toMatchObject({ method: 'BANK_TRANSFER', status: 'SUBMITTED', claimStatus: 'NOT_CLAIMED' });
     const change = await call('POST', '/driver/orders/' + id + '/payment', driver.token, { payment_method: 'CASH_COD' });
@@ -104,10 +112,49 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
     expect(saldo!.balance).toBe(200_000 - (await orderRow(id)).commissionAmount);
   });
 
+  it('Admin yang handle: Biaya Admin dipotong dari saldo untuk Cak Ed, di luar setoran dan omset driver', async () => {
+    const { driver, id } = await cashOrder({ kind: 'TARIK', amount: 300_000, pay_to: 'DRIVER' });
+    const before = await orderRow(id);
+    expect((await handle(driver.token, id, 'ADMIN')).statusCode).toBe(200);
+    const chosen = await orderRow(id);
+    expect(chosen.cashDetail).toMatchObject({ handler: 'ADMIN', channel: 'COMPANY' });
+    expect(chosen.paymentMethod).toBe('BANK_TRANSFER');
+    expect(chosen.totalAmount).toBe(15_000);
+    expect(chosen.commissionAmount).toBe(Math.round(10_000 * Number(before.commissionPercent) / 100));
+    expect((await step(driver.token, id, 'GOING_TO_PICKUP', { evidence_photo: tinyJpeg(5) })).json().error.code).toBe('ADMIN_TRANSFER_PENDING');
+    expect((await call('POST', '/admin/orders/' + id + '/cash-proof', ops.token, { photo: tinyJpeg(7) })).statusCode).toBe(403);
+    expect((await call('POST', '/admin/orders/' + id + '/cash-proof', finance.token, { photo: tinyJpeg(7) })).statusCode).toBe(200);
+    await press(driver.token, id, 'GOING_TO_PICKUP', { evidence_photo: tinyJpeg(5) });
+    await press(driver.token, id, 'ARRIVED_PICKUP');
+    await press(driver.token, id, 'PICKED_UP');
+    // The pickup step prices the order again: the choice must survive it.
+    expect((await orderRow(id)).commissionAmount).toBe(chosen.commissionAmount);
+    expect((await handle(driver.token, id, 'DRIVER')).json().error.code).toBe('ORDER_INVALID_STATE');
+    await press(driver.token, id, 'COMPLETED', { evidence_photo: tinyJpeg(6) });
+    expect(await balanceOf(driver.driverId)).toBe(200_000 - chosen.commissionAmount - 5_000);
+    const [omset] = await db.select({ omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int` }).from(orders).where(eq(orders.id, id));
+    expect(omset!.omset).toBe(10_000);
+    // Admin already sent the Nominal, so the claim is only the Ongkir and Biaya Admin the customer paid to Cak Ed.
+    expect((await call('GET', '/driver/claims/eligible', driver.token)).json().data.total_amount).toBe(15_000);
+  });
+
+  it('Setor dikelola Admin: driver menyetor ke rekening Cak Ed, Admin Keuangan yang mentransfer ke tujuan', async () => {
+    const { driver, id } = await cashOrder({ kind: 'SETOR', amount: 1_000_000, bank_name: 'Mandiri', account_number: '9002', account_holder: 'Pak Tujuan' });
+    const chosen = await call('POST', '/driver/orders/' + id + '/cash-handler', driver.token, { handler: 'ADMIN', account_id: accountId });
+    expect(chosen.statusCode, chosen.body).toBe(200);
+    for (const progress of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP']) await press(driver.token, id, progress);
+    expect((await call('POST', '/admin/orders/' + id + '/cash-proof', finance.token, { photo: tinyJpeg(8) })).json().error.code).toBe('ORDER_INVALID_STATE');
+    await press(driver.token, id, 'COMPLETED', { evidence_photo: tinyJpeg(9) });
+    expect((await call('POST', '/admin/orders/' + id + '/cash-proof', finance.token, { photo: tinyJpeg(10) })).statusCode).toBe(200);
+    expect((await orderRow(id)).cashDetail).toMatchObject({ handler: 'ADMIN', deposit_account: 'BRI 1234567890 a.n. CV Uji', admin_proof_file_id: expect.any(String) });
+    expect(await balanceOf(driver.driverId)).toBe(200_000 - (await orderRow(id)).commissionAmount - 5_000);
+  });
+
   it('pelanggan memesan sendiri, dan menolak rekening yang tidak dikenal atau transaksi yang kosong', async () => {
     const customer = await createCustomer(db);
     const body = { service_code: 'ED_CASH', pickup: { address: 'Jl. Uang 2', region_name: region }, destination: { address: 'Jl. Uang 2', region_name: region }, payment_method: 'CASH_COD' };
     expect((await call('POST', '/customer/service-orders', customer.token, body)).statusCode).toBe(400);
+    expect((await call('POST', '/customer/service-orders', customer.token, { ...body, cash: { kind: 'TARIK', amount: 100_000, pay_to: 'DRIVER' } })).json().error.code).toBe('ACCOUNT_INVALID');
     const wrong = await call('POST', '/customer/service-orders', customer.token, { ...body, cash: { kind: 'TARIK', amount: 100_000, pay_to: '00000000-0000-4000-8000-000000000000' } });
     expect(wrong.json().error.code).toBe('ACCOUNT_INVALID');
     const made = await call('POST', '/customer/service-orders', customer.token, { ...body, cash: { kind: 'TARIK', amount: 100_000, pay_to: accountId } });

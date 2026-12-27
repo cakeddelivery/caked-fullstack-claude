@@ -139,7 +139,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const rain = rainDetector({ pickupRegion: () => pickupRegion.value(), destinationRegion: () => region.value(), point: () => point.point(), onChange: () => { void refreshQuote(); } });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi Region Tujuan Untuk Melihat Estimasi Tagihan.');
-  const cashPart = cashFields();
+  const cashPart = cashFields({ driverAccount: true });
   const submit = button('PROSES ORDER', { variant: 'primary', large: true, icon: 'check', type: 'submit' });
 
   const numberOrUndefined = (value: string): number | undefined => (value === '' || !Number.isFinite(Number(value)) ? undefined : Number(value));

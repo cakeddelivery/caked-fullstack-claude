@@ -7,6 +7,7 @@ import { badge, button, card, countLabel, dataTable, emptyState, errorState, fie
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { cameraField } from '../ui/camera-field.js';
+import { photoField } from './register.js';
 import { dateTime, lineLabel, lineMoney, rupiah } from '../ui/format.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusLabel, statusTone } from './order-meta.js';
 import { orderProgressCard, progressSteps } from './order-progress.js';
@@ -232,6 +233,18 @@ function openCorrection(detail: { id: string; order_code: string; customer_name:
   });
 }
 
+/** Handled by Admin: the transfer from the rekening Cak Ed, kept on the order. */
+function cashProofDialog(orderId: string, onDone: () => void): void {
+  const photo = photoField('cash_admin_proof', 'Bukti Transfer Dari Rekening Cak Ed', { required: true });
+  const save = button('Simpan Bukti Transfer', { variant: 'primary', icon: 'check', full: true });
+  const dialog = openDialog({ title: 'Bukti Transfer', variant: 'sheet', body: [photo.root], footer: save });
+  save.addEventListener('click', () => {
+    const image = photo.value();
+    if (!image) { toast('Pilih Foto Bukti Transfer.', 'error'); return; }
+    void withBusy(save, async () => { await post('admin/orders/' + orderId + '/cash-proof', { photo: image }, { timeoutMs: 30_000 }); toast('Bukti Transfer Tersimpan.', 'success'); dialog.close(); onDone(); });
+  });
+}
+
 export function openOrder(row: Row, app: AppContext, onChanged: () => void): void {
   const body = h('div', { class: 'ce-stack' }, skeleton(4));
   const dialog = openDialog({ title: row.order_code, body, variant: 'drawer' });
@@ -252,7 +265,11 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
           ...(onePlace ? [] : [['Jemput', data.pickup.address] as const, ...extraPlaceRows(data.pickup)]), [placeLabel, data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')], ...extraDestinationRows(data.destination),
           [isRandom ? 'Bantuan' : data.cash ? 'Transaksi' : 'Barang', data.item_description ?? '—'], ...(data.pickup.goods ? [['Jumlah Barang', data.pickup.goods.count + ' ' + data.pickup.goods.unit] as const] : []), ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [[isRandom ? 'Jadwal Bantuan' : 'Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
-        data.cash ? card(CASH_KIND_LABEL[data.cash.kind], cashBlock(data.cash, data.total_amount, 'ADMIN')) : null,
+        data.cash ? card(CASH_KIND_LABEL[data.cash.kind], h('div', { class: 'ce-stack' }, cashBlock(data.cash, data.total_amount, 'ADMIN'),
+          data.cash.proof_file_id ? authImage(data.cash.proof_file_id, 'Bukti Transfer Pelanggan') : null,
+          data.cash.admin_proof_file_id ? authImage(data.cash.admin_proof_file_id, 'Bukti Transfer Admin') : null,
+          data.cash.handler === 'ADMIN' && !data.cash.admin_proof_file_id && app.identity.permissions.includes('settlements.verify') && !['CANCELLED', 'FAILED'].includes(data.status) && (data.cash.kind === 'TARIK' || data.status === 'COMPLETED')
+            ? button('Unggah Bukti Transfer', { variant: 'primary', icon: 'upload', full: true, onClick: () => cashProofDialog(data.id, () => { dialog.close(); onChanged(); }) }) : null)) : null,
         regionCheckCard(data),
         ...itemCheckCards(data.item_checks, data.item_check),
         merchantChatCard(data.id),

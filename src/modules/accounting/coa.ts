@@ -21,6 +21,7 @@ export const COA = [
   { code: '4-1200', name: 'Pendapatan Biaya Admin Merchant', type: 'INCOME' },
   { code: '4-1300', name: 'Pendapatan Denda Driver', type: 'INCOME' },
   { code: '4-1400', name: 'Pendapatan Iklan Banner', type: 'INCOME' },
+  { code: '4-1500', name: 'Pendapatan Biaya Admin Tarik/Setor', type: 'INCOME' },
   { code: '4-1900', name: 'Koreksi Potongan (Dikembalikan Ke Driver)', type: 'INCOME' },
   { code: '6-1100', name: 'Beban Gaji', type: 'EXPENSE' },
   { code: '6-1200', name: 'Beban BPJSTK Staf', type: 'EXPENSE' },

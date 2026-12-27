@@ -7,8 +7,16 @@ export type CashKind = 'SETOR' | 'TARIK';
 /** TARIK only: where the customer transfers the money. DRIVER = the assigned driver's own account, COMPANY = a rekening TF Cak Ed. */
 export type CashChannel = 'DRIVER' | 'COMPANY';
 
+/** Who handles the money, chosen by the assigned driver (Cak Ed, 27 Des 2026). DRIVER: the Biaya Admin is the driver's (setoran, omset, reward). ADMIN: all of it is Cak Ed's. */
+export type CashHandler = 'DRIVER' | 'ADMIN';
+
 export type CashDetail = {
   kind: CashKind;
+  handler?: CashHandler;
+  /** SETOR handled by Admin: the rekening Cak Ed the driver moves the customer's cash to. */
+  deposit_account?: string;
+  /** Handled by Admin: the company's own transfer proof. SETOR: to the destination (the customer reads it). TARIK: to the driver's rekening. */
+  admin_proof_file_id?: string | null;
   amount: number;
   /** TARIK only. */
   channel?: CashChannel;

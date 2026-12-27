@@ -37,7 +37,7 @@ const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'PAID_OUT', 'R
  */
 export const claimableAmount = sql<number>`(${orders.totalAmount} + case when ${orders.rewardDiscountAmount} > 0 and not exists (
   select 1 from ${driverBalanceEntries} where ${driverBalanceEntries.driverId} = ${orders.assignedDriverId} and ${driverBalanceEntries.orderId} = ${orders.id} and ${driverBalanceEntries.entryType} = 'PROMO_REIMBURSEMENT') then ${orders.rewardDiscountAmount} else 0 end
-  + case when ${orders.cashDetail}->>'channel' = 'COMPANY' then (${orders.cashDetail}->>'amount')::int else 0 end)::int`;
+  + case when ${orders.cashDetail}->>'channel' = 'COMPANY' and coalesce(${orders.cashDetail} ->> 'handler', '') <> 'ADMIN' then (${orders.cashDetail}->>'amount')::int else 0 end)::int`;
 
 export function createClaimService(db: Database, storage: FileStorage) {
   const view = (row: typeof transferClaims.$inferSelect) => ({

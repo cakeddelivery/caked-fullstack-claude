@@ -967,7 +967,7 @@ export const ratings = pgTable('ratings', {
 
 // ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
 
-export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE', 'MONTHLY_REWARD', 'PROMO_REIMBURSEMENT'] as const;
+export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE', 'MONTHLY_REWARD', 'PROMO_REIMBURSEMENT', 'CASH_ADMIN_FEE'] as const;
 const entryTypeList = sql.raw(BALANCE_ENTRY_TYPES.map((type) => "'" + type + "'").join(', '));
 
 /** Append-only. The balance is the sum of the entries; drivers.balance_amount is only a locked running copy. */
@@ -991,7 +991,7 @@ export const driverBalanceEntries = pgTable('driver_balance_entries', {
   // can't narrow at all — this scans the whole ever-growing table otherwise (perf audit, 13 Okt 2026).
   index('driver_balance_date_type_index').on(t.businessDate, t.entryType),
   // One commission and one discount give-back per driver of an order. Corrections (ADJUSTMENT) are free to repeat: an order may be corrected more than once.
-  uniqueIndex('driver_balance_one_commission_per_order').on(t.orderId, t.entryType, t.driverId).where(sql`${t.orderId} is not null and ${t.entryType} in ('ORDER_COMMISSION', 'PROMO_REIMBURSEMENT')`),
+  uniqueIndex('driver_balance_one_commission_per_order').on(t.orderId, t.entryType, t.driverId).where(sql`${t.orderId} is not null and ${t.entryType} in ('ORDER_COMMISSION', 'PROMO_REIMBURSEMENT', 'CASH_ADMIN_FEE')`),
   uniqueIndex('driver_balance_one_daily_entry').on(t.driverId, t.entryType, t.businessDate).where(sql`${t.entryType} in ('DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD')`),
   check('driver_balance_type_valid', sql`${t.entryType} in (${entryTypeList})`),
   check('driver_balance_amount_nonzero', sql`${t.amount} <> 0`),

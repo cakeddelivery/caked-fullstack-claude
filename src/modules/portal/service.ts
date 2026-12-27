@@ -8,7 +8,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf, pageOffset } from '../../shared/pagination.js';
 import { hashToken } from '../../shared/security.js';
 import { cashWithAccount, TERMINAL } from '../orders/service.js';
-import { isOnePlaceService } from '../../shared/cash-service.js';
+import { isOnePlaceService, type CashDetail } from '../../shared/cash-service.js';
 import { orderProgressView } from '../orders/progress-view.js';
 import type { FastifyRequest } from 'fastify';
 import type { Principal } from '../auth/service.js';
@@ -18,7 +18,10 @@ import { RATING_REASON_MAX_SCORE, refreshDriverQuality } from '../ratings/qualit
 /** Photo id the driver attached when the order reached PICKED_UP, or null when there is none. */
 async function pickupEvidenceId(db: Database, orderId: string): Promise<string | null> {
   // Ed-Random: the photo that matters to the customer is the result photo taken at Selesai (Cak Ed, 13 Des 2026), not a pickup nota.
-  const [kind] = await db.select({ code: serviceTypes.code }).from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).where(eq(orders.id, orderId));
+  const [kind] = await db.select({ code: serviceTypes.code, cash: orders.cashDetail }).from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).where(eq(orders.id, orderId));
+  // Setor handled by Admin: the customer reads the transfer to the destination, not the driver's own transfer to Cak Ed.
+  const cash = kind?.cash as CashDetail | null | undefined;
+  if (cash?.kind === 'SETOR' && cash.handler === 'ADMIN') return cash.admin_proof_file_id ?? null;
   const [event] = await db.select({ metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.eventType, 'order.progress'), eq(orderEvents.toStatus, isOnePlaceService(kind?.code) ? 'COMPLETED' : 'PICKED_UP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
   return (event?.metadata as { evidence_file_id?: string | null } | null)?.evidence_file_id ?? null;
 }

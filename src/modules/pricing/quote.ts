@@ -44,6 +44,8 @@ export type QuoteInput = {
   item_size_charge?: number | undefined;
   item_size_label?: string | undefined;
   /** Ganti Outlet (Cak Ed, 1 Des 2026): how many times a driver replaced an outlet on this order; the first two are free, every later one is billed. */
+  /** Tarik/Setor Tunai handled by Admin: the Biaya Admin goes to Cak Ed. */
+  company_admin_fee?: boolean | undefined;
   outlet_change_count?: number | undefined;
   /** One entry per Validasi Barang (starting amount + share of the ongkir): the charge is the sum of max(amount, share x ongkir). Without it item_size_charge is a plain Rp amount. */
   item_size_parts?: { amount: number; ratio_percent: number }[] | undefined;
@@ -331,7 +333,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
 
   const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount + itemChargeAmount + itemSizeAmount + parkingAmount + outletChangeAmount;
   // Commission is taken from the ongkir plus every biaya tambahan, but never from parking (Owner decision, 4 Okt 2026).
-  const commissionBase = deliveryFee + additionalCharge - parkingAmount;
+  // Tarik/Setor handled by Admin: the Biaya Admin is Cak Ed's alone, so it is outside the driver's setoran and omset.
+  const companyFee = input.company_admin_fee ? applied.filter((item) => item.code === 'CASH_ADMIN').reduce((sum, item) => sum + item.amount, 0) : 0;
+  const commissionBase = deliveryFee + additionalCharge - parkingAmount - companyFee;
   const commissionAmount = Math.round(commissionBase * (rules.commission.percent / 100));
   return {
     deliveryFee, additionalCharge, parkingAmount, lines, commissionPercent: rules.commission.percent, commissionAmount,
@@ -342,7 +346,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
         destination: destination.selected ? { id: destination.selected.id, region: destination.selected.regionName, tariff_type: destination.selected.tariffType, amount: destination.selected.amount } : null,
         origin: origin.selected ? { id: origin.selected.id, region: origin.selected.regionName, tariff_type: origin.selected.tariffType, amount: origin.selected.amount } : null,
       },
-      base_amount: base, delivery_fee: deliveryFee, charges: applied,
+      base_amount: base, delivery_fee: deliveryFee, charges: applied, ...(companyFee > 0 ? { company_fee: companyFee } : {}),
       commission: { rule_id: rules.commission.ruleId, percent: rules.commission.percent, amount: commissionAmount },
     },
   };

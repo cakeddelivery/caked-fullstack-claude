@@ -12,7 +12,7 @@ import { UNPAID_SALARY_CATEGORY, unpaidSalaryOf } from './salary-accrual.js';
  * src/modules/finance/daily-close.ts posts DAILY_DUES/DAILY_PENALTY the same way; src/modules/finance/weekly-attendance.ts
  * posts WEEKLY_ABSENCE_PENALTY (Denda Bolos) the same way too. DAILY_BPJSTK is excluded on purpose: it is money
  * collected from the driver to remit to BPJS, a pass-through liability, not company income. */
-const REVENUE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'WEEKLY_ABSENCE_PENALTY'] as const;
+const REVENUE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'WEEKLY_ABSENCE_PENALTY', 'CASH_ADMIN_FEE'] as const;
 
 export async function sumDriverEntries(db: Database, types: readonly string[], since: string, until: string): Promise<number> {
   return sumEntryMagnitude(db, types, since, until);
@@ -297,6 +297,7 @@ export async function netIncomeOf(db: Database, since: string, until: string): P
  * entry types are the same ones `revenueOf` / `rewardExpenseOf` add up, so the components always sum to those totals. */
 export const LABA_RUGI_COMPONENTS = [
   { key: 'KOMISI', label: 'Komisi order', kind: 'income', entryTypes: ['ORDER_COMMISSION'] },
+  { key: 'BIAYA_ADMIN_TUNAI', label: 'Biaya Admin Tarik/Setor', kind: 'income', entryTypes: ['CASH_ADMIN_FEE'] },
   { key: 'IURAN', label: 'Iuran harian', kind: 'income', entryTypes: ['DAILY_DUES'] },
   { key: 'DENDA', label: 'Denda harian', kind: 'income', entryTypes: ['DAILY_PENALTY'] },
   { key: 'DENDA_BOLOS', label: 'Denda bolos mingguan', kind: 'income', entryTypes: ['WEEKLY_ABSENCE_PENALTY'] },

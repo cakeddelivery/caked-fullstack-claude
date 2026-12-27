@@ -15,7 +15,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { areas, cancelReasons, customers, driverBalanceEntries, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes, orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, users, rewardRedemptions, additionalCharges, companyAccounts } from '../../db/schema.js';
-import { CASH_SERVICE_CODE, cashSummary, isOnePlaceService, type CashDetail } from '../../shared/cash-service.js';
+import { CASH_SERVICE_CODE, cashSummary, cashAccountText, isOnePlaceService, type CashDetail, type CashHandler } from '../../shared/cash-service.js';
 import type { CashRequest } from './contracts.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -34,7 +34,7 @@ import { serviceWindow } from '../pricing/window.js';
 import { routeFareBasis, tripRouteLine, type RouteBasis } from '../pricing/route-quote.js';
 import { loadRouteFareConfig } from '../pricing/route-fare.js';
 import { loadActiveMerchantFee } from '../master/service.js';
-import { boncenganSplit, commissionShares, postEntry, postOrderSettlement, promoShares } from '../finance/ledger.js';
+import { boncenganSplit, commissionShares, postEntry, postOrderSettlement, promoShares, companyFeeOf } from '../finance/ledger.js';
 import { pushOrderProgress } from '../notifications/customer-push.js';
 import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned, queueOutletPriceRise, queueOutletSecondChange } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
@@ -421,6 +421,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return { detail: { kind: 'TARIK', amount: input.amount, channel: 'COMPANY', account_id: account.id, bank_name: account.bank_name, account_number: account.account_number, account_holder: account.account_holder }, method: 'BANK_TRANSFER' };
   }
 
+  async function noticeCashTransfer(tx: Transaction, order: typeof orders.$inferSelect, driverName: string, note: string): Promise<void> {
+    await queueAdminNotice(tx, {
+      permission: 'settlements.verify', template: 'ADMIN_CASH_TRANSFER', pushTitle: 'Tarik/Setor: Perlu Transfer', pushBody: 'Order ' + order.orderCode + ' menunggu transfer dari rekening Cak Ed.',
+      path: '/order?q=' + encodeURIComponent(order.orderCode), dedupeKey: 'cash-transfer:' + order.id, entityType: 'order', entityId: order.id,
+      values: { nama: driverName, kode_order: order.orderCode, keterangan: note },
+    });
+  }
+
   /** The rekening TF Cak Ed a customer may transfer to: active pass-through accounts that have a number. */
   async function cashAccounts(store: Store) {
     const rows = await store.select({ id: companyAccounts.id, bank_name: companyAccounts.bankName, account_number: companyAccounts.accountNumber, account_holder: companyAccounts.accountHolder, name: companyAccounts.name })
@@ -639,6 +647,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     }
     const quoteInput: QuoteInput = {
       ...(base as QuoteInput),
+      company_admin_fee: (order.cashDetail as CashDetail | null)?.handler === 'ADMIN',
       order_count: goods ? goods.count : change.order_count ?? (serviceCode === 'ED_SEND' ? undefined : purchaseQty) ?? base.order_count ?? 0,
       item_count: change.item_count ?? base.item_count ?? 0,
       parts,
@@ -1016,7 +1025,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           const promoLine = invoice ? await promoLineOf(tx, invoice.id) : { label: 'Promo', ongkirOnly: false };
           const discounts = discountsWithin(after, { deliveryFee: input.delivery_fee, additionalCharge: after.additionalChargeAmount, parking, products: after.subtotalAmount, promoOngkirOnly: promoLine.ongkirOnly });
           const total = input.delivery_fee + after.additionalChargeAmount + after.subtotalAmount - discounts.promo - discounts.reward;
-          const commission = Math.round((input.delivery_fee + after.additionalChargeAmount - parking) * Number(after.commissionPercent) / 100);
+          const commission = Math.round((input.delivery_fee + after.additionalChargeAmount - parking - companyFeeOf(after)) * Number(after.commissionPercent) / 100);
           if (total < 0) throw new AppError(422, 'VALIDATION_ERROR', 'Total order tidak boleh negatif.', [{ field: 'delivery_fee', code: 'too_small' }]);
           [after] = await tx.update(orders).set({ deliveryFeeAmount: input.delivery_fee, promoDiscountAmount: discounts.promo, rewardDiscountAmount: discounts.reward, totalAmount: total, commissionAmount: commission, updatedAt: now }).where(eq(orders.id, order.id)).returning();
           await keepRedemption(tx, order.id, discounts.reward);
@@ -1641,6 +1650,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const appliedReward = await pickClaimedReward(tx, customer.id, quote.deliveryFee + quote.additionalCharge, true, input.service_code);
         const rewardDiscount = appliedReward?.discount ?? 0;
         const totalAmount = quote.deliveryFee + quote.additionalCharge - rewardDiscount;
+        // The customer's own order only transfers to a rekening TF Cak Ed (Cak Ed, 27 Des 2026); a Driver's account is for Order Manual.
+        if (input.cash?.kind === 'TARIK' && input.cash.pay_to === 'DRIVER') throw new AppError(422, 'ACCOUNT_INVALID', 'Pilih Rekening TF Cak Ed.', { field: 'cash.pay_to' });
         const cash = input.cash ? await resolveCash(tx, input.cash) : null;
         const method = cash?.method ?? input.payment_method;
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
@@ -2072,6 +2083,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Boncengan tidak dapat diubah setelah order selesai atau dibatalkan.', { current_status: order.status });
         const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
         if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
+        if (order.cashDetail) throw new AppError(422, 'ORDER_INVALID_STATE', 'Tarik/Setor Tunai tidak bisa boncengan.');
         const now = new Date();
         const previous = order.boncenganDriverId;
         let partner: typeof drivers.$inferSelect | null = null;
@@ -2094,6 +2106,73 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (previous && previous !== partner?.id) await syncDriverState(tx, previous);
         if (partner) await syncDriverState(tx, partner.id);
         return summary(priced!, null);
+      });
+    },
+
+    /**
+     * Tarik/Setor Tunai (Cak Ed, 27 Des 2026): the assigned driver says who handles the money. Handled by the driver, the Biaya Admin is theirs like
+     * the ongkir; handled by Admin, it is Cak Ed's and the money goes through a rekening Cak Ed.
+     */
+    async setCashHandler(principal: Principal, orderId: string, input: { handler: CashHandler; account_id?: string | undefined }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        const cash = order.cashDetail as CashDetail | null;
+        if (!cash) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order ini bukan Tarik/Setor Tunai.');
+        if (!['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pilihan tidak bisa diubah setelah uang diproses.', { current_status: order.status });
+        let next: CashDetail = { ...cash, handler: input.handler };
+        let method = order.paymentMethod;
+        if (input.handler === 'ADMIN' && cash.kind === 'TARIK' && cash.channel === 'DRIVER') {
+          if (cash.proof_file_id) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pelanggan sudah mengirim bukti transfer ke rekening Anda, jadi uangnya Anda yang tangani.');
+          const accounts = await cashAccounts(tx);
+          const account = accounts.find((row) => row.id === input.account_id) ?? (accounts.length === 1 ? accounts[0] : undefined);
+          if (!account) throw new AppError(422, 'ACCOUNT_INVALID', 'Pilih rekening Cak Ed tujuan transfer pelanggan.', { field: 'account_id' });
+          next = { ...next, channel: 'COMPANY', account_id: account.id, bank_name: account.bank_name, account_number: account.account_number, account_holder: account.account_holder };
+          method = 'BANK_TRANSFER';
+        }
+        if (input.handler === 'ADMIN' && cash.kind === 'TARIK' && !driver.bankAccountNumber) throw new AppError(422, 'ACCOUNT_INVALID', 'Isi dulu rekening Anda di Profil, supaya Admin bisa mentransfer uangnya.', { field: 'account_id' });
+        delete next.deposit_account;
+        if (input.handler === 'ADMIN' && cash.kind === 'SETOR') {
+          const accounts = await cashAccounts(tx);
+          const account = accounts.find((row) => row.id === input.account_id) ?? (accounts.length === 1 ? accounts[0] : undefined);
+          if (!account) throw new AppError(422, 'ACCOUNT_INVALID', 'Pilih rekening Cak Ed tempat Anda menyetor uang pelanggan.', { field: 'account_id' });
+          next.deposit_account = cashAccountText(account);
+        }
+        const snapshot = { ...(order.pricingSnapshot as Record<string, unknown> & { charges?: { code: string; amount: number }[]; inputs?: Record<string, unknown> }) };
+        const fee = input.handler === 'ADMIN' ? (snapshot.charges ?? []).filter((item) => item.code === 'CASH_ADMIN').reduce((sum, item) => sum + item.amount, 0) : 0;
+        if (fee > 0) snapshot.company_fee = fee; else delete snapshot.company_fee;
+        snapshot.inputs = { ...snapshot.inputs, company_admin_fee: fee > 0 };
+        const parking = Number(snapshot.inputs.parking_amount ?? 0);
+        const commission = Math.round((order.deliveryFeeAmount + order.additionalChargeAmount - parking - fee) * Number(order.commissionPercent) / 100);
+        if (driver.balanceAmount < commission + fee) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo tidak cukup untuk setoran dan Biaya Admin order ini.', { balance: driver.balanceAmount, required: commission + fee });
+        const [updated] = await tx.update(orders).set({ cashDetail: next, pricingSnapshot: snapshot, commissionAmount: commission, paymentMethod: method, itemDescription: cashSummary(next), updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
+        if (method !== order.paymentMethod) await tx.update(payments).set({ method, claimStatus: 'NOT_CLAIMED', updatedAt: new Date() }).where(eq(payments.orderId, order.id));
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cash_handler', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: new Date(), metadata: { handler: input.handler } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.cash_handler', entityType: 'order', entityId: order.id, before: { handler: cash.handler ?? null }, after: { handler: input.handler } });
+        // Tarik: Admin has to send the money before the driver can leave. Setor: the notice goes once the driver has moved the cash (Selesai).
+        if (input.handler === 'ADMIN' && cash.kind === 'TARIK' && cash.handler !== 'ADMIN') await noticeCashTransfer(tx, updated!, driver.username ?? driver.driverCode, 'cek uang pelanggan sudah masuk, lalu transfer Rp' + cash.amount.toLocaleString('id-ID') + ' ke rekening driver ' + [driver.bankName, driver.bankAccountNumber].filter(Boolean).join(' ') + '.');
+        emit('orders', [keys.order(order.id), keys.staff]);
+        return summary(updated!, null);
+      });
+    },
+
+    /** Handled by Admin: Admin Keuangan attaches the transfer made from the rekening Cak Ed (Cak Ed, 27 Des 2026). */
+    async uploadCashProof(principal: Principal, orderId: string, input: { photo: string }, requestId: string) {
+      const uploaded = await uploadOrderImage(input.photo, 'photo');
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        const cash = order.cashDetail as CashDetail | null;
+        if (!cash || cash.handler !== 'ADMIN') throw new AppError(422, 'ORDER_INVALID_STATE', 'Order ini tidak dikelola Admin.');
+        if (order.status === 'CANCELLED' || order.status === 'FAILED' || (cash.kind === 'SETOR' && order.status !== 'COMPLETED')) throw new AppError(422, 'ORDER_INVALID_STATE', cash.kind === 'SETOR' ? 'Transfer ke tujuan dilakukan setelah driver menyetor dan menyelesaikan order.' : 'Order sudah dibatalkan.', { current_status: order.status });
+        if (cash.admin_proof_file_id) throw new AppError(422, 'ORDER_INVALID_STATE', 'Bukti transfer sudah diunggah.');
+        const evidence = await insertOrderImage(tx, uploaded, order.id, actor.user.id, requestId);
+        const [updated] = await tx.update(orders).set({ cashDetail: { ...cash, admin_proof_file_id: evidence }, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cash_transferred', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: new Date(), metadata: { evidence_file_id: evidence } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.cash_transferred', entityType: 'order', entityId: order.id, after: { kind: cash.kind, amount: cash.amount } });
+        emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
+        return summary(updated!, null);
       });
     },
 
@@ -2292,9 +2371,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // Tarik/Setor Tunai: a Tarik leaves with the cash only after the customer's transfer is on record, and every order ends with a photo
         // (Setor: bukti transfer the customer reads on their invoice; Tarik: the handover).
         const cashOrder = order.cashDetail as CashDetail | null;
+        if (cashOrder?.handler === 'ADMIN' && cashOrder.kind === 'TARIK' && input.progress_type === 'GOING_TO_PICKUP' && !cashOrder.admin_proof_file_id) throw new AppError(422, 'ADMIN_TRANSFER_PENDING', 'Tunggu Admin mentransfer uang ke rekening Anda, lalu ambil tunainya.');
+        if (cashOrder && !cashOrder.handler && input.progress_type === 'GOING_TO_PICKUP') throw new AppError(422, 'CASH_HANDLER_REQUIRED', 'Pilih dulu siapa yang menangani uangnya: Saya atau Admin.', { field: 'handler' });
         const needsTransfer = cashOrder?.kind === 'TARIK' && input.progress_type === 'GOING_TO_PICKUP' && !cashOrder.proof_file_id;
         if (needsTransfer && !uploaded) throw new AppError(422, 'EVIDENCE_REQUIRED', 'Foto bukti transfer dari pelanggan wajib sebelum uang diantar.', { field: 'evidence_photo' });
-        if (cashOrder && input.progress_type === 'COMPLETED' && !uploaded) throw new AppError(422, 'EVIDENCE_REQUIRED', cashOrder.kind === 'SETOR' ? 'Foto bukti transfer wajib untuk menyelesaikan order.' : 'Foto serah terima uang wajib untuk menyelesaikan order.', { field: 'evidence_photo' });
+        if (cashOrder && input.progress_type === 'COMPLETED' && !uploaded) throw new AppError(422, 'EVIDENCE_REQUIRED', cashOrder.kind === 'SETOR' ? (cashOrder.handler === 'ADMIN' ? 'Foto bukti setor ke Rekening Cak Ed wajib untuk menyelesaikan order.' : 'Foto bukti transfer wajib untuk menyelesaikan order.') : 'Foto serah terima uang wajib untuk menyelesaikan order.', { field: 'evidence_photo' });
         const evidence = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id, requestId) : null;
         if (needsTransfer) {
           await tx.update(orders).set({ cashDetail: { ...cashOrder, proof_file_id: evidence } }).where(eq(orders.id, order.id));
@@ -2341,6 +2422,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           if (details?.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
           await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, item_count: details?.item_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, goods: details?.goods, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
         }
+        if (completed && cashOrder?.handler === 'ADMIN' && cashOrder.kind === 'SETOR') await noticeCashTransfer(tx, updated!, driver.username ?? driver.driverCode, 'driver sudah menyetor ke ' + (cashOrder.deposit_account ?? 'Rekening Cak Ed') + '. Transfer Rp' + cashOrder.amount.toLocaleString('id-ID') + ' ke ' + cashAccountText(cashOrder) + '.');
         if (completed && isRandomOrder) await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, finishing: true, keep_window: true }, null);
         if (completed) await tx.update(invoices).set({ status: 'FINAL', finalizedAt: now, updatedAt: now }).where(and(eq(invoices.orderId, order.id), eq(invoices.status, 'DRAFT')));
         // Cash is collected by the driver at the door, so a completed COD order is settled; transfers are settled when Finance pays the claim.
