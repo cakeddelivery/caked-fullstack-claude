@@ -1,7 +1,10 @@
+import { needsAssistant } from '../../shared/order-chat/needs-assistant.js';
 import type { ParserContext, RawParse } from '../../adapters/order-parser.js';
 import { draftWhatsapp, findDraftWhatsapp } from '../../shared/draft-whatsapp.js';
 import type { ChatCheck, ChatField, ChatReading } from '../../shared/order-chat/read.js';
 import { normalizeWhatsapp } from '../../shared/security.js';
+
+export { needsAssistant };
 
 /**
  * Cadangan AI untuk pembaca chat (Cak Ed, 22 Des 2026). Pembaca lokal selalu membaca lebih dulu; AI hanya diminta membantu bila masih ada yang kosong,
@@ -10,16 +13,6 @@ import { normalizeWhatsapp } from '../../shared/security.js';
 export type LocalResult = { raw: RawParse; reading: ChatReading };
 
 const wordsOf = (value: string): string[] => value.toLowerCase().normalize('NFKC').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-
-/** Region yang kosong saja tidak memanggil AI: region menentukan ongkir, jadi tidak boleh hasil menebak. */
-export function needsAssistant(chat: ChatReading): boolean {
-  const code = chat.service.code;
-  const ride = code === 'ED_BIKE' || code === 'ED_CAR';
-  if (!code || !chat.destination.address || chat.unread.length > 0) return true;
-  if (code !== 'ED_RANDOM' && !chat.pickup.outlet && !chat.pickup.address) return true;
-  if (!ride && !chat.items.length) return true;
-  return chat.checks.some((check) => /juga tertulis|dua pilihan|hanya tertulis|Tidak jelas/.test(check.reason) && check.field !== 'destination_region' && check.field !== 'pickup_region');
-}
 
 /** Nomor WhatsApp diganti penanda sebelum chat dikirim ke penyedia AI, lalu dipasang lagi di jawabannya. */
 export function maskPhones(text: string): { text: string; restore(raw: RawParse): RawParse } {

@@ -142,7 +142,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     ] },
     { label: 'Pengaturan', items: [
       ...dataTabs(['ongkir', 'region-map', 'layanan', 'biaya', 'satuan', 'area', 'operasional', 'merchant'], { merchant: 'Biaya Merchant' }).map((item, index) => index === 0 ? { ...item, heading: 'Tarif Dan Layanan' } : item),
-      ...[...financeTabs(['rules']), ...dataTabs(['min-balance', 'dispatch', 'progress-gaps', 'rating', 'loyalty'], { rating: 'Pengaturan Rating', loyalty: 'Loyalty Pelanggan' })].map((item, index) => index === 0 ? { ...item, heading: 'Aturan Dan Program' } : item),
+      ...[...financeTabs(['rules']), ...dataTabs(['office-location', 'min-balance', 'dispatch', 'progress-gaps', 'rating', 'loyalty'], { rating: 'Pengaturan Rating', loyalty: 'Loyalty Pelanggan' })].map((item, index) => index === 0 ? { ...item, heading: 'Aturan Dan Program' } : item),
       ...[...dataTabs(['branding', 'app-icons', 'sounds', 'company-site', 'whatsapp', 'order-parser', 'system', 'import', 'banner-placements'], { 'banner-placements': 'Opsi Penempatan Banner' }), ...leftover(dataPage, dataLinks, DATA_HUB_PERMISSIONS), ...leftover(financePage, financeLinks)].map((item, index) => index === 0 ? { ...item, heading: 'Tampilan Dan Sistem' } : item),
       { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, Peran, Dan Persetujuan Akses', icon: 'shield', permission: 'owner.users.manage', heading: 'Akun Dan Keamanan' },
       { path: '/monitoring', label: 'Monitoring Sistem', hint: 'Server, Cadangan, Cloudflare, Dan Langganan', icon: 'gauge', permission: 'owner.users.manage' },
