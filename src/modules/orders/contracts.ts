@@ -242,7 +242,7 @@ export const marketplaceQuoteSchema = z.object({ merchant_branch_id: z.string().
 export type MarketplaceQuoteRequest = z.infer<typeof marketplaceQuoteSchema>;
 /** Drivers the customer can pick for a Marketplace order (Cak Ed, 13 Nov 2026): who is ON BID, who is free, how long the busy ones take. */
 /** A store order names its branch; Ed Bike / Send / Car / Random name their service instead (Cak Ed, 23 Des 2026). */
-export const marketplaceDriversSchema = z.object({ merchant_branch_id: z.string().uuid().optional(), service_code: z.enum(['ED_BIKE', 'ED_SEND', 'ED_CAR', 'ED_RANDOM']).optional(), destination_region: text(120, 2), gender: z.enum(['L', 'P']).optional() }).strict()
+export const marketplaceDriversSchema = z.object({ merchant_branch_id: z.string().uuid().optional(), service_code: z.enum(['ED_BIKE', 'ED_SEND', 'ED_CAR', 'ED_RANDOM', 'ED_CASH']).optional(), destination_region: text(120, 2), gender: z.enum(['L', 'P']).optional() }).strict()
   .refine((value) => Boolean(value.merchant_branch_id) !== Boolean(value.service_code), { message: 'Isi cabang toko atau layanan.' });
 export type MarketplaceDriversRequest = z.infer<typeof marketplaceDriversSchema>;
 export const marketplaceOrderSchema = z.object({
