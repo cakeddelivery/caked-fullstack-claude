@@ -13,6 +13,7 @@ import { notify, staffWith } from '../notifications/triggers.js';
 import { accountBalance, findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { authorize } from '../rbac/policy.js';
 import { commissionCorrectionOf, sumDriverEntries } from '../reports/accounting.js';
+import { opsGross, opsPayOf, type OpsDay } from './ops-pay.js';
 import { DEFAULTS, bpjstkSplit, monthEndOf } from './payroll-rules.js';
 
 /**
@@ -22,7 +23,7 @@ import { DEFAULTS, bpjstkSplit, monthEndOf } from './payroll-rules.js';
  * day the Admin forgot to clock out of is still a day they worked.
  */
 const periodMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
-const generateSchema = z.object({ user_id: z.string().uuid(), period_month: periodMonth, incentive_amount: z.number().int().min(0).max(1_000_000_000).default(0), note: z.string().trim().max(300).optional() }).strict();
+const generateSchema = z.object({ user_id: z.string().uuid(), period_month: periodMonth, incentive_amount: z.number().int().min(0).max(1_000_000_000).default(0), note: z.string().trim().max(300).optional(), overtime_amount: z.number().int().min(0).max(1_000_000_000).optional() }).strict();
 const paySchema = z.object({ proof: z.string().min(64).max(1_400_000) }).strict();
 const voidSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 const rateSchema = z.object({ daily_rate: z.number().int().min(0).max(10_000_000) }).strict();
@@ -67,7 +68,7 @@ export { DEFAULTS, bpjstkSplit } from './payroll-rules.js';
 export function createPayrollService(db: Database, storage: FileStorage) {
   const slipView = (row: typeof payrollSlips.$inferSelect & { display_name?: string | null }) => ({
     id: row.id, slip_number: row.slipNumber, user_id: row.userId, display_name: row.display_name ?? null, period_month: row.periodMonth,
-    attendance_days: row.attendanceDays, daily_rate: row.dailyRate, base_amount: row.baseAmount, incentive_amount: row.incentiveAmount, commission_base: row.commissionBase, bpjstk_deduction: row.bpjstkDeduction, total_amount: row.totalAmount,
+    attendance_days: row.attendanceDays, daily_rate: row.dailyRate, base_amount: row.baseAmount, incentive_amount: row.incentiveAmount, commission_base: row.commissionBase, late_deduction: row.lateDeduction, overtime_amount: row.overtimeAmount, order_incentive_amount: row.orderIncentiveAmount, day_details: row.dayDetails as OpsDay[], bpjstk_deduction: row.bpjstkDeduction, total_amount: row.totalAmount,
     status: row.status, note: row.note, pay_proof_file_id: row.payProofAssetId, paid_at: row.paidAt, void_reason: row.voidReason, created_at: row.createdAt,
   });
 
@@ -211,6 +212,9 @@ export function createPayrollService(db: Database, storage: FileStorage) {
       const slipMap = new Map(slips.map((r) => [r.userId, r]));
       const takenMap = new Map(taken.map((r) => [r.user_id, r.total]));
 
+      const opsRates = new Map([...byUser.values()].filter((p) => !p.roles.has('HRD') && !p.roles.has('FINANCE_ADMIN') && !p.roles.has('OWNER')).map((p) => [p.user_id, p.daily_rate]));
+      const opsPay = await opsPayOf(db, opsRates, period);
+
       type Person = typeof byUser extends Map<string, infer V> ? V : never;
       const splitOf = (person: Person) => bpjstkSplit(person.bpjstk_monthly, person.bpjstk_company_bps, person.roles.has('OWNER'));
       const bpjstkOf = (person: Person) => {
@@ -242,12 +246,14 @@ export function createPayrollService(db: Database, storage: FileStorage) {
             incentive_bps: person.incentive_bps, commission_base: slip?.commissionBase ?? commission, incentive_amount: incentive, slip_status: slip?.status ?? null, bpjstk_deduction: deduction, ...bpjstkOf(person) };
         }
         const slip = slipMap.get(person.user_id);
-        const attendanceDays = slip?.attendanceDays ?? dayMap.get(person.user_id) ?? 0;
+        const live = opsPay.get(person.user_id)!;
+        const attendanceDays = slip?.attendanceDays ?? live.paid_days;
         const deduction = slip ? slip.bpjstkDeduction : splitOf(person).employee;
-        const total = slip ? slip.totalAmount : Math.max(attendanceDays * person.daily_rate - deduction, 0);
+        const total = slip ? slip.totalAmount : Math.max(opsGross(live) - deduction, 0);
         const paid = slip?.status === 'PAID' ? total : 0;
         return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'ATTENDANCE' as const, role: 'Admin Ops',
-          total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: slip?.dailyRate ?? person.daily_rate, incentive_amount: slip?.incentiveAmount ?? 0, slip_status: slip?.status ?? null, bpjstk_deduction: deduction, ...bpjstkOf(person) };
+          total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: slip?.dailyRate ?? person.daily_rate, incentive_amount: slip?.incentiveAmount ?? 0, slip_status: slip?.status ?? null, bpjstk_deduction: deduction,
+          late_deduction: slip ? slip.lateDeduction : live.late_deduction, overtime_amount: slip ? slip.overtimeAmount : live.overtime_amount, order_incentive_amount: slip ? slip.orderIncentiveAmount : live.order_incentive_amount, day_details: slip ? slip.dayDetails as OpsDay[] : live.days, ...bpjstkOf(person) };
       });
       return {
         period_month: period, pay_date: payDateOf(period), rows,
@@ -351,22 +357,27 @@ export function createPayrollService(db: Database, storage: FileStorage) {
 
         const [attendanceCount] = await tx.select({ total: sql<number>`count(*)::int` }).from(staffAttendance)
           .where(and(eq(staffAttendance.userId, input.user_id), eq(staffAttendance.attendanceType, 'CHECK_IN'), like(staffAttendance.businessDate, input.period_month + '-%')));
-        const attendanceDays = attendanceCount?.total ?? 0;
+        const checkedInDays = attendanceCount?.total ?? 0;
         // Owner, 2 Nov 2026: HRD = fixed Gaji Pokok + incentive % of the month's total driver commission (computed, not typed).
         const [hrdRole] = await tx.select({ id: userRoles.id }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
           .where(and(eq(userRoles.userId, input.user_id), eq(roles.code, 'HRD'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt))).limit(1);
         const commissionBase = hrdRole ? await monthlyDriverCommission(tx, input.period_month) : null;
-        const baseAmount = hrdRole ? (profile?.baseSalary ?? DEFAULTS.baseSalary) : attendanceDays * dailyRate;
+        // Cak Ed, 23 Des 2026: an Admin OPS slip also carries late cuts, overtime and the busy-day order incentive.
+        const ops = hrdRole ? null : (await opsPayOf(tx, new Map([[input.user_id, dailyRate]]), input.period_month)).get(input.user_id)!;
+        const attendanceDays = ops ? ops.paid_days : checkedInDays;
+        const baseAmount = ops ? ops.base_amount : (profile?.baseSalary ?? DEFAULTS.baseSalary);
+        // Overtime is computed from Absen Pulang; Finance may correct it (a forgotten button) before paying.
+        const opsFigures = { lateDeduction: ops?.late_deduction ?? 0, overtimeAmount: ops ? input.overtime_amount ?? ops.overtime_amount : 0, orderIncentiveAmount: ops?.order_incentive_amount ?? 0, dayDetails: ops?.days ?? [] };
         const incentiveAmount = hrdRole ? incentiveOf(commissionBase ?? 0, profile?.incentiveBps ?? DEFAULTS.incentiveBps) : input.incentive_amount;
         // Owner, 2 Nov 2026: the employee share of BPJSTK is withheld from the salary (an Owner is never on a slip).
         const [ownerRole] = await tx.select({ id: userRoles.id }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
           .where(and(eq(userRoles.userId, input.user_id), eq(roles.code, 'OWNER'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt))).limit(1);
-        const bpjstkDeduction = Math.min(bpjstkSplit(profile?.bpjstkMonthly ?? DEFAULTS.bpjstkMonthly, profile?.bpjstkCompanyBps ?? DEFAULTS.bpjstkCompanyBps, Boolean(ownerRole)).employee, baseAmount + incentiveAmount);
-        const totalAmount = baseAmount + incentiveAmount - bpjstkDeduction;
+        const bpjstkDeduction = Math.min(bpjstkSplit(profile?.bpjstkMonthly ?? DEFAULTS.bpjstkMonthly, profile?.bpjstkCompanyBps ?? DEFAULTS.bpjstkCompanyBps, Boolean(ownerRole)).employee, baseAmount - opsFigures.lateDeduction + opsFigures.overtimeAmount + opsFigures.orderIncentiveAmount + incentiveAmount);
+        const totalAmount = baseAmount - opsFigures.lateDeduction + opsFigures.overtimeAmount + opsFigures.orderIncentiveAmount + incentiveAmount - bpjstkDeduction;
 
         if (existing) {
           const [updated] = await tx.update(payrollSlips).set({
-            attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, totalAmount, note: input.note ?? null, generatedBy: actor.user.id, updatedAt: new Date(),
+            attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, ...opsFigures, totalAmount, note: input.note ?? null, generatedBy: actor.user.id, updatedAt: new Date(),
           }).where(eq(payrollSlips.id, existing.id)).returning();
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.slip.regenerated', entityType: 'payroll_slip', entityId: existing.id, after: { attendance_days: attendanceDays, bpjstk_deduction: bpjstkDeduction, total_amount: totalAmount } });
           return slipView({ ...updated!, display_name: staff.displayName });
@@ -374,7 +385,7 @@ export function createPayrollService(db: Database, storage: FileStorage) {
 
         const number = await nextNumber(tx, input.period_month);
         const [row] = await tx.insert(payrollSlips).values({
-          slipNumber: number, userId: input.user_id, periodMonth: input.period_month, attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, totalAmount, note: input.note ?? null, generatedBy: actor.user.id,
+          slipNumber: number, userId: input.user_id, periodMonth: input.period_month, attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, ...opsFigures, totalAmount, note: input.note ?? null, generatedBy: actor.user.id,
         }).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.slip.generated', entityType: 'payroll_slip', entityId: row!.id, after: { slip_number: number, attendance_days: attendanceDays, total_amount: totalAmount } });
         return slipView({ ...row!, display_name: staff.displayName });

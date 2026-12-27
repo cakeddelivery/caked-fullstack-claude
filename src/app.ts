@@ -40,6 +40,7 @@ import { registerSoundSettings } from './modules/settings/sounds.js';
 import { registerRouteFareRoutes } from './modules/pricing/route-fare.js';
 import { registerRouteDetectRoutes } from './modules/pricing/route-detect.js';
 import { registerRoutePlacesRoutes } from './modules/pricing/route-places.js';
+import { registerOpsPayRules } from './modules/hr/ops-pay.js';
 import { registerProgressGapSettings } from './modules/settings/progress-gaps.js';
 import { registerOfficeLocationSettings } from './modules/settings/office-location.js';
 import { registerMinBalanceSettings } from './modules/finance/min-balance.js';
@@ -452,6 +453,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerRouteFareRoutes(app, resources.db, authenticate, options.routeFetcher);
   registerRouteDetectRoutes(app, resources.db, authenticate, options.routeFetcher);
   registerRoutePlacesRoutes(app, resources.db, authenticate, options.routeFetcher);
+  registerOpsPayRules(app, resources.db, authenticate);
   registerProgressGapSettings(app, resources.db, config.progressGapSeconds ?? 0, authenticate);
   registerOfficeLocationSettings(app, resources.db, authenticate);
   registerCustomerNotificationSwitch(app, resources.db, authenticate);

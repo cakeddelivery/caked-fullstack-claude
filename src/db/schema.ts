@@ -1408,6 +1408,11 @@ export const payrollSlips = pgTable('payroll_slips', {
   commissionBase: integer('commission_base'),
   // Employee share of BPJSTK withheld from this slip (Owner, 2 Nov 2026); totalAmount is already net of it.
   bpjstkDeduction: integer('bpjstk_deduction').notNull().default(0),
+  // Admin OPS only (Cak Ed, 23 Des 2026), snapshotted from attendance and orders; totalAmount includes them.
+  lateDeduction: integer('late_deduction').notNull().default(0),
+  overtimeAmount: integer('overtime_amount').notNull().default(0),
+  orderIncentiveAmount: integer('order_incentive_amount').notNull().default(0),
+  dayDetails: jsonb('day_details').notNull().default([]),
   totalAmount: integer('total_amount').notNull(),
   status: text('status').notNull().default('DRAFT'),
   note: text('note'),

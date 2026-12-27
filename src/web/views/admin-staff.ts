@@ -6,16 +6,23 @@ import { h, mount } from '../ui/dom.js';
 import type { IconName } from '../ui/icons.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, rupiah } from '../ui/format.js';
+import { opsPayBlock, type OpsPayParts } from '../ui/ops-pay.js';
 import { photoField } from './register.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type Staff = { user_id: string; display_name: string; status: string; daily_rate: number; is_hrd: boolean; base_salary: number; incentive_bps: number; bpjstk_monthly: number; bpjstk_company_bps: number };
 type Complaint = { id: string; reason: string; customer_id: string | null; customer_name: string | null; driver_id: string | null; driver_name: string | null; evidence_file_id: string; resolution_file_id: string | null; status: 'PROSES' | 'CLEAR'; resolved_at: string | null };
+<<<<<<< HEAD
 type ShiftReport = { id: string; user_id: string; display_name: string | null; business_date: string; rejected_order_count: number; pending_order_count: number; submitted_at: string; complaints: Complaint[]; check_in_distance_m?: number | null; check_out_distance_m?: number | null };
 type PayrollSlip = { id: string; slip_number: string; user_id: string; display_name: string | null; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; note: string | null; pay_proof_file_id: string | null; paid_at: string | null; void_reason: string | null; created_at: string };
+=======
+type ShiftReport = { id: string; user_id: string; display_name: string | null; business_date: string; rejected_order_count: number; pending_order_count: number; submitted_at: string; complaints: Complaint[] };
+type PayrollSlip = { id: string; slip_number: string; user_id: string; display_name: string | null; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; note: string | null; pay_proof_file_id: string | null; paid_at: string | null; void_reason: string | null; created_at: string } & OpsPayParts;
+type OpsRules = { effective_from: string; order_threshold: number; per_order: number };
+>>>>>>> f976587 (Admin OPS pay: order incentive, overtime per 30 minutes, and late cuts)
 
-type RecapRow = { user_id: string; display_name: string; status: string; kind: 'ATTENDANCE' | 'QUOTA' | 'FIXED'; role: string; total: number; paid: number; due: number; quota: number | null; taken: number | null; remaining: number | null; attendance_days: number | null; daily_rate: number | null; incentive_amount: number | null; slip_status: string | null; base_salary?: number; incentive_bps?: number; commission_base?: number; bpjstk_monthly: number; bpjstk_company_bps: number; bpjstk_company_share: number; bpjstk_employee_share: number; bpjstk_deduction?: number; bpjstk_paid: boolean; bpjstk_payment_id: string | null; bpjstk_due: number };
+type RecapRow = { user_id: string; display_name: string; status: string; kind: 'ATTENDANCE' | 'QUOTA' | 'FIXED'; role: string; total: number; paid: number; due: number; quota: number | null; taken: number | null; remaining: number | null; attendance_days: number | null; daily_rate: number | null; incentive_amount: number | null; slip_status: string | null; base_salary?: number; incentive_bps?: number; commission_base?: number; bpjstk_monthly: number; bpjstk_company_bps: number; bpjstk_company_share: number; bpjstk_employee_share: number; bpjstk_deduction?: number; bpjstk_paid: boolean; bpjstk_payment_id: string | null; bpjstk_due: number } & OpsPayParts;
 type Recap = { period_month: string; pay_date: string; rows: RecapRow[]; totals: { total: number; paid: number; due: number; bpjstk_due: number; bpjstk_paid: number } };
 type Withdrawal = { id: string; user_id: string; display_name: string; period_month: string; amount: number; withdrawn_on: string; note: string | null; voided: boolean; void_reason: string | null };
 
@@ -51,6 +58,19 @@ function openBpjstkDialog(row: RecapRow, onSaved: () => void): void {
   });
 }
 
+async function openOpsRulesDialog(): Promise<void> {
+  let rules: OpsRules;
+  try { rules = (await get<OpsRules>('admin/payroll/ops-rules')).data; } catch (error) { toast(error instanceof Error ? error.message : 'Aturan Gaji Tidak Dapat Dimuat.', 'error'); return; }
+  const from = field({ name: 'effective_from', label: 'Berlaku Mulai Tanggal', type: 'date', required: true, value: rules.effective_from });
+  const threshold = field({ name: 'order_threshold', label: 'Insentif Setelah Order Ke- (Per Hari)', type: 'number', required: true, min: 0, value: String(rules.order_threshold) });
+  const perOrder = field({ name: 'per_order', label: 'Insentif Per Order (Rp)', type: 'number', required: true, min: 0, value: String(rules.per_order) });
+  formDialog({
+    title: 'Aturan Gaji Admin OPS', fields: [from, threshold, perOrder], submitLabel: 'Simpan', successMessage: 'Aturan Gaji Admin OPS Diperbarui.',
+    about: 'Insentif Order Dibagi Rata Admin OPS Yang Bertugas Hari Itu. Lembur Dihitung Per 30 Menit Penuh Sesudah Jam Shift (Gaji Harian / 7,5 Jam). Telat Lebih Dari 10 Menit Dipotong 50%, Lebih Dari 30 Menit Tidak Digaji.',
+    onSubmit: async () => { await put('admin/payroll/ops-rules', { effective_from: from.value(), order_threshold: Number(threshold.value()) || 0, per_order: Number(perOrder.value()) || 0 }); },
+  });
+}
+
 async function staffTab(host: HTMLElement, canManageRate: boolean): Promise<void> {
   mount(host, skeleton(3));
   try {
@@ -61,6 +81,7 @@ async function staffTab(host: HTMLElement, canManageRate: boolean): Promise<void
     // Satu baris pendek per karyawan (nama + peran + status, gaji dan BPJSTK di bawahnya), bukan tabel enam kolom yang di HP menjadi kartu tinggi.
     mount(host, h('div', { class: 'ce-stack' },
       miniTiles([{ label: 'Karyawan', value: String(data.length) }, { label: 'Aktif', value: String(active) }, { label: 'Admin Ops / HRD', value: (data.length - hrd) + ' / ' + hrd }]),
+      canManageRate ? h('div', { class: 'ce-row-between' }, h('span', null), button('Aturan Gaji Admin OPS', { size: 'sm', icon: 'sliders', onClick: () => { void openOpsRulesDialog(); } })) : null,
       compactRows(data.map((staff) => ({
         name: [h('strong', null, staff.display_name), ' ', h('span', { class: 'ce-muted' }, staff.is_hrd ? 'HRD' : 'Admin Ops'), ' ', staff.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral')],
         sub: (staff.is_hrd ? rupiah(staff.base_salary) + ' + ' + staff.incentive_bps / 100 + '% Komisi' : rupiah(staff.daily_rate) + ' / Hari') + ' · BPJSTK ' + rupiah(staff.bpjstk_monthly),
@@ -108,10 +129,11 @@ function openGenerateDialog(staffList: Staff[], onGenerated: () => void): void {
   const period = field({ name: 'period_month', label: 'Periode (Bulan)', type: 'month', required: true, value: thisMonth() });
   const incentive = field({ name: 'incentive_amount', label: 'Insentif (Rp)', type: 'number', min: 0, value: '0', hint: 'Diisi Manual Tiap Kali Membuat Slip. Untuk HRD Diabaikan: Insentif Dihitung Otomatis Dari Komisi Driver.' });
   const note = field({ name: 'note', label: 'Catatan (Opsional)', multiline: true, maxlength: 300 });
+  const overtime = field({ name: 'overtime_amount', label: 'Lembur Admin OPS (Rp, Opsional)', type: 'number', min: 0, hint: 'Kosongkan Agar Dihitung Dari Absen Pulang. Isi Hanya Untuk Mengoreksi.' });
   formDialog({
-    title: 'Buat Slip Gaji', fields: [staffField, period, incentive, note], submitLabel: 'Buat / Perbarui Draf', successMessage: 'Draf Slip Gaji Dibuat. Hari Kehadiran Dan Gaji Dihitung Otomatis.',
-    about: 'Jumlah Hari Kehadiran Dan Gaji Pokok Dihitung Otomatis Dari Absensi Bulan Ini X Gaji Per Hari. Membuat Ulang Untuk Periode Yang Sama (Sebelum Dibayar) Akan Memperbarui Draf, Bukan Menduplikasi.',
-    onSubmit: async () => { await post('admin/payroll/slips', { user_id: staffField.value(), period_month: period.value(), incentive_amount: Number(incentive.value()) || 0, note: note.value() || undefined }); onGenerated(); },
+    title: 'Buat Slip Gaji', fields: [staffField, period, incentive, overtime, note], submitLabel: 'Buat / Perbarui Draf', successMessage: 'Draf Slip Gaji Dibuat. Hari Kehadiran Dan Gaji Dihitung Otomatis.',
+    about: 'Jumlah Hari Kehadiran Dan Gaji Pokok Dihitung Otomatis Dari Absensi Bulan Ini X Gaji Per Hari. Admin OPS: Potongan Telat, Lembur, Dan Insentif Order Ikut Dihitung. Membuat Ulang Untuk Periode Yang Sama (Sebelum Dibayar) Akan Memperbarui Draf, Bukan Menduplikasi.',
+    onSubmit: async () => { await post('admin/payroll/slips', { user_id: staffField.value(), period_month: period.value(), incentive_amount: Number(incentive.value()) || 0, overtime_amount: overtime.value().trim() === '' ? undefined : Number(overtime.value()), note: note.value() || undefined }); onGenerated(); },
   });
 }
 
@@ -208,7 +230,7 @@ function salaryBasis(row: RecapRow): HTMLElement {
   const incentive = row.kind === 'FIXED' ? 'Insentif ' + (row.incentive_bps ?? 0) / 100 + '% × ' + rupiah(row.commission_base ?? 0) + ' = ' + rupiah(row.incentive_amount ?? 0)
     : row.kind === 'ATTENDANCE' && row.incentive_amount ? 'Insentif ' + rupiah(row.incentive_amount) : null;
   const parts = [incentive, row.kind === 'QUOTA' ? 'Diambil ' + rupiah(row.taken ?? 0) + ' · Sisa ' + rupiah(row.remaining ?? 0) : null, row.bpjstk_deduction ? 'Potong BPJSTK ' + rupiah(row.bpjstk_deduction) : null, slip];
-  return h('div', { class: 'ce-pay-basis' }, h('span', null, base), parts.map((part) => (part ? h('small', { class: 'ce-hint ce-block' }, part) : null)));
+  return h('div', { class: 'ce-pay-basis' }, h('span', null, base), parts.map((part) => (part ? h('small', { class: 'ce-hint ce-block' }, part) : null)), row.kind === 'ATTENDANCE' ? opsPayBlock(row) : null);
 }
 
 /** Everyone's pay for one month in one place, up to payday (the 2nd of the next month — Owner, 25 Okt 2026). */
@@ -244,7 +266,7 @@ async function recapTab(host: HTMLElement, canManageQuota: boolean, period = thi
             row.bpjstk_paid && row.bpjstk_payment_id ? button('Batalkan BPJSTK', { size: 'sm', variant: 'danger', icon: 'cross', onClick: () => voidBpjstk(row, refresh) }) : null,
             canManageQuota ? button('Atur BPJSTK', { size: 'sm', icon: 'sliders', onClick: () => openBpjstkDialog(row, refresh) }) : null),
         ]), { actionsBelow: true }) : emptyState('users', 'Belum Ada Karyawan', 'Akun Admin Ops, HRD, Admin Finance, Dan Owner Akan Muncul Di Sini.'),
-      h('p', { class: 'ce-muted ce-desc-hide' }, 'Admin Ops: Hari Absen × Gaji Per Hari + Insentif. HRD: Gaji Pokok + Insentif Persen × (Komisi − Reward Driver). Admin Finance Dan Owner: Kuota Bulanan, Sisanya Dibayarkan Dan Tidak Dibawa Ke Bulan Depan. BPJSTK Ditanggung Perusahaan Sesuai Persen (Owner Penuh), Sisanya Dipotong Dari Gaji.')));
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Admin Ops: Hari Absen × Gaji Per Hari − Potong Telat + Lembur + Insentif Order + Insentif. HRD: Gaji Pokok + Insentif Persen × (Komisi − Reward Driver). Admin Finance Dan Owner: Kuota Bulanan, Sisanya Dibayarkan Dan Tidak Dibawa Ke Bulan Depan. BPJSTK Ditanggung Perusahaan Sesuai Persen (Owner Penuh), Sisanya Dipotong Dari Gaji.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Rekap Gaji Tidak Dapat Dimuat.', () => { void recapTab(host, canManageQuota, period); })); }
 }
 
@@ -261,7 +283,7 @@ async function payrollTab(host: HTMLElement): Promise<void> {
           slip.display_name ?? '—',
           slip.period_month,
           slip.attendance_days + ' hari',
-          rupiah(slip.total_amount),
+          h('div', null, rupiah(slip.total_amount), opsPayBlock(slip)),
           badge(SLIP_STATUS[slip.status]!.label, SLIP_STATUS[slip.status]!.tone),
           h('div', { class: 'ce-actions' },
             slip.pay_proof_file_id ? authImage(slip.pay_proof_file_id, 'Bukti Transfer ' + slip.slip_number) : null,

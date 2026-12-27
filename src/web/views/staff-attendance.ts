@@ -7,6 +7,7 @@ import { authImage } from '../ui/files.js';
 import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { bestPosition } from '../ui/best-position.js';
+import { opsPayBlock, type OpsPayParts } from '../ui/ops-pay.js';
 import { photoField } from './register.js';
 
 /** `report_on_phone`: the report is written on HP Cak Ed and Absen Pulang waits for it; otherwise the form opens with Absen Pulang. */
@@ -20,7 +21,7 @@ type Today = { office: { radius_m: number } | null; report_on_phone: boolean; re
 type Complaint = { id: string; reason: string; customer_id: string | null; customer_name: string | null; driver_id: string | null; driver_name: string | null; order_code: string | null; target: ComplaintTarget | null; admin_name: string | null; evidence_file_id: string; resolution_file_id: string | null; status: 'PROSES' | 'CLEAR'; resolved_at: string | null };
 type ShiftReport = { id: string; business_date: string; rejected_order_count: number; pending_order_count: number; saved_contact_count: number; cancels: { reason: string; count: number }[]; shift_started_at: string | null; submitted_at: string; checked_out_at?: string | null; check_in_distance_m?: number | null; check_out_distance_m?: number | null; complaints: Complaint[]; display_name?: string | null };
 type ShiftSummary = { display_name: string; shift_started_at: string; completed_order_count: number; cancelled_by_reason: { code: string | null; label: string; total: number }[] };
-type PayrollSlip = { id: string; slip_number: string; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; pay_proof_file_id: string | null; paid_at: string | null; created_at: string };
+type PayrollSlip = { id: string; slip_number: string; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; pay_proof_file_id: string | null; paid_at: string | null; created_at: string } & OpsPayParts;
 type PickResult = { id: string; label: string };
 type CustomerResult = { id: string; name: string; whatsapp_number: string };
 type OrderResult = { id: string; order_code: string; created_at: string; driver: PickResult | null };
@@ -359,7 +360,7 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
       const { data } = await get<PayrollSlip[]>('staff/payroll-slips');
       if (!data.length) { mount(slipsHost, emptyState('wallet', 'Belum Ada Slip Gaji', 'Slip Gaji Anda Akan Muncul Di Sini Setelah Dibuat Admin Keuangan.')); return; }
       mount(slipsHost, dataTable([{ label: 'Periode', title: true }, { label: 'Kehadiran', num: true }, { label: 'Total', num: true }, { label: 'Status' }],
-        data.map((slip) => [slip.period_month, slip.attendance_days + ' hari', rupiah(slip.total_amount), badge(SLIP_STATUS[slip.status]!.label, SLIP_STATUS[slip.status]!.tone)])));
+        data.map((slip) => [slip.period_month, slip.attendance_days + ' hari', h('div', null, rupiah(slip.total_amount), opsPayBlock(slip)), badge(SLIP_STATUS[slip.status]!.label, SLIP_STATUS[slip.status]!.tone)])));
     } catch (error) { mount(slipsHost, errorState(error instanceof Error ? error.message : 'Slip Gaji Tidak Dapat Dimuat.', () => { void loadSlips(); })); }
   }
 

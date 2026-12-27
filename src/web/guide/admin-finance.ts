@@ -220,7 +220,7 @@ export const adminFinanceChapters: readonly Chapter[] = [
       ] },
       { kind: 'steps', title: 'Membuat dan membayar slip gaji', items: [
         'Buka Slip Gaji, pilih Karyawan dan Periode (Bulan). Insentif (Rp) diisi manual untuk Admin Ops; untuk HRD diabaikan karena insentif dihitung otomatis dari komisi driver.',
-        'Ketuk Buat / Perbarui Draf. Hari kehadiran dan gaji dihitung otomatis dari absensi bulan itu x gaji per hari. Membuat ulang untuk periode yang sama sebelum dibayar memperbarui draf, bukan menggandakan.',
+        'Ketuk Buat / Perbarui Draf. Hari kehadiran dan gaji dihitung otomatis dari absensi bulan itu x gaji per hari. Untuk Admin Ops, potongan telat (lebih 10 menit: 50% gaji harian; lebih 30 menit: hari itu tidak digaji), lembur (per 30 menit penuh sesudah jam shift, gaji harian / 7,5 jam) dan insentif order ikut dihitung; kolom Lembur boleh diisi untuk mengoreksi, misalnya bila Absen Pulang terlambat ditekan. Membuat ulang untuk periode yang sama sebelum dibayar memperbarui draf, bukan menggandakan.',
         'Setelah transfer gaji, unggah Bukti Transfer Gaji lalu ketuk Tandai Dibayar. Total Dibayarkan tercatat sebagai biaya Gaji dan mengurangi saldo perusahaan.',
         'Slip salah? Ketuk Batalkan Slip Gaji; pembayaran yang sudah tercatat di rekening dibalik (reversal).',
       ] },

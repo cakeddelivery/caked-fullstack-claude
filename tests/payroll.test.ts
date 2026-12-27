@@ -27,7 +27,7 @@ describe.skipIf(!databaseUrl)('Payroll: attendance-based slip generation, pay, a
    * deterministically, without needing to fast-forward the clock across real calendar days. Targets only today's
    * row (not the whole user), so repeated calls build up distinct days instead of collapsing onto one. */
   const backdateToday = async (userId: string, targetDate: string) =>
-    db.update(staffAttendance).set({ businessDate: targetDate }).where(and(eq(staffAttendance.userId, userId), eq(staffAttendance.businessDate, businessDate())));
+    db.update(staffAttendance).set({ businessDate: targetDate, occurredAt: new Date(targetDate + 'T07:00:00+07:00') }).where(and(eq(staffAttendance.userId, userId), eq(staffAttendance.businessDate, businessDate())));
 
   beforeAll(async () => {
     await prepareDatabase(db);

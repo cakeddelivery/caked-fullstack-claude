@@ -504,6 +504,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Ketuk Kirim Laporan, lalu Salin Laporan WhatsApp dan tempel di grup. Tugas Anda di HP Cak Ed selesai dan petugas berikutnya bisa masuk.',
         'Buka Absensi di akun pribadi. Laporan Shift bertanda "Sudah Dikirim"; ketuk Absen Pulang.',
       ] },
+      { kind: 'note', tone: 'info', title: 'Telat, lembur, dan insentif', text: 'Telat lebih dari 10 menit memotong 50% gaji harian; lebih dari 30 menit hari itu dianggap tidak hadir dan tidak digaji. Lembur dihitung per 30 menit penuh sesudah jam shift, dari waktu Absen Pulang. Bila order selesai sehari lebih dari batas (370), tiap order sesudahnya bernilai Rp1.000 yang dibagi rata Admin OPS yang bertugas. Tanggal mulai berlaku diatur Owner.' },
       { kind: 'note', tone: 'info', title: 'Jam kerja', text: 'Shift 1 pukul 07.00–14.30 dan Shift 2 pukul 14.30–22.00; Jumat ada Break Jum\'at. Laporan akhir shift diisi di HP Cak Ed sebelum absen pulang. Bila akun HP Cak Ed sedang tidak aktif, laporan muncul di akun pribadi saat Absen Pulang diketuk.' },
     ],
     faq: [
