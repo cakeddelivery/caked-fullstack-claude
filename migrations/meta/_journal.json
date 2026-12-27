@@ -1002,6 +1002,13 @@
       "when": 1798346800000,
       "tag": "0144_tarik_setor_tunai",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1798347000000,
+      "tag": "0146_izin_pengaturan",
+      "breakpoints": true
     }
   ]
 }

@@ -515,23 +515,23 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     },
 
     // ---- Marketplace banner ads (Owner decision, 27 Sep 2026) --------------------------------------------
-    // Placement catalog: Admin Operasional may manage it too (Owner explicitly widened this past the usual
-    // Owner-only pricing pattern), so this is gated by catalog.manage rather than masterdata.manage.
+    // Placement catalog: part of Pengaturan > Tampilan Dan Sistem, so Owner only (Cak Ed, 27 Des 2026; until then Admin
+    // Operasional managed it too). Reviewing the submissions stays with catalog.manage.
     async createBannerPlacement(principal: Principal, input: { name: string; description?: string | undefined; price: number; duration_days: number }, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, CATALOG_PERMISSION);
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage');
       const [row] = await db.insert(merchantBannerPlacements).values({ name: input.name, description: input.description ?? null, price: input.price, durationDays: input.duration_days, createdBy: actor.user.id }).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'marketplace.banner_placement.created', entityType: 'merchant_banner_placement', entityId: row!.id, after: { name: input.name, price: input.price, duration_days: input.duration_days } });
       return shapePlacement(row!);
     },
 
     async listBannerPlacements(principal: Principal) {
-      await authorize(db, principal.userId, principal.sessionId, CATALOG_PERMISSION);
+      await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage');
       const rows = await db.select().from(merchantBannerPlacements).where(isNull(merchantBannerPlacements.deletedAt)).orderBy(asc(merchantBannerPlacements.createdAt)).limit(200);
       return rows.map(shapePlacement);
     },
 
     async updateBannerPlacement(principal: Principal, placementId: string, input: { name?: string | undefined; description?: string | null | undefined; price?: number | undefined; duration_days?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, CATALOG_PERMISSION);
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage');
       const [existing] = await db.select().from(merchantBannerPlacements).where(and(eq(merchantBannerPlacements.id, placementId), isNull(merchantBannerPlacements.deletedAt)));
       if (!existing) throw new AppError(404, 'NOT_FOUND', 'Opsi penempatan tidak ditemukan.');
       const before = shapePlacement(existing);

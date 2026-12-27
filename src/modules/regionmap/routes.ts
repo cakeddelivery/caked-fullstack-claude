@@ -14,16 +14,17 @@ const uuid = z.string().uuid();
 export function registerRegionMapRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate, fetcher?: Parameters<typeof startOsmImport>[4]) {
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const reader = async (request: FastifyRequest) => { const principal = await authenticate(request); await authorize(db, principal.userId, principal.sessionId, 'masterdata.read'); };
+  const settingsReader = async (request: FastifyRequest) => { const principal = await authenticate(request); await authorize(db, principal.userId, principal.sessionId, 'settings.tariff.read'); };
   const writer = async (request: FastifyRequest) => { const principal = await authenticate(request); return (await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage')).user.id; };
 
-  app.get('/api/v1/admin/region-map/summary', async (request) => { await reader(request); return envelope(request, await summary(db)); });
+  app.get('/api/v1/admin/region-map/summary', async (request) => { await settingsReader(request); return envelope(request, await summary(db)); });
   app.get('/api/v1/admin/region-map/regions', async (request) => {
-    await reader(request);
+    await settingsReader(request);
     const query = z.object({ status: z.enum(['pending', 'not_found', 'active']).default('pending'), q: z.string().max(80).default(''), limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).default(0) }).parse(request.query);
     return envelope(request, await listBoundaries(db, query.status, query.q, query.limit, query.offset));
   });
   app.get('/api/v1/admin/region-map/boundaries', async (request) => {
-    await reader(request);
+    await settingsReader(request);
     const q = z.object({ min_lng: z.coerce.number().min(-180).max(180), min_lat: z.coerce.number().min(-90).max(90), max_lng: z.coerce.number().min(-180).max(180), max_lat: z.coerce.number().min(-90).max(90) }).parse(request.query);
     return envelope(request, await boundariesInBox(db, { minLng: q.min_lng, minLat: q.min_lat, maxLng: q.max_lng, maxLat: q.max_lat }));
   });
@@ -40,7 +41,7 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
     const q = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) }).parse(request.query);
     return envelope(request, await locate(db, q.lat, q.lng));
   });
-  app.get('/api/v1/admin/region-map/import', async (request) => { await reader(request); return envelope(request, importJob()); });
+  app.get('/api/v1/admin/region-map/import', async (request) => { await settingsReader(request); return envelope(request, importJob()); });
   app.post('/api/v1/admin/region-map/import', async (request, reply) => {
     const actor = await writer(request);
     const input = z.object({ kabupaten: z.array(z.string().min(3).max(60)).max(10).optional(), restart: z.boolean().optional() }).strict().parse(request.body ?? {});
@@ -79,7 +80,7 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
   app.post('/api/v1/admin/region-map/boundaries/:id/accept', async (request) => { const actor = await writer(request); return envelope(request, await acceptBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
   app.post('/api/v1/admin/region-map/boundaries/:id/reject', async (request) => { const actor = await writer(request); return envelope(request, await rejectBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
   // Desa kembar: which region owns this public village; the others are looked up again in their own kecamatan.
-  app.get('/api/v1/admin/region-map/boundaries/:id/owners', async (request) => { await reader(request); return envelope(request, await ownerOptions(db, uuid.parse((request.params as { id: string }).id))); });
+  app.get('/api/v1/admin/region-map/boundaries/:id/owners', async (request) => { await settingsReader(request); return envelope(request, await ownerOptions(db, uuid.parse((request.params as { id: string }).id))); });
   app.post('/api/v1/admin/region-map/boundaries/:id/owner', async (request) => {
     const actor = await writer(request);
     const input = z.union([z.object({ area_id: uuid, region_key: z.string().min(1).max(200) }).strict(), z.object({ none: z.literal(true) }).strict()]).parse(request.body ?? {});

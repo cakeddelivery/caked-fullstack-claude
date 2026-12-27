@@ -69,7 +69,7 @@ export function registerOfficeLocationSettings(app: FastifyInstance, db: Databas
   };
   app.get('/api/v1/admin/settings/office-location', async (request) => {
     const principal = await authenticate(request);
-    await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+    await authorize(db, principal.userId, principal.sessionId, 'settings.tariff.read');
     return envelope(request, await view());
   });
   app.put('/api/v1/admin/settings/office-location', async (request) => save(request, officeSchema.parse(request.body)));

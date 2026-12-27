@@ -1,6 +1,6 @@
 import type { Chapter } from './types.js';
 
-/** Bab Admin OPS (dan HRD, yang wewenangnya sama). Teks tombol dan pesan disalin dari layar asli (src/web/views/admin-*.ts, staff-attendance.ts).
+/** Bab Admin OPS (dan HRD, yang wewenangnya sama kecuali menu Pengaturan). Teks tombol dan pesan disalin dari layar asli (src/web/views/admin-*.ts, staff-attendance.ts).
  * `permission` mengikuti izin yang dipakai menu di src/web/shell/admin.ts: bab hanya tampil bila akun punya izin itu. */
 export const adminOpsChapters: readonly Chapter[] = [
   {
@@ -30,7 +30,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'note', tone: 'warn', title: 'Keamanan', text: 'Jangan bagikan PIN, kode OTP, atau kata sandi ke siapa pun. Bila perangkat hilang, cabut perangkatnya dari Profil Saya.' },
     ],
     faq: [
-      { q: 'Kenapa menu di akun saya tidak sama dengan yang disebut teman?', a: 'Menu mengikuti peran dan izin akun. Admin Operasional dan HRD punya wewenang yang sama, sedangkan menu Keuangan dan Akuntansi hanya untuk Admin Keuangan dan Owner.' },
+      { q: 'Kenapa menu di akun saya tidak sama dengan yang disebut teman?', a: 'Menu mengikuti peran dan izin akun. Admin Operasional dan HRD punya pekerjaan harian yang sama, tetapi pengaturan umum tidak terbuka untuk Admin Operasional dan hanya bagian Tarif Dan Layanan yang terbuka untuk HRD. Menu Keuangan dan Akuntansi hanya untuk Admin Keuangan dan Owner.' },
       { q: 'Muncul "Akses Tidak Tersedia", apa artinya?', a: 'Akun Anda tidak punya izin untuk halaman itu. Hubungi Owner bila Anda memang memerlukannya.' },
       { q: 'Di mana saya mencari sebuah halaman bila lupa grupnya?', a: 'Buka drawer menu (ikon tiga garis di kiri atas, HP) atau kotak Cari Menu di menu samping, lalu ketik namanya, atau gunakan panduan ini: ketuk bab yang sesuai lalu ketuk Buka halaman bila tersedia.' },
       { q: 'PIN saya salah terus, bagaimana?', a: 'Ketuk Lupa PIN? di permintaan PIN: verifikasi dulu dengan cara lama, lalu buat PIN 6 digit yang baru. Setelah lima kali salah, PIN terkunci 15 menit.' },
@@ -427,15 +427,15 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'pelanggan', title: 'Pelanggan Dan Bantuan', summary: 'Data pelanggan, loyalty, dan membalas keluhan dari halaman invoice.', routes: ['/pelanggan', '/pelanggan/loyalty', '/bantuan'], checked: '2026-11-16', permission: 'orders.read.all',
-    features: ['Daftar Pelanggan dengan pencarian dan saringan (akun, order, reward, desa)', 'Detail pelanggan (akun, alamat, bergabung, order selesai, terakhir order)', 'Progres Loyalty dan Reward Siap Diklaim atau Diklaim', 'Lihat Order', 'Loyalty (aturan gratis ongkir)', 'Bantuan Pelanggan: saringan Baru, Diproses, Selesai', 'Balas keluhan dan Tandai Selesai'],
+    id: 'pelanggan', title: 'Pelanggan Dan Bantuan', summary: 'Data pelanggan, reward, dan membalas keluhan dari halaman invoice.', routes: ['/pelanggan', '/bantuan'], checked: '2026-12-27', permission: 'orders.read.all',
+    features: ['Daftar Pelanggan dengan pencarian dan saringan (akun, order, reward, desa)', 'Detail pelanggan (akun, alamat, bergabung, order selesai, terakhir order)', 'Progres Loyalty dan Reward Siap Diklaim atau Diklaim', 'Lihat Order', 'Bantuan Pelanggan: saringan Baru, Diproses, Selesai', 'Balas keluhan dan Tandai Selesai'],
     blocks: [
       { kind: 'list', title: 'Daftar Pelanggan', items: [
         'Cari nama atau nomor WhatsApp. Saring Akun (Terdaftar atau Tamu), Order (Pernah atau Belum Pernah Order), Reward (Siap Diklaim atau Sudah Diklaim), dan desa.',
         'Ketuk Detail untuk melihat WhatsApp, akun, alamat, region, tanggal bergabung, Order Selesai, dan Terakhir Order, serta progres loyalty dan reward. Ketuk Lihat Order untuk riwayat order pelanggan.',
         'Pelanggan berstatus Tamu belum mendaftar akun tetapi pernah memesan lewat invoice.',
       ] },
-      { kind: 'p', text: 'Loyalty menampilkan aturan program gratis ongkir: pelanggan yang menyelesaikan order sesuai target mendapat reward yang diklaim lewat link invoice dan dipakai otomatis di order berikutnya. Perubahan aturan hanya oleh Owner.' },
+      { kind: 'p', text: 'Program gratis ongkir: pelanggan yang menyelesaikan order sesuai target mendapat reward yang diklaim lewat link invoice dan dipakai otomatis di order berikutnya. Aturannya diatur Owner.' },
       { kind: 'steps', title: 'Membalas keluhan', items: [
         'Buka Bantuan Pelanggan dan pilih Baru atau Diproses.',
         'Ketuk Buka pada keluhan. Lihat pelanggan, order, driver terkait, dan riwayat status. Ketuk Buka Order atau Buka Driver bila perlu memeriksa.',

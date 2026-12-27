@@ -95,7 +95,7 @@ export function createImportService(db: Database, storage: FileStorage) {
   return {
     async sheets(principal: Principal) {
       const context = await accessContext(db, principal.userId!, principal.sessionId);
-      if (!SHEETS.some((def) => context.permissionKeys.includes(def.permission))) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
+      if (!context.permissionKeys.includes('settings.system.read') || !SHEETS.some((def) => context.permissionKeys.includes(def.permission))) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
       return SHEETS.map((def) => ({
         key: def.key, label: def.label, description: def.description, order: def.order, elevated: def.elevated, allowed: context.permissionKeys.includes(def.permission),
         supported: !def.unsupported, columns: def.columns, ignored_columns: def.ignored, example: def.example,
@@ -106,13 +106,14 @@ export function createImportService(db: Database, storage: FileStorage) {
     async currentData(principal: Principal, sheetKey: string, requestId: string): Promise<string[][]> {
       const def = definitionOf(sheetKey);
       const context = await accessContext(db, principal.userId!, principal.sessionId);
-      if (!context.permissionKeys.includes(def.permission)) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
+      if (!context.permissionKeys.includes('settings.system.read') || !context.permissionKeys.includes(def.permission)) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
       if (!def.currentRows) return [];
       return def.currentRows(envFor(db, principal, requestId));
     },
 
     async preview(principal: Principal, sheetKey: string, csv: string, requestId: string): Promise<ImportReport> {
       const def = definitionOf(sheetKey);
+      await authorize(db, principal.userId, principal.sessionId, 'settings.system.read');
       await authorize(db, principal.userId, principal.sessionId, def.permission);
       const { rows, ignored } = bind(def, parseCsv(csv));
       return reportOf(def, await planSheet(def, rows, envFor(db, principal, requestId)), ignored, false);
@@ -123,6 +124,7 @@ export function createImportService(db: Database, storage: FileStorage) {
       if (def.unsupported) throw new AppError(422, 'IMPORT_NOT_SUPPORTED', def.unsupported);
       const table = parseCsv(csv);
       const report = await db.transaction(async (tx) => {
+        await authorize(tx, principal.userId, principal.sessionId, 'settings.system.read');
         const actor = await authorize(tx, principal.userId, principal.sessionId, def.permission, def.elevated);
         const { rows, ignored } = bind(def, table);
         const planned = await planSheet(def, rows, envFor(tx as unknown as Database, principal, requestId));

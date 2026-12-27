@@ -55,7 +55,7 @@ export function createAppIconService(db: Database, storage: FileStorage) {
       return { bytes: await readFile(join(process.cwd(), 'public', 'icons', 'icon-512.png')), mimeType: 'image/png' };
     },
     async adminGet(principal: Principal) {
-      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      await authorize(db, principal.userId, principal.sessionId, 'settings.system.read');
       return view(await load());
     },
     async set(principal: Principal, role: AppRole, input: z.infer<typeof uploadSchema>, requestId: string) {

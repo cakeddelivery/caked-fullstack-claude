@@ -2,7 +2,7 @@ import type { Chapter } from './types.js';
 
 /** Bab Owner dan Master Data. Teks disalin dari layar asli (src/web/views/owner-people.ts, rbac.ts, admin-monitoring.ts, admin-audit.ts, owner-api-keys.ts,
  * owner-ai-actions.ts, admin-master.ts, admin-settings.ts, admin-connections.ts, admin-order-parser-settings.ts, admin-import.ts, admin-catalog.ts, admin-banners.ts).
- * `permission` mengikuti izin menu di src/web/shell/admin.ts; Admin Operasional dan HRD hanya melihat bab Master Data yang boleh mereka baca. */
+ * `permission` mengikuti izin menu di src/web/shell/admin.ts; HRD hanya melihat bab Tarif Dan Layanan serta Aturan Dan Program; Admin Operasional hanya bab Katalog. */
 export const adminOwnerChapters: readonly Chapter[] = [
   {
     id: 'game-balap', title: 'Game Balap Motor', summary: 'Ranking bulanan, skor pemain, hadiah voucher, dan pengaturan game saat pelanggan menunggu driver.', routes: ['/game'], checked: '2026-11-30', permission: 'game.manage',
@@ -193,10 +193,10 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'master-tarif', title: 'Master Data: Tarif Dan Layanan', summary: 'Ongkir per wilayah, layanan dan komisi, biaya tambahan, satuan, jam operasional, area, dan biaya merchant.', routes: ['/master', '/master/ongkir'], checked: '2026-11-16', permission: 'masterdata.read',
+    id: 'master-tarif', title: 'Master Data: Tarif Dan Layanan', summary: 'Ongkir per wilayah, layanan dan komisi, biaya tambahan, satuan, jam operasional, area, dan biaya merchant.', routes: ['/master', '/master/ongkir'], checked: '2026-12-27', permission: 'settings.tariff.read',
     features: ['Ongkir Per Wilayah: tambah, ubah, nonaktifkan, tipe LAMKOT atau NO LAMKOT', 'Layanan Dan Komisi: Pengali Tarif, Ongkir Minimum, Tambahan SEJALAN, Komisi Driver (%)', 'Biaya Tambahan', 'Satuan Dan Tarif Jumlah', 'Biaya Jumlah Item dan validasi barang Ed Send', 'Jam Dan Geofence', 'Area', 'Biaya Merchant'],
     blocks: [
-      { kind: 'p', text: 'Master Data adalah pusat data dasar Cak Ed. Di layar lebar tiap bagian punya menu di sidebar; di HP buka Menu lalu Master Data dan pilih bagiannya. Admin Operasional dan HRD dapat melihat data ini, tetapi mengubah tarif, layanan, dan komisi hanya oleh Owner ("Anda Dapat Melihat Data Ini. Perubahan Tarif, Layanan, Dan Komisi Hanya Oleh Owner").' },
+      { kind: 'p', text: 'Master Data adalah pusat data dasar Cak Ed. Di layar lebar tiap bagian punya menu di sidebar; di HP buka Menu lalu Master Data dan pilih bagiannya. HRD dan Admin Keuangan dapat melihat data ini, tetapi mengubah tarif, layanan, dan komisi hanya oleh Owner ("Anda Dapat Melihat Data Ini. Perubahan Tarif, Layanan, Dan Komisi Hanya Oleh Owner").' },
       { kind: 'steps', title: 'Ongkir Per Wilayah', items: [
         'Buka Ongkir Per Wilayah. Cari wilayah lewat Cari Region atau lihat Status Tarif Aktif dan Nonaktif.',
         'Ketuk Tambah Tarif Ongkir, isi Nama Region Tujuan (huruf besar kecil dan tanda baca tidak membedakan region), pilih Tipe Tarif, dan isi Ongkir Dasar (Rp).',
@@ -224,11 +224,11 @@ export const adminOwnerChapters: readonly Chapter[] = [
       { q: 'Kenapa driver tidak bisa membuat order ke sebuah desa?', a: 'Wilayah itu belum punya tarif aktif. Tambahkan atau aktifkan di Ongkir Per Wilayah.' },
       { q: 'Apakah mengubah komisi driver mengubah order yang berjalan?', a: 'Tidak. Perubahan dicatat sebagai versi baru dan hanya berlaku untuk order baru.' },
       { q: 'Apa beda tipe LAMKOT dan NO LAMKOT?', a: 'LAMKOT adalah tarif dalam kota dan NO LAMKOT tarif luar kota. Keduanya memakai aturan hitung rute yang berbeda saat order memiliki lebih dari satu tempat.' },
-      { q: 'Kenapa tombol ubah tidak ada di akun Admin Operasional?', a: 'Admin Operasional hanya melihat. Mengubah tarif, layanan, dan komisi hanya Owner.' },
+      { q: 'Kenapa menu tarif tidak ada di akun Admin Operasional?', a: 'Pengaturan umum tidak dibuka untuk Admin Operasional. HRD dan Admin Keuangan hanya melihat, dan mengubah tarif, layanan, serta komisi hanya Owner.' },
     ],
   },
   {
-    id: 'master-aturan', title: 'Master Data: Aturan Dan Program', summary: 'Saldo minimal ON BID, dispatch ke driver, pengaturan rating, dan program loyalty pelanggan.', routes: ['/pengaturan'], checked: '2026-12-23', permission: 'masterdata.read',
+    id: 'master-aturan', title: 'Master Data: Aturan Dan Program', summary: 'Saldo minimal ON BID, dispatch ke driver, pengaturan rating, dan program loyalty pelanggan.', routes: ['/pengaturan', '/pelanggan/loyalty'], checked: '2026-12-27', permission: 'settings.tariff.read',
     features: ['Saldo Minimal ON BID', 'Dispatch Order Ke Driver (waktu tawar dan jumlah driver)', 'Pengaturan Rating (porsi, target, periode)', 'Loyalty Pelanggan (Gratis Ongkir)', 'Perubahan hanya oleh Owner'],
     blocks: [
       { kind: 'list', title: 'Saldo Minimal ON BID', items: [
@@ -252,7 +252,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Isian: Nama Program, Minimal Order Selesai, Rentang Hari, Persen Reward Dari Total Ongkir, Pembulatan Ke Atas (Rp), Masa Berlaku Reward (Hari, kosong bila tidak kedaluwarsa), dan Status.',
         'Simpan Program Loyalty menyimpan perubahan.',
       ] },
-      { kind: 'note', tone: 'info', title: 'Hanya Owner yang menyimpan', text: 'Admin Operasional dan HRD dapat melihat halaman ini. Tombol simpan hanya tersedia untuk Owner ("Perubahan Pengaturan Hanya Oleh Owner").' },
+      { kind: 'note', tone: 'info', title: 'Hanya Owner yang menyimpan', text: 'HRD dan Admin Keuangan dapat melihat halaman ini. Tombol simpan hanya tersedia untuk Owner ("Perubahan Pengaturan Hanya Oleh Owner").' },
     ],
     faq: [
       { q: 'Driver sering tidak sempat menjawab penawaran, apa yang diatur?', a: 'Naikkan waktu tawar per driver di Dispatch Order Ke Driver. Bila terlalu panjang order menunggu lama, jadi ubah bertahap.' },
@@ -261,7 +261,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'master-sistem', title: 'Master Data: Sistem Dan Tampilan', summary: 'Branding invoice, logo aplikasi, sound, situs company profile, WhatsApp, parser order, dan status sistem.', routes: [], checked: '2026-11-16', permission: 'masterdata.read',
+    id: 'master-sistem', title: 'Master Data: Sistem Dan Tampilan', summary: 'Branding invoice, logo aplikasi, sound, situs company profile, WhatsApp, parser order, dan status sistem.', routes: [], checked: '2026-12-27', permission: 'settings.system.read',
     features: ['Branding invoice dan QRIS top-up driver', 'Logo Aplikasi per peran', 'Sound Notifikasi', 'Situs Company Profile', 'WhatsApp: Fonnte dan Meta, Tes Koneksi, Hapus Pengaturan Tersimpan', 'Kode OTP WhatsApp dan Notifikasi Pelanggan', 'Parser Order dan log evaluasi', 'Sistem'],
     blocks: [
       { kind: 'list', title: 'Branding', items: [
@@ -314,8 +314,8 @@ export const adminOwnerChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'master-merchant', title: 'Master Data: Katalog Dan Banner', summary: 'Outlet, produk, cabang merchant, kategori, serta opsi dan pengajuan banner.', routes: ['/master/katalog', '/master/banner'], checked: '2026-11-16', permission: 'catalog.manage',
-    features: ['Outlet Dan Toko', 'Produk dan harga', 'Cabang Merchant: region dan jenis tarif', 'Pendaftaran Merchant dan Kategori Merchant', 'Opsi Penempatan banner', 'Pengajuan Merchant: Setujui dan Tolak banner'],
+    id: 'master-merchant', title: 'Master Data: Katalog Dan Banner', summary: 'Outlet, produk, cabang merchant, kategori, serta opsi dan pengajuan banner.', routes: ['/master/katalog', '/master/banner'], checked: '2026-12-27', permission: 'catalog.manage',
+    features: ['Outlet Dan Toko', 'Produk dan harga', 'Cabang Merchant: region dan jenis tarif', 'Pendaftaran Merchant dan Kategori Merchant', 'Opsi Penempatan banner (hanya Owner)', 'Pengajuan Merchant: Setujui dan Tolak banner'],
     blocks: [
       { kind: 'list', title: 'Outlet Dan Produk', items: [
         'Outlet Dan Toko: outlet langganan dipakai driver untuk mengisi alamat jemput dengan cepat. Isi Nama Outlet, Jenis Usaha, Alamat, Region Ongkir (ketik huruf pertama lalu pilih dari daftar), koordinat atau Link Google Maps, dan Status.',
@@ -330,7 +330,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Pendaftaran Merchant dan Kategori Merchant mengatur data merchant baru dan pengelompokannya di marketplace.',
       ] },
       { kind: 'steps', title: 'Banner merchant', items: [
-        'Opsi Penempatan: tambah pilihan tempat dan durasi banner (Nama Penempatan, Deskripsi, Harga, Durasi Tayang dalam hari, Status).',
+        'Opsi Penempatan (hanya Owner): tambah pilihan tempat dan durasi banner (Nama Penempatan, Deskripsi, Harga, Durasi Tayang dalam hari, Status).',
         'Pengajuan Merchant: tinjau Gambar Banner dan Bukti Transfer dari merchant yang menunggu verifikasi.',
         'Setujui setelah bukti transfer dicek, banner langsung tayang di marketplace. Tolak dengan Alasan Penolakan (minimal 3 karakter); merchant diminta mengunggah ulang bukti transfer.',
       ] },

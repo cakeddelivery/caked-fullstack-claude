@@ -100,7 +100,7 @@ describe.skipIf(!databaseUrl)('App icons and per-role manifest', () => {
     expect((await call('DELETE', '/admin/settings/app-icons/driver', ops.token)).statusCode).toBe(403);
     expect((await call('DELETE', '/admin/settings/app-icons/driver', owner.token)).statusCode).toBe(200);
     expect((await manifest('driver.test.id')).icons[0]!.src).toBe('/icons/icon-192.png');
-    const listed = await call('GET', '/admin/settings/app-icons', ops.token);
+    const listed = await call('GET', '/admin/settings/app-icons', owner.token);
     expect(listed.statusCode).toBe(200);
     expect(listed.json().data.limits).toMatchObject({ format: 'PNG', min_px: 512, max_px: 1024, max_bytes: 500_000 });
   });
