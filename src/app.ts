@@ -84,6 +84,7 @@ import { registerFinanceRoutes } from './modules/finance/routes.js';
 import { registerRefundRoutes } from './modules/finance/refunds.js';
 import { registerMoneyMapRoutes } from './modules/finance/money-map.js';
 import { registerReconciliationRoutes } from './modules/finance/reconciliation.js';
+import { registerQrisRoutes } from './modules/finance/qris.js';
 import { registerAttendanceRoutes } from './modules/hr/attendance.js';
 import { createDutyPhoneService, registerDutyPhoneRoutes } from './modules/hr/duty-phone.js';
 import { registerDutyPhoneAccountRoutes } from './modules/hr/duty-phone-account.js';
@@ -421,6 +422,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerAccountRoutes(app, resources.db, authenticate);
   registerAiGovernanceRoutes(app, resources.db, authenticate);
   registerReconciliationRoutes(app, resources.db, authenticate);
+  registerQrisRoutes(app, resources.db, authenticate);
   registerMoneyMapRoutes(app, resources.db, authenticate);
   registerAttendanceRoutes(app, resources.db, storage, authenticate);
   registerDutyPhoneRoutes(app, createDutyPhoneService(resources.db, storage, stepUpPins), authenticate);

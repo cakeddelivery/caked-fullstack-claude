@@ -392,7 +392,7 @@ try {
   const expectedBars = {
     ops: ['Dashboard', 'Order', 'Absensi', 'Live'],
     hrd: ['Dashboard', 'Driver', 'Order', 'Interview'],
-    finance: ['Dashboard', 'Verifikasi', 'Laporan', 'Order'],
+    finance: ['Dashboard', 'Verifikasi', 'Rekening', 'Transaksi'],
   };
   for (const [role, expected] of Object.entries(expectedBars)) {
     const view = await openPortal({ width: 390, height: 844 }, roleActors[role]);
