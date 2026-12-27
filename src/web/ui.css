@@ -3977,3 +3977,6 @@ body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h
   .ce-print-sheet img { display: block; width: 100%; height: auto; break-after: page; }
   .ce-print-sheet img:last-child { break-after: auto; }
 }
+
+/* Daftar centang QRIS: kotak luar sudah membingkai, baris tidak perlu bingkai lagi (Cak Ed, 27 Des 2026). */
+.ce-qris-checks .ce-check { flex: 1; border: 0; padding: var(--space-1) 0; }
