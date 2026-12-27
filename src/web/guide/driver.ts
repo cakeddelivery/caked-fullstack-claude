@@ -177,6 +177,7 @@ export const driverGuide: Guide = {
           'Di Order Baru ketuk Tempel Chat Dari Papan Klip. Bila gagal, tekan lama kolom chat lalu pilih Tempel. Minimal 10 karakter.',
           'Agent Cak Ed mengisi form. Baca Perlu Dicek, Tidak Ada Di Chat, dan Belum Terbaca di bawah kotak chat, lalu lengkapi sebelum PROSES ORDER.',
           'Bila muncul Region Belum Pasti atau pilihan layanan, ketuk yang benar. Chat yang sama langsung diterapkan.',
+          'Bila masih ada yang kurang, AI melengkapi beberapa detik kemudian (tertulis "+ AI"). AI hanya mengisi kolom yang kosong; cocokkan dulu dengan chat. Tanpa sinyal atau bila AI tidak menjawab, isi sisanya sendiri.',
         ] },
         { kind: 'note', tone: 'info', title: 'Tanpa sinyal', text: 'Bila order tidak bisa terkirim, tampil "Order Disimpan, Menunggu Koneksi". Order tersimpan di HP dan terkirim sendiri saat sinyal kembali. Statusnya terlihat di Beranda dan Riwayat sebagai Menunggu Sinkron.' },
         { kind: 'p', text: 'Setelah berhasil, layar "Order Dibuat" menawarkan Buka Order, Buat Order Lagi, atau Ke Beranda. Progres order dimulai dari tahap menuju tempat ambil.' },
