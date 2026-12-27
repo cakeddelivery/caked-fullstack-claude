@@ -455,14 +455,14 @@ export const adminOpsChapters: readonly Chapter[] = [
     features: ['Transaksi Mitra dengan rentang tanggal', 'Status Selesai, Berjalan, Dibatalkan', 'Perlu Dicek Admin', 'Koreksi order (waktu, parkir, lama tunggu)', 'Batalkan Order mitra', 'Total Klaim Ke Mitra dan Dibayar Ke Driver', 'Master Mitra: Tambah Mitra, Ubah Mitra, Hapus Mitra', 'Tujuan dan ongkir pasien dan driver', 'Driver Terpilih (koordinator)', 'Pengaturan komisi, cara lapor, bebas komisi', 'Persentase Setoran Driver per mitra (Owner atau Finance)', 'Laporan Klaim Ke Mitra: Unduh PDF dan Unduh JPG', 'Send Tambahan di luar perjanjian'],
     blocks: [
       { kind: 'list', title: 'Transaksi tiap mitra', items: [
-        'Menu Rumah Sakit di grup Mitra berisi satu halaman per mitra. Pilih rentang Dari dan Sampai lalu ketuk Tampilkan.',
+        'Menu Rumah Sakit di grup Mitra berisi satu halaman per mitra. Pilih periode lewat tombol tanggal (tekan tanggal awal lalu tanggal akhir, lalu Terapkan). Ketuk baris order untuk membuka detailnya.',
         'Ringkasan: Total Klaim Ke Mitra (Ongkir Pasien + Charge + Parkir), Dibayar Ke Driver (setelah komisi), dan Komisi Cak Ed.',
         'Tiap order menampilkan tempat yang dilaporkan driver, foto, dan status. Tanda "Perlu Dicek Admin" menandai laporan yang perlu Anda periksa.',
         'Ketuk Koreksi untuk memperbaiki Tanggal Dan Jam Mulai, Parkir, dan Lama Tunggu (charge Rp5.000 tiap 30 menit, maksimal Rp20.000). Ketuk Batalkan Order untuk membatalkan order mitra.',
       ] },
       { kind: 'list', title: 'Laporan klaim dan Send Tambahan', items: [
-        'Di halaman mitra, pilih Dari dan Sampai, isi No. Invoice bila perlu, lalu ketuk Unduh PDF atau Unduh JPG. Laporan memuat order selesai saja dan tidak memuat uang driver maupun setoran.',
-        'Send Tambahan adalah order di luar perjanjian yang diinput driver dengan isian Send. Hanya ongkirnya yang ditagih, dan masuk laporan klaim yang sama.',
+        'Di halaman mitra, pilih periode, lalu ketuk Unduh PDF atau Unduh JPG. Pratinjau terbuka dengan kop surat, tabel, dan kolom tanda tangan; isi No. Invoice bila perlu, lalu ketuk Unduh atau Cetak. Laporan memuat order selesai saja dan tidak memuat uang driver maupun setoran.',
+        'Send Tambahan adalah order di luar perjanjian yang diinput driver dengan isian Alamat, Region, dan Barang. Hanya ongkirnya yang ditagih, dan masuk laporan klaim yang sama.',
         'Persentase Setoran Driver per mitra diubah Owner atau Finance lewat Master Mitra, tab Pengaturan, Atur Setoran. Prodia mulai 10%.',
       ] },
       { kind: 'list', title: 'Master Mitra', items: [

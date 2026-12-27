@@ -390,11 +390,11 @@ export const driverGuide: Guide = {
           'Di tiap tempat pilih Ada atau Kosong. Bila Ada, ambil foto bukti langsung dari kamera. Kosong tidak perlu foto.',
           'Isi parkir bila ada. Parkir tidak dihitung setoran.',
           'Salin Teks WhatsApp bila perlu mengirim laporan. Bila gagal menyalin, salin teks yang tampil.',
-          'Lihat riwayat di Riwayat Order Mitra.',
+          'Lihat riwayat di Riwayat Order Mitra. Ketuk barisnya, baik yang berjalan maupun yang selesai, untuk membuka detail order.',
         ] },
         { kind: 'list', title: 'Send Tambahan (di luar perjanjian)', items: [
-          'Ketuk Order Di Luar Perjanjian (Send), pilih mitra, lalu isi pengirim, penerima, region, dan barang. Ongkir dihitung otomatis dari region.',
-          'Laporkan dua tempat dengan foto: Ambil Barang Di Pengirim dan Serahkan Ke Penerima. Tidak ada parkir dan charge tunggu.',
+          'Ketuk Order Di Luar Perjanjian (Send), lalu isi Alamat di luar mitra, Region, dan Barang. Pilih mitranya bila Anda memegang lebih dari satu. Ongkir dihitung otomatis dari region.',
+          'Laporkan dua tempat dengan foto: Ambil Barang dan Serahkan Barang. Tidak ada parkir dan charge tunggu.',
         ] },
         { kind: 'list', title: 'Aturan', items: [
           'Charge tunggu Rp5.000 tiap 30 menit, maksimal Rp20.000, dihitung dari klik Tiba Di RS Mitra sampai klik Ambil Berkas.',

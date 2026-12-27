@@ -94,7 +94,7 @@ export function progressSteps(input: ProgressInput): ProgressStep[] {
 }
 
 /** General names of the Mitra steps, by how the configured label starts. */
-const PARTNER_WORDS: [string, string, IconName][] = [['ambil', 'Ambil Sampel', 'package'], ['tiba di', 'Tiba Di Tujuan', 'pin'], ['otw', 'Menuju Mitra', 'bike'], ['berangkat', 'Berangkat', 'bike'], ['kembali', 'Kembali', 'bike'], ['selesai', 'Selesai', 'l-check']];
+const PARTNER_WORDS: [string, string, IconName][] = [['ambil barang', 'Ambil Barang', 'package'], ['serahkan barang', 'Serahkan', 'l-check'], ['ambil', 'Ambil Sampel', 'package'], ['tiba di', 'Tiba Di Tujuan', 'pin'], ['otw', 'Menuju Mitra', 'bike'], ['berangkat', 'Berangkat', 'bike'], ['kembali', 'Kembali', 'bike'], ['selesai', 'Selesai', 'l-check']];
 
 /** The places of an Order Mitra. The horizontal row keeps the general name; the hospital or doctor is named in the full list. */
 export function partnerSteps(stops: { label: string; result?: 'ADA' | 'KOSONG' | null; reported_at: string | null; extra?: Child }[], cancelled = false): ProgressStep[] {
