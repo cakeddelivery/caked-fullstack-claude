@@ -118,6 +118,10 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     const submitted = await call('POST', '/driver/deposits', driver.token, { amount: 50000, proof: tinyJpeg(3), note: 'TF BCA' }, idem());
     expect(submitted.statusCode).toBe(201);
     const deposit = submitted.json().data;
+    // Filter periode Top-up Saldo: menurut tanggal pengajuan, hari WIB.
+    const inPeriod = (await call('GET', '/admin/finance/deposits?driver_id=' + driver.driverId + '&date_from=' + today() + '&date_to=' + today(), finance.token)).json();
+    expect(inPeriod.data.map((row: { id: string }) => row.id)).toEqual([deposit.id]);
+    expect((await call('GET', '/admin/finance/deposits?driver_id=' + driver.driverId + '&date_from=2020-01-01&date_to=2020-01-31', finance.token)).json().data).toEqual([]);
     expect(deposit).toMatchObject({ status: 'PENDING_REVIEW', amount: 50000 });
     expect(deposit.deposit_number).toMatch(/^TOP-\d{6}-\d{4}$/);
     expect(await balanceOf(driver.driverId)).toBe(-2000);

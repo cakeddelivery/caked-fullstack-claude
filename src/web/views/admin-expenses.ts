@@ -3,6 +3,7 @@ import { ApiError, get, post, put } from '../ui/api.js';
 import { badge, button, confirmDialog, dataTable, emptyState, errorState, field, formDialog, hubHead, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
+import type { DateRange } from '../ui/period-filter.js';
 
 type Expense = { id: string; category: string; amount: number; expense_date: string; description: string | null; fund_source: 'UMUM' | 'DANA_DENDA'; created_by: string | null; created_at: string; voided: boolean; void_reason: string | null };
 
@@ -15,7 +16,9 @@ const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').t
  * Manual bookkeeping for company overhead (gaji, sewa, dll.). The list shows one row per expense; the form only opens
  * in a drawer from the "Catat biaya" button, so nothing editable sits on the page by default.
  */
-export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedded = false): void {
+export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedded = false, options: { period?: DateRange | null; onChange?: () => void } = {}): void {
+  const query = options.period ? 'limit=200&since=' + options.period.from + '&until=' + options.period.to : 'limit=100';
+  const changed = async (): Promise<void> => { options.onChange?.(); await load(); };
   const list = h('div', { class: 'ce-stack' });
   const lockLine = h('div', { class: 'ce-inline-notice' });
 
@@ -62,7 +65,7 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
         const warning = await get<{ over_free_money: boolean; over_fund: boolean; message: string | null }>('admin/expenses/check?category=' + encodeURIComponent(category.value()) + '&amount=' + value + '&fund_source=' + fund.value()).then((result) => result.data, () => null);
         if ((warning?.over_free_money || warning?.over_fund) && !await confirmDialog(warning.over_fund ? 'Dana Denda Tidak Cukup' : 'Uang Bebas Tidak Cukup', warning.message ?? '', 'Tetap Catat')) throw new ApiError('Pencatatan Dibatalkan. Ubah Nominal Atau Isi Saldo Rekening Dulu.', 422, 'CANCELLED');
         await post('admin/expenses', { category: category.value(), amount: value, fund_source: fund.value(), expense_date: date.value(), description: description.value() || undefined });
-        await load();
+        await changed();
       } });
   }
 
@@ -71,14 +74,14 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
     const reason = field({ name: 'reason', label: 'Alasan Pembatalan', required: true, multiline: true, minlength: 3, maxlength: 300, capitalize: true, hint: 'Tercatat Permanen Di Riwayat. Saldo Dikembalikan Otomatis.' });
     formDialog({ title: 'Batalkan Pengeluaran', fields: [reason], submitLabel: 'Batalkan Pengeluaran', successMessage: 'Pengeluaran Dibatalkan (VOID).', variant: 'drawer',
       intro: 'Pengeluaran "' + row.category + '" ' + rupiah(row.amount) + ' Akan Dibatalkan. Data Tetap Tersimpan, Tidak Dihitung Di Laporan, Dan Tidak Bisa Dibatalkan Kembali.',
-      onSubmit: async () => { await post('admin/expenses/' + row.id + '/void', { reason: reason.value() }); await load(); } });
+      onSubmit: async () => { await post('admin/expenses/' + row.id + '/void', { reason: reason.value() }); await changed(); } });
   }
 
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     try {
-      const { data } = await get<Expense[]>('admin/expenses?limit=100');
-      if (!data.length) { mount(list, emptyState('file', 'Belum Ada Pengeluaran', 'Catat Pengeluaran Pertama Agar Laporan Laba Rugi Dan Arus Kas Lengkap.', button('Catat Pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense }))); return; }
+      const { data } = await get<Expense[]>('admin/expenses?' + query);
+      if (!data.length) { mount(list, options.period ? emptyState('file', 'Tidak Ada Pengeluaran', 'Tidak Ada Pengeluaran Pada Periode Ini.') : emptyState('file', 'Belum Ada Pengeluaran', 'Catat Pengeluaran Pertama Agar Laporan Laba Rugi Dan Arus Kas Lengkap.', button('Catat Pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense }))); return; }
       mount(list, dataTable(
         [{ label: 'Kategori', title: true }, { label: 'Tanggal' }, { label: 'Deskripsi' }, { label: 'Nominal', num: true }, { label: 'Status' }, { label: 'Dicatat Oleh' }, { label: 'Aksi', action: true }],
         data.map((row) => [

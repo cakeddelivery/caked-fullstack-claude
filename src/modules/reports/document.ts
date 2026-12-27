@@ -38,7 +38,7 @@ export type ReportData = { 'laba-rugi'?: LabaRugiData; 'arus-kas'?: ArusKasData;
 const MONTH_NAME = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const longDate = (date: string): string => Number(date.slice(8, 10)) + ' ' + MONTH_NAME[Number(date.slice(5, 7)) - 1] + ' ' + date.slice(0, 4);
 const monthLabel = (month: string): string => MONTH_NAME[Number(month.slice(5, 7)) - 1] + ' ' + month.slice(0, 4);
-const periodOf = (days: number, asOf: string, range?: { from: string; to: string }): string => (range ? range.from + ' s.d. ' + range.to : days + ' hari terakhir, s.d. ' + asOf);
+const periodOf = (days: number, asOf: string, range?: { from: string; to: string }): string => (range ? range.from + ' s.d. ' + range.to : (days === 1 ? 'Hari ini' : days + ' hari terakhir, s.d.') + ' ' + asOf);
 
 export function composeReportDocument(type: ReportType, data: ReportData, meta: Meta): ReportDocument {
   const base = { type, title: TITLES[type], generated_at: meta.generatedAt, company: meta.company };

@@ -2,6 +2,7 @@ import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, dataTable, emptyState, errorState, field, formDialog, hubHead, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
+import type { DateRange } from '../ui/period-filter.js';
 
 type Income = { id: string; kind: string; amount: number; income_date: string; description: string | null; created_by: string | null; created_at: string; voided: boolean; void_reason: string | null };
 
@@ -13,7 +14,9 @@ const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').t
  * Pemasukan (Owner, 1 Nov 2026): money that comes in outside the order flow, recorded by hand. Modal is equity (Arus Kas pendanaan,
  * Neraca modal disetor); Bunga bank and Pendapatan lain are income in Laba Rugi. The form opens in a drawer, a wrong entry is VOID-ed.
  */
-export function renderAdminIncomes(host: HTMLElement): void {
+export function renderAdminIncomes(host: HTMLElement, options: { period?: DateRange | null; onChange?: () => void } = {}): void {
+  const query = options.period ? 'limit=200&since=' + options.period.from + '&until=' + options.period.to : 'limit=100';
+  const changed = async (): Promise<void> => { options.onChange?.(); await load(); };
   const list = h('div', { class: 'ce-stack' });
 
   function addIncome(): void {
@@ -26,7 +29,7 @@ export function renderAdminIncomes(host: HTMLElement): void {
         const value = Number(amount.value());
         if (!kind.value() || !value || value <= 0 || !date.value()) throw new ApiError('Lengkapi Jenis, Nominal, Dan Tanggal.', 422, 'VALIDATION');
         await post('admin/incomes', { kind: kind.value(), amount: value, income_date: date.value(), description: description.value() || undefined });
-        await load();
+        await changed();
       } });
   }
 
@@ -34,14 +37,14 @@ export function renderAdminIncomes(host: HTMLElement): void {
     const reason = field({ name: 'reason', label: 'Alasan Pembatalan', required: true, multiline: true, minlength: 3, maxlength: 300, capitalize: true, hint: 'Tercatat Permanen Di Riwayat. Saldo Rekening Dikurangi Otomatis.' });
     formDialog({ title: 'Batalkan Pemasukan', fields: [reason], submitLabel: 'Batalkan Pemasukan', successMessage: 'Pemasukan Dibatalkan (VOID).', variant: 'drawer',
       intro: 'Pemasukan "' + (KIND_LABEL[row.kind] ?? row.kind) + '" ' + rupiah(row.amount) + ' Akan Dibatalkan. Data Tetap Tersimpan, Tidak Dihitung Di Laporan, Dan Tidak Bisa Dibatalkan Kembali.',
-      onSubmit: async () => { await post('admin/incomes/' + row.id + '/void', { reason: reason.value() }); await load(); } });
+      onSubmit: async () => { await post('admin/incomes/' + row.id + '/void', { reason: reason.value() }); await changed(); } });
   }
 
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     try {
-      const { data } = await get<Income[]>('admin/incomes?limit=100');
-      if (!data.length) { mount(list, emptyState('upload', 'Belum Ada Pemasukan', 'Catat Modal, Bunga Bank, Atau Pendapatan Lain Agar Saldo Rekening Dan Laporan Lengkap.', button('Catat Pemasukan', { variant: 'primary', icon: 'plus', onClick: addIncome }))); return; }
+      const { data } = await get<Income[]>('admin/incomes?' + query);
+      if (!data.length) { mount(list, options.period ? emptyState('upload', 'Tidak Ada Pemasukan', 'Tidak Ada Pemasukan Pada Periode Ini.') : emptyState('upload', 'Belum Ada Pemasukan', 'Catat Modal, Bunga Bank, Atau Pendapatan Lain Agar Saldo Rekening Dan Laporan Lengkap.', button('Catat Pemasukan', { variant: 'primary', icon: 'plus', onClick: addIncome }))); return; }
       mount(list, dataTable(
         [{ label: 'Jenis', title: true }, { label: 'Tanggal' }, { label: 'Deskripsi' }, { label: 'Nominal', num: true }, { label: 'Status' }, { label: 'Dicatat Oleh' }, { label: 'Aksi', action: true }],
         data.map((row) => [
