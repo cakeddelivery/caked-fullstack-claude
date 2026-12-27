@@ -394,10 +394,10 @@ export const INCEPTION_DATE = '2020-01-01';
  * The company's real cash lives only in the one SALDO account (driver top-ups in; operating expenses and resigned-driver
  * refunds out) — Klaim TF never touches it, it only passes through separate PASS_THROUGH accounts. See src/modules/finance/accounts.ts.
  */
-export type CashFlow = { cash_in: { driver_topup: number; other_income: number }; financing: { capital: number }; cash_out: { operating_expense: number; driver_refund: number }; opening_cash: number; closing_cash: number; other_movement: number };
+export type CashFlow = { cash_in: { driver_topup: number; other_income: number }; financing: { capital: number }; cash_out: { operating_expense: number; driver_refund: number; kasbon: number }; opening_cash: number; closing_cash: number; other_movement: number };
 export async function cashFlowOf(db: Database, since: string, until: string): Promise<CashFlow> {
   const saldo = await findActiveSaldoAccount(db);
-  if (!saldo) return { cash_in: { driver_topup: 0, other_income: 0 }, financing: { capital: 0 }, cash_out: { operating_expense: 0, driver_refund: 0 }, opening_cash: 0, closing_cash: 0, other_movement: 0 };
+  if (!saldo) return { cash_in: { driver_topup: 0, other_income: 0 }, financing: { capital: 0 }, cash_out: { operating_expense: 0, driver_refund: 0, kasbon: 0 }, opening_cash: 0, closing_cash: 0, other_movement: 0 };
   const rows = await db.select({ direction: accountTransactions.direction, source: accountTransactions.source, total: sql<string>`coalesce(sum(${accountTransactions.amount}), 0)::bigint` })
     .from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), gte(accountTransactions.businessDate, since), lte(accountTransactions.businessDate, until)))
     .groupBy(accountTransactions.direction, accountTransactions.source);
@@ -405,7 +405,9 @@ export async function cashFlowOf(db: Database, since: string, until: string): Pr
   // Pemasukan: modal is financing, bunga bank and pendapatan lain are operating cash in. Voids are netted off by the reversal rows; the split by kind comes from the incomes table.
   const other = await otherIncomeOf(db, since, until);
   const cashIn = { driver_topup: sum('IN', 'DRIVER_DEPOSIT'), other_income: other.income };
-  const cashOut = { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL'), driver_refund: sum('OUT', 'DRIVER_REFUND') };
+  const cashOut = { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL'), driver_refund: sum('OUT', 'DRIVER_REFUND'),
+    // Kasbon paid out less what staff repaid through payroll (drivers repay from their saldo, not through the account).
+    kasbon: sum('OUT', 'STAFF_KASBON') + sum('OUT', 'DRIVER_KASBON') - sum('IN', 'STAFF_KASBON') };
   // Kas awal = saldo awal rekening + semua mutasi sebelum periode; kas akhir = kas awal + mutasi dalam periode. Selisih terhadap arus kas yang dijelaskan
   // (koreksi manual, pembatalan lintas bulan, dll.) ditampilkan sebagai "other_movement" supaya laporan selalu cocok dengan mutasi rekening.
   const [before] = await db.select({ movement: movementExpr }).from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), lt(accountTransactions.businessDate, since)));
@@ -413,7 +415,7 @@ export async function cashFlowOf(db: Database, since: string, until: string): Pr
   const opening = (account?.opening ?? 0) + Number(before?.movement ?? 0);
   const [within] = await db.select({ movement: movementExpr }).from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), gte(accountTransactions.businessDate, since), lte(accountTransactions.businessDate, until)));
   const closing = opening + Number(within?.movement ?? 0);
-  const explained = cashIn.driver_topup + cashIn.other_income + other.capital - cashOut.operating_expense - cashOut.driver_refund;
+  const explained = cashIn.driver_topup + cashIn.other_income + other.capital - cashOut.operating_expense - cashOut.driver_refund - cashOut.kasbon;
   return { cash_in: cashIn, financing: { capital: other.capital }, cash_out: cashOut, opening_cash: opening, closing_cash: closing, other_movement: closing - opening - explained };
 }
 

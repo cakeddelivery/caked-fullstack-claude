@@ -7,7 +7,7 @@ import { businessDate } from '../../shared/time.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { DEFAULT_MIN_ON_BID_BALANCE, minOnBidBalance } from './min-balance.js';
 
-export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT' | 'BALANCE_REFUND' | 'COLLECTOR_FEE' | 'MONTHLY_REWARD' | 'PROMO_REIMBURSEMENT' | 'CASH_ADMIN_FEE';
+export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT' | 'BALANCE_REFUND' | 'COLLECTOR_FEE' | 'MONTHLY_REWARD' | 'PROMO_REIMBURSEMENT' | 'KASBON_PAYMENT' | 'CASH_ADMIN_FEE';
 
 export type LedgerPost = {
   driverId: string;

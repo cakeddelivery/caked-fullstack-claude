@@ -9,6 +9,8 @@ export const COA = [
   { code: '1-1100', name: 'Kas Rekening Saldo', type: 'ASSET' },
   { code: '1-1200', name: 'Kas Rekening Penampung (Klaim TF)', type: 'ASSET' },
   { code: '1-1400', name: 'Piutang Merchant (Biaya Admin)', type: 'ASSET' },
+  { code: '1-1500', name: 'Piutang Kasbon Karyawan', type: 'ASSET' },
+  { code: '1-1600', name: 'Piutang Kasbon Driver', type: 'ASSET' },
   { code: '2-1100', name: 'Utang Saldo Driver', type: 'LIABILITY' },
   { code: '2-1200', name: 'Utang Klaim TF', type: 'LIABILITY' },
   { code: '2-1400', name: 'Utang BPJS Driver', type: 'LIABILITY' },

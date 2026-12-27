@@ -7,12 +7,14 @@ export const depositSchema = z.object({
   note: z.string().trim().max(300).optional(),
 }).strict();
 
-export const depositListQuery = pageQuery.extend({ status: z.enum(['PENDING_REVIEW', 'APPROVED', 'REJECTED']).optional(), driver_id: z.string().uuid().optional(), id: z.string().uuid().optional() });
 export const ledgerQuery = pageQuery.extend({ type: z.string().max(40).optional() });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const allEntriesQuery = pageQuery.extend({ date_from: isoDate.optional(), date_to: isoDate.optional(), type: z.string().max(40).optional(), driver_id: z.string().uuid().optional() })
   .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
-export const depositReviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().max(300).optional() }).strict().refine((value) => value.decision === 'APPROVE' || Boolean(value.note), { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
+/** `date_from`/`date_to`: filter periode Top-up Saldo, menurut tanggal pengajuan (hari WIB). */
+export const depositListQuery = pageQuery.extend({ status: z.enum(['PENDING_REVIEW', 'APPROVED', 'REJECTED']).optional(), driver_id: z.string().uuid().optional(), id: z.string().uuid().optional(), date_from: isoDate.optional(), date_to: isoDate.optional() })
+  .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
+export const depositReviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().max(300).optional(), channel: z.literal('QRIS').optional() }).strict().refine((value) => value.decision === 'APPROVE' || Boolean(value.note), { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
 /**
  * Penyesuaian saldo driver wajib berjenis (audit B1, Owner 12 Nov 2026), so Laba Rugi knows what it was:
  * KOREKSI_POTONGAN gives back a fee charged by mistake (lowers revenue), DENDA charges a manual fine (revenue, must be

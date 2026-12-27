@@ -8,6 +8,7 @@ import { h, mount } from '../ui/dom.js';
 import { celebrateNewReward, countUp } from '../ui/motion.js';
 import { dateOnly, dateShort, dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
+import { kasbonEntry } from './kasbon.js';
 import { claimRow, claimsSection, type Claim } from './driver-claims.js';
 import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
@@ -26,7 +27,7 @@ type Entry = { id: string; type: string; amount: number; balance_after: number; 
 type Deposit = { id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; submitted_at: string; reviewed_at: string | null };
 
 export const ENTRY_LABEL: Record<string, string> = {
-  ORDER_COMMISSION: 'Komisi Order', DAILY_DUES: 'Iuran Operasional', DAILY_PENALTY: 'Denda Target', DAILY_BPJSTK: 'BPJS Ketenagakerjaan', DAILY_REWARD: 'Reward Harian', MONTHLY_REWARD: 'Hadiah Bulanan', WEEKLY_ABSENCE_PENALTY: 'Denda Bolos', DEPOSIT: 'Top-up Saldo', ADJUSTMENT: 'Penyesuaian', BALANCE_REFUND: 'Refund Saldo (Resign)', COLLECTOR_FEE: 'Fee Collector Data Outlet', PROMO_REIMBURSEMENT: 'Ganti Potongan Ongkir', CASH_ADMIN_FEE: 'Biaya Admin Tarik/Setor',
+  ORDER_COMMISSION: 'Komisi Order', DAILY_DUES: 'Iuran Operasional', DAILY_PENALTY: 'Denda Target', DAILY_BPJSTK: 'BPJS Ketenagakerjaan', DAILY_REWARD: 'Reward Harian', MONTHLY_REWARD: 'Hadiah Bulanan', WEEKLY_ABSENCE_PENALTY: 'Denda Bolos', DEPOSIT: 'Top-up Saldo', ADJUSTMENT: 'Penyesuaian', BALANCE_REFUND: 'Refund Saldo (Resign)', COLLECTOR_FEE: 'Fee Collector Data Outlet', PROMO_REIMBURSEMENT: 'Ganti Potongan Ongkir', KASBON_PAYMENT: 'Cicilan Kasbon', CASH_ADMIN_FEE: 'Biaya Admin Tarik/Setor',
 };
 export const DEPOSIT_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu Verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
@@ -191,6 +192,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
           button('Top Up', { icon: 'upload', onClick: () => openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); }) })),
         data.pending_deposits.count > 0 ? h('div', { class: 'ce-inline-notice', role: 'status' }, icon('bell', { size: 18 }), h('span', null, data.pending_deposits.count + ' Top-up (' + rupiah(data.pending_deposits.amount) + ') Menunggu Verifikasi Admin Keuangan.')) : null,
         claimsSection(() => { if (tab === 'claims') void loadList(false); }),
+        kasbonEntry(() => { window.location.hash = '#/kasbon'; }),
         rulesCard(data),
         data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo Di Bawah ' + rupiah(data.min_on_bid_balance) + '. Anda Tidak Dapat ON BID Sampai Top-up Terverifikasi.')) : null,
         card('Hari Ini', [

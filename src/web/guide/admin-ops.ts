@@ -451,14 +451,19 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
-    id: 'mitra-rs', title: 'Mitra Rumah Sakit', summary: 'Transaksi tiap mitra (RSINU, RSIM, Prodia), koreksi, dan Master Mitra.', routes: ['/mitra/:id', '/mitra-master'], checked: '2026-11-16', permission: 'orders.read.all',
-    features: ['Transaksi Mitra dengan rentang tanggal', 'Status Selesai, Berjalan, Dibatalkan', 'Perlu Dicek Admin', 'Koreksi order (waktu, parkir, lama tunggu)', 'Batalkan Order mitra', 'Total Klaim Ke Mitra dan Dibayar Ke Driver', 'Master Mitra: Tambah Mitra, Ubah Mitra, Hapus Mitra', 'Tujuan dan ongkir pasien dan driver', 'Driver Terpilih (koordinator)', 'Pengaturan komisi, cara lapor, bebas komisi'],
+    id: 'mitra-rs', title: 'Mitra Rumah Sakit', summary: 'Transaksi tiap mitra (RSINU, RSIM, Prodia), koreksi, dan Master Mitra.', routes: ['/mitra/:id', '/mitra-master'], checked: '2026-12-27', permission: 'orders.read.all',
+    features: ['Transaksi Mitra dengan rentang tanggal', 'Status Selesai, Berjalan, Dibatalkan', 'Perlu Dicek Admin', 'Koreksi order (waktu, parkir, lama tunggu)', 'Batalkan Order mitra', 'Total Klaim Ke Mitra dan Dibayar Ke Driver', 'Master Mitra: Tambah Mitra, Ubah Mitra, Hapus Mitra', 'Tujuan dan ongkir pasien dan driver', 'Driver Terpilih (koordinator)', 'Pengaturan komisi, cara lapor, bebas komisi', 'Persentase Setoran Driver per mitra (Owner atau Finance)', 'Laporan Klaim Ke Mitra: Unduh PDF dan Unduh JPG', 'Send Tambahan di luar perjanjian'],
     blocks: [
       { kind: 'list', title: 'Transaksi tiap mitra', items: [
-        'Menu Rumah Sakit di grup Mitra berisi satu halaman per mitra. Pilih rentang Dari dan Sampai lalu ketuk Tampilkan.',
+        'Menu Rumah Sakit di grup Mitra berisi satu halaman per mitra. Pilih periode lewat tombol tanggal (tekan tanggal awal lalu tanggal akhir, lalu Terapkan). Ketuk baris order untuk membuka detailnya.',
         'Ringkasan: Total Klaim Ke Mitra (Ongkir Pasien + Charge + Parkir), Dibayar Ke Driver (setelah komisi), dan Komisi Cak Ed.',
         'Tiap order menampilkan tempat yang dilaporkan driver, foto, dan status. Tanda "Perlu Dicek Admin" menandai laporan yang perlu Anda periksa.',
         'Ketuk Koreksi untuk memperbaiki Tanggal Dan Jam Mulai, Parkir, dan Lama Tunggu (charge Rp5.000 tiap 30 menit, maksimal Rp20.000). Ketuk Batalkan Order untuk membatalkan order mitra.',
+      ] },
+      { kind: 'list', title: 'Laporan klaim dan Send Tambahan', items: [
+        'Di halaman mitra, pilih periode, lalu ketuk Unduh PDF atau Unduh JPG. Pratinjau terbuka dengan kop surat, tabel, dan kolom tanda tangan; isi No. Invoice bila perlu, lalu ketuk Unduh atau Cetak. Laporan memuat order selesai saja dan tidak memuat uang driver maupun setoran.',
+        'Send Tambahan adalah order di luar perjanjian yang diinput driver dengan isian Alamat, Region, dan Barang. Hanya ongkirnya yang ditagih, dan masuk laporan klaim yang sama.',
+        'Persentase Setoran Driver per mitra diubah Owner atau Finance lewat Master Mitra, tab Pengaturan, Atur Setoran. Prodia mulai 10%.',
       ] },
       { kind: 'list', title: 'Master Mitra', items: [
         'Tambah Mitra: isi Nama Mitra, Kode Mitra (huruf besar tanpa spasi), Awalan Nomor Invoice, Jenis Tarif, dan pilihan Memakai Parkir, Memakai Charge Tunggu, serta Aktif.',
@@ -513,6 +518,28 @@ export const adminOpsChapters: readonly Chapter[] = [
       { q: 'PIN salah terus di HP Cak Ed?', a: 'Lima kali salah mengunci PIN itu 15 menit. Bila lupa, atur ulang lewat Lupa PIN di Profil Saya pada akun pribadi.' },
       { q: 'Tidak ada komplain di shift saya, apa yang diisi?', a: 'Biarkan kosong; komplain bersifat opsional. Tampil keterangan "Tidak Ada Komplain Pada Shift Ini."' },
       { q: 'Laporan tidak bisa disimpan?', a: 'Pastikan jumlah Save Contact terisi (0 bila tidak ada) dan setiap komplain yang ditambahkan sudah lengkap dengan target, alasan, dan bukti.' },
+    ],
+  },
+  {
+    id: 'kasbon', title: 'Kasbon Karyawan Dan Driver', summary: 'Mengajukan kasbon gaji, serta memverifikasi dan menyetujui kasbon driver.', routes: ['/kasbon'], checked: '2026-12-27',
+    features: ['Kasbon Saya untuk Admin OPS dan HRD', 'Persetujuan Kasbon Karyawan', 'Verifikasi HRD untuk kasbon driver', 'Persetujuan Finance: nominal, cara cicil, jatuh tempo, bukti transfer', 'Ubah Jatuh Tempo', 'Aturan Dan Izin Driver (Owner)'],
+    blocks: [
+      { kind: 'list', title: 'Kasbon karyawan (Admin OPS dan HRD)', items: [
+        'Batas kasbon adalah 50% dari gaji pokok yang sudah terkumpul bulan ini, tidak termasuk insentif.',
+        'Ketuk Ajukan Kasbon, isi nominal dan keperluan. Admin Finance atau Owner menyetujui dengan bukti transfer.',
+        'Kasbon dipotong sekaligus dari gaji bulan itu, dibayarkan pada gajian tanggal 2 bulan berikutnya.',
+      ] },
+      { kind: 'steps', title: 'Memproses kasbon driver', items: [
+        'HRD atau Owner memeriksa daftar syarat lalu ketuk Verifikasi, atau Tolak dengan alasan.',
+        'Admin Finance atau Owner ketuk Setujui, isi nominal, cara cicil Harian atau Mingguan, jatuh tempo, dan bukti transfer.',
+        'Cicilan dipotong otomatis dari saldo driver pukul 23:59. Jatuh tempo bisa diubah lewat Ubah Jatuh Tempo.',
+      ] },
+      { kind: 'note', tone: 'info', title: 'Aturan syarat driver', text: 'Hanya Owner yang membuka Aturan Dan Izin Driver: mengubah syarat dan batas, serta mengizinkan atau memblokir driver tertentu.' },
+    ],
+    faq: [
+      { q: 'Kenapa tombol Ajukan Kasbon tidak bisa ditekan?', a: 'Masih ada pengajuan yang menunggu persetujuan, atau sisa batas bulan ini di bawah Rp10.000.' },
+      { q: 'Kenapa driver belum bisa kasbon?', a: 'Ada syarat yang belum terpenuhi. Owner melihat syarat yang kurang di Aturan Dan Izin Driver.' },
+      { q: 'Apakah driver yang punya kasbon bisa resign?', a: 'Belum. Refund saldo dan penonaktifan akun tertahan sampai kasbon lunas.' },
     ],
   },
   {

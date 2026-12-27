@@ -24,13 +24,13 @@ export type JournalEntry = { date: string; source: string; description: string; 
 const DRIVER_COUNTER: Record<string, AccountCode> = {
   DEPOSIT: '1-1100', BALANCE_REFUND: '1-1100',
   ORDER_COMMISSION: '4-1000', DAILY_DUES: '4-1100', DAILY_PENALTY: '4-1300', WEEKLY_ABSENCE_PENALTY: '4-1300',
-  DAILY_BPJSTK: '2-1400', DAILY_REWARD: '6-1400', MONTHLY_REWARD: '6-1400', COLLECTOR_FEE: '6-1500', PROMO_REIMBURSEMENT: '6-1900',
+  DAILY_BPJSTK: '2-1400', DAILY_REWARD: '6-1400', MONTHLY_REWARD: '6-1400', COLLECTOR_FEE: '6-1500', PROMO_REIMBURSEMENT: '6-1900', KASBON_PAYMENT: '1-1600',
   CASH_ADMIN_FEE: '4-1500',
 };
 const DRIVER_LABEL: Record<string, string> = {
   DEPOSIT: 'Top-up driver disetujui', BALANCE_REFUND: 'Refund saldo driver', ORDER_COMMISSION: 'Komisi order', DAILY_DUES: 'Iuran harian driver',
   DAILY_PENALTY: 'Denda target harian', WEEKLY_ABSENCE_PENALTY: 'Denda bolos', DAILY_BPJSTK: 'Potongan BPJS driver', DAILY_REWARD: 'Reward driver', MONTHLY_REWARD: 'Hadiah bulanan driver',
-  COLLECTOR_FEE: 'Fee collector data', PROMO_REIMBURSEMENT: 'Ganti potongan ongkir ke driver', CASH_ADMIN_FEE: 'Biaya Admin Tarik/Setor', PROMO_ADJ: 'Koreksi ganti potongan ongkir', COMMISSION_ADJ: 'Koreksi komisi order selesai', LEAVE_DUES: 'Izin: iuran harian dibebaskan/ditagih ulang', LEAVE_PENALTY: 'Izin: denda target dibebaskan/ditagih ulang', LEAVE_ABSENCE: 'Izin: denda bolos dibebaskan/ditagih ulang', LEAVE_BPJSTK: 'Izin: potongan BPJS driver dibebaskan/ditagih ulang', PENALTY: 'Denda manual driver', BONUS: 'Bonus / kompensasi driver', SALAH_CATAT: 'Penyesuaian salah catat saldo driver', CORRECTION: 'Koreksi potongan dikembalikan ke driver', WRITEOFF: 'Tunggakan driver dihapus (tidak ada kabar)', ADJUSTMENT: 'Penyesuaian saldo driver (belum berjenis)',
+  COLLECTOR_FEE: 'Fee collector data', PROMO_REIMBURSEMENT: 'Ganti potongan ongkir ke driver', KASBON_PAYMENT: 'Cicilan kasbon driver', CASH_ADMIN_FEE: 'Biaya Admin Tarik/Setor', PROMO_ADJ: 'Koreksi ganti potongan ongkir', COMMISSION_ADJ: 'Koreksi komisi order selesai', LEAVE_DUES: 'Izin: iuran harian dibebaskan/ditagih ulang', LEAVE_PENALTY: 'Izin: denda target dibebaskan/ditagih ulang', LEAVE_ABSENCE: 'Izin: denda bolos dibebaskan/ditagih ulang', LEAVE_BPJSTK: 'Izin: potongan BPJS driver dibebaskan/ditagih ulang', PENALTY: 'Denda manual driver', BONUS: 'Bonus / kompensasi driver', SALAH_CATAT: 'Penyesuaian salah catat saldo driver', CORRECTION: 'Koreksi potongan dikembalikan ke driver', WRITEOFF: 'Tunggakan driver dihapus (tidak ada kabar)', ADJUSTMENT: 'Penyesuaian saldo driver (belum berjenis)',
 };
 const INCOME_ACCOUNT: Record<string, AccountCode> = { MODAL: '3-1000', BUNGA_BANK: '7-1100', LAIN: '7-1900', IKLAN_BANNER: '4-1400' };
 const INCOME_LABEL: Record<string, string> = { MODAL: 'Setoran modal', BUNGA_BANK: 'Bunga bank', LAIN: 'Pendapatan lain', IKLAN_BANNER: 'Iklan banner' };
@@ -72,12 +72,12 @@ export async function journalEntries(db: Database, since: string | null, until: 
   // and incomes are journalled from their own tables above/below, so their account rows are skipped here.
   const bankRows = await db.select({ date: accountTransactions.businessDate, source: accountTransactions.source, kind: accountTransactions.kind, direction: accountTransactions.direction, type: companyAccounts.type, amount: sql<string>`sum(${accountTransactions.amount})::bigint`, count: sql<number>`count(*)::int` })
     .from(accountTransactions).innerJoin(companyAccounts, eq(companyAccounts.id, accountTransactions.accountId))
-    .where(and(gte(accountTransactions.businessDate, dateFloor), lte(accountTransactions.businessDate, until), sql`${accountTransactions.source} in ('CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'MANUAL', 'OPENING_BALANCE')`))
+    .where(and(gte(accountTransactions.businessDate, dateFloor), lte(accountTransactions.businessDate, until), sql`${accountTransactions.source} in ('CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'MANUAL', 'OPENING_BALANCE', 'STAFF_KASBON', 'DRIVER_KASBON')`))
     .groupBy(accountTransactions.businessDate, accountTransactions.source, accountTransactions.kind, accountTransactions.direction, companyAccounts.type);
   for (const row of bankRows) {
     const signed = row.direction === 'IN' ? Number(row.amount) : -Number(row.amount);
-    const counter: AccountCode = row.source === 'MANUAL' ? (row.kind === 'PRIVE' ? '3-3000' : '9-1100') : row.source === 'OPENING_BALANCE' ? '3-1000' : '2-1200';
-    const label = row.source === 'MANUAL' ? (row.kind === 'PRIVE' ? 'Prive (ambil pribadi Owner)' : row.kind === 'SELISIH' ? 'Koreksi selisih / salah catat rekening' : 'Koreksi manual rekening (belum berjenis)') : row.source === 'OPENING_BALANCE' ? 'Saldo awal' : row.source === 'CLAIM_RECEIVED' ? 'Transfer pelanggan untuk klaim TF' : 'Klaim TF dibayar ke driver';
+    const counter: AccountCode = row.source === 'MANUAL' ? (row.kind === 'PRIVE' ? '3-3000' : '9-1100') : row.source === 'OPENING_BALANCE' ? '3-1000' : row.source === 'STAFF_KASBON' ? '1-1500' : row.source === 'DRIVER_KASBON' ? '1-1600' : '2-1200';
+    const label = row.source === 'MANUAL' ? (row.kind === 'PRIVE' ? 'Prive (ambil pribadi Owner)' : row.kind === 'SELISIH' ? 'Koreksi selisih / salah catat rekening' : 'Koreksi manual rekening (belum berjenis)') : row.source === 'OPENING_BALANCE' ? 'Saldo awal' : row.source === 'CLAIM_RECEIVED' ? 'Transfer pelanggan untuk klaim TF' : row.source === 'STAFF_KASBON' ? (row.direction === 'OUT' ? 'Kasbon karyawan' : 'Pelunasan kasbon karyawan') : row.source === 'DRIVER_KASBON' ? 'Kasbon driver dicairkan' : 'Klaim TF dibayar ke driver';
     push(row.date, 'REKENING', label + ' (' + row.count + ' transaksi)', pair(cashOf(row.type), counter, signed));
   }
 

@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
@@ -38,19 +38,23 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
 
   /** Checks a password for an account with lockout bookkeeping; throws `wrong` or the shared locked error. */
   async function check(userId: string, password: string, requestId: string, wrong = wrongPassword): Promise<void> {
-    const [row] = await db.select().from(userPasswords).where(eq(userPasswords.userId, userId));
-    if (row?.lockedUntil && row.lockedUntil > new Date()) throw locked();
+    const now = new Date();
+    const until = new Date(now.getTime() + LOCK_MS);
+    const fifth = sql`${userPasswords.failedAttempts} + 1 >= ${MAX_FAILED_ATTEMPTS}`;
+    // The try is counted BEFORE the password is looked at, in one statement: guesses sent at the same moment each use up one of the five
+    // (audit 27 Des 2026, N35). A right password gives the count back.
+    const [counted] = await db.update(userPasswords).set({
+      failedAttempts: sql`case when ${fifth} then 0 else ${userPasswords.failedAttempts} + 1 end`,
+      lockedUntil: sql`case when ${fifth} then ${until.toISOString()}::timestamptz else null end`,
+    }).where(and(eq(userPasswords.userId, userId), or(isNull(userPasswords.lockedUntil), lte(userPasswords.lockedUntil, now)))).returning();
+    const [row] = counted ? [counted] : await db.select().from(userPasswords).where(eq(userPasswords.userId, userId));
+    if (row && !counted) throw locked();
     const valid = await verifySecret(password, row?.passwordHash ?? DECOY);
     if (row && valid) {
-      if (row.failedAttempts > 0) await db.update(userPasswords).set({ failedAttempts: 0, lockedUntil: null }).where(eq(userPasswords.userId, userId));
+      await db.update(userPasswords).set({ failedAttempts: 0, lockedUntil: null }).where(eq(userPasswords.userId, userId));
       return;
     }
-    if (row) {
-      const attempts = row.failedAttempts + 1;
-      const lock = attempts >= MAX_FAILED_ATTEMPTS;
-      await db.update(userPasswords).set({ failedAttempts: lock ? 0 : attempts, lockedUntil: lock ? new Date(Date.now() + LOCK_MS) : null }).where(eq(userPasswords.userId, userId));
-      await writeAudit(db, { correlationId: requestId, actorId: userId, action: lock ? 'auth.password.locked' : 'auth.password.failed', entityType: 'user', entityId: userId });
-    }
+    if (row) await writeAudit(db, { correlationId: requestId, actorId: userId, action: row.lockedUntil ? 'auth.password.locked' : 'auth.password.failed', entityType: 'user', entityId: userId });
     throw wrong();
   }
 

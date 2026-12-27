@@ -79,6 +79,18 @@ describe.skipIf(!databaseUrl)('Verifikasi tambahan dengan PIN 6 digit (PostgreSQ
     expect((await inject({ url: '/api/v1/auth/me', headers: authHeader(actor.token) })).statusCode).toBe(200);
   });
 
+  // Audit 27 Des 2026, N35: guesses sent at the same moment used to be counted as one.
+  it('counts every guess sent at the same moment, so only five are ever looked at', async () => {
+    const actor = await createActor(resources.db, 'OPS_ADMIN', 'PIN Serentak', { type: 'GLOBAL' }, { elevated: true });
+    expect((await setPin(actor.token, '482913')).statusCode).toBe(200);
+    // One session each: the request limit is per session, the five tries belong to the account.
+    const sessions = await Promise.all(Array.from({ length: 12 }, () => issueSession(resources.db, actor.userId)));
+    const answers = await Promise.all(sessions.map((token, index) => verify(token, String(100200 + index))));
+    expect(answers.filter((answer) => answer.statusCode === 422)).toHaveLength(5);
+    expect(answers.filter((answer) => answer.statusCode === 429)).toHaveLength(7);
+    expect((await verify(actor.token, '482913')).statusCode).toBe(429);
+  });
+
   it('needs the current PIN to change it and locks after five wrong tries', async () => {
     const actor = await createActor(resources.db, 'OPS_ADMIN', 'Admin PIN', { type: 'GLOBAL' }, { elevated: true });
     expect((await setPin(actor.token, '482913')).statusCode).toBe(200);

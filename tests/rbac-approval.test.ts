@@ -68,7 +68,7 @@ describe.skipIf(!databaseUrl)('RBAC approval integration with real step-up API',
     await resources.db.insert(roles).values({ code: 'OWNER', name: 'Owner' }).onConflictDoNothing();
     ownerRoleId = (await resources.db.select().from(roles).where(eq(roles.code, 'OWNER')))[0]!.id;
     for (const key of PERMISSION_KEYS) {
-      await resources.db.insert(permissions).values({ code: key, resource: key.slice(0, key.lastIndexOf('.')), action: key.slice(key.lastIndexOf('.') + 1), scope: 'GLOBAL' }).onConflictDoNothing();
+      await resources.db.insert(permissions).values({ code: key, resource: key.slice(0, key.lastIndexOf('.')), action: key.slice(key.lastIndexOf('.') + 1), scope: key.endsWith('.own') ? 'SELF' : 'GLOBAL' }).onConflictDoNothing();
       const permission = (await resources.db.select().from(permissions).where(eq(permissions.code, key)))[0]!;
       await resources.db.insert(rolePermissions).values({ roleId: ownerRoleId, permissionId: permission.id }).onConflictDoNothing();
     }

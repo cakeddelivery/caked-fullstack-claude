@@ -8,6 +8,7 @@ import { trialBalance } from '../accounting/journal.js';
 import { accountBalanceAsOf, INCEPTION_DATE, passThroughBalances, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM } from '../reports/accounting.js';
 import { authorize } from '../rbac/policy.js';
 import { findActiveSaldoAccount } from './accounts.js';
+import { staffKasbonOutstanding } from '../hr/kasbon.js';
 import { danaDendaOf } from './dana-denda.js';
 import { unpaidSalaryOf } from '../reports/salary-accrual.js';
 
@@ -46,7 +47,8 @@ export async function computeMoneyMap(db: Database) {
     .where(sql`${driverBalanceEntries.entryType} = 'DAILY_BPJSTK' or (${driverBalanceEntries.entryType} = 'ADJUSTMENT' and ${driverBalanceEntries.metadata} ? 'leave_id' and ${driverBalanceEntries.metadata}->>'charge' = 'bpjstk')`);
   const [bpjsRemitted] = await db.select({ total: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses).where(and(ilike(operatingExpenses.category, '%bpjs%'), sql`${operatingExpenses.category} not ilike '%staf%'`, isNull(operatingExpenses.deletedAt), isNull(operatingExpenses.voidedAt)));
   // Every salary already earned but not yet paid (audit B8): Admin Ops/HRD slips not paid yet plus unclaimed Finance/Owner quota, all months.
-  const unpaidSalary = (await unpaidSalaryOf(db, today)).reduce((sum, item) => sum + item.amount, 0);
+  // Kasbon already paid out to staff is taken from that salary, so it is not owed from the account again.
+  const unpaidSalary = Math.max((await unpaidSalaryOf(db, today)).reduce((sum, item) => sum + item.amount, 0) - await staffKasbonOutstanding(db), 0);
   const taxPayable = Math.max(await taxExpenseOf(db, TAX_ACCRUAL_FROM, today) - await taxPaidOf(db, today), 0);
 
   const components = [
@@ -62,7 +64,8 @@ export async function computeMoneyMap(db: Database) {
   // Top-up yang sudah ditransfer driver tetapi belum diverifikasi: uang mungkin sudah di bank, belum di catatan aplikasi.
   const [pendingTopups] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${driverDeposits.amount}), 0)::bigint` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW'));
   const checkedToday = lastCheck?.businessDate === today;
-  const reference = checkedToday && lastCheck ? lastCheck.actualBalance : ledger;
+  // QRIS yang belum cair tetap uang perusahaan: ditambahkan ke saldo bank yang dicek, sama seperti saldo catatan yang sudah memuatnya.
+  const reference = checkedToday && lastCheck ? lastCheck.actualBalance + lastCheck.qrisUnsettledAmount : ledger;
   return {
     account_id: saldo?.id ?? null,
     ledger_balance: ledger,

@@ -57,7 +57,8 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
     return { driver, id: created.json().data.id as string };
   }
   const step = (token: string, id: string, progress_type: string, extra: Record<string, unknown> = {}) => call('POST', '/driver/orders/' + id + '/progress', token, { progress_type, ...extra });
-  const handle = (token: string, id: string, handler: 'DRIVER' | 'ADMIN') => call('POST', '/driver/orders/' + id + '/cash-handler', token, { handler });
+  // The account is named: other test files leave their own rekening TF active.
+  const handle = (token: string, id: string, handler: 'DRIVER' | 'ADMIN') => call('POST', '/driver/orders/' + id + '/cash-handler', token, { handler, account_id: accountId });
   const balanceOf = async (driverId: string) => (await db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driverId)))[0]!.balance;
   const press = async (token: string, id: string, progress_type: string, extra: Record<string, unknown> = {}) => {
     const response = await step(token, id, progress_type, extra);
