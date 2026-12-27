@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
 import { getCached, storedNote } from '../ui/offline-cache.js';
-import { backHead, badge, button, card, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, toast, type Tone } from '../ui/components.js';
+import { backHead, badge, button, card, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, progressBar, skeleton, toast, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, rupiah } from '../ui/format.js';
@@ -40,16 +40,25 @@ function addDays(days: number): string {
 
 /** Wallet card, shown only to a driver who qualifies or already has a kasbon. */
 export function kasbonEntry(onOpen: () => void): HTMLElement {
-  const host = h('div', { class: 'ce-stack' });
+  const host = h('div', { class: 'ce-stack ce-dw-slot' });
   void getCached<OwnDriver>('driver/kasbon').then(({ data }) => {
     if (!data.visible) return;
     const open = data.open;
     mount(host, card('Kasbon', [
-      h('p', { class: 'ce-keep' }, open?.status === 'ACTIVE' ? 'Sisa Kasbon ' + rupiah(open.remaining) : open ? 'Pengajuan ' + rupiah(open.requested_amount) + ' Sedang Diproses' : data.eligible ? 'Anda Bisa Kasbon Sampai ' + rupiah(data.limit) : 'Lihat Riwayat Kasbon'),
+      h('div', null, open?.status === 'ACTIVE' ? 'Sisa Kasbon ' + rupiah(open.remaining) : open ? 'Pengajuan ' + rupiah(open.requested_amount) + ' Sedang Diproses' : data.eligible ? 'Anda Bisa Kasbon Sampai ' + rupiah(data.limit) : 'Lihat Riwayat Kasbon'),
+      open?.status === 'ACTIVE' ? payProgress(open) : null,
       button('Buka Kasbon', { icon: 'wallet', variant: 'secondary', full: true, onClick: onOpen }),
     ]));
   }, () => undefined);
   return host;
+}
+
+/** How far a paid-out kasbon has been repaid (Cak Ed, 27 Des 2026). */
+function payProgress(item: DriverKasbon): HTMLElement {
+  const percent = item.amount ? Math.floor((item.repaid_amount / item.amount) * 100) : 0;
+  return h('div', { class: 'ce-kasbon-progress' },
+    progressBar(percent, 'Pembayaran Kasbon ' + percent + '%'),
+    h('small', null, 'Terbayar ' + rupiah(item.repaid_amount) + ' Dari ' + rupiah(item.amount) + ' (' + percent + '%)'));
 }
 
 export function renderDriverKasbon(host: HTMLElement, onBack: () => void): void {
@@ -95,8 +104,9 @@ function driverRow(item: DriverKasbon, actions: (HTMLElement | null)[] = [], sho
     h('strong', null, rupiah(amount) + ' · ' + item.kasbon_number),
     h('small', null, item.reason),
     item.status === 'ACTIVE' || item.status === 'PAID'
-      ? h('small', null, 'Cicilan ' + rupiah(item.installment_amount) + perLabel(item.method) + (item.due_date ? ' · Jatuh Tempo ' + day(item.due_date) : '') + ' · Terbayar ' + rupiah(item.repaid_amount) + (item.was_late ? ' · Pernah Telat' : ''))
+      ? h('small', null, 'Cicilan ' + rupiah(item.installment_amount) + perLabel(item.method) + (item.due_date ? ' · Jatuh Tempo ' + day(item.due_date) : '') + (item.was_late ? ' · Pernah Telat' : ''))
       : h('small', null, 'Cicilan ' + (item.method === 'DAILY' ? 'Harian' : 'Mingguan')),
+    item.status === 'ACTIVE' || item.status === 'PAID' ? payProgress(item) : null,
     item.verify_note ? h('small', null, 'Catatan HRD: ' + item.verify_note) : null,
     item.review_note ? h('small', null, 'Catatan Finance: ' + item.review_note) : null,
     item.proof_file_id ? h('div', { class: 'ce-doc-grid' }, authImage(item.proof_file_id, 'Bukti Transfer')) : null,
@@ -162,7 +172,10 @@ export function renderAdminKasbon(host: HTMLElement, app: AppContext): void {
   if (has('HRD', 'FINANCE_ADMIN', 'OWNER')) section(async (root) => {
     const { data } = await get<DriverList>('admin/driver-kasbons');
     mount(root, card('Kasbon Driver · Belum Lunas ' + rupiah(data.outstanding), [
-      data.is_owner ? button('Aturan Dan Izin Driver', { icon: 'shield', variant: 'secondary', full: true, onClick: () => void openSettings(reload) }) : null,
+      data.is_owner ? h('small', { class: 'ce-muted' }, 'Owner Memantau Saja. Verifikasi Oleh HRD, Persetujuan Oleh Admin Finance.') : null,
+      data.is_owner ? h('div', { class: 'ce-kasbon-tools' },
+        button('Aturan Syarat', { icon: 'shield', variant: 'secondary', full: true, onClick: () => void openRules(reload) }),
+        button('Izin Driver', { icon: 'user', variant: 'secondary', full: true, onClick: () => void openAccess(reload) })) : null,
       ...(data.items.length ? data.items.map((item) => adminDriverRow(item, data, reload)) : [emptyState('wallet', 'Belum Ada Kasbon', 'Pengajuan Driver Tampil Di Sini.')]),
     ]));
   });
@@ -255,10 +268,12 @@ function openDueDate(item: DriverKasbon, reload: () => void): void {
     onSubmit: async () => { await post('admin/driver-kasbons/' + item.id + '/due-date', { due_date: due.value() }); reload(); } });
 }
 
-/** Owner: the qualification rules, the limits per tier and per-driver allow or block. */
-async function openSettings(reload: () => void): Promise<void> {
+const failToast = (error: unknown): void => toast(error instanceof Error ? error.message : 'Belum Tersimpan.', 'error');
+
+/** Owner: the qualification rules and the limit of each tier. */
+async function openRules(reload: () => void): Promise<void> {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
-  const dialog = openDialog({ title: 'Aturan Kasbon Driver', variant: 'drawer', body, onClose: reload });
+  const dialog = openDialog({ title: 'Aturan Syarat Kasbon', variant: 'drawer', body, onClose: reload });
   const load = async (): Promise<void> => {
     const { data } = await get<Settings>('admin/kasbon-settings');
     const rules = data.rules;
@@ -272,19 +287,44 @@ async function openSettings(reload: () => void): Promise<void> {
     const tiers = field({ name: 'tiers', label: 'Batas Per Tahap (Rp, Pisahkan Koma)', required: true, value: rules.tiers.join(', ') });
     const save = button('Simpan Aturan', { variant: 'primary', icon: 'check', full: true, onClick: () => {
       const next = { ...Object.fromEntries(Object.entries(fields).map(([key, item]) => [key, Number(item.value().replace(',', '.'))])), tiers: tiers.value().split(',').map((value) => Number(value.replace(/\D/g, ''))).filter(Boolean) };
-      void put('admin/kasbon-settings', next).then(() => { toast('Aturan Tersimpan.', 'success'); void load(); }, (error: unknown) => toast(error instanceof Error ? error.message : 'Belum Tersimpan.', 'error'));
+      void put('admin/kasbon-settings', next).then(() => { toast('Aturan Tersimpan.', 'success'); void load(); }, failToast);
     } });
-    const access = (driverId: string, mode: 'ALLOW' | 'BLOCK' | 'RULES') => {
-      void post('admin/drivers/' + driverId + '/kasbon-access', { mode }).then(() => { toast('Tersimpan.', 'success'); void load(); }, (error: unknown) => toast(error instanceof Error ? error.message : 'Belum Tersimpan.', 'error'));
-    };
-    mount(body, card('Syarat', [...Object.values(fields).map((item) => item.root), tiers.root, save]),
-      card('Driver', data.drivers.map((driver) => h('article', { class: 'ce-list-item' }, h('div', { class: 'ce-stack' },
-        h('strong', null, driver.full_name + ' · ' + driver.driver_code),
-        h('small', null, driver.eligible ? 'Bisa Kasbon Sampai ' + rupiah(driver.limit) : driver.access === 'BLOCK' ? 'Diblokir Owner' : 'Belum: ' + driver.unmet.join(', ')),
-        h('div', { class: 'ce-row' }, badge(driver.access === 'ALLOW' ? 'Diizinkan' : driver.access === 'BLOCK' ? 'Diblokir' : 'Ikut Syarat', driver.access === 'ALLOW' ? 'success' : driver.access === 'BLOCK' ? 'danger' : 'neutral'),
-          driver.access !== 'ALLOW' ? button('Izinkan', { size: 'sm', onClick: () => access(driver.driver_id, 'ALLOW') }) : null,
-          driver.access !== 'BLOCK' ? button('Blokir', { size: 'sm', variant: 'danger', onClick: () => access(driver.driver_id, 'BLOCK') }) : null,
-          driver.access !== 'RULES' ? button('Ikut Syarat', { size: 'sm', variant: 'ghost', onClick: () => access(driver.driver_id, 'RULES') }) : null))))));
+    mount(body, card('Syarat', [...Object.values(fields).map((item) => item.root), tiers.root, save]));
   };
-  await load().catch((error: unknown) => fail(body, error, () => { dialog.close(); void openSettings(reload); }));
+  await load().catch((error: unknown) => fail(body, error, () => { dialog.close(); void openRules(reload); }));
+}
+
+const ACCESS = [{ value: 'RULES', label: 'Ikut Syarat' }, { value: 'ALLOW', label: 'Izinkan' }, { value: 'BLOCK', label: 'Blokir' }] as const;
+
+/** Owner: who may borrow. One row per driver with the current choice highlighted, searchable by name or code. */
+async function openAccess(reload: () => void): Promise<void> {
+  const list = h('div', { class: 'ce-stack' }, skeleton(3));
+  const search = field({ name: 'q', label: 'Cari Driver', type: 'search', placeholder: 'Ketik Nama Atau Kode…' });
+  const dialog = openDialog({ title: 'Izin Kasbon Driver', variant: 'drawer', body: h('div', { class: 'ce-stack' }, search.root, list), onClose: reload });
+  let drivers: Settings['drivers'] = [];
+  const paint = (): void => {
+    const query = search.value().trim().toLowerCase();
+    const found = drivers.filter((driver) => !query || (driver.full_name + ' ' + driver.driver_code).toLowerCase().includes(query));
+    mount(list, found.length ? found.map(row) : emptyState('search', 'Driver Tidak Ditemukan', 'Coba Nama Atau Kode Lain.'));
+  };
+  const load = async (): Promise<void> => {
+    drivers = (await get<Settings>('admin/kasbon-settings')).data.drivers;
+    paint();
+  };
+  const row = (driver: Settings['drivers'][number]): HTMLElement => h('article', { class: 'ce-kasbon-driver' },
+    h('div', { class: 'ce-row-between' },
+      h('div', null, h('strong', null, driver.full_name), h('small', null, driver.driver_code)),
+      badge(driver.eligible ? 'Bisa Kasbon' : driver.access === 'BLOCK' ? 'Diblokir' : 'Belum Bisa', driver.eligible ? 'success' : driver.access === 'BLOCK' ? 'danger' : 'neutral')),
+    driver.eligible ? h('small', null, 'Batas ' + rupiah(driver.limit))
+      : driver.access === 'BLOCK' ? null : h('div', null, h('small', null, 'Syarat Belum Terpenuhi:'), h('ul', null, driver.unmet.map((text) => h('li', null, text)))),
+    h('div', { class: 'ce-kasbon-access', role: 'group', 'aria-label': 'Izin Kasbon ' + driver.full_name }, ACCESS.map((choice) => {
+      const active = driver.access === choice.value;
+      const item = button(choice.label, { size: 'sm', variant: active ? 'primary' : 'secondary', onClick: () => {
+        if (!active) void post('admin/drivers/' + driver.driver_id + '/kasbon-access', { mode: choice.value }).then(() => { toast('Tersimpan.', 'success'); void load().catch(failToast); }, failToast);
+      } });
+      item.setAttribute('aria-pressed', String(active));
+      return item;
+    })));
+  search.input.addEventListener('input', paint);
+  await load().catch((error: unknown) => fail(list, error, () => { dialog.close(); void openAccess(reload); }));
 }

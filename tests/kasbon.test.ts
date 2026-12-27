@@ -128,10 +128,16 @@ describe.skipIf(!databaseUrl)('Kasbon karyawan dan driver (Cak Ed, 23 Des 2026)'
     const approval = { decision: 'APPROVE', amount: 100_000, method: 'DAILY', due_date: addDays(today, 5), proof: tinyJpeg(3) };
     expect(await code('POST', '/admin/driver-kasbons/' + asked.id + '/approve', finance.token, approval)).toBe('KASBON_PROCESSED');
     expect((await call('POST', '/admin/driver-kasbons/' + asked.id + '/verify', finance.token, { decision: 'APPROVE' })).statusCode).toBe(403);
+    // The Owner only watches (Cak Ed, 27 Des 2026): HRD verifies first, then Finance decides.
+    expect((await call('POST', '/admin/driver-kasbons/' + asked.id + '/verify', owner.token, { decision: 'APPROVE' })).statusCode).toBe(403);
     await ok('POST', '/admin/driver-kasbons/' + asked.id + '/verify', hrd.token, { decision: 'APPROVE' });
     expect((await call('POST', '/admin/driver-kasbons/' + asked.id + '/approve', hrd.token, approval)).statusCode).toBe(403);
+    expect((await call('POST', '/admin/driver-kasbons/' + asked.id + '/approve', owner.token, approval)).statusCode).toBe(403);
+    expect((await call('POST', '/admin/driver-kasbons/' + asked.id + '/approve', owner.token, { decision: 'REJECT', note: 'Tidak boleh' })).statusCode).toBe(403);
+    expect(await ok('GET', '/admin/driver-kasbons', owner.token)).toMatchObject({ can_verify: false, can_approve: false, is_owner: true });
     expect(await ok('POST', '/admin/driver-kasbons/' + asked.id + '/approve', finance.token, approval)).toMatchObject({ status: 'ACTIVE', installment_amount: 20_000, due_date: addDays(today, 5) });
     expect(await movements(asked.id)).toEqual(['OUT 100000']);
+    expect((await call('POST', '/admin/driver-kasbons/' + asked.id + '/due-date', owner.token, { due_date: addDays(today, 9) })).statusCode).toBe(403);
 
     const saldo = async () => (await db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driver.driverId)))[0]!.balance;
     await runKasbonInstallments(db, today, null);
@@ -152,6 +158,44 @@ describe.skipIf(!databaseUrl)('Kasbon karyawan dan driver (Cak Ed, 23 Des 2026)'
     // Paid on time: the next limit is the second tier.
     expect(await ok('GET', '/driver/kasbon', driver.token)).toMatchObject({ limit: 500_000, tier: 2 });
     await balanced();
+  });
+
+  /** A paid-out kasbon of Rp100.000 for a new driver with Rp200.000 of saldo. */
+  const paidOut = async (method: 'DAILY' | 'WEEKLY', dueDays: number) => {
+    const driver = await createDriver(db, areaId, { balanceAmount: 200_000 });
+    driverIds.push(driver.driverId);
+    await ok('POST', '/admin/drivers/' + driver.driverId + '/kasbon-access', owner.token, { mode: 'ALLOW' });
+    const asked = await ok('POST', '/driver/kasbon', driver.token, { amount: 100_000, method, reason: 'Jadwal cicilan' });
+    await ok('POST', '/admin/driver-kasbons/' + asked.id + '/verify', hrd.token, { decision: 'APPROVE' });
+    await ok('POST', '/admin/driver-kasbons/' + asked.id + '/approve', finance.token, { decision: 'APPROVE', amount: 100_000, method, due_date: addDays(today, dueDays), proof: tinyJpeg(5) });
+    const repaid = async () => (await db.select().from(driverKasbons).where(eq(driverKasbons.id, asked.id)))[0]!.repaidAmount;
+    const run = async (days: number) => { await runKasbonInstallments(db, addDays(today, days), null); return repaid(); };
+    return { run };
+  };
+
+  it('takes a daily installment every day, never twice, and catches up a missed night', async () => {
+    const { run } = await paidOut('DAILY', 10);
+    expect(await run(0)).toBe(0);
+    expect(await run(1)).toBe(10_000);
+    expect(await run(1)).toBe(10_000);
+    expect(await run(2)).toBe(20_000);
+    expect(await run(5)).toBe(50_000); // nights 3 and 4 were missed
+    expect(await run(4)).toBe(50_000);
+    expect(await run(6)).toBe(60_000);
+  });
+
+  it('takes a weekly installment every seventh day after the approval only', async () => {
+    const { run } = await paidOut('WEEKLY', 28);
+    expect(await run(1)).toBe(0);
+    expect(await run(6)).toBe(0);
+    expect(await run(7)).toBe(25_000);
+    expect(await run(7)).toBe(25_000);
+    expect(await run(8)).toBe(25_000);
+    expect(await run(13)).toBe(25_000);
+    expect(await run(14)).toBe(50_000);
+    expect(await run(22)).toBe(75_000); // the night of day 21 was missed
+    expect(await run(27)).toBe(75_000);
+    expect(await run(28)).toBe(100_000);
   });
 
   it('treats an installment the saldo cannot cover as late, and lets the Owner block or allow a driver', async () => {

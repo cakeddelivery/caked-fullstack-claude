@@ -22,7 +22,7 @@ export function claimRow(claim: Claim): HTMLElement {
  * Renders nothing when there is nothing to claim.
  */
 export function claimsSection(onChanged: () => void): HTMLElement {
-  const host = h('div', { class: 'ce-stack' });
+  const host = h('div', { class: 'ce-stack ce-dw-slot' });
   const key = { value: crypto.randomUUID() };
 
   async function load(): Promise<void> {
