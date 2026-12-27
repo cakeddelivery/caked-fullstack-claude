@@ -3309,6 +3309,7 @@ button.ce-svr-row { min-height: 44px; cursor: pointer; }
 .ce-periodbar { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--border-default); border-radius: 14px; background: var(--surface-card); }
 .ce-pqs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .ce-pqs-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ce-pqs-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ce-pq { min-height: 38px; padding: 0 4px; border: 0; border-radius: var(--radius-pill); background: var(--surface-lavender-soft); color: var(--brand-ink); font: inherit; font-size: var(--text-small); font-weight: 700; white-space: nowrap; cursor: pointer; }
 .ce-pq[aria-pressed="true"] { background: var(--brand-hero); color: var(--brand-on-primary); }
 .ce-pq:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }

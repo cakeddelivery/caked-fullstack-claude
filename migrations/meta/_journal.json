@@ -967,6 +967,13 @@
       "when": 1798346000000,
       "tag": "0137_absen_di_kantor",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1798346001000,
+      "tag": "0140_topup_qris_belum_cair",
+      "breakpoints": true
     }
   ]
 }

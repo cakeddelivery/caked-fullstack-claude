@@ -96,6 +96,19 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect((await call('GET', '/admin/reports?type=omset&date_from=2020-01-01&date_to=2026-01-01', finance.token)).statusCode).toBe(400); // over 366 days
   });
 
+  // Filter "Hari Ini" (Cak Ed, 23 Des 2026): satu hari dibaca per jam, dan klik satu jam membuka order jam itu saja.
+  it('splits a single day into hours whose totals match the day and the order list of each hour', async () => {
+    const today = businessDate();
+    const data = (await report('omset', finance.token, 1)).json().data;
+    expect(data.hourly).toHaveLength(24);
+    expect(data.hourly.reduce((sum: number, row: { completed: number }) => sum + row.completed, 0)).toBe(data.total.completed);
+    expect(data.hourly.reduce((sum: number, row: { omset: number }) => sum + row.omset, 0)).toBe(data.total.omset);
+    const busy = data.hourly.find((row: { completed: number }) => row.completed > 0);
+    const list = (await call('GET', '/admin/reports/orders?basis=completed&date_from=' + today + '&date_to=' + today + '&hour_from=' + busy.hour + '&hour_to=' + busy.hour, finance.token)).json().data;
+    expect(list.total_rows).toBe(busy.completed);
+    expect((await report('omset', finance.token, 7)).json().data.hourly).toBeUndefined();
+  });
+
   // Klik grafik/kartu (13 Des 2026): daftar order di balik angka harus persis sama dengan angka yang diklik.
   it('lists the orders behind an omset or kepadatan figure, with the same filter and the same totals', async () => {
     const today = businessDate();

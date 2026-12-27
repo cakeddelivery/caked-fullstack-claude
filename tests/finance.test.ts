@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq, sql } from 'drizzle-orm';
+import { eq, sql, gt } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, notificationOutbox, orders, payments, setupCharges } from '../src/db/schema.js';
@@ -118,6 +118,10 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     const submitted = await call('POST', '/driver/deposits', driver.token, { amount: 50000, proof: tinyJpeg(3), note: 'TF BCA' }, idem());
     expect(submitted.statusCode).toBe(201);
     const deposit = submitted.json().data;
+    // Filter periode Top-up Saldo: menurut tanggal pengajuan, hari WIB.
+    const inPeriod = (await call('GET', '/admin/finance/deposits?driver_id=' + driver.driverId + '&date_from=' + today() + '&date_to=' + today(), finance.token)).json();
+    expect(inPeriod.data.map((row: { id: string }) => row.id)).toEqual([deposit.id]);
+    expect((await call('GET', '/admin/finance/deposits?driver_id=' + driver.driverId + '&date_from=2020-01-01&date_to=2020-01-31', finance.token)).json().data).toEqual([]);
     expect(deposit).toMatchObject({ status: 'PENDING_REVIEW', amount: 50000 });
     expect(deposit.deposit_number).toMatch(/^TOP-\d{6}-\d{4}$/);
     expect(await balanceOf(driver.driverId)).toBe(-2000);
@@ -187,6 +191,8 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
   it('closes the day: charges only drivers who were ON, credits the reward, ends the shift, and never double-charges', async () => {
     // The shared test database survives between runs, so start from a day that has not been closed yet.
     await resources.db.delete(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, today()));
+    // Berkas tes lain meninggalkan driver dengan hitungan order aktif buatan (tanpa order), yang ikut terhitung "dipaksa OFF".
+    await resources.db.update(drivers).set({ currentActiveOrderCount: 0 }).where(gt(drivers.currentActiveOrderCount, 0));
     const worker = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 100000 });
     const lazy = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 100000 });
     const resting = await createDriver(resources.db, areaId, { balanceAmount: 100000 });

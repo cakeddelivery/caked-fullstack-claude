@@ -9,6 +9,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { accountBalanceAsOf, accountBalanceOnDate } from '../reports/accounting.js';
 import { authorize } from '../rbac/policy.js';
+import { qrisUnsettledAsOf } from './qris.js';
 
 /**
  * Owner, 12 Okt 2026: the ledger balance (`accountBalanceAsOf`) is already realtime — it updates the moment any
@@ -24,14 +25,14 @@ const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).defa
 export function createReconciliationService(db: Database) {
   const view = (row: typeof accountReconciliations.$inferSelect & { created_by_name: string | null }) => ({
     id: row.id, account_id: row.accountId, business_date: row.businessDate, ledger_balance: row.ledgerBalance, actual_balance: row.actualBalance,
-    difference: row.difference, pending_topup_amount: row.pendingTopupAmount, unexplained_difference: row.difference - row.pendingTopupAmount, note: row.note, created_by: row.created_by_name, created_at: row.createdAt,
+    difference: row.difference, pending_topup_amount: row.pendingTopupAmount, qris_unsettled_amount: row.qrisUnsettledAmount, unexplained_difference: row.difference + row.qrisUnsettledAmount - row.pendingTopupAmount, note: row.note, created_by: row.created_by_name, created_at: row.createdAt,
   });
 
   return {
     async create(principal: Principal, accountId: string, input: z.infer<typeof createSchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
-        const [account] = await tx.select({ id: companyAccounts.id }).from(companyAccounts).where(and(eq(companyAccounts.id, accountId), isNull(companyAccounts.deletedAt)));
+        const [account] = await tx.select({ id: companyAccounts.id, type: companyAccounts.type }).from(companyAccounts).where(and(eq(companyAccounts.id, accountId), isNull(companyAccounts.deletedAt)));
         if (!account) throw new AppError(404, 'NOT_FOUND', 'Rekening tidak ditemukan.');
         const today = businessDate();
         const asOf = input.as_of_date ?? today;
@@ -39,14 +40,18 @@ export function createReconciliationService(db: Database) {
         // Saldo catatan pada tanggal potong yang sama dengan saldo bank yang diketik; hari ini = saldo catatan saat ini.
         const ledgerBalance = asOf === today ? await accountBalanceAsOf(tx, accountId) : await accountBalanceOnDate(tx, accountId, asOf);
         const difference = input.actual_balance - ledgerBalance;
+        // Top-up QRIS yang sudah dicatat masuk tetapi belum cair: di bank memang belum ada (hanya Rekening Saldo).
+        const qrisUnsettled = account.type === 'SALDO' ? await qrisUnsettledAsOf(tx, asOf) : 0;
+        const gap = difference + qrisUnsettled;
         // Top-up yang sudah ditransfer driver tetapi belum diverifikasi menjelaskan sebagian selisih (uang sudah di bank, belum di catatan aplikasi). Hanya untuk pencocokan hari ini.
-        const [pending] = asOf === today && difference > 0 ? await tx.select({ total: sql<string>`coalesce(sum(${driverDeposits.amount}), 0)::bigint` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')) : [];
-        const pendingTopupAmount = Math.min(Number(pending?.total ?? 0), Math.max(difference, 0));
-        if (difference - pendingTopupAmount !== 0 && !input.note) throw new AppError(422, 'NOTE_REQUIRED', 'Saldo riil berbeda dari catatan aplikasi (selisih Rp' + (difference - pendingTopupAmount).toLocaleString('id-ID') + ' yang belum dijelaskan). Tulis catatan penjelasan, mis. biaya bank atau salah catat.', { difference, unexplained: difference - pendingTopupAmount });
+        const [pending] = asOf === today && gap > 0 ? await tx.select({ total: sql<string>`coalesce(sum(${driverDeposits.amount}), 0)::bigint` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')) : [];
+        const pendingTopupAmount = Math.min(Number(pending?.total ?? 0), Math.max(gap, 0));
+        const unexplained = gap - pendingTopupAmount;
+        if (unexplained !== 0 && !input.note) throw new AppError(422, 'NOTE_REQUIRED', 'Saldo riil berbeda dari catatan aplikasi (selisih Rp' + unexplained.toLocaleString('id-ID') + ' yang belum dijelaskan). ' + (unexplained > 0 && qrisUnsettled > 0 ? 'Bila QRIS sudah masuk, tandai dulu Sudah Cair. Selain itu tulis catatan penjelasan.' : 'Tulis catatan penjelasan, mis. biaya bank atau salah catat.'), { difference, unexplained });
         const [row] = await tx.insert(accountReconciliations).values({
-          accountId, businessDate: asOf, ledgerBalance, actualBalance: input.actual_balance, difference, pendingTopupAmount, note: input.note ?? null, createdBy: actor.user.id,
+          accountId, businessDate: asOf, ledgerBalance, actualBalance: input.actual_balance, difference, pendingTopupAmount, qrisUnsettledAmount: qrisUnsettled, note: input.note ?? null, createdBy: actor.user.id,
         }).returning();
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.reconciled', entityType: 'company_account', entityId: accountId, after: { as_of_date: asOf, ledger_balance: ledgerBalance, actual_balance: input.actual_balance, difference, pending_topup_amount: pendingTopupAmount } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.reconciled', entityType: 'company_account', entityId: accountId, after: { as_of_date: asOf, ledger_balance: ledgerBalance, actual_balance: input.actual_balance, difference, pending_topup_amount: pendingTopupAmount, qris_unsettled_amount: qrisUnsettled } });
         return view({ ...row!, created_by_name: actor.user.displayName ?? null });
       });
     },
