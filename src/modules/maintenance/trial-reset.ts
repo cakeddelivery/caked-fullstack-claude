@@ -20,7 +20,7 @@ export const CLEAR_TABLES = [
   'order_messages', 'order_portal_links', 'order_item_checks', 'order_items',
   'invoice_items', 'invoices', 'payments',
   'driver_progress_snapshots', 'order_assignments', 'order_offers', 'order_events',
-  'partner_order_stops', 'partner_orders',
+  'partner_claim_signatures', 'partner_claim_documents', 'partner_order_stops', 'partner_orders',
   'driver_deposits', 'driver_balance_entries', 'driver_leaves', 'driver_monthly_rewards',
   'driver_kasbons', 'staff_kasbon_repayments', 'staff_kasbons',
   'orders',

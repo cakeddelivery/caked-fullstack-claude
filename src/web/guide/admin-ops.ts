@@ -461,7 +461,8 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Ketuk Koreksi untuk memperbaiki Tanggal Dan Jam Mulai, Parkir, dan Lama Tunggu (charge Rp5.000 tiap 30 menit, maksimal Rp20.000). Ketuk Batalkan Order untuk membatalkan order mitra.',
       ] },
       { kind: 'list', title: 'Laporan klaim dan Send Tambahan', items: [
-        'Di halaman mitra, pilih periode, lalu ketuk Unduh PDF atau Unduh JPG. Pratinjau terbuka dengan kop surat, tabel, dan kolom tanda tangan; isi No. Invoice bila perlu, lalu ketuk Unduh atau Cetak. Laporan memuat order selesai saja dan tidak memuat uang driver maupun setoran.',
+        'Di halaman mitra, pilih periode, lalu ketuk Unduh PDF atau Unduh JPG. Pratinjau terbuka dengan kop surat, tabel, dan kolom tanda tangan; isi No. Invoice bila perlu, lalu ketuk Unduh atau Cetak. Ukuran halaman A4 mendatar; JPG satu berkas per halaman. Laporan memuat order selesai saja dan tidak memuat uang driver maupun setoran.',
+        'Tanda tangan QR Admin Keuangan dan Owner tercetak otomatis di setiap pratinjau dan unduhan. QR yang dipindai membuka halaman verifikasi berisi nama, pengunduh, periode, jumlah transaksi, dan total. Bila data order berubah, halaman itu memberi tahu dan unduhan baru mendapat QR baru.',
         'Send Tambahan adalah order di luar perjanjian yang diinput driver dengan isian Alamat, Region, dan Barang. Hanya ongkirnya yang ditagih, dan masuk laporan klaim yang sama.',
         'Persentase Setoran Driver per mitra diubah Owner atau Finance lewat Master Mitra, tab Pengaturan, Atur Setoran. Prodia mulai 10%.',
       ] },

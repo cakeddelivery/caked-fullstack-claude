@@ -3973,7 +3973,7 @@ body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h
 @media print {
   body.ce-printing-claim > *:not(.ce-print-sheet) { display: none !important; }
   body.ce-printing-claim .ce-print-sheet { display: block; page: claim; }
-  @page claim { size: A4 landscape; margin: 8mm; }
+  @page claim { size: A4 landscape; margin: 0; }
   body.ce-printing-claim { display: block !important; width: auto !important; max-width: none !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: #fff; }
   .ce-print-sheet img { display: block; width: 100%; height: auto; break-after: page; }
   .ce-print-sheet img:last-child { break-after: auto; }
@@ -3981,3 +3981,9 @@ body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h
 
 /* Daftar centang QRIS: kotak luar sudah membingkai, baris tidak perlu bingkai lagi (Cak Ed, 27 Des 2026). */
 .ce-qris-checks .ce-check { flex: 1; border: 0; padding: var(--space-1) 0; }
+
+/* Halaman verifikasi tanda tangan QR. */
+.ce-verify { margin: 0; padding: var(--space-4); background: var(--surface-page, #f6f6f8); }
+.ce-verify main { max-width: 420px; margin: 0 auto; justify-items: start; }
+.ce-verify main > * { margin: 0; }
+.ce-verify .ce-kv { width: 100%; }
