@@ -36,7 +36,9 @@ const wholeRupiah = (value: string): number => Math.max(0, Math.round(Number(val
 
 /** Mitra > Rumah Sakit > Master: tujuan with ongkir pasien (ditagih ke mitra) and ongkir driver (dibayar ke driver), and the drivers chosen for each mitra. */
 export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): void {
-  const canManage = app.identity.permissions.includes('catalog.manage');
+  /** Mitra, tujuan and ongkir: not for Admin OPS (Cak Ed, 27 Des 2026), who still chooses the drivers. */
+  const canManage = app.identity.permissions.includes('partners.tariff.manage');
+  const canSetDrivers = app.identity.permissions.includes('catalog.manage');
   const canSetCommission = app.identity.permissions.includes('finance.rules.manage');
   let data: Master | null = null;
 
@@ -158,7 +160,7 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
     return partners.map((partner) => card(partner.name,
       h('div', { class: 'ce-stack' },
         partner.drivers.length ? h('div', { class: 'ce-badges' }, partner.drivers.map((member) => badge(member.name + (member.is_coordinator ? ' · Koordinator' : ''), 'info'))) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Driver Yang Dipilih. Tanpa Driver Terpilih Tidak Ada Yang Bisa Input Order.'),
-        canManage ? button('Atur Driver', { icon: 'users', size: 'sm', onClick: () => driversDialog(partner) }) : null)));
+        canSetDrivers ? button('Atur Driver', { icon: 'users', size: 'sm', onClick: () => driversDialog(partner) }) : null)));
   }
 
   function settingsTab(partners: PartnerRow[]): HTMLElement[] {

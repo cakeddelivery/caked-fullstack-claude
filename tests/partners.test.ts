@@ -39,7 +39,7 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     const areaId = await createArea(db, 'MTR');
     driverArea = areaId;
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3141));
-    admin = await createActor(db, 'OPS_ADMIN', 'Ops Mitra', { type: 'GLOBAL' }, { elevated: true });
+    admin = await createActor(db, 'HRD', 'HRD Mitra', { type: 'GLOBAL' }, { elevated: true });
     finance = await createActor(db, 'FINANCE_ADMIN', 'Finance Mitra');
     driver = await createDriver(db, areaId);
     outsider = await createDriver(db, areaId);
@@ -110,7 +110,7 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
   });
 
   it('mengubah tarif dan mengoreksi order Mitra butuh verifikasi tambahan, membatalkan tidak', async () => {
-    const plain = await createActor(db, 'OPS_ADMIN', 'Ops Biasa');
+    const plain = await createActor(db, 'HRD', 'HRD Biasa');
     const lamongan = await service('RSINU', 'PMI LAMONGAN');
     const body = { name: 'PMI LAMONGAN', patient_fee: 14_000, driver_fee: 12_000, out_of_hours_charge: 3_000, stops: null, stop_mode: 'ARRIVAL', commission_percent: 10, commission_free_monthly: 0, once_per_day: false, status: 'ACTIVE' };
     const refused = await post(plain.token, '/api/v1/admin/partners/' + ids.RSINU + '/services/' + lamongan, body, 'PATCH');

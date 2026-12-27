@@ -69,7 +69,7 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect(active).toContain('Sukoreme, Lamongan, Lamongan');
     expect((await list('pending', 'Sukomalo')).items[0]?.confidence).toBe(60);
     expect((await list('not_found', 'Karanggeneng')).items).toHaveLength(1);
-    expect((await call('GET', '/admin/region-map/summary', ops.token)).statusCode).toBe(200);
+    expect((await call('GET', '/admin/region-map/summary', ops.token)).statusCode).toBe(403);
   });
 
   it('a GPS point is located to the region whose boundary contains it', async () => {
@@ -109,7 +109,7 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
   });
 
   it('shows the boundaries inside a viewport for the map', async () => {
-    const view = (await call('GET', '/admin/region-map/boundaries?min_lng=112.3&min_lat=-7.3&max_lng=112.8&max_lat=-7.1', ops.token)).json().data;
+    const view = (await call('GET', '/admin/region-map/boundaries?min_lng=112.3&min_lat=-7.3&max_lng=112.8&max_lat=-7.1', owner.token)).json().data;
     expect(view.type).toBe('FeatureCollection');
     expect(view.features.length).toBeGreaterThanOrEqual(3);
   });
@@ -208,7 +208,7 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect(pending).toHaveLength(2);
     expect(pending.every((item) => item.choose_owner && item.source_kecamatan === 'Sambeng')).toBe(true);
 
-    const options = (await call('GET', '/admin/region-map/boundaries/' + pending[0]!.id + '/owners', ops.token)).json().data as { candidates: { region_name: string; uses_this: boolean }[] };
+    const options = (await call('GET', '/admin/region-map/boundaries/' + pending[0]!.id + '/owners', owner.token)).json().data as { candidates: { region_name: string; uses_this: boolean }[] };
     expect(options.candidates.filter((item) => item.uses_this).map((item) => item.region_name).sort()).toEqual([...twins].sort());
     expect((await call('POST', '/admin/region-map/boundaries/' + pending[0]!.id + '/owner', ops.token, { none: true })).statusCode).toBe(403);
     expect((await call('POST', '/admin/region-map/boundaries/' + pending[0]!.id + '/owner', owner.token, { area_id: areaId, region_key: 'bukan-kembar' })).statusCode).toBe(422);

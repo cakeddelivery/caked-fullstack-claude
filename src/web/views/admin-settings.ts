@@ -497,17 +497,22 @@ export function settingsSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('masterdata.manage');
   const notice = canWrite ? null : h('p', { class: 'ce-inline-notice' }, 'Anda Dapat Melihat Pengaturan. Perubahan Hanya Oleh Owner.');
   const run = (tab: (host: HTMLElement, canWrite: boolean) => Promise<void>) => async (panel: HTMLElement) => { const body = h('div', { class: 'ce-stack' }); await tab(body, canWrite); mount(panel, notice ? notice.cloneNode(true) as HTMLElement : null, body); };
+  const can = (permission: string) => app.identity.permissions.includes(permission);
   return [
-    { id: 'loyalty', label: 'Loyalty Pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
-    { id: 'rating', label: 'Rating Driver', heading: 'Pengaturan Rating', group: 'Program', icon: 'chart', render: run(ratingTab) },
-    { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
-    { id: 'office-location', label: 'Lokasi Kantor (Absen)', group: 'Program', icon: 'pin', render: run(officeTab) },
-    { id: 'dispatch', label: 'Dispatch Order Ke Driver', group: 'Program', icon: 'user', render: run(dispatchTab) },
-    { id: 'progress-gaps', label: 'Jeda Progress Driver', group: 'Program', icon: 'progress', render: run(progressGapsTab) },
-    { id: 'sounds', label: 'Sound Notifikasi', group: 'Sistem & Tampilan', icon: 'bell', render: run(soundsTab) },
-    { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
-    { id: 'app-icons', label: 'Logo Aplikasi', group: 'Sistem & Tampilan', icon: 'download', render: run(appIconsTab) },
-    { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },
+    ...(can('settings.tariff.read') ? [
+      { id: 'loyalty', label: 'Loyalty Pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
+      { id: 'rating', label: 'Rating Driver', heading: 'Pengaturan Rating', group: 'Program', icon: 'chart', render: run(ratingTab) },
+      { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
+      { id: 'office-location', label: 'Lokasi Kantor (Absen)', group: 'Program', icon: 'pin', render: run(officeTab) },
+      { id: 'dispatch', label: 'Dispatch Order Ke Driver', group: 'Program', icon: 'user', render: run(dispatchTab) },
+      { id: 'progress-gaps', label: 'Jeda Progress Driver', group: 'Program', icon: 'progress', render: run(progressGapsTab) },
+    ] satisfies HubSection[] : []),
+    ...(can('settings.system.read') ? [
+      { id: 'sounds', label: 'Sound Notifikasi', group: 'Sistem & Tampilan', icon: 'bell', render: run(soundsTab) },
+      { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
+      { id: 'app-icons', label: 'Logo Aplikasi', group: 'Sistem & Tampilan', icon: 'download', render: run(appIconsTab) },
+      { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },
+    ] satisfies HubSection[] : []),
     // Connection settings hold credentials, so they belong to the Owner only.
     ...(canWrite ? [
       { id: 'whatsapp', label: 'WhatsApp (Fonnte)', group: 'Sistem & Tampilan', icon: 'whatsapp' as const, render: run(whatsappTab) },

@@ -63,7 +63,7 @@ export function createSettingsService(db: Database, storage: FileStorage) {
     },
 
     async adminGet(principal: Principal) {
-      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      await authorize(db, principal.userId, principal.sessionId, 'settings.system.read');
       const value = await load();
       return { ...publicView(value), logo_file_id: value.logo_file_id };
     },

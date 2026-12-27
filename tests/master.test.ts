@@ -18,6 +18,7 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
   let owner: { userId: string; token: string };
   let plainOwner: { userId: string; token: string };
   let ops: { userId: string; token: string };
+  let hrd: { userId: string; token: string };
   let finance: { userId: string; token: string };
   let driver: { token: string };
 
@@ -31,6 +32,7 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
     owner = await createActor(resources.db, 'OWNER', 'Owner Elevated', { type: 'GLOBAL' }, { elevated: true });
     plainOwner = await createActor(resources.db, 'OWNER', 'Owner Biasa');
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Master');
+    hrd = await createActor(resources.db, 'HRD', 'HRD Master');
     finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Master');
     driver = await createDriver(resources.db, await createArea(resources.db, 'MST'));
   });
@@ -52,7 +54,7 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
 
   it('lets admin roles read master data but keeps drivers out', async () => {
     for (const path of ['/admin/service-types', '/admin/additional-charges', '/admin/setup-charges', '/admin/areas']) {
-      expect((await call('GET', path, ops.token)).statusCode).toBe(200);
+      expect((await call('GET', path, hrd.token)).statusCode).toBe(200);
       expect((await call('GET', path, finance.token)).statusCode).toBe(200);
     }
     expect((await call('GET', '/admin/service-types', driver.token)).statusCode).toBe(403);
@@ -89,7 +91,7 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
 
     const off = await call('PATCH', '/admin/setup-charges/' + chargeId, owner.token, { status: 'INACTIVE' });
     expect(off.json().data.status).toBe('INACTIVE');
-    const active = (await call('GET', '/admin/setup-charges?q=' + encodeURIComponent(name), ops.token)).json().data;
+    const active = (await call('GET', '/admin/setup-charges?q=' + encodeURIComponent(name), hrd.token)).json().data;
     expect(active.map((row: { tariff_type: string }) => row.tariff_type)).toEqual(['NO_LAMKOT']);
     expect((await call('POST', '/admin/setup-charges', owner.token, { area_id: areaId, region_name: name, tariff_type: 'LAMKOT', amount: 16000 }, idem())).statusCode).toBe(201);
   });
@@ -113,11 +115,11 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
     const next = await call('GET', '/admin/setup-charges?limit=2&cursor=' + encodeURIComponent(first.json().meta.page.next_cursor), finance.token);
     const ids = new Set([...first.json().data, ...next.json().data].map((row: { id: string }) => row.id));
     expect(ids.size).toBe(next.json().data.length + 2);
-    expect((await call('GET', '/admin/setup-charges?tariff_type=SEBAGIAN', ops.token)).statusCode).toBe(400);
+    expect((await call('GET', '/admin/setup-charges?tariff_type=SEBAGIAN', hrd.token)).statusCode).toBe(400);
   });
 
   it('updates a service and rejects out-of-range pricing', async () => {
-    const services = (await call('GET', '/admin/service-types', ops.token)).json().data as { id: string; code: string; commission_percent: number }[];
+    const services = (await call('GET', '/admin/service-types', hrd.token)).json().data as { id: string; code: string; commission_percent: number }[];
     const send = services.find((row) => row.code === 'ED_SEND')!;
     expect(send.commission_percent).toBe(15);
     const changed = await call('PATCH', '/admin/service-types/' + send.id, owner.token, { fare_ratio: 1.25, minimum_fare: 8000 });
@@ -128,7 +130,7 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
   });
 
   it('versions commission instead of overwriting it', async () => {
-    const services = (await call('GET', '/admin/service-types', ops.token)).json().data as { id: string; code: string }[];
+    const services = (await call('GET', '/admin/service-types', hrd.token)).json().data as { id: string; code: string }[];
     const food = services.find((row) => row.code === 'ED_FOOD')!;
     const set = await call('PUT', '/admin/service-types/' + food.id + '/commission', owner.token, { percent: 12.5 });
     expect(set.json().data).toMatchObject({ percent: 12.5, unchanged: false });
@@ -158,7 +160,7 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
     expect((await call('PUT', '/admin/areas/' + own + '/geofence', owner.token, fence)).statusCode).toBe(200);
     expect((await call('PUT', '/admin/areas/' + own + '/geofence', owner.token, { ...fence, radius_m: 10 })).statusCode).toBe(400);
     expect((await call('PUT', '/admin/areas/' + own + '/geofence', owner.token, { ...fence, radius_m: 2000, enforced: false })).statusCode).toBe(200);
-    const settings = (await call('GET', '/admin/areas/' + own + '/settings', ops.token)).json().data;
+    const settings = (await call('GET', '/admin/areas/' + own + '/settings', hrd.token)).json().data;
     expect(settings.operating_hours).toEqual(hours);
     expect(settings.geofence).toMatchObject({ name: 'Titik Nol', radius_m: 2000, enforced: false, latitude: -7.12 });
     expect((await call('PUT', '/admin/areas/' + own + '/geofence', ops.token, fence)).statusCode).toBe(403);
@@ -172,12 +174,12 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
     expect((await call('POST', '/admin/areas', owner.token, { code: 'a b', name: 'Salah' }, idem())).statusCode).toBe(400);
     const renamed = await call('PATCH', '/admin/areas/' + created.json().data.id, owner.token, { name: 'Area Diganti' });
     expect(renamed.json().data.name).toBe('Area Diganti');
-    const settings = (await call('GET', '/admin/areas/' + created.json().data.id + '/settings', ops.token)).json().data;
+    const settings = (await call('GET', '/admin/areas/' + created.json().data.id + '/settings', hrd.token)).json().data;
     expect(settings.operating_hours).toMatchObject({ opens_at: '07:00', closes_at: '22:00' });
   });
 
   it('manages units per service family, rejecting a duplicate name within the same family', async () => {
-    expect((await call('GET', '/admin/master/units', ops.token)).statusCode).toBe(200);
+    expect((await call('GET', '/admin/master/units', hrd.token)).statusCode).toBe(200);
     const name = 'Loyang Unik ' + Date.now().toString(36);
     const created = await call('POST', '/admin/master/units', owner.token, { service_family: 'FOOD', name }, idem());
     expect(created.statusCode).toBe(201);
@@ -190,12 +192,12 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
     expect((await call('POST', '/admin/master/units', plainOwner.token, { service_family: 'BIKE', name: 'Butuh Elevasi ' + Date.now().toString(36) }, idem())).statusCode).toBe(403);
     const updated = await call('PATCH', '/admin/master/units/' + created.json().data.id, owner.token, { status: 'INACTIVE' });
     expect(updated.statusCode).toBe(200);
-    const list = (await call('GET', '/admin/master/units', ops.token)).json().data;
+    const list = (await call('GET', '/admin/master/units', hrd.token)).json().data;
     expect(list.find((row: { id: string }) => row.id === created.json().data.id)).toMatchObject({ status: 'INACTIVE' });
   });
 
   it('versions the Merchant admin fee like commission, keeping changes Owner-only while any admin role can read it (AGENTS.md §6.1)', async () => {
-    expect((await call('GET', '/admin/merchant-fee', ops.token)).statusCode).toBe(200);
+    expect((await call('GET', '/admin/merchant-fee', hrd.token)).statusCode).toBe(200);
     const seeded = (await call('GET', '/admin/merchant-fee', finance.token)).json().data as { amount: number; status: string }[];
     expect(seeded.find((row) => row.status === 'ACTIVE')).toMatchObject({ amount: 500 });
 
@@ -216,7 +218,7 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
   });
 
   it('manages quantity tiers per service (not per family), computed later by the pricing engine', async () => {
-    const [food] = (await call('GET', '/admin/service-types', ops.token)).json().data.filter((row: { code: string }) => row.code === 'ED_FOOD');
+    const [food] = (await call('GET', '/admin/service-types', hrd.token)).json().data.filter((row: { code: string }) => row.code === 'ED_FOOD');
     expect(food).toBeTruthy();
     const created = await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_FOOD', min_qty: 1, max_qty: 10, ratio_percent: 0 }, idem());
     expect(created.statusCode).toBe(201);
@@ -225,7 +227,7 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
     expect((await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'UNKNOWN_CODE', min_qty: 0, max_qty: null, ratio_percent: 0 }, idem())).statusCode).toBe(404);
     const updated = await call('PATCH', '/admin/master/quantity-tiers/' + created.json().data.id, owner.token, { ratio_percent: 5 });
     expect(updated.json().data.ratio_percent).toBe(5);
-    const list = (await call('GET', '/admin/master/quantity-tiers', ops.token)).json().data;
+    const list = (await call('GET', '/admin/master/quantity-tiers', hrd.token)).json().data;
     expect(list.filter((row: { service_code: string }) => row.service_code === 'ED_FOOD').length).toBeGreaterThanOrEqual(2);
     // ED_FOOD is a real, shared service other test files price orders against — deactivate what this test created so it stops affecting them.
     for (const row of list.filter((item: { service_code: string }) => item.service_code === 'ED_FOOD')) await call('PATCH', '/admin/master/quantity-tiers/' + row.id, owner.token, { status: 'INACTIVE' });

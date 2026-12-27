@@ -107,14 +107,15 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
   });
 
   it('lists the sheets with what each account may use, and refuses drivers', async () => {
-    const asOps = (await app.inject({ method: 'GET', url: '/api/v1/admin/import/sheets', headers: authHeader(ops.token) })).json().data as { key: string; allowed: boolean; columns: { name: string }[]; example: string[][] }[];
-    expect(asOps).toHaveLength(17);
-    expect(asOps.find((sheet) => sheet.key === 'produk')!.allowed).toBe(true);
-    expect(asOps.find((sheet) => sheet.key === 'rates')!.allowed).toBe(false);
-    expect(asOps.find((sheet) => sheet.key === 'rates')!.columns.map((column) => column.name)).toEqual(['Area', 'Region', 'Tipe', 'Ongkir']);
+    const asOwner = (await app.inject({ method: 'GET', url: '/api/v1/admin/import/sheets', headers: authHeader(owner.token) })).json().data as { key: string; allowed: boolean; columns: { name: string }[]; example: string[][] }[];
+    expect(asOwner).toHaveLength(17);
+    expect(asOwner.find((sheet) => sheet.key === 'produk')!.allowed).toBe(true);
+    expect(asOwner.find((sheet) => sheet.key === 'rates')!.allowed).toBe(true);
+    expect(asOwner.find((sheet) => sheet.key === 'rates')!.columns.map((column) => column.name)).toEqual(['Area', 'Region', 'Tipe', 'Ongkir']);
     const asFinance = (await app.inject({ method: 'GET', url: '/api/v1/admin/import/sheets', headers: authHeader(finance.token) })).json().data as { key: string; allowed: boolean }[];
     expect(asFinance.find((sheet) => sheet.key === 'fin-iuran')!.allowed).toBe(true);
     expect(asFinance.find((sheet) => sheet.key === 'produk')!.allowed).toBe(false);
+    expect((await app.inject({ method: 'GET', url: '/api/v1/admin/import/sheets', headers: authHeader(ops.token) })).statusCode).toBe(403);
     expect((await app.inject({ method: 'GET', url: '/api/v1/admin/import/sheets', headers: authHeader(driver.token) })).statusCode).toBe(403);
     expect((await app.inject('/api/v1/admin/import/sheets')).statusCode).toBe(401);
   });
@@ -124,12 +125,12 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
       ['Nasi Goreng ' + tag, 'FOOD', 'Makanan', 'NG-' + tag, 'Porsi', 'Rp 18.000', '', 'Aktif', '1'],
       ['Sabun ' + tag, 'SHOP', '', '', '', '7500', '', 'Nonaktif', ''],
     ]);
-    const first = await preview('produk', csv, ops.token);
+    const first = await preview('produk', csv, owner.token);
     expect(first.statusCode).toBe(200);
     expect(summaryOf(first)).toMatchObject({ new: 2, error: 0 });
     expect(await db.select().from(products).where(eq(products.nameNormalized, 'nasi goreng ' + tag))).toHaveLength(0);
 
-    const applied = await apply('produk', csv, ops.token);
+    const applied = await apply('produk', csv, owner.token);
     expect(applied.statusCode).toBe(200);
     expect(applied.json().data.applied).toBe(true);
     const [nasi] = await db.select().from(products).where(eq(products.nameNormalized, 'nasi goreng ' + tag));
@@ -137,13 +138,13 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
     const [sabun] = await db.select().from(products).where(eq(products.nameNormalized, 'sabun ' + tag));
     expect(sabun).toMatchObject({ productType: 'GOODS', status: 'INACTIVE', unit: 'Pcs' });
 
-    expect(summaryOf(await preview('produk', csv, ops.token))).toMatchObject({ same: 2, new: 0, change: 0 });
+    expect(summaryOf(await preview('produk', csv, owner.token))).toMatchObject({ same: 2, new: 0, change: 0 });
 
     const edited = csv.replace('Rp 18.000', '19.500');
-    const change = await preview('produk', edited, ops.token);
+    const change = await preview('produk', edited, owner.token);
     expect(summaryOf(change)).toMatchObject({ change: 1, same: 1 });
     expect(change.json().data.rows[0].changes[0]).toContain('Harga');
-    await apply('produk', edited, ops.token);
+    await apply('produk', edited, owner.token);
     const [after] = await db.select().from(products).where(eq(products.nameNormalized, 'nasi goreng ' + tag));
     expect(after!.price).toBe(19500);
 
@@ -153,20 +154,20 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
 
   it('saves nothing when any row has an error, and reports every problem row', async () => {
     const csv = toCsv(['Nama_Produk', 'Tipe', 'Harga'], [['Produk Baik ' + tag, 'FOOD', '1000'], ['Produk Rusak ' + tag, 'FOOD', 'banyak'], ['Produk Baik ' + tag, 'FOOD', '1000']]);
-    const report = await preview('produk', csv, ops.token);
+    const report = await preview('produk', csv, owner.token);
     expect(report.statusCode).toBe(200);
     expect(summaryOf(report)).toMatchObject({ new: 1, error: 2 });
     const rows = report.json().data.rows as { line: number; status: string; message?: string }[];
     expect(rows[1]!.message).toContain('Harga');
     expect(rows[2]!.message).toContain('ganda');
-    const refused = await apply('produk', csv, ops.token);
+    const refused = await apply('produk', csv, owner.token);
     expect(refused.statusCode).toBe(422);
     expect(refused.json().error.code).toBe('IMPORT_HAS_ERRORS');
     expect(await db.select().from(products).where(eq(products.nameNormalized, 'produk baik ' + tag))).toHaveLength(0);
   });
 
   it('rejects files with missing columns and unknown sheets', async () => {
-    const missing = await preview('produk', 'Nama_Produk,Tipe\nX,FOOD\n', ops.token);
+    const missing = await preview('produk', 'Nama_Produk,Tipe\nX,FOOD\n', owner.token);
     expect(missing.statusCode).toBe(400);
     expect(missing.json().error.code).toBe('IMPORT_MISSING_COLUMNS');
     expect((await preview('tidak-ada', 'a\n1\n', owner.token)).statusCode).toBe(404);
@@ -174,14 +175,14 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
 
   it('imports outlets by area code and matches them again by name', async () => {
     const csv = toCsv(['Area', 'Nama', 'Jenis_Layanan', 'Alamat', 'Latitude', 'Longitude', 'Region_Ongkir', 'Status'], [[areaCode, 'Warung ' + tag, 'FOOD', 'Jl. Veteran 12, Lamongan', '-7,1180', '112,4170', 'Lamongan Kota', 'Aktif']]);
-    expect(summaryOf(await preview('outlet', csv, ops.token))).toMatchObject({ new: 1 });
-    expect((await apply('outlet', csv, ops.token)).statusCode).toBe(200);
+    expect(summaryOf(await preview('outlet', csv, owner.token))).toMatchObject({ new: 1 });
+    expect((await apply('outlet', csv, owner.token)).statusCode).toBe(200);
     const [row] = await db.select().from(outlets).where(and(eq(outlets.areaId, areaId), isNull(outlets.deletedAt)));
     expect(row).toMatchObject({ name: 'Warung ' + tag, regionName: 'Lamongan Kota' });
     expect(Number(row!.latitude)).toBeCloseTo(-7.118, 3);
-    expect(summaryOf(await preview('outlet', csv, ops.token))).toMatchObject({ same: 1 });
+    expect(summaryOf(await preview('outlet', csv, owner.token))).toMatchObject({ same: 1 });
     const unknownArea = toCsv(['Area', 'Nama', 'Alamat'], [['ZZZ-9', 'X', 'Jl. Contoh']]);
-    expect(summaryOf(await preview('outlet', unknownArea, ops.token))).toMatchObject({ error: 1 });
+    expect(summaryOf(await preview('outlet', unknownArea, owner.token))).toMatchObject({ error: 1 });
   });
 
   it('imports tariffs with the right permissions and elevation', async () => {

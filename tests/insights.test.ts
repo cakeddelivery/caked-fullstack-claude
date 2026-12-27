@@ -107,9 +107,9 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
     expect((await call('PUT', '/admin/rating-config', owner.token, { ...body, weight_customer: 0, weight_performance: 0, weight_professional: 0 })).statusCode).toBe(400);
     const saved = await call('PUT', '/admin/rating-config', owner.token, body);
     expect(saved.json().data).toMatchObject({ period_days: 14, weight_customer: 50 });
-    expect((await call('GET', '/admin/rating-config', ops.token)).json().data.period_days).toBe(14);
+    expect((await call('GET', '/admin/rating-config', owner.token)).json().data.period_days).toBe(14);
 
-    const loyalty = (await call('GET', '/admin/loyalty', ops.token)).json().data;
+    const loyalty = (await call('GET', '/admin/loyalty', owner.token)).json().data;
     expect(loyalty).toMatchObject({ min_orders: 10, window_days: 90, reward_percent: 10 });
     const loyaltyBody = { name: 'Gratis ongkir pelanggan setia', min_orders: 10, window_days: 90, reward_percent: 10, round_to: 1000, validity_days: 30, status: 'ACTIVE' };
     expect((await call('PUT', '/admin/loyalty', ops.token, loyaltyBody)).statusCode).toBe(403);

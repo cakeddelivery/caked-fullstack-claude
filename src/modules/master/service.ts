@@ -21,6 +21,8 @@ const shapeSizeTier = (row: typeof itemSizeTiers.$inferSelect) => ({ id: row.id,
 
 export function createMasterService(db: Database) {
   const read = (principal: Principal) => authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+  /** Lists shown only on the Pengaturan menu; Admin OPS has no access to them (Cak Ed, 27 Des 2026). */
+  const readSettings = (principal: Principal) => authorize(db, principal.userId, principal.sessionId, 'settings.tariff.read');
   /** Tariff, service and commission changes are CRITICAL (APPROVAL_MATRIX.md §3.1): Owner authority plus fresh verification. */
   const write = (tx: Transaction, principal: Principal) => authorize(tx, principal.userId, principal.sessionId, 'masterdata.manage', true);
 
@@ -71,7 +73,7 @@ export function createMasterService(db: Database) {
 
     // ---- Services ------------------------------------------------------------------------------
     async listServices(principal: Principal) {
-      await read(principal);
+      await readSettings(principal);
       const rows = await db.select().from(serviceTypes).where(isNull(serviceTypes.deletedAt)).orderBy(asc(serviceTypes.sortOrder), asc(serviceTypes.name));
       const rules = await db.select().from(commissionRules).where(eq(commissionRules.status, 'ACTIVE'));
       const percentOf = new Map(rules.map((rule) => [rule.serviceTypeId, Number(rule.percent)]));
@@ -96,7 +98,7 @@ export function createMasterService(db: Database) {
 
     // ---- Setup charges (ongkir per region) -------------------------------------------------------
     async listSetupCharges(principal: Principal, query: { q?: string | undefined; tariff_type?: 'LAMKOT' | 'NO_LAMKOT' | undefined; status: 'ACTIVE' | 'INACTIVE'; area_id?: string | undefined; limit: number; cursor?: string | undefined }) {
-      await read(principal);
+      await readSettings(principal);
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       const rows = await db.select().from(setupCharges).where(and(
@@ -147,7 +149,7 @@ export function createMasterService(db: Database) {
 
     // ---- Additional charges ----------------------------------------------------------------------
     async listCharges(principal: Principal) {
-      await read(principal);
+      await readSettings(principal);
       return (await db.select().from(additionalCharges).orderBy(asc(additionalCharges.code))).map(chargeView);
     },
     async updateCharge(principal: Principal, code: string, input: { name?: string | undefined; ratio_percent?: number | undefined; minimum_amount?: number | undefined; fixed_amount?: number | undefined; threshold_amount?: number | undefined; threshold_minutes?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
@@ -171,7 +173,7 @@ export function createMasterService(db: Database) {
 
     // ---- Commission (versioned: a change supersedes, never overwrites) --------------------------
     async commissionHistory(principal: Principal, serviceId: string) {
-      await read(principal);
+      await readSettings(principal);
       const rows = await db.select().from(commissionRules).where(eq(commissionRules.serviceTypeId, serviceId)).orderBy(desc(commissionRules.effectiveStart));
       return rows.map((row) => ({ id: row.id, percent: Number(row.percent), status: row.status, effective_start: row.effectiveStart, effective_end: row.effectiveEnd }));
     },
@@ -194,7 +196,7 @@ export function createMasterService(db: Database) {
 
     // ---- Merchant admin fee (Owner-only, versioned like commission above — AGENTS.md §6.1) ------
     async merchantFeeHistory(principal: Principal) {
-      await read(principal);
+      await readSettings(principal);
       const rows = await db.select().from(merchantFeeRules).orderBy(desc(merchantFeeRules.effectiveStart));
       return rows.map((row) => ({ id: row.id, amount: row.amount, status: row.status, effective_start: row.effectiveStart, effective_end: row.effectiveEnd }));
     },
@@ -247,7 +249,7 @@ export function createMasterService(db: Database) {
 
     // ---- Quantity-based charge tiers (per service, "biaya jumlah order") ------------------------
     async listQuantityTiers(principal: Principal) {
-      await read(principal);
+      await readSettings(principal);
       const rows = await db.select().from(serviceQuantityTiers).where(isNull(serviceQuantityTiers.deletedAt)).orderBy(asc(serviceQuantityTiers.serviceCode), asc(serviceQuantityTiers.minQty));
       return rows.map((row) => ({ id: row.id, service_code: row.serviceCode, unit: row.unit, min_qty: row.minQty, max_qty: row.maxQty, ratio_percent: Number(row.ratioPercent), kind: row.kind, amount_per_item: row.amountPerItem, status: row.status }));
     },
@@ -282,7 +284,7 @@ export function createMasterService(db: Database) {
 
     // ---- Ed Send item validation tiers (volumetric kg / real kg -> charge) ---------------------
     async listItemSizeTiers(principal: Principal) {
-      await read(principal);
+      await readSettings(principal);
       const rows = await db.select().from(itemSizeTiers).where(isNull(itemSizeTiers.deletedAt)).orderBy(asc(itemSizeTiers.kind), asc(itemSizeTiers.minValue));
       return rows.map(shapeSizeTier);
     },
@@ -309,7 +311,7 @@ export function createMasterService(db: Database) {
 
     // ---- Operating hours and geofence (one record per area) --------------------------------------
     async getAreaSettings(principal: Principal, areaId: string) {
-      await read(principal);
+      await readSettings(principal);
       await activeArea(db, areaId);
       const [hours] = await db.select().from(operatingHours).where(eq(operatingHours.areaId, areaId));
       const [fence] = await db.select().from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, areaId), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt)));

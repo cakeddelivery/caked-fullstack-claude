@@ -120,7 +120,7 @@ async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise
 export function bannerSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('catalog.manage');
   return [
-    { id: 'banner-placements', label: 'Opsi Penempatan', heading: 'Opsi Penempatan Banner', group: 'Sistem & Tampilan', icon: 'camera', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderPlacements(body, canWrite); mount(panel, body); } },
+    ...(app.identity.permissions.includes('masterdata.manage') ? [{ id: 'banner-placements', label: 'Opsi Penempatan', heading: 'Opsi Penempatan Banner', group: 'Sistem & Tampilan', icon: 'camera', render: async (panel: HTMLElement) => { const body = h('div', { class: 'ce-stack' }); await renderPlacements(body, true); mount(panel, body); } } satisfies HubSection] : []),
     { id: 'banner-submissions', label: 'Pengajuan Merchant', heading: 'Pengajuan Banner', group: 'Sistem & Tampilan', icon: 'shop', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderSubmissions(body, canWrite); mount(panel, body); } },
   ];
 }

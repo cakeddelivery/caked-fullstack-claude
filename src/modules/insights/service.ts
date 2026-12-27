@@ -58,7 +58,7 @@ export function createInsightService(db: Database) {
 
   return {
     async getConfig(principal: Principal) {
-      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      await authorize(db, principal.userId, principal.sessionId, 'settings.tariff.read');
       return { ...configView(await config()), shares: { performance: PERFORMANCE_SHARES, professional: PROFESSIONAL_SHARES } };
     },
     async setConfig(principal: Principal, input: z.infer<typeof ratingConfigSchema>, requestId: string) {
@@ -155,7 +155,7 @@ export function createInsightService(db: Database) {
     },
 
     async getLoyalty(principal: Principal) {
-      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      await authorize(db, principal.userId, principal.sessionId, 'settings.tariff.read');
       const [rule] = await db.select().from(rewardRules).where(eq(rewardRules.code, 'FREE_SHIPPING_LOYALTY'));
       if (!rule) return null;
       return { name: rule.name, min_orders: rule.minOrders, window_days: rule.windowDays, reward_percent: Number(rule.rewardPercent), round_to: rule.roundTo, validity_days: rule.validityDays, status: rule.status };

@@ -26,7 +26,7 @@ const regionText = (region: PointRegion): string => {
  * Hitung Rute draws the road route in purple and shows the distance, the Rute ongkir, each point's region with its tariffs (Peta Region + Master Ongkir),
  * the old region-tariff ongkir beside it and, when Tempat B is set, the Rute suggestion (Searah, Sejalan, Beda Arah) from the Rute otomatis rules. Read-only.
  */
-export function routeFareTrial(context: { service: () => string; origin: () => string; destination: () => string }): HTMLElement {
+export function routeFareTrial(context: { service: () => string; origin: () => string; destination: () => string; canConfigure: boolean }): HTMLElement {
   const result = h('div', { class: 'ce-stack', 'aria-live': 'polite' }, h('p', { class: 'ce-muted ce-keep' }, 'Taruh Titik Asal Dan Tujuan Di Peta, Lalu Tekan Hitung Rute.'));
   const perKm = field({ name: 'per_km', label: 'Tarif Per Km (Rp)', type: 'number', inputmode: 'numeric', min: 100, value: '1950' });
   const minimum = field({ name: 'minimum', label: 'Minimum (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: '7000' });
@@ -57,7 +57,8 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
     trial.onChange((key, point) => { showRegion(key, point); });
     mount(mapHost, trial.root);
   });
-  void get<RouteFareConfig>('admin/settings/route-fare').then(({ data }) => { perKm.input.value = String(data.per_km); minimum.input.value = String(data.minimum); osrm.input.value = data.osrm_url; osrmCar.input.value = data.osrm_car_url ?? ''; osrmMotor.input.value = data.osrm_motor_url ?? ''; marketplaceRoute.input.value = String(data.marketplace_route === true); }, () => undefined);
+  // Pengaturan Tarif Rute is a setting: only the Owner sees and reads it (Cak Ed, 27 Des 2026); the trial itself uses the saved values.
+  if (context.canConfigure) void get<RouteFareConfig>('admin/settings/route-fare').then(({ data }) => { perKm.input.value = String(data.per_km); minimum.input.value = String(data.minimum); osrm.input.value = data.osrm_url; osrmCar.input.value = data.osrm_car_url ?? ''; osrmMotor.input.value = data.osrm_motor_url ?? ''; marketplaceRoute.input.value = String(data.marketplace_route === true); }, () => undefined);
 
   const run = async (): Promise<void> => {
     const origin = trial?.point('origin') ?? null;
@@ -114,5 +115,5 @@ export function routeFareTrial(context: { service: () => string; origin: () => s
   return card('Uji Ongkir Rute (Percobaan)', h('div', { class: 'ce-stack' },
     h('p', { class: 'ce-muted ce-desc-hide' }, 'Percobaan Staging: Ongkir Dari Titik Asal Ke Tujuan Mengikuti Jarak Jalan, Bukan Garis Lurus. Tidak Membuat Order.'),
     mapHost, chipRow, button('Hitung Rute', { icon: 'route', onClick: () => { void run(); } }), result,
-    h('details', { class: 'ce-stack' }, h('summary', null, 'Pengaturan Tarif Rute'), perKm.root, minimum.root, osrm.root, osrmCar.root, osrmMotor.root, marketplaceRoute.root, button('Simpan Pengaturan', { variant: 'ghost', onClick: () => { void save(); } }), settingsNote)));
+    context.canConfigure ? h('details', { class: 'ce-stack' }, h('summary', null, 'Pengaturan Tarif Rute'), perKm.root, minimum.root, osrm.root, osrmCar.root, osrmMotor.root, marketplaceRoute.root, button('Simpan Pengaturan', { variant: 'ghost', onClick: () => { void save(); } }), settingsNote) : null));
 }
