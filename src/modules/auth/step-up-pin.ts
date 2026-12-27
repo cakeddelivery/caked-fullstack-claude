@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
@@ -47,17 +47,24 @@ export function createStepUpPinService(db: Database, config: Config, authService
   }
 
   async function check(userId: string, pin: string, requestId: string): Promise<void> {
-    const [row] = await db.select().from(userStepUpPins).where(eq(userStepUpPins.userId, userId));
-    if (row?.lockedUntil && row.lockedUntil > new Date()) throw locked();
+    const now = new Date();
+    const until = new Date(now.getTime() + LOCK_MS);
+    const fifth = sql`${userStepUpPins.failedAttempts} + 1 >= ${MAX_FAILED_ATTEMPTS}`;
+    // The try is counted BEFORE the PIN is looked at, in one statement: guesses sent at the same moment each use up one of the five
+    // (audit 27 Des 2026, N35). A right PIN gives the count back.
+    const [counted] = await db.update(userStepUpPins).set({
+      failedAttempts: sql`case when ${fifth} then 0 else ${userStepUpPins.failedAttempts} + 1 end`,
+      lockedUntil: sql`case when ${fifth} then ${until.toISOString()}::timestamptz else null end`,
+    }).where(and(eq(userStepUpPins.userId, userId), or(isNull(userStepUpPins.lockedUntil), lte(userStepUpPins.lockedUntil, now)))).returning();
+    const [row] = counted ? [counted] : await db.select().from(userStepUpPins).where(eq(userStepUpPins.userId, userId));
+    if (row && !counted) throw locked();
     const valid = await verifySecret(secret(userId, pin), row?.pinHash ?? DECOY);
     if (row && valid) {
-      if (row.failedAttempts > 0) await db.update(userStepUpPins).set({ failedAttempts: 0, lockedUntil: null }).where(eq(userStepUpPins.userId, userId));
+      await db.update(userStepUpPins).set({ failedAttempts: 0, lockedUntil: null }).where(eq(userStepUpPins.userId, userId));
       return;
     }
     if (row) {
-      const attempts = row.failedAttempts + 1;
-      const lock = attempts >= MAX_FAILED_ATTEMPTS;
-      await db.update(userStepUpPins).set({ failedAttempts: lock ? 0 : attempts, lockedUntil: lock ? new Date(Date.now() + LOCK_MS) : null }).where(eq(userStepUpPins.userId, userId));
+      const lock = row.lockedUntil !== null;
       await writeAudit(db, { correlationId: requestId, actorId: userId, action: lock ? 'auth.step_up_pin.locked' : 'auth.step_up_pin.failed', entityType: 'user', entityId: userId });
       if (lock) {
         // Audit 7 Nov 2026 (N6): tell the account owner, so someone else guessing their PIN does not go unnoticed.

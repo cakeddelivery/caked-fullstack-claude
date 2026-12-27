@@ -20,6 +20,7 @@ type Omset = {
   by_category: { driver: { completed: number; omset: number }; marketplace: { completed: number; omset: number } };
   by_payment: { method: string; count: number; amount: number }[];
   trend: { date: string; completed: number; omset: number }[];
+  hourly?: { hour: number; completed: number; omset: number }[];
 };
 type SetoranDriver = { driver_id: string; driver_code: string; full_name: string; dues: number; penalty: number; bpjstk: number; reward: number; net: number };
 type Setoran = { days: number; drivers: SetoranDriver[]; negative_balance_drivers: { driver_id: string; driver_code: string; full_name: string; balance: number }[] };
@@ -104,6 +105,32 @@ function dayRows(trend: readonly { date: string; completed: number; omset: numbe
       : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Data.'));
 }
 
+const daysLabel = (days: number): string => (days === 1 ? 'Hari Ini' : days + ' Hari Terakhir');
+const hourName = (hour: number): string => String(hour).padStart(2, '0') + '.00';
+/** Jam yang digambar untuk satu hari: dari pukul 06.00 (atau order pertama) sampai jam berjalan, atau sampai order terakhir (minimal 21.00) untuk hari yang sudah lewat. */
+function shownHours(hourly: NonNullable<Omset['hourly']>, isToday: boolean): NonNullable<Omset['hourly']> {
+  const busy = hourly.filter((row) => row.completed > 0).map((row) => row.hour);
+  const now = new Date(Date.now() + 7 * 3_600_000).getUTCHours();
+  const last = Math.max(isToday ? now : 21, ...busy);
+  const first = Math.min(6, last, ...busy);
+  return hourly.filter((row) => row.hour >= first && row.hour <= last);
+}
+/** Rincian per jam untuk satu hari; hanya jam yang ada ordernya. */
+function hourRows(hourly: NonNullable<Omset['hourly']>, open: (hour: number) => void): HTMLElement {
+  const busy = hourly.filter((row) => row.completed > 0);
+  const peak = Math.max(1, ...busy.map((row) => row.omset));
+  return h('details', { class: 'ce-fold ce-fold-card ce-dayrows', open: true }, h('summary', null, 'Rincian Per Jam'),
+    busy.length
+      ? h('div', { class: 'ce-dayrows-list' },
+        h('div', { class: 'ce-dayrow ce-dayrow-head', 'aria-hidden': 'true' }, h('span', null, 'Jam'), h('span', null, 'Order'), h('span', null, 'Omset')),
+        [...busy].reverse().map((row) => h('button', { type: 'button', class: 'ce-dayrow', 'aria-label': 'Jam ' + hourName(row.hour) + ': ' + row.completed + ' order, omset ' + rupiah(row.omset), onClick: () => open(row.hour) },
+          h('span', { class: 'ce-dayrow-date' }, h('b', null, hourName(row.hour))),
+          h('span', { class: 'ce-dayrow-n' }, String(row.completed)),
+          h('strong', { class: 'ce-dayrow-v' }, rupiah(row.omset)),
+          progressBar((row.omset / peak) * 100, 'Jam ' + hourName(row.hour)))))
+      : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Order Selesai.'));
+}
+
 const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer', QRIS: 'QRIS' };
 const DEPOSIT_LABEL: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu Verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 const CLAIM_LABEL: Record<string, { label: string; tone: Tone }> = { SUBMITTED: { label: 'Diajukan', tone: 'warning' }, PAID_OUT: { label: 'Dibayar', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
@@ -121,19 +148,33 @@ async function omsetTab(host: HTMLElement, days: number): Promise<void> {
     mount(host, skeleton(3));
     try {
       const { data } = await get<Omset>('admin/reports?type=omset&' + rangeQuery());
-      const periodLabel = custom ? dateOnly(custom.from) + ' – ' + dateOnly(custom.to) : data.days + ' Hari Terakhir';
+      const periodLabel = custom ? (custom.from === custom.to ? dateOnly(custom.from) : dateOnly(custom.from) + ' – ' + dateOnly(custom.to)) : daysLabel(data.days);
       const openPeriod = (title: string, extra = ''): void => openOrderList(title + ' · ' + periodLabel, 'basis=completed&' + rangeQuery() + extra);
       const today = wibToday();
       const categoryTotal = Math.max(1, data.by_category.driver.omset + data.by_category.marketplace.omset);
       const body = h('div', { class: 'ce-stack' });
+      const day = data.trend[0]?.date ?? today;
+      const openHour = (hour: number): void => openOrderList('Jam ' + hourName(hour), 'basis=completed&date_from=' + day + '&date_to=' + day + '&hour_from=' + hour + '&hour_to=' + hour, dayTitle(day));
       const draw = (): void => {
+        const measure = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Ukuran' },
+          ...([['order', 'Order'], ['omset', 'Omset']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(metric === value), onClick: () => { metric = value; draw(); } }, label)));
+        const axisLabel = (value: number): string => (metric === 'omset' ? compactRp(value) : String(Math.round(value)));
+        if (data.hourly) {
+          const nowHour = new Date(Date.now() + 7 * 3_600_000).getUTCHours();
+          const hourPoints: ChartPoint[] = shownHours(data.hourly, day === today).map((row) => ({ key: String(row.hour), label: String(row.hour).padStart(2, '0'),
+            value: metric === 'order' ? row.completed : row.omset, valueLabel: metric === 'order' ? String(row.completed) : compactRp(row.omset), partial: day === today && row.hour === nowHour,
+            tip: 'Jam ' + hourName(row.hour) + ': ' + row.completed + ' order, omset ' + rupiah(row.omset) + '. Ketuk untuk melihat order.' }));
+          mount(body, h('div', { class: 'ce-stack' },
+            h('div', { class: 'ce-row-between' }, h('strong', null, 'Tren Per Jam'), measure),
+            lineChart(hourPoints, { ariaLabel: 'Tren Order Selesai Per Jam', axisLabel, onSelect: (point) => openHour(Number(point.key)) })));
+          return;
+        }
         const points: ChartPoint[] = data.trend.map((row) => ({ key: row.date, label: data.trend.length <= 10 ? DAY_NAMES[new Date(row.date + 'T12:00:00+07:00').getDay()]!.slice(0, 3) : Number(row.date.slice(8)) + '/' + Number(row.date.slice(5, 7)),
           value: metric === 'order' ? row.completed : row.omset, valueLabel: metric === 'order' ? String(row.completed) : compactRp(row.omset), partial: row.date === today,
           tip: dayTitle(row.date) + ': ' + row.completed + ' order, omset ' + rupiah(row.omset) + (row.date === today ? ' (hari berjalan)' : '') + '. Ketuk untuk melihat order.' }));
         mount(body, data.trend.length ? h('div', { class: 'ce-stack' },
-          h('div', { class: 'ce-row-between' }, h('strong', null, 'Tren ' + data.trend.length + ' Hari'), h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Ukuran' },
-            ...([['order', 'Order'], ['omset', 'Omset']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(metric === value), onClick: () => { metric = value; draw(); } }, label)))),
-          lineChart(points, { ariaLabel: 'Tren Order Selesai ' + data.trend.length + ' Hari', axisLabel: (value) => (metric === 'omset' ? compactRp(value) : String(Math.round(value))), onSelect: (point) => openPeriodDay(point.key) }),
+          h('div', { class: 'ce-row-between' }, h('strong', null, 'Tren ' + data.trend.length + ' Hari'), measure),
+          lineChart(points, { ariaLabel: 'Tren Order Selesai ' + data.trend.length + ' Hari', axisLabel, onSelect: (point) => openPeriodDay(point.key) }),
           h('p', { class: 'ce-muted ce-desc-hide' }, 'Ketuk Titik Atau Hari Untuk Melihat Order Hari Itu. Titik Putus-Putus Adalah Hari Berjalan.'))
           : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Data.'));
       };
@@ -154,7 +195,7 @@ async function omsetTab(host: HTMLElement, days: number): Promise<void> {
           card('Cara Bayar', data.by_payment.length
             ? shareRows(data.by_payment.map((row) => ({ label: PAYMENT_LABEL[row.method] ?? row.method, value: row.count + ' Order · ' + rupiah(row.amount), percent: (row.amount / Math.max(1, ...data.by_payment.map((item) => item.amount))) * 100, onClick: () => openPeriod(PAYMENT_LABEL[row.method] ?? row.method, '&payment_method=' + encodeURIComponent(row.method)) })))
             : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Order Selesai Pada Periode Ini.'))]),
-        dayRows(data.trend, openPeriodDay)));
+        data.hourly ? hourRows(data.hourly, openHour) : dayRows(data.trend, openPeriodDay)));
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Omset Tidak Dapat Dimuat.', () => { void run(); })); }
   }
   await run();
@@ -184,7 +225,7 @@ async function topupKlaimTab(host: HTMLElement, days: number): Promise<void> {
       [{ label: 'Status', title: true }, { label: 'Jumlah', num: true }, { label: 'Nominal', num: true }],
       Object.entries(entries).map(([status, value]) => [badge(labels[status]?.label ?? status, labels[status]?.tone ?? 'neutral'), String(value.count), rupiah(value.amount)]),
     );
-    mount(host, h('div', { class: 'ce-stack' }, exportBar('topup-klaim', days), cols([card('Top-up Saldo · ' + data.days + ' Hari Terakhir', table(DEPOSIT_LABEL, data.deposits)), card('Klaim Transfer · ' + data.days + ' Hari Terakhir', table(CLAIM_LABEL, data.claims))])));
+    mount(host, h('div', { class: 'ce-stack' }, exportBar('topup-klaim', days), cols([card('Top-up Saldo · ' + daysLabel(data.days), table(DEPOSIT_LABEL, data.deposits)), card('Klaim Transfer · ' + daysLabel(data.days), table(CLAIM_LABEL, data.claims))])));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Top-up/Klaim Tidak Dapat Dimuat.', () => { void topupKlaimTab(host, days); })); }
 }
 
@@ -749,20 +790,28 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   const pillGroup = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Periode Laporan' });
   rangeSlot = h('span', { class: 'ce-range-slot' });
   const pills = h('div', { class: 'ce-periodrow' }, pillGroup, rangeSlot);
-  const paintPills = () => mount(pillGroup, ([7, 30, 90] as const).map((value) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(days === value), onClick: () => { days = value; paintPills(); hub?.refresh(); } }, value + ' hari')));
+  // "Hari Ini" hanya di Omset (tren per jam) dan Top-up Dan Klaim (Cak Ed, 23 Des 2026); laporan lain kembali ke 7 hari.
+  let daily = false;
+  const paintPills = () => mount(pillGroup, (daily ? [1, 7, 30, 90] : [7, 30, 90]).map((value) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(days === value), onClick: () => { days = value; paintPills(); hub?.refresh(); } }, value === 1 ? 'Hari Ini' : value + ' hari')));
   paintPills();
 
   const kpis = async (): Promise<HTMLElement | null> => {
     const [{ data: omset }, { data: profit }] = await Promise.all([get<Omset>('admin/reports?type=omset&days=' + days), get<LabaRugi>('admin/reports?type=laba-rugi&days=' + days)]);
     return kpiGrid([
-      kpiCard('purple', 'package', 'Order Selesai', String(omset.total.completed), days + ' Hari Terakhir', () => openOrderList('Order Selesai · ' + days + ' Hari Terakhir', 'basis=completed&days=' + days)),
+      kpiCard('purple', 'package', 'Order Selesai', String(omset.total.completed), daysLabel(days), () => openOrderList('Order Selesai · ' + daysLabel(days), 'basis=completed&days=' + days)),
       kpiCard('mint', 'chart', 'Omset (Ongkir + Charge)', rupiah(omset.total.omset), 'Nilai Order ' + rupiah(omset.total.revenue), () => hub?.select('omset')),
-      kpiCard('orange', 'wallet', 'Komisi', rupiah(omset.total.commission), 'Dari Ongkos Kirim', () => openOrderList('Komisi · ' + days + ' Hari Terakhir', 'basis=completed&days=' + days)),
+      kpiCard('orange', 'wallet', 'Komisi', rupiah(omset.total.commission), 'Dari Ongkos Kirim', () => openOrderList('Komisi · ' + daysLabel(days), 'basis=completed&days=' + days)),
       kpiCard('skin', 'gauge', 'Laba Bersih', rupiah(profit.net), 'Pendapatan Dikurangi Biaya', () => hub?.select('laba-rugi')),
     ]);
   };
   // Tombol rentang tanggal hanya ada di tab yang mendukungnya; tab lain mengosongkannya.
-  const sectionsWithSlot: HubSection[] = sections.map((section) => ({ ...section, render: (panel, refresh) => { rangeSlot.replaceChildren(); return section.render(panel, refresh); } }));
+  const sectionsWithSlot: HubSection[] = sections.map((section) => ({ ...section, render: (panel, refresh) => {
+    rangeSlot.replaceChildren();
+    daily = section.id === 'omset' || section.id === 'topup-klaim';
+    if (!daily && days === 1) { days = 7; paintPills(); hub?.refresh(); return; }
+    paintPills();
+    return section.render(panel, refresh);
+  } }));
   hub = renderHub(host, { title: 'Laporan', titleFollowsSection: true, subtitle: 'Kondisi Bisnis, Keuangan, Dan Pajak Cak Ed. Periode Berlaku Untuk Laporan Berperiode.', sections: sectionsWithSlot, toolbar: pills, kpis, toolbarHiddenOn: ['ringkasan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor'], kpiHiddenOn: ['omset', 'ringkasan', 'reward', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak'], phoneMenu: true, inSidebar: true });
   // Kartu angka di Laporan rata tengah tanpa ikon (Cak Ed, 21 Des 2026); hanya Beranda yang memakai ikon dan rata kiri.
   host.querySelector('.ce-hub')?.classList.add('ce-ctr');

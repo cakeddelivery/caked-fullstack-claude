@@ -5,6 +5,7 @@ import { get, post } from '../ui/api.js';
 import { cameraField, type CameraField } from '../ui/camera-field.js';
 import { backHead, badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
 import { clock, rupiah } from '../ui/format.js';
 import { readPosition } from './attendance-dialog.js';
 import { orderProgress, partnerSteps } from './order-progress.js';
@@ -12,7 +13,9 @@ import { orderProgress, partnerSteps } from './order-progress.js';
 type Stop = { seq: number; label: string; result: 'ADA' | 'KOSONG' | null; reported_at: string | null };
 type PartnerService = { id: string; name: string; driver_fee: number; stop_labels: string[]; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; once_per_day: boolean; used_today: boolean };
 type Partner = { id: string; code: string; name: string; kind: string; allow_parking: boolean; allow_waiting: boolean; services: PartnerService[] };
-type OpenOrder = { id: string; invoice_code: string; partner_name: string; service_name: string; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; allow_parking: boolean; allow_waiting: boolean; waiting_capped: boolean; waiting_started_at: string | null; waiting_ended_at: string | null; waiting_charge: number; out_of_hours_charge: number; driver_fee: number; parking_amount: number; started_at: string; stops: Stop[] };
+type OpenOrder = { id: string; invoice_code: string; partner_name: string; service_name: string; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; allow_parking: boolean; allow_waiting: boolean; waiting_capped: boolean; waiting_started_at: string | null; waiting_ended_at: string | null; waiting_charge: number; out_of_hours_charge: number; driver_fee: number; parking_amount: number; started_at: string; stops: Stop[]; send: SendDetails | null };
+type SendDetails = { sender_name: string; sender_whatsapp?: string; pickup_address: string; origin_region: string; recipient_name: string; recipient_whatsapp?: string; destination_address: string; destination_region: string; item_description: string };
+type SendPrice = { driver_fee: number; charge: number; total: number };
 type Form = { partners: Partner[]; open_orders: OpenOrder[] };
 type Mine = { id: string; invoice_code: string; partner_name: string; service_name: string; status: string; started_at: string; driver_total: number; commission_amount: number; driver_net: number };
 
@@ -43,6 +46,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
   }
 
   let openId: string | null = null;
+  let regions: RegionOption[] = [];
 
   function draw(form: Form, mine: Mine[]): void {
     const back = backHead('Order Mitra', () => navigate('/beranda'));
@@ -50,7 +54,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     // A driver can have several Mitra orders running; the list opens one, and a new order can be started next to them (Cak Ed, 7 Des 2026).
     const open = form.open_orders.find((order) => order.id === openId);
     if (!open) openId = null;
-    mount(host, open ? progressView(open, () => { openId = null; draw(form, mine); }) : h('div', { class: 'ce-stack' }, back, runningCard(form, mine), newOrderCard(form), historyCard(mine)));
+    mount(host, open ? progressView(open, () => { openId = null; draw(form, mine); }) : h('div', { class: 'ce-stack' }, back, runningCard(form, mine), newOrderCard(form), sendCard(form), historyCard(mine)));
   }
 
   /** Orders in progress, each with its own button, like the Order Aktif card of a regular order. */
@@ -102,6 +106,62 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     });
     drawServices();
     return card('Order Mitra', h('div', { class: 'ce-stack' }, partnerField.root, tujuan.root, info, start));
+  }
+
+  // ---- Send tambahan: an order outside the agreement, with the Send fields; only its ongkir is claimed (Cak Ed, 23 Des 2026) ----
+  function sendCard(form: Form): HTMLElement {
+    const host = h('div', { class: 'ce-stack' });
+    const open = button('Order Di Luar Perjanjian (Send)', { full: true, icon: 'plus', onClick: () => { open.hidden = true; mount(host, sendForm(form)); if (!regions.length) void loadRegions(); } });
+    return card('Send Tambahan', h('div', { class: 'ce-stack' }, open, host));
+  }
+
+  async function loadRegions(): Promise<void> {
+    try { regions = (await get<RegionOption[]>('driver/order-regions')).data; } catch { toast('Gagal Memuat Region. Tutup Lalu Buka Lagi.', 'error'); }
+  }
+
+  function sendForm(form: Form): HTMLElement {
+    const partnerField = field({ name: 'send_partner', label: 'Mitra', options: form.partners.map((entry) => ({ value: entry.id, label: entry.name })), value: form.partners[0]!.id });
+    const tariff = field({ name: 'send_tariff', label: 'Tipe Tarif', buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' });
+    const route = field({ name: 'send_route', label: 'Rute', buttons: true, options: [{ value: 'BEDA_ARAH', label: 'Beda Arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }], value: 'BEDA_ARAH' });
+    const inputs = {
+      sender_name: field({ name: 'sender_name', label: 'Nama Pengirim', required: true, maxlength: 120, capitalize: true }),
+      sender_whatsapp: field({ name: 'sender_whatsapp', label: 'WhatsApp Pengirim (Opsional)', type: 'tel', inputmode: 'tel', maxlength: 30 }),
+      pickup_address: field({ name: 'pickup_address', label: 'Alamat Pengambilan', required: true, multiline: true, maxlength: 500, capitalize: true }),
+      origin_region: field({ name: 'origin_region', label: 'Region Asal', required: true, maxlength: 120, capitalize: true }),
+      recipient_name: field({ name: 'recipient_name', label: 'Nama Penerima', required: true, maxlength: 120, capitalize: true }),
+      recipient_whatsapp: field({ name: 'recipient_whatsapp', label: 'WhatsApp Penerima (Opsional)', type: 'tel', inputmode: 'tel', maxlength: 30 }),
+      destination_address: field({ name: 'destination_address', label: 'Alamat Tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }),
+      destination_region: field({ name: 'destination_region', label: 'Region Tujuan', required: true, maxlength: 120, capitalize: true }),
+      item_description: field({ name: 'item_description', label: 'Barang', required: true, maxlength: 500, capitalize: true }),
+    };
+    attachRegionCombobox(inputs.origin_region, () => regions);
+    attachRegionCombobox(inputs.destination_region, () => regions);
+    const info = h('div', { class: 'ce-stack' });
+    const start = button('Mulai Order', { variant: 'primary', full: true, large: true });
+    const send = (): Record<string, string> => Object.fromEntries([['tariff_type', tariff.value()], ['route', tariff.value() === 'NO_LAMKOT' ? route.value() : 'BEDA_ARAH'], ...Object.entries(inputs).map(([key, input]) => [key, input.value().trim()])].filter(([, value]) => value !== ''));
+    let shown = 0;
+    const price = async (): Promise<void> => {
+      route.root.hidden = tariff.value() !== 'NO_LAMKOT';
+      const ticket = ++shown;
+      if (!inputs.origin_region.value().trim() || !inputs.destination_region.value().trim()) { mount(info, h('p', { class: 'ce-muted ce-keep' }, 'Isi Region Asal Dan Tujuan Untuk Melihat Ongkir.')); return; }
+      const body = { partner_id: partnerField.value(), send: { tariff_type: tariff.value(), route: tariff.value() === 'NO_LAMKOT' ? route.value() : 'BEDA_ARAH', origin_region: inputs.origin_region.value().trim(), destination_region: inputs.destination_region.value().trim() } };
+      try {
+        const { data } = await post<SendPrice>('driver/partner-send/quote', body);
+        if (ticket === shown) mount(info, h('div', { class: 'ce-row ce-row-between' }, h('span', null, 'Ongkir'), h('strong', null, rupiah(data.total))));
+      } catch (error) {
+        if (ticket === shown) mount(info, h('p', { class: 'ce-field-error' }, error instanceof Error ? error.message : 'Ongkir Tidak Dapat Dihitung.'));
+      }
+    };
+    for (const item of [tariff, route, inputs.origin_region, inputs.destination_region]) item.input.addEventListener('change', () => { void price(); });
+    start.addEventListener('click', () => {
+      const missing = Object.values(inputs).find((input) => input.input.required && !input.value().trim());
+      if (missing) { toast('Lengkapi Isian Yang Wajib.', 'error'); missing.input.focus(); return; }
+      void withBusy(start, async () => {
+        try { const { data: created } = await post<{ id: string }>('driver/partner-send', { partner_id: partnerField.value(), send: send() }); openId = created.id; toast('Order Dimulai. Laporkan Tiap Tempat.', 'success'); await load(); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal Memulai Order.', 'error'); }
+      });
+    });
+    void price();
+    return h('div', { class: 'ce-stack' }, partnerField.root, tariff.root, route.root, ...Object.values(inputs).map((input) => input.root), info, start);
   }
 
   // ---- The order in progress: the same layout as a regular order (Cak Ed, 16 Nov 2026): title, step list, one big action button ----
@@ -185,8 +245,8 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     return h('div', { class: 'ce-stack ce-has-sticky' },
       backHead(order.invoice_code, onBack, { sub: [badge('Berjalan', 'warning', 'progress'), h('span', null, order.partner_name + ' · ' + order.service_name)] }),
       h('section', { class: 'ce-card ce-op-card' }, orderProgress(partnerSteps(order.stops), { key: 'mitra:' + order.id }), ...blocks),
-      parkingCard(order),
-      card('Rincian', keyValues([['Ongkir Driver', rupiah(order.driver_fee)], ...(order.out_of_hours_charge > 0 ? [['Charge Luar Operasional', rupiah(order.out_of_hours_charge)] as const] : []), ...(order.allow_waiting ? [['Charge Tunggu', rupiah(order.waiting_charge)] as const] : []), ['Parkir', order.parking_amount > 0 ? rupiah(order.parking_amount) : 'Tidak Ada'] as const])),
+      order.send ? card('Detail Send', keyValues([['Pengirim', order.send.sender_name + (order.send.sender_whatsapp ? ' · ' + order.send.sender_whatsapp : '')], ['Ambil Di', order.send.pickup_address], ['Penerima', order.send.recipient_name + (order.send.recipient_whatsapp ? ' · ' + order.send.recipient_whatsapp : '')], ['Antar Ke', order.send.destination_address], ['Barang', order.send.item_description]])) : parkingCard(order),
+      card('Rincian', keyValues([['Ongkir Driver', rupiah(order.driver_fee)], ...(order.out_of_hours_charge > 0 ? [['Charge Luar Operasional', rupiah(order.out_of_hours_charge)] as const] : []), ...(order.allow_waiting ? [['Charge Tunggu', rupiah(order.waiting_charge)] as const] : []), ...(order.send ? [] : [['Parkir', order.parking_amount > 0 ? rupiah(order.parking_amount) : 'Tidak Ada'] as const])])),
       action);
   }
 

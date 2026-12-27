@@ -64,7 +64,8 @@ export async function computeMoneyMap(db: Database) {
   // Top-up yang sudah ditransfer driver tetapi belum diverifikasi: uang mungkin sudah di bank, belum di catatan aplikasi.
   const [pendingTopups] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${driverDeposits.amount}), 0)::bigint` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW'));
   const checkedToday = lastCheck?.businessDate === today;
-  const reference = checkedToday && lastCheck ? lastCheck.actualBalance : ledger;
+  // QRIS yang belum cair tetap uang perusahaan: ditambahkan ke saldo bank yang dicek, sama seperti saldo catatan yang sudah memuatnya.
+  const reference = checkedToday && lastCheck ? lastCheck.actualBalance + lastCheck.qrisUnsettledAmount : ledger;
   return {
     account_id: saldo?.id ?? null,
     ledger_balance: ledger,

@@ -20,10 +20,13 @@ import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { financeMiniStats, financeSummary } from './admin-finance-summary.js';
 import { pageParam, pager, type Pager } from '../ui/pager.js';
+import { periodFilter, presetRange, type DateRange } from '../ui/period-filter.js';
+import { miniTiles } from '../ui/layout-rows.js';
 
 type DepositRow = {
   id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; proof_file_id: string | null;
   submitted_at: string; reviewed_at: string | null; driver_id: string; driver_code: string; full_name: string;
+  channel: 'QRIS' | 'TRANSFER' | null; settled_at: string | null;
   /** Who decided it, e.g. "Rina (HP Cak Ed)"; null while it waits. */
   reviewed_by: string | null;
 };
@@ -67,15 +70,17 @@ const reviewerLabel = (status: DepositRow['status']): string => status === 'REJE
 function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void): void {
   const status = DEPOSIT_STATUS[row.status]!;
   const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib Diisi Saat Menolak.', capitalize: true });
+  const channel = field({ name: 'channel', label: 'Uang Masuk Lewat', required: true, options: [{ value: 'QRIS', label: 'QRIS BRI (Belum Cair)' }, { value: 'TRANSFER', label: 'Transfer (Sudah Masuk Rekening)' }] });
+  channel.input.value = 'QRIS';
   const decide = (decision: 'APPROVE' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
     note.setError(null);
     if (decision === 'REJECT' && note.value().length < 3) { note.setError('Tulis Alasan Penolakan (Minimal 3 Karakter).'); note.input.focus(); return; }
     void (async () => {
       const ok = await confirmDialog(decision === 'APPROVE' ? 'Verifikasi Top-up' : 'Tolak Top-up',
-        decision === 'APPROVE' ? 'Saldo ' + row.full_name + ' bertambah ' + rupiah(row.amount) + '. Pastikan dana sudah masuk ke rekening.' : 'Top-up Ditolak Dan Saldo Tidak Berubah.', decision === 'APPROVE' ? 'Verifikasi' : 'Tolak', decision === 'REJECT');
+        decision === 'APPROVE' ? 'Saldo ' + row.full_name + ' bertambah ' + rupiah(row.amount) + (channel.value() === 'QRIS' ? '. Pastikan pembayaran QRIS berhasil.' : '. Pastikan dana sudah masuk ke rekening.') : 'Top-up Ditolak Dan Saldo Tidak Berubah.', decision === 'APPROVE' ? 'Verifikasi' : 'Tolak', decision === 'REJECT');
       if (!ok) return;
       await withBusy(target, async () => {
-        await post('admin/finance/deposits/' + row.id + '/review', { decision, ...(note.value() ? { note: note.value() } : {}) });
+        await post('admin/finance/deposits/' + row.id + '/review', { decision, ...(decision === 'APPROVE' ? { channel: channel.value() } : {}), ...(note.value() ? { note: note.value() } : {}) });
         toast(decision === 'APPROVE' ? 'Top-up Terverifikasi. Saldo Driver Bertambah.' : 'Top-up Ditolak.', 'success');
         dialog.close();
         onDecided();
@@ -86,28 +91,31 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
     title: row.deposit_number, variant: 'drawer',
     body: h('div', { class: 'ce-stack' },
       h('div', null, badge(status.label, status.tone)),
-      card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ['Nominal', rupiah(row.amount)], ['Diajukan', dateTime(row.submitted_at)], ['Catatan Driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, [reviewerLabel(row.status), row.reviewed_by ?? '—'] as const, ['Catatan Verifikasi', row.review_note ?? '—'] as const])])),
+      card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ['Nominal', rupiah(row.amount)], ['Diajukan', dateTime(row.submitted_at)], ['Catatan Driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, [reviewerLabel(row.status), row.reviewed_by ?? '—'] as const, ['Catatan Verifikasi', row.review_note ?? '—'] as const, ...(row.channel === 'QRIS' ? [['QRIS', row.settled_at ? 'Cair ' + dateTime(row.settled_at) : 'Belum Cair'] as const] : [])])])),
       card('Bukti Transfer', row.proof_file_id ? authImage(row.proof_file_id, 'Bukti Transfer ' + row.deposit_number) : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Bukti.')),
-      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, note.root, button('Verifikasi Top-up', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, channel.root, note.root, button('Verifikasi Top-up', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
 /** Also the Top-up page of HP Cak Ed (shell/duty-phone.ts). */
-export function depositsTab(host: HTMLElement, canVerify: boolean): void {
+export function depositsTab(host: HTMLElement, canVerify: boolean, withPeriod = false): void {
   let status: DepositRow['status'] = 'PENDING_REVIEW';
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Top-up' });
   const list = h('div', { class: 'ce-stack' });
   const more = loadMore('1', () => load('page'));
   let counts: Record<string, number> = {};
+  // Mulai dari "Semua" supaya top-up lama yang masih menunggu tidak tersembunyi.
+  let range: DateRange | null = null;
+  const period = periodFilter(['all', 'today', 'week', 'month'], 'all', (picked) => { range = picked; more.reset(); void load(); });
   const drawTabs = () => mount(tabs, statusTabButtons(['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const, Object.fromEntries((['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const).map((value) => [value, DEPOSIT_STATUS[value]!.label])) as Record<DepositRow['status'], string>, () => status, (value) => { status = value; more.reset(); void load(); }, drawTabs, counts));
 
   const load: (mode?: LoadMode) => Promise<void> = createListLoader({
-    read: async () => { const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page())); return { rows: data, page }; },
+    read: async () => { const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=' + pageSize(15) + (range ? '&date_from=' + range.from + '&date_to=' + range.to : '') + pageParam(more.page())); return { rows: data, page }; },
     wait: () => { mount(list, skeleton(3)); },
     draw: ({ rows, page }) => {
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
-        mount(list, emptyState('wallet', 'Tidak Ada Top-up', status === 'PENDING_REVIEW' ? 'Semua Top-up Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.'));
+        mount(list, emptyState('wallet', 'Tidak Ada Top-up', range ? 'Tidak Ada Top-up Pada Periode Ini.' : status === 'PENDING_REVIEW' ? 'Semua Top-up Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.'));
       } else {
         const decided = status !== 'PENDING_REVIEW';
         mount(list, dataTable([{ label: 'Driver', title: true }, ...(decided ? [{ label: reviewerLabel(status) }] : []), { label: 'No. Top-up' }, { label: 'Diajukan' }, { label: 'Nominal', num: true }, { label: 'Aksi', action: true }],
@@ -121,7 +129,7 @@ export function depositsTab(host: HTMLElement, canVerify: boolean): void {
     },
     fail: (error) => { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); },
   });
-  mount(host, hubHead('Top-up Driver Yang Menunggu Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
+  mount(host, hubHead('Top-up Driver Yang Menunggu Bukti Transfer Dicek.'), withPeriod ? period : null, h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load();
   openLinked<DepositRow>('admin/finance/deposits', (row) => openDeposit(row, canVerify, () => { void load('page'); }));
@@ -701,13 +709,35 @@ let transactionSide: 'expenses' | 'incomes' = 'expenses';
 function transactionsTab(panel: HTMLElement, app: AppContext): void {
   let side = transactionSide;
   transactionSide = 'expenses';
+  let range: DateRange | null = presetRange('month');
+  const stats = h('div', null);
   const switcher = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Jenis Transaksi' });
   const content = h('div', { class: 'ce-stack' });
+  let token = 0;
+  /** Tiga angka mengikuti periode yang dipilih, sama dengan daftar di bawahnya. */
+  const drawStats = async (): Promise<void> => {
+    const mine = ++token;
+    const query = '?limit=200' + (range ? '&since=' + range.from + '&until=' + range.to : '');
+    type Row = { amount: number; voided: boolean };
+    const [expenses, incomes] = await Promise.all([get<Row[]>('admin/expenses' + query).then((res) => res.data), get<Row[]>('admin/incomes' + query).then((res) => res.data)]);
+    if (mine !== token) return;
+    const sum = (rows: Row[]): number => rows.reduce((total, row) => total + (row.voided ? 0 : row.amount), 0);
+    const diff = sum(incomes) - sum(expenses);
+    mount(stats, miniTiles([{ label: 'Pemasukan', value: rupiah(sum(incomes)) }, { label: 'Pengeluaran', value: rupiah(sum(expenses)) }, { label: 'Selisih', value: (diff < 0 ? '−' : '') + rupiah(Math.abs(diff)), hot: diff < 0 }]),
+      expenses.length === 200 || incomes.length === 200 ? h('p', { class: 'ce-hint ce-keep' }, 'Hanya 200 Catatan Terbaru Yang Dihitung. Persempit Rentang Tanggalnya.') : null);
+  };
+  const refreshStats = (): void => { void drawStats().catch(() => { mount(stats); }); };
   const draw = (): void => {
     mount(switcher, ([['expenses', 'Pengeluaran'], ['incomes', 'Pemasukan']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(side === value), onClick: () => { side = value; draw(); } }, label)));
-    if (side === 'expenses') renderAdminExpenses(content, app, true); else renderAdminIncomes(content);
+    // Wadah baru tiap kali, supaya jawaban lambat dari periode sebelumnya tidak menimpa daftar yang sekarang.
+    const view = h('div', { class: 'ce-stack' });
+    mount(content, view);
+    const options = { period: range, onChange: refreshStats };
+    if (side === 'expenses') renderAdminExpenses(view, app, true, options); else renderAdminIncomes(view, options);
   };
-  mount(panel, h('div', { class: 'ce-stack' }, switcher, content));
+  const period = periodFilter(['today', 'week', 'month'], 'month', (picked) => { range = picked; refreshStats(); draw(); });
+  mount(panel, h('div', { class: 'ce-stack' }, period, stats, switcher, content));
+  refreshStats();
   draw();
 }
 
@@ -724,13 +754,13 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
   };
   const sections: HubSection[] = [
     { id: 'summary', label: 'Ringkasan Keuangan', group: 'Ringkasan', icon: 'gauge', render: (panel) => { financeSummary(panel, (id) => { hub?.select(id); }); } },
-    { id: 'deposits', label: 'Top-up Saldo', group: 'Verifikasi', icon: 'upload', badge: () => pending.deposits, render: withStats('deposits', (panel) => { depositsTab(panel, can('settlements.verify')); }) },
+    { id: 'deposits', label: 'Top-up Saldo', group: 'Verifikasi', icon: 'upload', badge: () => pending.deposits, render: withStats('deposits', (panel) => { depositsTab(panel, can('settlements.verify'), true); }) },
     { id: 'claims', label: 'Klaim Transfer', group: 'Verifikasi', icon: 'file', badge: () => pending.claims, render: withStats('claims', (panel) => { claimsTab(panel, can('settlements.verify')); }) },
     { id: 'refunds', label: 'Refund Resign Driver', group: 'Verifikasi', icon: 'wallet', badge: () => pending.refunds, render: withStats('refunds', (panel) => { refundsTab(panel, can('settlements.verify')); }) },
     { id: 'balances', label: 'Saldo Driver', group: 'Saldo', icon: 'bike', badge: () => pending.low, render: (panel) => { balancesTab(panel, can('settlements.adjust')); } },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', group: 'Saldo', icon: 'history', render: (panel) => { allEntriesTab(panel); } },
     { id: 'merchants', label: 'Saldo Merchant', group: 'Saldo', icon: 'shop', render: withStats('merchants', (panel) => { merchantBalancesTab(panel, can('settlements.adjust')); }) },
-    ...(can('settlements.adjust') ? [{ id: 'transactions', label: 'Transaksi', group: 'Transaksi', icon: 'chart' as const, aliases: ['expenses', 'incomes'], render: withStats('transactions', (panel: HTMLElement) => { transactionsTab(panel, app); }) }] : []),
+    ...(can('settlements.adjust') ? [{ id: 'transactions', label: 'Transaksi', group: 'Transaksi', icon: 'chart' as const, aliases: ['expenses', 'incomes'], render: (panel: HTMLElement) => { transactionsTab(panel, app); } }] : []),
     { id: 'accounts', label: 'Rekening', group: 'Pengelolaan', icon: 'wallet', render: (panel) => { renderAdminAccounts(panel, app, true); } },
     { id: 'rules', label: 'Aturan Iuran Dan Reward', group: 'Pengelolaan', icon: 'sliders', render: (panel) => { rulesTab(panel, can('finance.rules.manage')); } },
     { id: 'close', label: 'Tutup Hari', group: 'Pengelolaan', icon: 'history', render: withStats('close', (panel) => { closeTab(panel, can('settlements.adjust')); }) },
