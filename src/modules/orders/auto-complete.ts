@@ -1,10 +1,12 @@
 import { emit, keys } from '../realtime/hub.js';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { invoices, orderEvents, orders, payments } from '../../db/schema.js';
+import { drivers, invoices, orderEvents, orders, payments } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
+import { cashAccountText, type CashDetail } from '../../shared/cash-service.js';
 import { syncDriverState } from '../drivers/operations.js';
 import { postOrderSettlement } from '../finance/ledger.js';
+import { queueAdminNotice } from '../notifications/triggers.js';
 import { evaluateAfterCompletion } from '../rewards/service.js';
 
 /** Orders a driver has taken on and can still move forward; WAITING_ADMIN and unassigned orders have no driver to settle with. */
@@ -35,6 +37,16 @@ export async function autoCompleteOpenOrders(db: Database, driverIds: string[], 
       await postOrderSettlement(tx, order, { userId: null, autoCompleted: true }, now);
       if (order.boncenganDriverId) await syncDriverState(tx, order.boncenganDriverId);
       await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
+      // Setor handled by Admin: pressing Selesai would have told Finance to send the customer's money on, so the system does it here (audit 28 Des 2026).
+      const cash = order.cashDetail as CashDetail | null;
+      if (cash?.kind === 'SETOR' && cash.handler === 'ADMIN') {
+        const [driver] = await tx.select({ username: drivers.username, code: drivers.driverCode }).from(drivers).where(eq(drivers.id, order.assignedDriverId));
+        await queueAdminNotice(tx, {
+          permission: 'settlements.verify', template: 'ADMIN_CASH_TRANSFER', pushTitle: 'Tarik/Setor: Perlu Transfer', pushBody: 'Order ' + order.orderCode + ' ditutup otomatis. Cek setoran driver.',
+          path: '/order?q=' + encodeURIComponent(order.orderCode), dedupeKey: 'cash-transfer:' + order.id, entityType: 'order', entityId: order.id,
+          values: { nama: driver?.username ?? driver?.code ?? 'Driver', kode_order: order.orderCode, keterangan: 'order ditutup otomatis pukul 23.59 tanpa bukti setor. Cek dulu uangnya sudah masuk ke ' + (cash.deposit_account ?? 'Rekening Cak Ed') + ', baru transfer Rp' + cash.amount.toLocaleString('id-ID') + ' ke ' + cashAccountText(cash) + '.' },
+        });
+      }
       completedCount += 1;
     });
   }

@@ -1,6 +1,7 @@
 import { ApiError, post } from '../ui/api.js';
 import { field, formDialog, type Field } from '../ui/components.js';
 import { photoField } from './register.js';
+import { withRegionList } from '../ui/outlet-point-tools.js';
 
 export type ProfileForChange = {
   email: string | null; address_text: string | null; region_name: string | null; bank_name: string | null; bank_account_masked: string | null;
@@ -16,6 +17,7 @@ export function openProfileChange(profile: ProfileForChange, onDone: () => void)
   const email = field({ name: 'email', label: 'Email', type: 'email', maxlength: 160, value: profile.email ?? '', autocomplete: 'email' });
   const address = field({ name: 'address_text', label: 'Alamat', multiline: true, maxlength: 500, value: profile.address_text ?? '', capitalize: true });
   const region = field({ name: 'region_name', label: 'Wilayah', maxlength: 120, value: profile.region_name ?? '', capitalize: true });
+  withRegionList(region);
   const bankName = field({ name: 'bank_name', label: 'Nama Bank', maxlength: 80, value: profile.bank_name ?? '', hint: 'Isi Nama Bank Dan Nomor Rekening Bersamaan Bila Ingin Mengganti Rekening.', capitalize: true, quickMode: 'set', quick: ['BCA', 'BRI', 'BNI', 'Mandiri', 'BSI', 'DANA'] });
   const bankNumber = field({ name: 'bank_account_number', label: 'Nomor Rekening Baru', inputmode: 'numeric', maxlength: 30, placeholder: 'Kosongkan Bila Tidak Diganti', hint: profile.bank_account_masked ? 'Rekening Saat Ini: ' + (profile.bank_name ?? '') + ' ' + profile.bank_account_masked + '. Isi hanya bila diganti.' : '' });
   const brand = field({ name: 'vehicle_brand_model', label: 'Merk / Tipe Motor', maxlength: 120, value: vehicle?.brand_model ?? '', capitalize: true, quickMode: 'set', quick: ['Honda Beat', 'Honda Vario', 'Honda Scoopy', 'Yamaha Mio', 'Yamaha NMAX'] });

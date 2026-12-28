@@ -60,8 +60,8 @@ a { color: inherit; }
 .section h2 { font-size: 2.375rem; letter-spacing: -0.02em; }
 .section-lead { margin-top: 10px; font-size: 1.0625rem; max-width: 620px; }
 
-.services { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-top: 32px; }
-.service-card { background: #fff; border: 1px solid var(--border-default); border-radius: 16px; padding: 22px; }
+.services { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-top: 32px; }
+.service-card { flex: 0 0 calc((100% - 48px) / 4); background: #fff; border: 1px solid var(--border-default); border-radius: 16px; padding: 22px; }
 .service-icon { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 14px; background: var(--icon-bg); color: var(--icon-fg); }
 .service-icon svg { width: 24px; height: 24px; }
 .service-card h3 { margin: 16px 0 6px; font-size: 1.125rem; }
@@ -99,13 +99,12 @@ a { color: inherit; }
 /* ---- Tablet ---- */
 @media (max-width: 960px) {
   .wrap { padding: 0 40px; }
-  .services { grid-template-columns: repeat(3, 1fr); }
   .steps, .values { grid-template-columns: repeat(2, 1fr); }
   .hero { padding: 88px 0; }
   .hero h1 { font-size: 3rem; }
 }
 
-/* ---- Phone: services shown 3 + 3 to keep the page short ---- */
+/* ---- Phone: services shown 4 + 3 to keep the page short ---- */
 @media (max-width: 720px) {
   .wrap { padding: 0 20px; }
   .header-row { min-height: 64px; }
@@ -121,10 +120,10 @@ a { color: inherit; }
   .section { padding: 48px 0; }
   .section h2 { font-size: 1.625rem; }
   .section-lead { font-size: 0.9375rem; }
-  .services { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 24px; }
-  .service-card { flex: 0 0 calc((100% - 20px) / 3); padding: 14px 8px; border-radius: 14px; text-align: center; }
+  .services { gap: 8px; margin-top: 24px; }
+  .service-card { flex-basis: calc((100% - 24px) / 4); padding: 12px 2px; border-radius: 14px; text-align: center; }
   .service-icon { width: 44px; height: 44px; margin: 0 auto; }
-  .service-card h3 { margin: 8px 0 0; font-size: 0.8125rem; }
+  .service-card h3 { margin: 8px 0 0; font-size: 0.75rem; white-space: nowrap; }
   .service-card p { display: none; }
   .join { gap: 12px; margin-top: 18px; }
   .join-card { border-radius: 16px; }

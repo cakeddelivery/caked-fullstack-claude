@@ -61,7 +61,7 @@ type Store = Database | Transaction;
 const PORTAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export * from './pickup-progress.js';
 export * from './cancel.js';
-import { TERMINAL, OUTLET_PENDING_ADDRESS, OUTLET_PRICE_LIMIT, OUTLET_SET_RADIUS_METERS, outletPending, outletAwaitingApproval, pickupNames, pickupLabels, pickupStops, pickedStops, nextProgressFor, chargesOpen, placeServiceAllowed, type PickupSnapshot, type PickupPlace, type PickupDetails } from './pickup-progress.js';
+import { TERMINAL, OUTLET_PENDING_ADDRESS, OUTLET_PRICE_LIMIT, OUTLET_SET_RADIUS_METERS, outletPending, outletAwaitingApproval, pickupNames, pickupLabels, pressTime, waitingSegments, pickupStops, pickedStops, nextProgressFor, chargesOpen, placeServiceAllowed, type PickupSnapshot, type PickupPlace, type PickupDetails } from './pickup-progress.js';
 import { cancelInTx, closedShopFee } from './cancel.js';
 import { cancelPreview, cancelStage, isNoLamkotOrder, positionRegions } from './cancel-billing.js';
 import { closeDispatch, hasLiveOffer, startDispatch } from './dispatch.js';
@@ -557,14 +557,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const context = await loadPricingContext(tx, order.areaId, serviceCode, unitNow);
 
     // Only the step itself: a region, Rute or charge hujan changed while waiting also carries the status of that moment, and would start the waiting time over.
-    const stepAt = (step: string) => tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.progress'), eq(orderEvents.toStatus, step))).orderBy(desc(orderEvents.occurredAt)).limit(1);
-    const [arrived] = await stepAt('ARRIVED_PICKUP');
-    const [picked] = await stepAt('PICKED_UP');
-    const waitingEnd = picked ? new Date(picked.at) : now;
+    const presses = await tx.select({ step: orderEvents.toStatus, at: orderEvents.occurredAt, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.progress'))).orderBy(asc(orderEvents.occurredAt));
+    const picked = presses.filter((press) => press.step === 'PICKED_UP').at(-1);
+    // A completed order keeps the waiting it was billed with: a later correction by Admin never changes it (Cak Ed, 28 Des 2026).
+    const billed = order.status === 'COMPLETED';
     // Ed-Random measures the length of the work (Mulai Mengerjakan to Selesai), counted only when the order is finished (Cak Ed, 9 Des 2026).
-    const waitingMinutes = serviceCode === 'ED_RANDOM'
-      ? (change.finishing && picked ? Math.max(0, Math.floor((now.getTime() - new Date(picked.at).getTime()) / 60_000)) : 0)
-      : arrived ? Math.max(0, Math.floor((waitingEnd.getTime() - new Date(arrived.at).getTime()) / 60_000)) : 0;
+    // Every other service waits at each outlet separately, each with its own free minutes.
+    const segments = billed ? base.waiting_segments : serviceCode === 'ED_RANDOM' ? undefined : waitingSegments(presses, now);
+    const waitingMinutes = billed ? (base.waiting_minutes ?? 0)
+      : segments ? segments.reduce((sum, value) => sum + value, 0)
+        : change.finishing && picked ? Math.max(0, Math.floor((now.getTime() - pressTime(picked)) / 60_000)) : 0;
 
     // A new Validasi Barang replaces the old one; without it the stored size charge stands.
     let sizeInput: SizeInput = { item_size_charge: base.item_size_charge, item_size_label: base.item_size_label, item_size_parts: base.item_size_parts };
@@ -661,6 +663,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       round_trip: change.round_trip ?? base.round_trip ?? false,
       parking_amount: parkingTotal,
       waiting_minutes: waitingMinutes,
+      waiting_segments: segments,
       ...(change.keep_window ? { night: base.night ?? false, out_of_operation: base.out_of_operation ?? false } : serviceWindow(context.hours, now)),
       ...sizeInput,
     };
@@ -2132,6 +2135,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const cash = order.cashDetail as CashDetail | null;
         if (!cash) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order ini bukan Tarik/Setor Tunai.');
         if (!['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pilihan tidak bisa diubah setelah uang diproses.', { current_status: order.status });
+        // The Nominal already left the rekening Cak Ed: taking it over now would let the driver claim it a second time (audit 28 Des 2026).
+        if (cash.admin_proof_file_id) throw new AppError(422, 'ORDER_INVALID_STATE', 'Admin sudah mentransfer uangnya, jadi pilihan tidak bisa diubah.');
         let next: CashDetail = { ...cash, handler: input.handler };
         let method = order.paymentMethod;
         if (input.handler === 'ADMIN' && cash.kind === 'TARIK' && cash.channel === 'DRIVER') {
@@ -2338,7 +2343,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return result;
     },
 
-    async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined; region_choice?: string | undefined; region_point?: { latitude: number; longitude: number } | undefined }, requestId: string) {
+    async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined; waited_seconds?: number | undefined; region_choice?: string | undefined; region_point?: { latitude: number; longitude: number } | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       // Cak Ed, 24 Des 2026: no progress while the GPS is off. A step saved on the phone without signal was checked there when it was pressed.
       if (!input.queued) assertGpsOn(driver, 'melanjutkan progress');
@@ -2396,6 +2401,13 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
             await tx.update(orders).set({ paymentStatus: 'SUBMITTED' }).where(eq(orders.id, order.id));
           }
         }
+        // A step saved without signal carries how long it waited on the phone, so the charge tunggu uses the time it was pressed. An age, not
+        // a clock time, so a wrong phone clock changes nothing; never earlier than the step before it.
+        let pressedAt: string | undefined;
+        if (input.queued && input.waited_seconds) {
+          const [before] = await tx.select({ step: orderEvents.toStatus, at: orderEvents.occurredAt, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.progress'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+          pressedAt = new Date(Math.max(now.getTime() - input.waited_seconds * 1000, before ? pressTime(before) : new Date(order.createdAt).getTime())).toISOString();
+        }
         const completed = input.progress_type === 'COMPLETED';
         // Several outlets: the step names the outlet it is for; `doneBeforeStop` counts the outlets picked up before this step.
         const doneBeforeStop = (order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0;
@@ -2407,7 +2419,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
         if (completed) emit('cue_order_completed', [keys.driver(order.assignedDriverId ?? ''), keys.staff]);
         if (input.progress_type in PROGRESS_PHRASES) emit('cue_driver_progress', [keys.staff], { key: input.progress_type, text: 'Driver ' + (driver.username ?? driver.driverCode) + ' ' + PROGRESS_PHRASES[input.progress_type as keyof typeof PROGRESS_PHRASES] });
-        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...regionNote, ...(multiStop ? { stop: pickupNames(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...(pressedAt ? { pressed_at: pressedAt } : {}), ...regionNote, ...(multiStop ? { stop: pickupNames(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
         // Cak Ed, 23 Nov 2026: every progress press keeps the driver's position for Admin to check; the driver is never told and a missing GPS never blocks the step.
         // No fix from the phone: the last location ping (5 minutes at most) stands in, else the row is kept without a point ("lokasi tidak tersedia").
         let spot: { lat: string; lng: string; accuracy: number | null; source: string } | null = input.latitude !== undefined && input.longitude !== undefined ? { lat: input.latitude.toFixed(6), lng: input.longitude.toFixed(6), accuracy: input.accuracy_m ?? null, source: 'DRIVER' } : null;

@@ -4,6 +4,7 @@ import type { Transaction } from '../../db/client.js';
 import { cancelReasons, driverLocations, invoiceItems, merchantBranches, invoices, orderAssignments, orderEvents, orders, payments } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
+import type { CashDetail } from '../../shared/cash-service.js';
 import { businessDate } from '../../shared/time.js';
 import { syncDriverState } from '../drivers/operations.js';
 import { postEntry } from '../finance/ledger.js';
@@ -28,6 +29,9 @@ export function closedShopFee(places: number): number {
 
 export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined; place_count?: number | undefined; position_region?: string | undefined; position_lat?: number | undefined; position_lng?: number | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT' | 'CUSTOMER'; actorId: string }, requestId: string) {
   if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
+  // Tarik handled by Admin: the driver already holds Cak Ed's money, so only Admin may cancel, after getting it back.
+  const cash = order.cashDetail as CashDetail | null;
+  if (cash?.kind === 'TARIK' && cash.admin_proof_file_id && by.type !== 'ADMIN') throw new AppError(422, 'CASH_ALREADY_TRANSFERRED', 'Admin sudah mentransfer uangnya ke driver. Hubungi Admin untuk membatalkan order ini.');
   const [reason] = await tx.select().from(cancelReasons).where(and(eq(cancelReasons.code, input.reason_code), eq(cancelReasons.status, 'ACTIVE')));
   if (!reason || !reason.allowedActors.split(',').includes(by.type)) throw new AppError(422, 'CANCEL_REASON_INVALID', 'Alasan pembatalan tidak valid.', [{ field: 'reason_code', code: 'invalid_enum_value' }]);
   if (reason.code === 'OTHER' && !input.note) throw new AppError(400, 'VALIDATION_ERROR', 'Jelaskan alasan pembatalan.', [{ field: 'note', code: 'too_small' }]);

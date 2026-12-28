@@ -3,6 +3,7 @@ import { button, card, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { rupiah } from '../ui/format.js';
+import { regionSheetSelect } from '../ui/region-sheet.js';
 
 export type RouteType = 'BEDA_ARAH' | 'SEARAH' | 'SEJALAN';
 export type RoutePlanView = {
@@ -94,7 +95,7 @@ export function routePlanCard(options: { view: RoutePlanView; endpoint: string; 
     for (const option of view.region_options) select.append(h('option', { value: option.name }, option.name + (option.tariff_type === 'LAMKOT' ? ' · LAMKOT' : ' · NO LAMKOT')));
     select.value = stop.region_name ?? '';
     select.addEventListener('change', () => { if (select.value) { regions[stop.key] = select.value; preview(); } });
-    return select;
+    return regionSheetSelect(select, 'Region ' + stop.label, view.region_options.map((option) => ({ name: option.name, tariff_types: [option.tariff_type] })));
   }
 
   function chargeSwitch(stop: RoutePlanView['stops'][number]): HTMLElement | null {
