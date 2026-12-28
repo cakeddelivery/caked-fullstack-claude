@@ -7,7 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { notaFill } from '../src/shared/nota-total.js';
+import { NOTA_UNREAD, notaFill, type NotaResult } from '../src/shared/nota-total.js';
 import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const key = 'gsk-uji-1234567890';
@@ -22,7 +22,7 @@ describe('cadangan AI pembaca nota', () => {
       seen = { url: String(input), headers: init?.headers as Record<string, string>, body: JSON.parse(String(init?.body)) };
       return answer('{"total":47500,"cash":50000,"change":2500}')(input);
     }) as typeof fetch;
-    expect(await reader(fetcher).read(photo)).toBe(47500);
+    expect(await reader(fetcher).read(photo)).toEqual({ total: 47500, quantity: null, items: null });
     const sent = seen!;
     expect(sent.url).toBe('https://api.groq.com/openai/v1/chat/completions');
     expect(sent.headers.authorization).toBe('Bearer ' + key);
@@ -34,12 +34,24 @@ describe('cadangan AI pembaca nota', () => {
   });
 
   it('mengosongkan total yang tidak cocok dengan tunai dan kembalian, atau yang tidak diyakini', async () => {
-    expect(await reader(answer('{"total":50000,"cash":50000,"change":2500}')).read(photo)).toBeNull();
-    expect(await reader(answer('{"total":75000,"cash":50000,"change":null}')).read(photo)).toBeNull();
-    expect(await reader(answer('{"total":null}')).read(photo)).toBeNull();
-    expect(await reader(answer('{"total":"banyak"}')).read(photo)).toBeNull();
-    expect(await reader(answer('{"total":3}')).read(photo)).toBeNull();
-    expect(await reader(answer('{"total":32000,"cash":null,"change":null}')).read(photo)).toBe(32000);
+    const total = async (content: string) => (await reader(answer(content)).read(photo)).total;
+    expect(await total('{"total":50000,"cash":50000,"change":2500}')).toBeNull();
+    expect(await total('{"total":75000,"cash":50000,"change":null}')).toBeNull();
+    expect(await total('{"total":null}')).toBeNull();
+    expect(await total('{"total":"banyak"}')).toBeNull();
+    expect(await total('{"total":3}')).toBeNull();
+    expect(await total('{"total":32000,"cash":null,"change":null}')).toBe(32000);
+  });
+
+  it('menjumlahkan jumlah hanya bila rincian item pas, dan menolak harga satu item sebagai total', async () => {
+    const ask = (content: object) => reader(answer(JSON.stringify(content))).read(photo);
+    const items = [{ quantity: 2, amount: 30000 }, { quantity: 3, amount: 15000 }];
+    expect(await ask({ total: 45000, items })).toEqual({ total: 45000, quantity: 5, items: 2 });
+    expect(await ask({ total: 30000, items })).toEqual({ total: null, quantity: null, items: null });
+    expect(await ask({ total: 60000, items })).toEqual({ total: 60000, quantity: null, items: null });
+    expect(await ask({ total: 40500, subtotal: 45000, items })).toEqual({ total: 40500, quantity: 5, items: 2 });
+    expect(await ask({ total: 45000, items: [items[0], { quantity: null, amount: 15000 }] })).toEqual({ total: 45000, quantity: null, items: 2 });
+    expect(await ask({ total: 45000, items: [items[0], { quantity: 3, amount: 'x' }] })).toEqual({ total: 45000, quantity: null, items: null });
   });
 
   it('melempar kode galat bersama tanpa membocorkan kunci', async () => {
@@ -51,7 +63,7 @@ describe('cadangan AI pembaca nota', () => {
   });
 });
 
-describe('isian Total Pembelian dari nota', () => {
+describe('isian kolom dari nota', () => {
   it('tidak menimpa angka yang diketik driver', () => {
     expect(notaFill('', '', 45000)).toBe('FILL');
     expect(notaFill('0', '', 45000)).toBe('FILL');
@@ -70,7 +82,8 @@ describe.skipIf(!databaseUrl)('POST /driver/orders/:id/nota-read (Cak Ed, 28 Des
   let app: Awaited<ReturnType<typeof buildApp>>;
   let driver: { userId: string; driverId: string; token: string };
   let other: { userId: string; driverId: string; token: string };
-  let next: () => Promise<number | null> = async () => 45000;
+  const found: NotaResult = { total: 45000, quantity: 5, items: 2 };
+  let next: () => Promise<NotaResult> = async () => found;
   const asked: string[] = [];
   const notaReader: NotaReader = { model: 'uji', read: (sent) => { asked.push(sent); return next(); } };
 
@@ -100,12 +113,12 @@ describe.skipIf(!databaseUrl)('POST /driver/orders/:id/nota-read (Cak Ed, 28 Des
     rmSync(storageDir, { recursive: true, force: true });
   });
 
-  it('memberi total hanya kepada driver yang memegang order, sebelum pesanan diambil', async () => {
+  it('memberi hasil baca hanya kepada driver yang memegang order, sebelum pesanan diambil', async () => {
     const orderId = await created();
     await step(orderId, 'GOING_TO_PICKUP');
     const read = await call('/driver/orders/' + orderId + '/nota-read', driver.token, { photo });
     expect(read.statusCode).toBe(200);
-    expect(read.json().data).toEqual({ total: 45000 });
+    expect(read.json().data).toEqual(found);
 
     const before = asked.length;
     expect((await call('/driver/orders/' + orderId + '/nota-read', other.token, { photo })).statusCode).toBe(404);
@@ -126,8 +139,8 @@ describe.skipIf(!databaseUrl)('POST /driver/orders/:id/nota-read (Cak Ed, 28 Des
     next = async () => { throw new Error('lambat'); };
     const read = await call('/driver/orders/' + orderId + '/nota-read', driver.token, { photo });
     expect(read.statusCode).toBe(200);
-    expect(read.json().data).toEqual({ total: null });
-    next = async () => null;
-    expect((await call('/driver/orders/' + orderId + '/nota-read', driver.token, { photo })).json().data).toEqual({ total: null });
+    expect(read.json().data).toEqual(NOTA_UNREAD);
+    next = async () => NOTA_UNREAD;
+    expect((await call('/driver/orders/' + orderId + '/nota-read', driver.token, { photo })).json().data).toEqual(NOTA_UNREAD);
   });
 });

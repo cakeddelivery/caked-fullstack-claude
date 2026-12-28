@@ -1,8 +1,8 @@
-import { extractNotaTotal, type NotaLine } from '../../shared/nota-total.js';
+import { NOTA_UNREAD, readNotaLines, type NotaLine, type NotaResult } from '../../shared/nota-total.js';
 import { post } from './api.js';
 
 /**
- * Membaca total belanja dari foto nota (Cak Ed, 28 Des 2026). Yang utama OCR di HP driver (Tesseract, dari /vendor/tesseract): tanpa
+ * Membaca total, jumlah, dan jenis item dari foto nota (Cak Ed, 28 Des 2026). Yang utama OCR di HP driver (Tesseract, dari /vendor/tesseract): tanpa
  * kuota dan foto tidak keluar dari HP untuk dibaca. Baru bila HP tidak menemukan total, fotonya dikirim ke cadangan AI di server.
  */
 const BASE = '/vendor/tesseract/';
@@ -65,27 +65,37 @@ async function flatten(photo: string): Promise<string> {
   return canvas.toDataURL('image/png');
 }
 
-/** Total di nota menurut HP, atau null. Foto yang diratakan dicoba dulu, lalu foto aslinya. */
-export async function readNotaOnPhone(photo: string): Promise<number | null> {
+/**
+ * Hasil baca HP. Foto yang diratakan dicoba dulu; foto aslinya dipakai bila totalnya belum ketemu, atau untuk melengkapi jumlah
+ * yang belum terbaca selama totalnya sama persis.
+ */
+export async function readNotaOnPhone(photo: string): Promise<NotaResult> {
   const worker = await loadWorker();
-  const read = async (image: string): Promise<number | null> => {
+  const read = async (image: string): Promise<NotaResult> => {
     const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
     const lines: NotaLine[] = (data.blocks ?? []).flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines.map((line) => ({ text: line.text.trim(), words: line.words }))));
-    return extractNotaTotal(lines);
+    return readNotaLines(lines);
   };
-  return (await read(await flatten(photo))) ?? read(photo);
+  const flat = await read(await flatten(photo));
+  if (flat.total !== null && flat.quantity !== null) return flat;
+  const raw = await read(photo);
+  if (flat.total === null) return raw;
+  return raw.total === flat.total ? { total: flat.total, quantity: raw.quantity, items: flat.items ?? raw.items } : flat;
 }
 
-/** Jawaban null bila terlalu lama atau gagal: membaca nota tidak pernah boleh menghalangi driver. */
-const within = <T>(work: Promise<T | null>, ms: number): Promise<T | null> =>
+/** Jawaban kosong bila terlalu lama atau gagal: membaca nota tidak pernah boleh menghalangi driver. */
+const within = (work: Promise<NotaResult>, ms: number): Promise<NotaResult> =>
   new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), ms);
-    work.then((value) => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(null); });
+    const timer = setTimeout(() => resolve(NOTA_UNREAD), ms);
+    work.then((value) => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(NOTA_UNREAD); });
   });
 
-/** `wanted` berhenti bernilai true bila foto sudah diganti atau popup ditutup: cadangan AI tidak dipanggil percuma. */
-export async function readNota(orderId: string, photo: string, wanted: () => boolean = () => true): Promise<number | null> {
+/**
+ * AI hanya dipanggil bila HP tidak menemukan total, supaya kuota tidak habis untuk melengkapi jumlah saja. `wanted` berhenti bernilai
+ * true bila foto sudah diganti atau popup ditutup: AI tidak dipanggil percuma.
+ */
+export async function readNota(orderId: string, photo: string, wanted: () => boolean = () => true): Promise<NotaResult> {
   const onPhone = await within(readNotaOnPhone(photo), PHONE_WAIT_MS);
-  if (onPhone !== null || !wanted()) return onPhone;
-  return within(post<{ total: number | null }>('driver/orders/' + orderId + '/nota-read', { photo }).then(({ data }) => data.total), SERVER_WAIT_MS);
+  if (onPhone.total !== null || !wanted()) return onPhone;
+  return within(post<NotaResult>('driver/orders/' + orderId + '/nota-read', { photo }).then(({ data }) => data), SERVER_WAIT_MS);
 }

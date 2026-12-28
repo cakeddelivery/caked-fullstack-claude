@@ -12,6 +12,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { RainPhotoAssessor } from '../../adapters/rain-photo-assessor.js';
 import type { NotaReader } from '../../adapters/nota-reader.js';
+import { NOTA_UNREAD, type NotaResult } from '../../shared/nota-total.js';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -2590,12 +2591,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
      * Cadangan AI untuk foto nota yang tidak terbaca di HP (Cak Ed, 28 Des 2026). Hanya saran isian: tidak menyimpan apa pun, dan gagal atau
      * lambat cukup dijawab kosong supaya driver mengetik sendiri.
      */
-    async readNota(principal: Principal, orderId: string, photo: string): Promise<{ total: number | null }> {
+    async readNota(principal: Principal, orderId: string, photo: string): Promise<NotaResult> {
       const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const order = await ownOrder(db, orderId, driver.id);
       if (!['ASSIGNED', 'ACCEPTED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Nota hanya dibaca sebelum pesanan diambil.', { current_status: order.status });
-      const total = sources.notaReader ? await sources.notaReader.read(photo).catch(() => null) : null;
-      return { total };
+      return sources.notaReader ? sources.notaReader.read(photo).catch(() => NOTA_UNREAD) : NOTA_UNREAD;
     },
 
     /** The AI's advice on a rain photo before the driver sends it; it never blocks the photo. */
