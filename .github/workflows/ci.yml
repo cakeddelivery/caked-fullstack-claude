@@ -64,7 +64,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
+          # No Actions cache: the runner is self-hosted and keeps ~/.npm between runs; restoring ~380 MB from GitHub took 7 minutes per job.
 
       - name: Point tests at the throwaway database
         run: echo "TEST_DATABASE_URL=postgresql://ci:ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/cak_auth_test" >> "$GITHUB_ENV"
@@ -121,7 +121,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
+          # No Actions cache: the runner is self-hosted and keeps ~/.npm between runs; restoring ~380 MB from GitHub took 7 minutes per job.
 
       - name: Point tests at the throwaway database
         run: echo "TEST_DATABASE_URL=postgresql://ci:ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/cak_auth_test" >> "$GITHUB_ENV"
