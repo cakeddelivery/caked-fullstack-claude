@@ -121,8 +121,8 @@ const Rules: FC = () => {
   const at = useSay();
   const frame = useCurrentFrame();
   const from = at('selesaikan');
-  const days = at('sembilan');
-  const cut = at('potongan') - 6;
+  const days = at('empat');
+  const cut = at('dapat') - 2;
   const away = useMove(cut - 6, cut + 8);
   const ring = useMove(days - 4, days + 26);
   return (
@@ -139,9 +139,9 @@ const Rules: FC = () => {
       {Array.from({ length: 5 }, (_, i) => <Pop key={i} at={from + i * 8} volume={0.3} />)}
       {frame > days - 8 && frame < cut + 8 ? <div style={{ position: 'absolute', left: 340, top: 1180, opacity: 1 - away }}>
         <svg width={400} height={400}><circle cx={200} cy={200} r={170} fill={color.primary} stroke={color.glow} strokeWidth={34} /><circle cx={200} cy={200} r={170} fill="none" stroke="#fff" strokeWidth={34} strokeLinecap="round" pathLength={1} strokeDasharray={`${ring} 1`} transform="rotate(-90 200 200)" /></svg>
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 800 }}><span style={{ fontSize: 136, lineHeight: 1 }}>{Math.round(ring * 90)}</span><span style={{ fontSize: 48 }}>hari</span></div>
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 800 }}><span style={{ fontSize: 136, lineHeight: 1 }}>{Math.round(ring * 45)}</span><span style={{ fontSize: 48 }}>hari</span></div>
       </div> : null}
-      {frame > cut ? <><Giant size={470} x={110} y={1190} at={cut + 2} ink="#fff">10%</Giant><div style={{ position: 'absolute', left: 140, top: 1610, zIndex: 4 }}><Chip at={at('total') - 3} size={56}>Potongan Dari Total Ongkir</Chip></div><Pop at={cut + 2} volume={0.7} /></> : null}
+      {frame > cut ? <><Giant size={270} x={90} y={1160} at={cut + 2} ink="#fff">Gratis</Giant><Giant size={270} x={90} y={1420} at={cut + 8} ink="#fff">Ongkir</Giant><Pop at={cut + 2} volume={0.7} /></> : null}
     </AbsoluteFill>
   );
 };
@@ -184,7 +184,7 @@ const Done: FC = () => {
     <AbsoluteFill>
       <At y={160}><Title text="*Beres!*" size={210} mode="pop" align="center" /></At>
       <Phone y={500} w={620} from="drop" tilt={[0, 0, 5]} screens={[{ shot: 'klaim-6' }]} />
-      <Fly x={60} y={560 + bob} delay={at('potongannya') - 4} dx={-900} dy={0} spin={-12} rest={-2} z={5}><Crop shot="klaim-6" box={{ x: 14, y: 70, w: 350, h: 64 }} w={960} radius={34} /></Fly>
+      <Fly x={60} y={560 + bob} delay={at('gratis') - 4} dx={-900} dy={0} spin={-12} rest={-2} z={5}><Crop shot="klaim-6" box={{ x: 14, y: 70, w: 350, h: 64 }} w={960} radius={34} /></Fly>
       <div style={{ position: 'absolute', left: 90, top: 1600, zIndex: 6 }}><Chip at={at('otomatis') - 4} size={52} tilt={-2}>Otomatis Di Pesanan Berikutnya</Chip></div>
       <Confetti from={6} y={420} count={90} /><Sfx name="done" at={6} volume={0.6} /><Pop at={at('otomatis') - 4} />
     </AbsoluteFill>
@@ -194,5 +194,5 @@ const Done: FC = () => {
 export const infoScenes: SceneDef[] = [
   { bg: 'rays', View: Merge }, { bg: 'night', wipe: 'up', View: Link }, { bg: 'soft', wipe: 'diagonal', View: Clear }, { bg: 'deep', wipe: 'circle', View: History },
   { bg: 'orange', wipe: 'bars', View: Rules }, { bg: 'streets', wipe: 'left', View: Claim }, { bg: 'soft', wipe: 'iris', View: Code }, { bg: 'rays', wipe: 'drop', View: Done },
-  { bg: 'night', wipe: 'diagonal', View: () => { const at = useSay(); return <End title="Buka Invoice Kamu, *Nikmati Gratis Ongkir!*" cta="Cek Link Di WhatsApp" at={at('nikmati')} />; } },
+  { bg: 'night', wipe: 'diagonal', View: () => { const at = useSay(); return <End title="Buka Invoice Kamu, *Nikmati Gratis Ongkir!*" cta="Cek Link Di WhatsApp" at={at('nikmati')} terms={at('syarat')} />; } },
 ];

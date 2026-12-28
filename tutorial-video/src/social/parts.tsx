@@ -42,8 +42,10 @@ export const Sheet: FC<{ children: ReactNode; z?: number }> = ({ children, z = 3
 export const useMove = (from: number, to: number, a = 0, b = 1) => interpolate(useCurrentFrame(), [from, to], [a, b], { ...clamp, easing: Easing.inOut(Easing.cubic) });
 export const useFade = (from: number, length = 10) => interpolate(useCurrentFrame(), [from, from + length], [0, 1], ease);
 
-/** Penutup. `at` = kapan alamat atau tombol muncul. */
-export const End: FC<{ title: string; note?: string; at?: number; addr?: boolean; wa?: boolean; side?: 'left' | 'right'; cta?: string; children?: ReactNode }> = ({ title, note, at = 14, addr, wa, side = 'right', cta, children }) => {
+const Rise: FC<{ at: number; children: ReactNode }> = ({ at, children }) => { const p = useFade(at - 4, 9); return <div style={{ opacity: p, transform: `translateY(${(1 - p) * 40}px)` }}>{children}</div>; };
+
+/** Penutup. `at` = kapan alamat atau tombol muncul, `terms` = kapan "syarat dan ketentuan" muncul. */
+export const End: FC<{ title: string; note?: string; at?: number; addr?: boolean; wa?: boolean; side?: 'left' | 'right'; cta?: string; terms?: number; children?: ReactNode }> = ({ title, note, at = 14, addr, wa, side = 'right', cta, terms, children }) => {
   const p = usePop(0, 14);
   return (
     <AbsoluteFill>
@@ -54,6 +56,7 @@ export const End: FC<{ title: string; note?: string; at?: number; addr?: boolean
       {addr ? <div style={{ position: 'absolute', left: (W - 900) / 2, top: 1520, zIndex: 6 }}><AddressBar w={900} delay={at} speed={2} /><Pop at={at} /></div> : null}
       {cta ? <div style={{ position: 'absolute', left: 90, top: 1540, zIndex: 6 }}><Chip at={at} size={56}>{cta}</Chip><Pop at={at} /></div> : null}
       {wa ? <div style={{ position: 'absolute', left: 120, top: 1700, zIndex: 6 }}><Chip at={at + 12} bg="#fff" ink={color.ink} size={40}><WaIcon size={52} />Lewat WhatsApp Tetap Bisa</Chip></div> : null}
+      {terms === undefined ? null : <div style={{ position: 'absolute', left: 0, width: W, top: wa ? 1812 : 1720, textAlign: 'center', fontSize: 42, fontWeight: 700, color: '#fff', zIndex: 6 }}><Rise at={terms}>* Syarat Dan Ketentuan Berlaku</Rise></div>}
     </AbsoluteFill>
   );
 };

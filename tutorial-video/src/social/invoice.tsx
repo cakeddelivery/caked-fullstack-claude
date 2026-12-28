@@ -143,7 +143,7 @@ const Safe: FC = () => {
 const Help: FC = () => {
   const at = useSay();
   const p = usePop(at('butuh') - 4, 10);
-  return <End title="Ada Kendala? *Kami Bantu!*" cta="Cak Ed Siap Membantu" at={at('siap') - 4} side="left"><div style={{ position: 'absolute', left: 60, top: 700, transform: `scale(${p})`, zIndex: 6 }}><Crop shot="nilai-1" box={{ x: 16, y: 534, w: 358, h: 44 }} w={960} radius={34} /></div><Sfx name="click" at={at('butuh') + 6} volume={0.9} /></End>;
+  return <End title="Ada Kendala? *Kami Bantu!*" cta="Cak Ed Siap Membantu" at={at('siap') - 4} terms={at('syarat')} side="left"><div style={{ position: 'absolute', left: 60, top: 700, transform: `scale(${p})`, zIndex: 6 }}><Crop shot="nilai-1" box={{ x: 16, y: 534, w: 358, h: 44 }} w={960} radius={34} /></div><Sfx name="click" at={at('butuh') + 6} volume={0.9} /></End>;
 };
 export const invoiceScenes: SceneDef[] = [
   { bg: 'rays', View: Hook }, { bg: 'deep', wipe: 'left', View: Progress }, { bg: 'orange', wipe: 'circle', View: Contact }, { bg: 'streets', wipe: 'drop', View: Bill },

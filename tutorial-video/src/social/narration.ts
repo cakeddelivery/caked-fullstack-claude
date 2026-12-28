@@ -5,11 +5,11 @@ export const lines = {
     'Setiap order, kamu dapat link invoice lewat WhatsApp. Tinggal dibuka, tanpa pasang aplikasi.',
     'Rincian biaya, total tagihan, sampai driver yang mengantar, semuanya jelas.',
     'Order kamu sebelum satu Januari juga sudah tercatat di website. Dikenalinya dari nomor WhatsApp yang kamu pakai waktu order, jadi pakai nomor yang sama, ya.',
-    'Aturan gratis ongkirnya: selesaikan sepuluh pesanan dalam sembilan puluh hari, dan dapatkan potongan sepuluh persen dari total ongkirnya.',
+    'Aturan gratis ongkirnya: selesaikan sepuluh pesanan dalam empat puluh lima hari, dan kamu dapat gratis ongkir!',
     'Cara klaimnya: buka invoice, ketuk Klaim Gratis Ongkir, lalu pilih Ya, Klaim.',
     'Masukkan nomor WhatsApp kamu, lalu kode enam digitnya.',
-    'Beres! Potongannya dipakai otomatis di pesanan berikutnya.',
-    'Yuk, buka invoice kamu, dan nikmati gratis ongkir dari Cak Ed!',
+    'Beres! Gratis ongkirnya dipakai otomatis di pesanan berikutnya.',
+    'Yuk, buka invoice kamu, dan nikmati gratis ongkir dari Cak Ed! Syarat dan ketentuan berlaku.',
   ],
   'sos-website': [
     'Warga Lamongan Kota, Cak Ed sekarang punya website!',
@@ -39,7 +39,7 @@ export const lines = {
     'Tiga. Bisa belanja dari beberapa toko dalam satu kali pesan.',
     'Empat. Perjalanan pesanan bisa kamu pantau dari invoice.',
     'Lima. Setiap pesanan yang selesai ikut dihitung untuk gratis ongkir.',
-    'Coba sekarang di app titik cak ed titik i-de. Mau lewat WhatsApp? Tetap bisa, kok!',
+    'Coba sekarang di app titik cak ed titik i-de. Mau lewat WhatsApp? Tetap bisa, kok! Syarat dan ketentuan berlaku.',
   ],
   'sos-invoice': [
     'Dapat link invoice dari Cak Ed di WhatsApp? Jangan diabaikan, banyak gunanya!',
@@ -49,7 +49,7 @@ export const lines = {
     'Setelah selesai, beri bintang untuk driver, lalu unduh invoicenya sebagai gambar.',
     'Riwayat pesanan dan gratis ongkir kamu juga ada di sini.',
     'Ingat, link ini khusus untuk kamu. Jangan disebar, dan jangan berikan kode WhatsApp kepada siapa pun.',
-    'Ada kendala? Ketuk Butuh Bantuan di invoice kamu. Cak Ed siap membantu!',
+    'Ada kendala? Ketuk Butuh Bantuan di invoice kamu. Cak Ed siap membantu! Syarat dan ketentuan berlaku.',
   ],
   'sos-merchant': [
     'Punya usaha di Lamongan Kota? Cak Ed buka pendaftaran merchant!',

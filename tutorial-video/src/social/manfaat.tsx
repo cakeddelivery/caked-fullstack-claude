@@ -108,7 +108,7 @@ const Stamps: FC = () => {
   );
 };
 
-const Last: FC = () => { const at = useSay(); return <End title="Coba *Sekarang!*" addr wa at={at('app') - 14}><div style={{ position: 'absolute', left: 80, top: 720 }}><Fly x={0} y={0} delay={12} dx={-500} spin={-60} rest={-8}><Icon id="food" size={260} /></Fly></div><div style={{ position: 'absolute', left: 250, top: 1040 }}><Fly x={0} y={0} delay={18} dx={-500} spin={-60} rest={8} phase={2}><Icon id="shop" size={230} /></Fly></div></End>; };
+const Last: FC = () => { const at = useSay(); return <End title="Coba *Sekarang!*" addr wa at={at('app') - 14} terms={at('syarat')}><div style={{ position: 'absolute', left: 80, top: 720 }}><Fly x={0} y={0} delay={12} dx={-500} spin={-60} rest={-8}><Icon id="food" size={260} /></Fly></div><div style={{ position: 'absolute', left: 250, top: 1040 }}><Fly x={0} y={0} delay={18} dx={-500} spin={-60} rest={8} phase={2}><Icon id="shop" size={230} /></Fly></div></End>; };
 
 export const manfaatScenes: SceneDef[] = [
   { bg: 'rays', View: Hook }, { bg: 'night', wipe: 'left', View: Menu }, { bg: 'orange', wipe: 'up', View: Fee }, { bg: 'deep', wipe: 'diagonal', View: Stores },

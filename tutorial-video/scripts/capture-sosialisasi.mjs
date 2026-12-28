@@ -32,6 +32,8 @@ const regions = (await db.select().from(t.setupCharges).where(eq(t.setupCharges.
 await db.update(t.areas).set({ name: 'Lamongan Kota' }).where(eq(t.areas.id, charge.areaId));
 // Contoh diambil siang hari: tanpa biaya luar jam operasional, dan toko contoh buka.
 await db.insert(t.operatingHours).values({ areaId: charge.areaId, opensAt: '00:00', closesAt: '23:59' }).onConflictDoUpdate({ target: t.operatingHours.areaId, set: { opensAt: '00:00', closesAt: '23:59' } });
+// Setelan Gratis Ongkir di produksi (Owner, 28 Des 2026): 10 pesanan dalam 45 hari.
+await db.update(t.rewardRules).set({ windowDays: 45 });
 const photo = (name) => 'data:image/jpeg;base64,' + readFileSync(new URL('../../public/brand/generik/' + name + '.jpg', import.meta.url)).toString('base64');
 const shop = async (name, merchant_type, cover, products) => {
   const owner = await createActor(db, 'MERCHANT', 'Pemilik ' + name);
@@ -67,7 +69,7 @@ const make = async (name, phone, index, steps = CHAIN) => {
   return made;
 };
 /** Tanggal contoh sebelum 1 Januari, supaya riwayat terlihat seperti catatan lama. */
-const DAYS = [71, 63, 52, 44, 37, 29, 21, 13, 6, 0];
+const DAYS = [43, 38, 34, 29, 24, 19, 15, 10, 5, 0];
 const customer = async (name, phone, count, seed) => {
   let last;
   for (let i = 0; i < count; i++) {
@@ -109,6 +111,8 @@ const phone = async (path, token = claimToken) => {
   const fixed = (hide) => page.evaluate((hidden) => { for (const node of document.querySelectorAll('.ce-bottom-nav, .sticky, .g-sticky, [class*=sticky]')) node.style.visibility = hidden ? 'hidden' : ''; }, hide);
   const shot = async (name, { full = false, look = {} } = {}) => {
     await page.evaluate(() => { document.activeElement?.blur?.(); });
+    // Permintaan Owner (28 Des 2026): persen potongan tidak ditampilkan di video, cukup "gratis ongkir".
+    await page.evaluate(() => { for (const box of document.querySelectorAll('.ce-reward-promo')) { const small = box.querySelector('small'); if (small) small.textContent = 'Syarat Dan Ketentuan Berlaku'; for (const p of box.querySelectorAll('p')) p.textContent = p.textContent.replace(/Potongan [\d.,]+% Dari Total Ongkir/, 'Gratis Ongkir'); } });
     await page.waitForTimeout(350);
     await tidy(); if (full) await fixed(true);
     const scroll = await page.evaluate(() => window.scrollY);
