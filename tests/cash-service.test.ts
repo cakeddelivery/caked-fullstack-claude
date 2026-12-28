@@ -55,7 +55,7 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
       destination: { address: 'Jl. Uang 1', region_name: region }, driver_id: driver.driverId, payment_method: 'CASH_COD', cash,
     });
     expect(created.statusCode, created.body).toBe(201);
-    return { driver, id: created.json().data.id as string };
+    return { driver, customer, id: created.json().data.id as string };
   }
   const step = (token: string, id: string, progress_type: string, extra: Record<string, unknown> = {}) => call('POST', '/driver/orders/' + id + '/progress', token, { progress_type, ...extra });
   // The account is named: other test files leave their own rekening TF active.
@@ -162,6 +162,19 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
     for (const progress of ['ARRIVED_PICKUP', 'PICKED_UP']) await press(driver.token, id, progress);
     await press(driver.token, id, 'COMPLETED', { evidence_photo: tinyJpeg(13) });
     expect((await call('GET', '/driver/claims/eligible', driver.token)).json().data.total_amount).toBe(15_000);
+  });
+
+  it('Tarik dikelola Admin: setelah Admin mentransfer Nominal, hanya Admin yang bisa membatalkan', async () => {
+    const { driver, customer, id } = await cashOrder({ kind: 'TARIK', amount: 350_000, pay_to: 'DRIVER' });
+    expect((await handle(driver.token, id, 'ADMIN')).statusCode).toBe(200);
+    expect((await call('POST', '/admin/orders/' + id + '/cash-proof', finance.token, { photo: tinyJpeg(14) })).statusCode).toBe(200);
+    const refused = await call('POST', '/driver/orders/' + id + '/cancel', driver.token, { reason_code: 'CUSTOMER_NOT_RESPONDING' });
+    expect(refused.json().error?.code, refused.body).toBe('CASH_ALREADY_TRANSFERRED');
+    const byCustomer = await call('POST', '/customer/orders/' + id + '/cancel', customer.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });
+    expect(byCustomer.json().error?.code, byCustomer.body).toBe('CASH_ALREADY_TRANSFERRED');
+    expect((await orderRow(id)).status).toBe('ASSIGNED');
+    const cancelled = await call('POST', '/admin/orders/' + id + '/cancel', ops.token, { reason_code: 'CUSTOMER_NOT_RESPONDING' });
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
   });
 
   it('Setor dikelola Admin yang ditutup sistem pukul 23.59 tetap memberi tahu Admin Keuangan untuk mentransfer', async () => {
