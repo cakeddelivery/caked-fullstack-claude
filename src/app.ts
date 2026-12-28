@@ -21,6 +21,7 @@ import { registerStagingLoginRoutes } from './modules/auth/staging-login.js';
 import { createStepUpPinService, registerStepUpPinRoutes } from './modules/auth/step-up-pin.js';
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
 import { assetVersion } from './shared/asset-version.js';
+import { staticCachePolicy } from './shared/static-cache.js';
 import { renderHtml } from './shared/share-meta.js';
 import { renderLanding } from './shared/landing.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
@@ -227,7 +228,12 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     allowList: (request) => { if (config.rateLimitAllowIps?.includes(request.ip)) return true; const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
   });
   // `/` is routed by host below (marketplace on the customer host, the portal app on the portal hosts), so the static plugin must not claim it.
-  await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false, index: false });
+  // Pictures and fonts keep their address across deploys, so the phone may keep a copy for a while instead of asking about each one
+  // on every visit (scripts and styles have their own versioned, immutable address below).
+  await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false, index: false, setHeaders: (reply, filePath) => {
+    const policy = staticCachePolicy(filePath);
+    if (policy) reply.header('cache-control', policy);
+  } });
   // Versioned, immutable copies of the built web assets (see shared/asset-version.ts). A stale version (an old tab after a deploy)
   // still gets the current file, but is not cached, so nothing wrong is ever pinned in a browser under an old name.
   app.get('/assets/:version/*', async (request, reply) => {
