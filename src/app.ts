@@ -114,6 +114,7 @@ import { registerSupportRoutes } from './modules/support/service.js';
 import { registerChatRoutes } from './modules/chat/routes.js';
 import { registerPushRoutes } from './modules/push/routes.js';
 import { registerRealtimeRoutes } from './modules/realtime/routes.js';
+import type { Lifecycle } from './shared/lifecycle.js';
 import { configureCustomerPush } from './modules/notifications/customer-push.js';
 import { registerRbacRoutes } from './modules/rbac/routes.js';
 import { registerStaffAccountRoutes } from './modules/rbac/staff.js';
@@ -138,7 +139,7 @@ const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; orderAssistant?: OrderParser | null; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch; rainSatellite?: RainSatellite; rainPhotoAssessor?: RainPhotoAssessor; notaReader?: NotaReader | null };
+export type AppOptions = { orderParser?: OrderParser; orderAssistant?: OrderParser | null; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch; rainSatellite?: RainSatellite; rainPhotoAssessor?: RainPhotoAssessor; notaReader?: NotaReader | null; lifecycle?: Lifecycle };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl, config.dbPoolMax);
@@ -225,7 +226,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute',
     // Public routes are counted per address: the Bearer header is not checked there, so a random token per request would otherwise get a fresh bucket each time.
     keyGenerator: (request) => (request.url.startsWith('/api/v1/public/') ? null : sessionBucket(request)) ?? request.ip,
-    allowList: (request) => { if (config.rateLimitAllowIps?.includes(request.ip)) return true; const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
+    allowList: (request) => { if (config.rateLimitAllowIps?.includes(request.ip)) return true; const path = request.url.split('?')[0] ?? ''; return path === '/health/route' || STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
   });
   // `/` is routed by host below (marketplace on the customer host, the portal app on the portal hosts), so the static plugin must not claim it.
   // Pictures and fonts keep their address across deploys, so the phone may keep a copy for a while instead of asking about each one
@@ -262,6 +263,14 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   app.setNotFoundHandler((request, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Endpoint tidak ditemukan.', details: null, request_id: request.id }, meta: { request_id: request.id } }));
   const live = async () => ({ status: 'ok' });
   for (const path of ['/health', '/health/live', '/api/v1/health/live']) app.get(path, live);
+  // For Caddy's choice between two app containers during a rolling deploy: 503 until this process has reached the database
+  // once, and again as soon as it is shutting down. Deliberately not tied to the database after that (see deploy/Caddyfile).
+  let warmed = false;
+  app.get('/health/route', async (_request, reply) => {
+    if (!options.lifecycle?.draining() && !warmed) warmed = (await runHealthChecks(resources.db)).db!.status === 'ok';
+    const open = warmed && !options.lifecycle?.draining();
+    return reply.code(open ? 200 : 503).send({ status: open ? 'ok' : 'unavailable' });
+  });
   for (const path of ['/health/ready', '/api/v1/health/ready']) app.get(path, async (_request, reply) => {
     const checks = await runHealthChecks(resources.db);
     const healthy = isHealthy(checks);

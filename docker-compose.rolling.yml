@@ -1,0 +1,18 @@
+# Rolling deploy without downtime (docs/DEPLOY_TANPA_JEDA.md). Used together with docker-compose.prod.yml:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.rolling.yml ...
+# app-green is a temporary second copy of the app that serves while `app` is being replaced. It inherits everything from
+# `app`, including local changes on the server. It never starts on a plain `up` (profile "rolling").
+services:
+  app:
+    environment:
+      SHUTDOWN_DRAIN_MS: "6000"
+    stop_grace_period: 45s
+
+  app-green:
+    profiles: [rolling]
+    extends:
+      file: docker-compose.prod.yml
+      service: app
+    environment:
+      SHUTDOWN_DRAIN_MS: "6000"
+    stop_grace_period: 45s
