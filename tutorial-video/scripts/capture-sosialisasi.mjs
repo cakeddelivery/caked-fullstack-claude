@@ -1,5 +1,6 @@
 /**
  * Mengambil layar asli app.caked.id untuk video sosialisasi dan info invoice, di atas hasil seed-admin.mjs lalu seed-merchant.mjs.
+ * ONLY=pesan hanya mengambil layar cara pesan per layanan; layar lain dan kotaknya dibiarkan.
  *   OPEN_ALL_DAY=1 TEST_DATABASE_URL=postgres://.../sos_auth_test STORAGE_DIR=/folder/berkas node --import tsx tutorial-video/scripts/capture-sosialisasi.mjs
  * Hasil: public/shots/sosialisasi/*.png dan src/videos/sosialisasi.targets.json. Nama, nomor, dan foto semuanya contoh.
  */
@@ -98,6 +99,7 @@ const phone = async (path, token = claimToken) => {
   await context.route('**/api/v1/auth/customer/otp/request', (route) => route.fulfill(ok({ registered: true, challenge_id: 'contoh' })));
   await context.route('**/api/v1/auth/otp/verify', (route) => route.fulfill(ok({ session })));
   const page = await context.newPage();
+  page.on('response', async (response) => { if (response.status() >= 400 && response.request().method() === 'POST') console.error('API', response.status(), response.url().slice(base.length), (await response.text().catch(() => '')).slice(0, 240)); });
   page.on('pageerror', (error) => console.error('PAGE', path, error.message));
   page.setDefaultTimeout(8000);
   await page.goto(base + path);
@@ -106,7 +108,7 @@ const phone = async (path, token = claimToken) => {
   const later = page.getByRole('button', { name: 'Nanti Saja' });
   if (await later.count()) { await later.first().click(); await page.waitForTimeout(400); }
   // Komputer uji tidak punya kunci peta; kalimat penggantinya tidak muncul di website asli.
-  const tidy = () => page.evaluate(() => { for (const node of document.querySelectorAll('p, small')) if (/^Peta Belum Tersedia/.test(node.textContent ?? '')) node.style.display = 'none'; });
+  const tidy = () => page.evaluate(() => { for (const node of document.querySelectorAll('p, small')) if (/^Peta Belum Tersedia/.test(node.textContent ?? '')) node.style.display = 'none'; for (const node of document.querySelectorAll('.ce-trip-stop-text span')) node.textContent = (node.textContent ?? '').replace(' · Titik Di Peta Belum Ada', ''); });
   // Gambar panjang: bilah yang menempel di bawah disembunyikan, videonya menempelkan lagi gambar bilah itu (nav-*.png) di tepi layar.
   const fixed = (hide) => page.evaluate((hidden) => { for (const node of document.querySelectorAll('.ce-bottom-nav, .sticky, .g-sticky, [class*=sticky]')) node.style.visibility = hidden ? 'hidden' : ''; }, hide);
   const shot = async (name, { full = false, look = {} } = {}) => {
@@ -277,7 +279,146 @@ const join = async () => {
     await step('daftar ' + kind, async () => { const p = await phone('/daftar/' + kind); await p.shot('daftar-' + kind, { full: true }); await p.close(); });
   }
 };
-await Promise.all([invoice(), market(), join(), icons(), rating(), support()]);
-writeFileSync(new URL('../src/videos/sosialisasi.targets.json', import.meta.url), JSON.stringify(targets, null, 1) + '\n');
+/** Cara pesan tiap layanan dari sisi pelanggan: setiap langkah formulir sampai layar "Pesanan Diterima". */
+const orders = async () => {
+  const start = async (tile) => { const p = await phone('/marketplace'); await p.btn(tile).first().click(); await p.page.waitForTimeout(1000); return p; };
+  let guest = 80; // nomor contoh yang belum pernah order, jadi langsung bisa pesan sebagai tamu
+  const identity = async (p) => { await p.page.getByLabel('Nama Anda').first().fill('Rina Amelia'); await p.page.getByLabel('Nomor WhatsApp').first().fill('0812300000' + guest++); };
+  const region = async (p, name, value) => { const input = p.page.locator(`[name=${name}]`).last(); const own = p.btn('Pilih Wilayah Sendiri').last(); if (await own.isVisible().catch(() => false)) { await own.click(); await p.page.waitForTimeout(300); } await input.fill(value); await p.page.waitForTimeout(400); await p.page.getByRole('option', { name: new RegExp('^' + value) }).first().click(); await p.page.waitForTimeout(500); };
+  /** Isi satu titik lewat lembar "Pakai Titik Ini"; `name` memotret lembarnya. */
+  const stop = async (p, key, address, place_, name) => {
+    await p.page.locator(`[data-stop=${key}]`).click(); await p.page.waitForTimeout(500);
+    await p.page.locator(`[name=${key}_address]`).fill(address);
+    await region(p, key + '_region', place_);
+    const done = p.btn('Pakai Titik Ini');
+    if (name) await p.shot(name, { look: { pakai: done, alamat: p.page.locator(`[name=${key}_address]`), wilayah: p.page.locator(`[name=${key}_region]`) } });
+    await done.click(); await p.page.waitForTimeout(900);
+  };
+  const finish = async (p, id) => {
+    const send = p.page.getByRole('button', { name: /^Buat Pesanan/ }).last();
+    const driverCard = p.page.getByText(/^Pilih Driver/).first();
+    if (await driverCard.isVisible().catch(() => false)) { await place(p, driverCard, 90); await p.shot(id + '-driver', {}); }
+    await p.page.evaluate(() => window.scrollTo(0, 99999)); await p.page.waitForTimeout(300);
+    await p.shot(id + '-ongkir', { look: { pesan: send, biaya: p.page.locator('.ce-mp-quote, .ce-mp-summary').last() } });
+    await send.click(); await p.page.waitForTimeout(900);
+    const code = p.page.getByLabel('Kode Dari WhatsApp').first();
+    if (await code.isVisible().catch(() => false)) { await code.fill('482915'); await p.page.getByRole('button', { name: 'Masuk', exact: true }).last().click(); }
+    await p.page.getByText('Pesanan Diterima').waitFor().catch(async (error) => { await p.page.screenshot({ path: '/tmp/gagal-' + id + '.png' }); throw error; }); await p.page.waitForTimeout(3500); await p.page.evaluate(() => window.scrollTo(0, 0));
+    await p.shot(id + '-sukses', {});
+    await p.close();
+  };
+  const trip = (p) => p.page.locator('.ce-trip');
+  const rows = (p) => ({ dari: '[data-stop=from]', ke: '[data-stop=to]' });
+  await Promise.all([
+    step('pesan bike', async () => {
+      const p = await start('Bike'); await identity(p);
+      await p.shot('bike-awal', { look: rows(p) });
+      await stop(p, 'from', 'Jl. Kusuma Bangsa 12', 'Jetis', 'bike-jemput');
+      await stop(p, 'to', 'Stasiun Lamongan', 'Sidokumpul', 'bike-tujuan');
+      await place(p, trip(p), 90); await p.shot('bike-rute', { look: rows(p) });
+      await finish(p, 'bike');
+    }),
+    step('pesan send', async () => {
+      const p = await start('Send'); await identity(p);
+      await p.shot('send-peran', { look: { pengirim: p.btn('Pengirim'), penerima: p.btn('Penerima') } });
+      await stop(p, 'from', 'Jl. Kusuma Bangsa 12', 'Jetis', 'send-ambil');
+      await stop(p, 'to', 'Jl. Sunan Drajat 8', 'Sidokumpul', 'send-tujuan');
+      await place(p, trip(p), 90); await p.shot('send-rute', { look: rows(p) });
+      await p.page.locator('[name=recipient_name]').fill('Bu Sari'); await p.page.locator('[name=recipient_whatsapp]').fill('081230000071');
+      await place(p, p.page.locator('[name=recipient_name]'), 170);
+      await p.shot('send-penerima', { look: { nama: '[name=recipient_name]', wa: '[name=recipient_whatsapp]' } });
+      await p.page.locator('[name=item_description]').fill('Paket Baju, Ukuran Kardus Sepatu, Sekitar 1 Kg');
+      await place(p, p.page.locator('[name=item_description]'), 260);
+      await p.shot('send-barang', { look: { barang: '[name=item_description]' } });
+      await finish(p, 'send');
+    }),
+    step('pesan car', async () => {
+      const p = await start('Car'); await identity(p);
+      await stop(p, 'from', 'Jl. Kusuma Bangsa 12', 'Jetis', 'car-jemput');
+      await stop(p, 'to', 'Alun-Alun Lamongan', 'Tumenggungan');
+      await place(p, trip(p), 90); await p.shot('car-rute', { look: rows(p) });
+      await p.page.locator('[name=passenger_count]').selectOption('4');
+      await place(p, p.page.locator('[name=passenger_count]'), 220);
+      await p.shot('car-penumpang', { look: { jumlah: '[name=passenger_count]', jadwal: '[name=scheduled_pickup_at]' } });
+      await p.page.locator('[name=scheduled_pickup_at]').fill('2027-01-02T09:00'); await p.page.waitForTimeout(300);
+      await p.shot('car-jadwal', { look: { jumlah: '[name=passenger_count]', jadwal: '[name=scheduled_pickup_at]' } });
+      await finish(p, 'car');
+    }),
+    step('pesan random', async () => {
+      const p = await start('Random'); await identity(p);
+      const pill = p.btn('Pasang Tabung LPG');
+      await place(p, p.page.locator('[name=item_description]'), 170);
+      await p.shot('random-saran', { look: { saran: pill } });
+      await pill.click(); await p.shot('random-isi', { look: { isi: '[name=item_description]', saran: pill } });
+      await stop(p, 'to', 'Jl. Kusuma Bangsa 12', 'Jetis', 'random-lokasi');
+      await place(p, p.page.locator('[name=scheduled_pickup_at]'), 330);
+      await p.shot('random-jadwal', { look: { jadwal: '[name=scheduled_pickup_at]' } });
+      await p.page.locator('[name=scheduled_pickup_at]').fill('2027-01-02T09:00'); await p.page.waitForTimeout(300);
+      await p.shot('random-jadwal-isi', { look: { jadwal: '[name=scheduled_pickup_at]' } });
+      await p.page.locator('[name=scheduled_pickup_at]').fill(''); await p.page.waitForTimeout(300);
+      await finish(p, 'random');
+    }),
+    step('pesan tunai', async () => {
+      const p = await start('Tarik/Setor'); await identity(p);
+      await stop(p, 'to', 'Jl. Kusuma Bangsa 12', 'Jetis', 'tunai-alamat');
+      const kind = (value) => p.page.locator('[role=radio], button, label', { hasText: new RegExp('^' + value + '$') }).first();
+      const look = { setor: kind('Setor Tunai'), tarik: kind('Tarik Tunai') };
+      const money = p.page.getByText('Jenis Transaksi').first();
+      await place(p, money, 90); await p.shot('tunai-jenis', { look });
+      await look.setor.click(); await p.page.locator('[name=cash_amount]').fill('500000');
+      await p.page.locator('[name=cash_bank]').fill('BRI'); await p.page.locator('[name=cash_account]').fill('000100029999'); await p.page.locator('[name=cash_holder]').fill('Rina Amelia');
+      await place(p, money, 90); await p.shot('tunai-setor', { look: { ...look, bank: '[name=cash_bank]', nomor: '[name=cash_account]' } });
+      await look.tarik.click(); await p.page.locator('[name=cash_pay_to]').selectOption({ index: 1 });
+      await place(p, money, 90); await p.shot('tunai-tarik', { look: { ...look, rekening: '[name=cash_pay_to]' } });
+      await finish(p, 'tunai');
+    }),
+    step('pesan food', async () => {
+      const p = await start('Food');
+      const add = async (store) => {
+        await p.page.getByText(store).first().click(); await p.page.waitForTimeout(900);
+        await p.page.getByRole('button', { name: /tambah/i }).first().click(); await p.page.waitForTimeout(700);
+        await p.btn(/^Keranjang ·/).click(); await p.page.waitForTimeout(3000);
+      };
+      await add('Warung Bu Ani');
+      await p.btn('Kembali').first().click(); await p.page.waitForTimeout(900);
+      await p.page.getByText('Kopi Pojok Kota').first().click(); await p.page.waitForTimeout(900);
+      await p.page.getByRole('button', { name: /tambah/i }).first().click(); await p.page.waitForTimeout(700);
+      await p.shot('food-lain-isi', { look: { tambah: p.btn(/^Keranjang ·/) } });
+      await p.btn(/^Keranjang ·/).click(); await p.page.waitForTimeout(3000);
+      await p.shot('food-lain', { look: { checkout: '.ce-mp-dock-checkout' } });
+      await p.page.locator('.ce-mp-dock-checkout').click(); await p.page.waitForTimeout(1200);
+      await identity(p); await p.page.getByLabel('Alamat Lengkap').first().fill('Jl. Kusuma Bangsa 12, Jetis'); await p.page.waitForTimeout(600);
+      await p.page.getByRole('button', { name: 'Jetis' }).first().click(); await p.page.waitForTimeout(1500);
+      await place(p, p.page.getByText('Alamat Lengkap'), 120);
+      await p.shot('food-alamat', { full: false });
+      await p.page.evaluate(() => window.scrollTo(0, 0)); await p.shot('food-checkout', { full: true });
+      await finish(p, 'food');
+    }),
+    step('pesan shop', async () => {
+      const p = await start('Shop');
+      await p.page.getByText('Toko Sumber Rejeki').first().click(); await p.page.waitForTimeout(900);
+      await p.shot('shop-toko', { look: { tambah: p.page.getByRole('button', { name: /tambah/i }) } });
+      await p.page.getByRole('button', { name: /tambah/i }).first().click(); await p.page.waitForTimeout(700);
+      await p.shot('shop-isi', { look: { tambah: p.btn(/^Keranjang ·/) } });
+      await p.close();
+      const q = await start('Shop');
+      await place(q, q.btn('Pesan Dari Toko Lain'), 380); await q.shot('shop-lain', { look: { tombol: q.btn('Pesan Dari Toko Lain') } });
+      await q.btn('Pesan Dari Toko Lain').click(); await q.page.waitForTimeout(1000); await identity(q);
+      await q.page.locator('[name=outlet_name]').fill('Toko Bangunan Jaya'); await q.page.locator('[name=outlet_address]').fill('Jl. Lamongrejo 40, Lamongan');
+      await q.page.waitForTimeout(600); await place(q, q.page.locator('[name=outlet_name]'), 200);
+      await q.shot('shop-nama', { look: { nama: '[name=outlet_name]', alamat: '[name=outlet_address]' } });
+      const fill = async (index, name, count) => { await q.page.locator('[name=line_name]').nth(index).fill(name); await q.page.locator('[name=line_qty]').nth(index).fill(count); };
+      await fill(0, 'Cat Tembok Putih 1 Kg', '2'); await q.btn('Tambah Baris').click(); await fill(1, 'Kuas 3 Inci', '1');
+      await place(q, q.page.locator('[name=line_name]').first(), 200); await q.shot('shop-barang', { look: { satu: '[name=line_name]' } });
+      await q.page.locator('[name=dest_address]').fill('Jl. Kusuma Bangsa 12'); await region(q, 'region', 'Jetis');
+      await place(q, q.page.locator('[name=dest_address]'), 170); await q.shot('shop-antar', { look: { alamat: '[name=dest_address]', wilayah: '[name=region]' } });
+      await finish(q, 'shop');
+    }),
+  ]);
+};
+const only = process.env.ONLY;
+await Promise.all(only === 'pesan' ? [orders()] : [invoice(), market(), join(), icons(), rating(), support(), orders()]);
+const saved = new URL('../src/videos/sosialisasi.targets.json', import.meta.url);
+writeFileSync(saved, JSON.stringify({ ...(only ? JSON.parse(readFileSync(saved, 'utf8')) : {}), ...targets }, null, 1) + '\n');
 await browser.close(); await app.close(); await client.end();
 process.exit(0);

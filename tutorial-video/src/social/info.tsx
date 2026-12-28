@@ -3,17 +3,10 @@ import { AbsoluteFill, interpolate, useCurrentFrame } from 'remotion';
 import { color } from '../theme';
 import { Sfx, clamp } from '../Tutorial';
 import { At, Bubble, Check, Confetti, Crop, Fly, H, Mascot, Phone, Title, W, WaIcon, boxOf, pick, useBob, usePop } from './kit';
+import { Nota } from './nota-kertas';
 import { Pop, useSay, type SceneDef } from './engine';
 import { Card, Chip, End, Giant, Star, useMove } from './parts';
 
-/** Nota kertas lama: gambar, bukan layar aplikasi. */
-const Paper: FC = () => (
-  <div style={{ width: 430, background: '#FFFDF6', color: color.ink, padding: '44px 40px 70px', clipPath: `polygon(0 0, 100% 0, 100% 96%, ${Array.from({ length: 12 }, (_, i) => `${100 - ((i + 0.5) * 100) / 12}% 100%, ${100 - ((i + 1) * 100) / 12}% 96%`).join(', ')})` }}>
-    <div style={{ fontSize: 62, fontWeight: 800, textAlign: 'center' }}>NOTA</div>
-    {[78, 60, 88, 52].map((w, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', marginTop: 32 }}><div style={{ width: w * 2.2, height: 18, borderRadius: 9, background: '#D9D2C4' }} /><div style={{ width: 74, height: 18, borderRadius: 9, background: '#D9D2C4' }} /></div>)}
-    <div style={{ borderTop: '5px dashed #D9D2C4', marginTop: 36, paddingTop: 28, display: 'flex', justifyContent: 'space-between', fontSize: 40, fontWeight: 800 }}><span>Total</span><span>Rp</span></div>
-  </div>
-);
 const Ticket: FC = () => (
   <div style={{ width: 520, height: 260, background: color.accent, color: color.ink, borderRadius: 34, display: 'flex', alignItems: 'center', gap: 26, padding: '0 56px', WebkitMaskImage: 'radial-gradient(circle 34px at 0 50%, transparent 97%, #000), radial-gradient(circle 34px at 100% 50%, transparent 97%, #000)', WebkitMaskComposite: 'source-in', maskComposite: 'intersect' }}>
     <svg width={96} height={96} viewBox="0 0 24 24"><path d="M12 2.300l3 6.200 6.800.9-5 4.700 1.300 6.800L12 17.600 5.900 20.900l1.300-6.800-5-4.700 6.800-.9z" fill={color.primary} /></svg>
@@ -33,7 +26,7 @@ const Merge: FC = () => {
     <AbsoluteFill>
       <At y={170}><Title text="Pelanggan Cak Ed," size={64} mode="rise" ink={color.lavender} /><Title text="Ada Yang *Baru!*" size={128} delay={6} mode="pop" style={{ marginTop: 14 }} /></At>
       <div style={{ opacity: gone, transform: `scale(${1 - p * 0.5})`, transformOrigin: '540px 1130px', position: 'absolute', inset: 0 }}>
-        <Fly x={90 + p * 230} y={720} delay={8} dx={-700} dy={200} spin={-50} rest={-8 + p * 8}><Paper /></Fly>
+        <Fly x={90 + p * 230} y={720} delay={8} dx={-700} dy={200} spin={-50} rest={-8 + p * 8}><Nota w={600} /></Fly>
         <Fly x={480 - p * 200} y={1180 - p * 180} delay={34} dx={700} dy={-100} spin={60} rest={9 - p * 9} phase={2}><Ticket /></Fly>
       </div>
       <div style={{ position: 'absolute', left: W / 2 - 700, top: 1130 - 700, width: 1400, height: 1400, borderRadius: 700, border: `40px solid ${color.accent}`, opacity: frame < join ? 0 : 1 - flash, transform: `scale(${flash})` }} />
@@ -145,7 +138,7 @@ const Rules: FC = () => {
     </AbsoluteFill>
   );
 };
-const StampMark: FC<{ at: number }> = ({ at }) => { const p = usePop(at, 9); return <div style={{ transform: `scale(${2.2 - p * 1.2}) rotate(${-14 + p * 6}deg)`, opacity: Math.min(1, p * 2) }}><Star size={118} at={-60} /></div>; };
+export const StampMark: FC<{ at: number }> = ({ at }) => { const p = usePop(at, 9); return <div style={{ transform: `scale(${2.2 - p * 1.2}) rotate(${-14 + p * 6}deg)`, opacity: Math.min(1, p * 2) }}><Star size={118} at={-60} /></div>; };
 
 const Claim: FC = () => {
   const at = useSay();

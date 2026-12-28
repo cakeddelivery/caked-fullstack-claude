@@ -2,6 +2,7 @@ import type { FC } from 'react';
 import { Social, type SceneDef } from './engine';
 import type { SocialId } from './narration';
 import { infoScenes } from './info';
+import { notaScenes } from './nota';
 import { websiteScenes } from './website';
 import { fiturScenes } from './fitur';
 import { manfaatScenes } from './manfaat';
@@ -11,6 +12,7 @@ import { bantuanScenes, ratingScenes } from './edukasi';
 
 export const socialVideos: { id: SocialId; scenes: SceneDef[] }[] = [
   { id: 'info-invoice', scenes: infoScenes },
+  { id: 'info-nota', scenes: notaScenes },
   { id: 'sos-website', scenes: websiteScenes },
   { id: 'sos-fitur', scenes: fiturScenes },
   { id: 'sos-manfaat', scenes: manfaatScenes },
