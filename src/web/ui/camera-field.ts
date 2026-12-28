@@ -21,9 +21,10 @@ export type CameraField = {
  * `allowGallery` adds a "Pilih dari galeri" option; nota and serah terima photos leave it off so only a fresh photo counts.
  * If the browser refuses the camera, the field says why and (without the gallery option) offers nothing else, rather than a file picker.
  * `fit` keeps the viewfinder low enough to see it whole in a dialog, `torch` offers the phone's light where it has one, `photoSide` is the longest
- * side of the saved photo, and `onChange` hears of every new photo ('' when the driver starts over).
+ * side of the saved photo, and `onChange` hears of every new photo ('' when the driver starts over). `manual` is for an optional photo:
+ * the camera stays off behind a button with that text until the driver presses it (Cak Ed, 28 Des 2026).
  */
-export function cameraField(options: { label: string; hint: string; allowGallery?: boolean; shutterOutside?: boolean; fit?: boolean; torch?: boolean; photoSide?: number; onChange?: (photo: string) => void }): CameraField {
+export function cameraField(options: { label: string; hint: string; manual?: string; allowGallery?: boolean; shutterOutside?: boolean; fit?: boolean; torch?: boolean; photoSide?: number; onChange?: (photo: string) => void }): CameraField {
   let photo = '';
   let stream: MediaStream | null = null;
   /** Goes up at every start and stop: a camera that only answers after the dialog was closed is switched off at once instead of staying on. */
@@ -91,6 +92,8 @@ export function cameraField(options: { label: string; hint: string; allowGallery
     void startCamera();
   } });
   take.hidden = true; retake.hidden = true;
+  const start = options.manual ? button(options.manual, { icon: 'camera', variant: 'secondary', full: true, onClick: () => { start!.hidden = true; void startCamera(); } }) : null;
+  if (start) frame.hidden = true;
   // The shutter sits inside the viewfinder, white with purple text (Owner, 6 Okt 2026).
   if (!options.shutterOutside) { take.classList.add('ce-camera-take'); frame.append(take); }
   // Starts the camera the first time the field is actually visible, so a hidden section does not ask for the camera early.
@@ -115,10 +118,10 @@ export function cameraField(options: { label: string; hint: string; allowGallery
   const root = h('div', { class: 'ce-field' },
     h('label', null, options.label),
     fault, frame, note,
-    h('div', { class: 'ce-actions-row' }, open, retake, gallery),
+    h('div', { class: 'ce-actions-row' }, start, open, retake, gallery),
     picker);
-  if (typeof IntersectionObserver === 'undefined') queueMicrotask(autoStart);
-  else {
+  if (!options.manual && typeof IntersectionObserver === 'undefined') queueMicrotask(autoStart);
+  else if (!options.manual) {
     const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); autoStart(); } });
     queueMicrotask(() => observer.observe(root));
   }

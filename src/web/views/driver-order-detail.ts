@@ -288,7 +288,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const context = await getCached<{ item_size_tiers: SizeTier[]; units: { service_family: Family; name: string }[] }>('driver/order-form').then(({ data }) => data).catch(() => ({ item_size_tiers: [] as SizeTier[], units: [] as { service_family: Family; name: string }[] }));
     // Every satuan goes to the popup; each place lists only its own service's satuan (Owner, 2 Nov 2026). Filtering by the order's
     // family here left Food/Shop orders with no satuan at all, so new satuan never showed on an active order.
-    openPickupDialog({ order: { ...order, units: context.units, purchases: order.purchases ?? [], fixed_items: order.fixed_items ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
+    openPickupDialog({ orderId: order.id, order: { ...order, units: context.units, purchases: order.purchases ?? [], fixed_items: order.fixed_items ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
       onConfirm: (details, photo) => (mode === 'edit' ? saveCharges(order, details).then(() => undefined) : submitProgress(order, 'PICKED_UP', photo, details)) });
   }
 

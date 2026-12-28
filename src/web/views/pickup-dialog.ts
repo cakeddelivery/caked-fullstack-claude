@@ -2,6 +2,8 @@ import { ApiError, post } from '../ui/api.js';
 import { numberStepper } from '../ui/number-stepper.js';
 import { button, field, type Field, openDialog, toast, withBusy } from '../ui/components.js';
 import { cameraField } from '../ui/camera-field.js';
+import { notaFill } from '../../shared/nota-total.js';
+import { readNota } from '../ui/nota-ocr.js';
 import { h } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { UNIT_GROUP, type Family } from './order-meta.js';
@@ -86,7 +88,7 @@ export function switchRow(label: string, on = false): { root: HTMLElement; on: (
 /** The satuan buttons wrap onto more lines inside the popup instead of squeezing their labels (Cak Ed, 13 Des 2026). */
 const wrapTabs = <T extends { root: HTMLElement }>(box: T): T => { box.root.querySelector('.ce-tabs')?.classList.add('ce-tabs-wrap'); return box; };
 
-export function openPickupDialog(options: { order: PickupOrder; tiers: readonly SizeTier[]; mode?: 'pickup' | 'edit'; onConfirm: (details: PickupDetails, photo: string) => Promise<void> }): void {
+export function openPickupDialog(options: { /** Order yang sedang diambil; dibutuhkan cadangan AI pembaca nota. */ orderId?: string; order: PickupOrder; tiers: readonly SizeTier[]; mode?: 'pickup' | 'edit'; onConfirm: (details: PickupDetails, photo: string) => Promise<void> }): void {
   const { order } = options;
   const editing = options.mode === 'edit';
   const code = order.service_code ?? '';
@@ -100,7 +102,11 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   };
   const units = unitsFor(code);
 
-  const nota = cameraField({ label: 'Foto Nota', hint: 'Ambil Foto Nota Langsung Dari Kamera.' });
+  // Foto Nota opsional dan paling atas: totalnya dibaca untuk mengisi Total Pembelian (Cak Ed, 28 Des 2026).
+  let onNota: (photo: string) => void = () => undefined;
+  const nota = cameraField({ label: 'Foto Nota (Opsional)', hint: 'Ambil Foto Nota Langsung Dari Kamera.', manual: 'Foto Nota', fit: true, torch: true, photoSide: 1600, onChange: (photo) => onNota(photo) });
+  const notaNote = h('small', { class: 'ce-hint ce-keep', role: 'status', hidden: true });
+  const notaMark = h('small', { class: 'ce-hint ce-keep', hidden: true }, 'Total Dari Nota, Mohon Dicek.');
   const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, required: !editing, value: code === 'ED_BIKE' && !editing ? '1' : '', quickMode: 'set', quick: ['1', '2', '3', '4', '5'] });
   count.input.setAttribute('placeholder', '0');
   // Ed Shop has two counts (Owner, 21 Okt 2026): Jumlah Item = kinds of product bought, charged per item above the master limit.
@@ -226,10 +232,44 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
         h('div', { class: 'ce-field' }, h('label', null, countLabel), numberStepper(qty)),
         h('div', { class: 'ce-field' }, h('label', null, 'Satuan'), unit),
         h('div', { class: 'ce-field' }, h('label', null, 'Total Pembelian'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), numberStepper(amount, { money: true })))),
+      !editing && !fixedHere ? notaMark : null,
       h('div', { class: 'ce-purchase-parking' }, parking.root));
   });
   refreshTotal();
   const required = rows.some((row) => !row.optional);
+
+  // Satu nota untuk satu tempat beli yang sedang diambil. Pesanan Marketplace yang sudah tetap tidak dibaca: notanya memuat pesanan itu juga.
+  const notaTarget = options.orderId && !editing && !isSend && rows.length === 1 && !rows[0]!.optional ? rows[0]!.amount : null;
+  let notaTurn = 0;
+  let filledByNota = '';
+  const fill = (input: HTMLInputElement, total: number): void => {
+    filledByNota = String(total);
+    input.value = filledByNota;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    notaMark.hidden = false;
+    notaNote.replaceChildren('Nota Terbaca ' + rupiah(total) + ', Cek Total Pembelian.');
+    // Foto memenuhi layar HP: bawa driver ke angka yang harus dicek.
+    input.closest('.ce-purchase-block')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  };
+  notaTarget?.addEventListener('input', () => { if (notaTarget.value !== filledByNota) notaMark.hidden = true; });
+  if (notaTarget) onNota = (photo) => {
+    const turn = ++notaTurn;
+    // Foto diganti: angka dari nota lama ikut dibuang selama driver belum mengubahnya.
+    if (filledByNota && notaTarget.value === filledByNota) { notaTarget.value = ''; notaTarget.dispatchEvent(new Event('input', { bubbles: true })); }
+    filledByNota = '';
+    notaMark.hidden = true;
+    notaNote.hidden = !photo;
+    if (!photo) return;
+    notaNote.replaceChildren('Membaca Nota…');
+    void readNota(options.orderId!, photo, () => turn === notaTurn).then((total) => {
+      if (turn !== notaTurn) return;
+      if (total === null) { notaNote.replaceChildren('Nota Tidak Terbaca, Ketik Total Pembelian.'); return; }
+      const action = notaFill(notaTarget.value, filledByNota, total);
+      if (action === 'FILL') fill(notaTarget, total);
+      else if (action === 'SAME') notaNote.replaceChildren('Total Pembelian Cocok Dengan Nota.');
+      else notaNote.replaceChildren('Di Nota Tertulis ' + rupiah(total) + '. ', button('Pakai', { variant: 'ghost', onClick: () => fill(notaTarget, total) }));
+    });
+  };
 
   // Bike and Car have no outlets: one parkir for the trip.
   const soloParking = hasPlaces ? null : parkingPicker(order.pickup.parking_amount ?? 0);
@@ -253,13 +293,13 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   };
   const confirm = button(editing ? 'Simpan Rincian' : 'Pesanan Diambil', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
-    title: editing ? 'Ubah Pembelian' : 'Pesanan Diambil', variant: 'sheet', onClose: nota.stop,
+    title: editing ? 'Ubah Pembelian' : 'Pesanan Diambil', variant: 'sheet', onClose: () => { notaTurn += 1; nota.stop(); },
     body: [
+      editing || isSend ? null : h('div', { class: 'ce-stack' }, nota.root, notaNote),
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian Per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), totalRow))) : null,
       showGoods ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, goodsCount.root), goodsUnit.root)) : null,
       sendStop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Barang Ed Send'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, sendCount.root), sendUnit.root)) : null,
-      editing || isSend ? null : nota.root,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
       hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' },
         isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),

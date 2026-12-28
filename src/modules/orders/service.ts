@@ -11,6 +11,7 @@ import { distanceText, REGION_PIN_MAX_M, type RegionNotMoved, type RegionReprice
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { RainPhotoAssessor } from '../../adapters/rain-photo-assessor.js';
+import type { NotaReader } from '../../adapters/nota-reader.js';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -121,7 +122,7 @@ async function flagCompletion(tx: Transaction, order: typeof orders.$inferSelect
 export const BONCENGAN_MULTIPLIER = 2.5;
 export const BONCENGAN_MAIN_PERCENT = 60;
 
-export function createOrderService(db: Database, storage: FileStorage, config: Config, sources: { rainSatellite: RainSatellite; rainPhotoAssessor: RainPhotoAssessor }) {
+export function createOrderService(db: Database, storage: FileStorage, config: Config, sources: { rainSatellite: RainSatellite; rainPhotoAssessor: RainPhotoAssessor; notaReader?: NotaReader | null }) {
   const rain = createOrderRain(db, sources.rainSatellite, sources.rainPhotoAssessor);
   const requestableDriversCache = createCache<Awaited<ReturnType<typeof listRequestableDrivers>>>(config.nodeEnv === 'test' ? 1 : 20_000);
   /** Customer invoices always live on the customer host (app.), whichever portal the creator is signed in on — a link
@@ -2571,6 +2572,18 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
         return { ...found, applied: true };
       });
+    },
+
+    /**
+     * Cadangan AI untuk foto nota yang tidak terbaca di HP (Cak Ed, 28 Des 2026). Hanya saran isian: tidak menyimpan apa pun, dan gagal atau
+     * lambat cukup dijawab kosong supaya driver mengetik sendiri.
+     */
+    async readNota(principal: Principal, orderId: string, photo: string): Promise<{ total: number | null }> {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const order = await ownOrder(db, orderId, driver.id);
+      if (!['ASSIGNED', 'ACCEPTED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Nota hanya dibaca sebelum pesanan diambil.', { current_status: order.status });
+      const total = sources.notaReader ? await sources.notaReader.read(photo).catch(() => null) : null;
+      return { total };
     },
 
     /** The AI's advice on a rain photo before the driver sends it; it never blocks the photo. */

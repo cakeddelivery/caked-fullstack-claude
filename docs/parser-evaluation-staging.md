@@ -43,3 +43,7 @@ Only allowlisted source/test files, corresponding compiled source JS/maps, and c
 Initial backup: `/home/ubuntu/cak-ed-staging/backups/parser-evaluation-20261014T110606Z/manifest.json` (28 files). Follow-up cleanup backup: `/home/ubuntu/cak-ed-staging/backups/parser-evaluation-20261014T111134Z/manifest.json` (4 files). Manifests contain before/after SHA-256 per exact target. To roll back fully, restore the follow-up first, then initial backup entries, remove only entries whose before hash is null, verify before hashes, and restart only `cak-ed-staging.service`. Preserve `staging-server.mjs`, `staging.env`, database and messaging/job protections.
 
 Full suite currently has two unresolved assertions in `tests/weekly-attendance.test.ts` (free OFF BID day and four attendance fees). No clean baseline was established; do not label these pre-existing or declare the full suite green.
+
+## Foto nota: OCR di HP, Groq sebagai cadangan
+
+Sejak 28 Des 2026 popup Pesanan Diambil membaca total dari Foto Nota. Pembaca utamanya OCR di HP driver (`public/vendor/tesseract`, tanpa kuota). Hanya bila HP tidak menemukan total, fotonya dikirim ke `POST /api/v1/driver/orders/:order_id/nota-read`, yang memakai `GROQ_API_KEY` yang sama dengan model gambar `GROQ_VISION_MODEL` (bawaan `qwen/qwen3.8-27b`). Tanpa kunci atau bila jatahnya habis, driver mengetik sendiri. Izin alamat Groq di staging sama dengan cadangan chat di atas.
