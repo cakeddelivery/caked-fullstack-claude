@@ -111,8 +111,6 @@ const phone = async (path, token = claimToken) => {
   const fixed = (hide) => page.evaluate((hidden) => { for (const node of document.querySelectorAll('.ce-bottom-nav, .sticky, .g-sticky, [class*=sticky]')) node.style.visibility = hidden ? 'hidden' : ''; }, hide);
   const shot = async (name, { full = false, look = {} } = {}) => {
     await page.evaluate(() => { document.activeElement?.blur?.(); });
-    // Permintaan Owner (28 Des 2026): persen potongan tidak ditampilkan di video, cukup "gratis ongkir".
-    await page.evaluate(() => { for (const box of document.querySelectorAll('.ce-reward-promo')) { const small = box.querySelector('small'); if (small) small.textContent = 'Syarat Dan Ketentuan Berlaku'; for (const p of box.querySelectorAll('p')) p.textContent = p.textContent.replace(/Potongan [\d.,]+% Dari Total Ongkir/, 'Gratis Ongkir'); } });
     await page.waitForTimeout(350);
     await tidy(); if (full) await fixed(true);
     const scroll = await page.evaluate(() => window.scrollY);

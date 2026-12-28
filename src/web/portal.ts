@@ -35,7 +35,7 @@ type View = {
   item_checks?: (ItemCheckView & { photo_url: string })[];
   nota_url: string | null;
   progress: Progress;
-  reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
+  reward: { program: { name: string; min_orders: number; window_days: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
   rating: { can_rate: boolean; score: number | null; review: string | null; reason?: string | null; can_edit?: boolean; edited?: boolean };
   merchant: { name: string; rating: { can_rate: boolean; score: number | null; review: string | null } } | null;
 };
@@ -242,9 +242,9 @@ function rewardCard(view: View): HTMLElement | null {
     })();
   } }) : null;
   return h('section', { class: 'ce-card ce-reward-promo' },
-    h('div', { class: 'ce-reward-promo-head' }, h('span', { class: 'ce-reward-promo-star' }, icon('star', { size: 28, filled: true })), h('div', null, h('strong', null, 'Gratis Ongkir'), h('small', null, reward.program.reward_percent + '% Dari Total Ongkir'))),
+    h('div', { class: 'ce-reward-promo-head' }, h('span', { class: 'ce-reward-promo-star' }, icon('star', { size: 28, filled: true })), h('div', null, h('strong', null, 'Gratis Ongkir'), h('small', null, 'Syarat Dan Ketentuan Berlaku'))),
     h('div', { class: 'ce-card-body' },
-      h('p', { class: 'ce-muted' }, 'Selesaikan ' + reward.program.min_orders + ' Pesanan Dalam ' + reward.program.window_days + ' Hari Untuk Mendapat Potongan ' + reward.program.reward_percent + '% Dari Total Ongkir.'),
+      h('p', { class: 'ce-muted' }, 'Selesaikan ' + reward.program.min_orders + ' Pesanan Dalam ' + reward.program.window_days + ' Hari Untuk Mendapat Gratis Ongkir.'),
       progress ? progressBar((progress.orders_in_cycle / progress.min_orders) * 100, 'Kemajuan Reward') : null,
       progress ? h('small', { class: 'ce-hint' }, progress.orders_in_cycle + ' dari ' + progress.min_orders + ' Pesanan Selesai') : null,
       claim,

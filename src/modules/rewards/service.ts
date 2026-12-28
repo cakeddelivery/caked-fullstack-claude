@@ -62,6 +62,7 @@ export async function evaluateAfterCompletion(tx: Transaction, order: { id: stri
   if (created) await writeAudit(tx, { correlationId: requestId, actorId: null, source: 'system', action: 'reward.earned', entityType: 'reward', entityId: created.id, after: { customer_id: order.customerId, amount, qualifying_orders: inCycle.length } });
 }
 
+/** Sent to the customer's invoice page: the percentage behind the reward is internal and must stay out of it (Owner, 28 Dec 2026). */
 export async function customerRewardSummary(store: Store, customerId: string) {
   const rule = await loyaltyRule(store);
   const now = new Date();
@@ -71,7 +72,7 @@ export async function customerRewardSummary(store: Store, customerId: string) {
   const available = live.find((row) => row.status === 'AVAILABLE');
   const claimed = live.find((row) => row.status === 'CLAIMED');
   return {
-    program: rule ? { name: rule.name, min_orders: rule.minOrders, window_days: rule.windowDays, reward_percent: Number(rule.rewardPercent) } : null,
+    program: rule ? { name: rule.name, min_orders: rule.minOrders, window_days: rule.windowDays } : null,
     progress: rule ? { orders_in_cycle: Math.min(cycle.length, rule.minOrders), min_orders: rule.minOrders } : null,
     available: available ? { id: available.id, amount: available.amount, expires_at: available.expiresAt } : null,
     claimed: claimed ? { id: claimed.id, amount: claimed.amount, expires_at: claimed.expiresAt } : null,
@@ -118,7 +119,7 @@ export async function customerRewardSummaries(store: Store, customerIds: string[
     const claimed = live.find((row) => row.status === 'CLAIMED');
     const cycleLength = cycleCountByCustomer.get(customerId) ?? 0;
     result.set(customerId, {
-      program: rule ? { name: rule.name, min_orders: rule.minOrders, window_days: rule.windowDays, reward_percent: Number(rule.rewardPercent) } : null,
+      program: rule ? { name: rule.name, min_orders: rule.minOrders, window_days: rule.windowDays } : null,
       progress: rule ? { orders_in_cycle: Math.min(cycleLength, rule.minOrders), min_orders: rule.minOrders } : null,
       available: available ? { id: available.id, amount: available.amount, expires_at: available.expiresAt } : null,
       claimed: claimed ? { id: claimed.id, amount: claimed.amount, expires_at: claimed.expiresAt } : null,
