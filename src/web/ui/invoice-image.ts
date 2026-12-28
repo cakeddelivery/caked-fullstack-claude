@@ -1,3 +1,4 @@
+import type { InvoicePlace } from '../../shared/invoice-places.js';
 import { dateTime, lineLabel, rupiah } from './format.js';
 
 export type InvoiceBranding = { business_name: string; tagline: string | null; company_address: string | null; company_phone: string | null; logo_url: string | null };
@@ -8,8 +9,8 @@ export type InvoiceImageData = {
   /** Payment verified: the status pill turns green and reads "Lunas". */
   payment_verified?: boolean;
   service_name?: string | null;
-  /** Full pickup and destination addresses; the image shows them in two rows so nothing is cut off. */
-  pickup_address?: string | null; destination_address?: string | null;
+  /** Every place of the order in visiting order, one row each with its name and full address (see shared/invoice-places.ts). */
+  places?: InvoicePlace[];
   driver_name?: string | null;
   /** Boncengan: the second driver. The invoice stays one invoice, with one ongkir line. */
   boncengan_driver_name?: string | null;
@@ -160,7 +161,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ]);
 
   // Everything is drawn on a tall scratch canvas; the final image is cut to the height that was actually used.
-  const maxHeight = 3600;
+  const maxHeight = 3600 + (data.places?.length ?? 0) * 140;
   const scratch = document.createElement('canvas');
   scratch.width = width * scale;
   scratch.height = maxHeight * scale;
@@ -259,26 +260,30 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   });
   y += 56 + 10;
 
-  // Pickup and destination: two full-width rows so the whole address is readable.
-  const places: { label: string; text: string; color: string }[] = [];
-  if (data.pickup_address) places.push({ label: 'Ambil Di', text: data.pickup_address, color: PRIMARY });
-  if (data.destination_address) places.push({ label: 'Antar Ke', text: data.destination_address, color: ORANGE });
+  // Every place: full-width rows with the name in bold and the whole address under it.
+  const places = data.places ?? [];
   if (places.length) {
-    ctx.font = '600 14px sans-serif';
     const textW = innerW - 32 - 40;
-    const rows = places.map((place) => ({ ...place, lines: wrap(ctx, place.text, textW, 6) }));
-    const rowH = (lines: string[]) => 24 + lines.length * 19;
-    const blockH = rows.reduce((sum, row) => sum + rowH(row.lines), 0) + 16;
+    const rows = places.map((place) => {
+      ctx.font = '700 14px sans-serif';
+      const names = place.name ? wrap(ctx, place.name, textW, 2) : [];
+      ctx.font = (place.name ? '400' : '600') + ' 14px sans-serif';
+      return { ...place, names, lines: wrap(ctx, place.address, textW, 6) };
+    });
+    const rowH = (row: (typeof rows)[number]) => 24 + (row.names.length + row.lines.length) * 19;
+    const blockH = rows.reduce((sum, row) => sum + rowH(row), 0) + 16;
     ctx.fillStyle = TINT;
     roundRect(ctx, x0, y, innerW, blockH, 14); ctx.fill();
     let ry = y + 10;
     rows.forEach((row, index) => {
-      const h = rowH(row.lines);
-      pin(ctx, x0 + 28, ry + 17, row.color);
+      const h = rowH(row);
+      pin(ctx, x0 + 28, ry + 17, row.destination ? ORANGE : PRIMARY);
       if (index < rows.length - 1) dotted(ctx, x0 + 28, ry + 32, x0 + 28, ry + h + 4, '#cdbfe6');
       ctx.fillStyle = MUTED; ctx.font = '12px sans-serif'; ctx.fillText(row.label, x0 + 52, ry + 14);
-      ctx.fillStyle = INK; ctx.font = '600 14px sans-serif';
-      row.lines.forEach((line, i) => ctx.fillText(line, x0 + 52, ry + 34 + i * 19));
+      ctx.fillStyle = INK; ctx.font = '700 14px sans-serif';
+      row.names.forEach((line, i) => ctx.fillText(line, x0 + 52, ry + 34 + i * 19));
+      ctx.fillStyle = row.name ? MUTED : INK; ctx.font = (row.name ? '400' : '600') + ' 14px sans-serif';
+      row.lines.forEach((line, i) => ctx.fillText(line, x0 + 52, ry + 34 + (row.names.length + i) * 19));
       ry += h;
     });
     y += blockH + 10;

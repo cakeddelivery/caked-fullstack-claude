@@ -34,6 +34,8 @@ export type QuoteInput = {
   /** Sum of the charge for every extra place (LAMKOT: master fixed amount; NO LAMKOT: that region's ongkir). Falls back to count × fixed. */
   extra_stop_amount?: number | undefined;
   waiting_minutes: number;
+  /** Minutes at each pickup place, each with its own free block (Cak Ed, 28 Des 2026). Without it `waiting_minutes` is one wait. */
+  waiting_segments?: number[] | undefined;
   night: boolean;
   rain: boolean;
   out_of_operation: boolean;
@@ -259,7 +261,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   // Waiting is free for the first block (the master threshold, default 30 minutes); every started block after it costs one fixed
   // charge (Cak Ed, 22 Nov 2026: minute 31 already pays Rp5.000, minute 61 pays two). Ed Car has no waiting charge.
   const blockMinutes = waitingRule?.thresholdMinutes && waitingRule.thresholdMinutes > 0 ? waitingRule.thresholdMinutes : WAITING_BLOCK_MINUTES;
-  const waitingBlocks = rules.service.code === 'ED_CAR' ? 0 : Math.max(0, Math.ceil((input.waiting_minutes - blockMinutes) / blockMinutes));
+  const waitingBlocks = rules.service.code === 'ED_CAR' ? 0 : (input.waiting_segments ?? [input.waiting_minutes]).reduce((sum, minutes) => sum + Math.max(0, Math.ceil((minutes - blockMinutes) / blockMinutes)), 0);
   // Ed-Random (Cak Ed, 9 Des 2026): the first 30 minutes of the work are free; after that the same fixed blocks apply, named Biaya Tambahan Durasi.
   const isRandom = rules.service.code === 'ED_RANDOM';
   if (waitingBlocks > 0 && waitingRule) add('WAITING', waitingBlocks * (waitingRule.fixedAmount ?? 0), ' (' + waitingBlocks + ' blok)', isRandom ? 'Biaya tambahan durasi (' + waitingBlocks + ' blok)' : undefined);

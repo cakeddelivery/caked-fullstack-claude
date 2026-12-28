@@ -7,6 +7,26 @@ export const NEXT_PROGRESS: Record<string, string | undefined> = {
   ACCEPTED: 'GOING_TO_PICKUP', ASSIGNED: 'GOING_TO_PICKUP', GOING_TO_PICKUP: 'ARRIVED_PICKUP', ARRIVED_PICKUP: 'PICKED_UP', PICKED_UP: 'GOING_TO_CUSTOMER', GOING_TO_CUSTOMER: 'ARRIVED_CUSTOMER', ARRIVED_CUSTOMER: 'COMPLETED',
 };
 
+/** One progress press. `metadata.pressed_at` is when a step saved without signal was really pressed; `at` is when the server got it. */
+export type Press = { step: string | null; at: Date | string; metadata?: unknown };
+export const pressTime = (press: Press): number => new Date((press.metadata as { pressed_at?: string } | null | undefined)?.pressed_at ?? press.at).getTime();
+
+/**
+ * Minutes waited at every pickup place (Cak Ed, 28 Des 2026): each Tiba with the Pesanan Diambil that follows it, so the wait at an
+ * earlier outlet is not replaced by the next one. A Tiba not picked up yet is measured until `now`. `presses` are oldest first.
+ */
+export function waitingSegments(presses: readonly Press[], now: Date): number[] {
+  const minutes = (from: number, to: number) => Math.max(0, Math.floor((to - from) / 60_000));
+  const segments: number[] = [];
+  let arrived: number | null = null;
+  for (const press of presses) {
+    if (press.step === 'ARRIVED_PICKUP') arrived = pressTime(press);
+    else if (press.step === 'PICKED_UP' && arrived !== null) { segments.push(minutes(arrived, pressTime(press))); arrived = null; }
+  }
+  if (arrived !== null) segments.push(minutes(arrived, now.getTime()));
+  return segments;
+}
+
 /** Label of one pickup place: its outlet name and address together (Owner, 6 Okt 2026). */
 export function stopLabel(outletName: string | null | undefined, address: string): string { return outletName ? outletName + ' - ' + address : address; }
 

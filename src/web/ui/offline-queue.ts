@@ -209,7 +209,7 @@ export async function flush(): Promise<void> {
           item.versionPinned = true;
           await save(item);
         }
-        const { data } = await (item.method === 'POST' ? post : patch)<{ id?: string }>(path, lateBody(item.kind, item.body), { idempotencyKey: item.idempotencyKey, timeoutMs: 45_000 });
+        const { data } = await (item.method === 'POST' ? post : patch)<{ id?: string }>(path, lateBody(item.kind, item.body, item.queuedAt), { idempotencyKey: item.idempotencyKey, timeoutMs: 45_000 });
         if (item.kind === 'driver-order-create' && item.ref && data?.id) {
           refs.set(item.ref, data.id);
           await putRow('refs', { id: item.ref, ownerId: me, orderId: data.id }).catch(() => undefined);

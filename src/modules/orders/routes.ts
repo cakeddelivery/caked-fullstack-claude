@@ -102,8 +102,9 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const orderId = id(request.params);
     const input = progressSchema.parse(request.body);
     // `queued` only says the step waited on the phone; the first (lost) attempt of the same step did not carry it, so it stays out of the fingerprint.
-    const { queued, ...fingerprint } = input;
+    const { queued, waited_seconds, ...fingerprint } = input;
     void queued;
+    void waited_seconds;
     return idempotent(request, reply, principal, '/driver/orders/' + orderId + '/progress', fingerprint, 200, false, () => service.progress(principal, orderId, input, request.id));
   });
   // Validasi Region (Cak Ed, 30 Nov 2026): the driver checks on the spot that the place lies in the order's region, and may answer which region is right.

@@ -15,10 +15,11 @@ import { enablePush, pushBlockedReason, pushPermission } from './ui/push.js';
 import { watchOrder, type OrderStream } from './ui/realtime-order.js';
 import { locationRequested } from './views/chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './views/chat-ui.js';
-import { extraDestinationRows, itemCheckCards, type ExtraDestination, type ItemCheckView } from './views/order-extras.js';
+import { itemCheckCards, type ExtraDestination, type ItemCheckView } from './views/order-extras.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RANDOM_CUSTOMER_LABEL, STATUS_ICON, STATUS_LABEL, familyOf, statusLabel, statusTone } from './views/order-meta.js';
 import { orderProgress, orderProgressCard, progressSteps, type ProgressInput, type ProgressStep } from './views/order-progress.js';
 import { celebrate } from './ui/motion.js';
+import { invoicePlaces } from '../shared/invoice-places.js';
 
 type Line = { kind: string; label: string; amount: number };
 /** Steps of the order as the server sends them to the customer (orders/progress-view.ts). */
@@ -27,7 +28,7 @@ type View = {
   cash?: CashDetail | null;
   service_name: string | null; service_code?: string | null; boncengan_driver: { name: string; plate_number: string | null } | null;
   order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null;
-  pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; item_description: string | null; scheduled_pickup_at: string | null;
+  pickup: { address: string; region_name: string | null; outlet_name?: string | null; service_code?: string | null; additional?: { address: string; outlet_name?: string | null; service_code?: string | null }[] }; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; item_description: string | null; scheduled_pickup_at: string | null;
   driver: { name: string; gacor?: boolean; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number; photo_url: string | null } | null; payment: { method: string; status: string; has_proof: boolean };
   invoice: { number: string; status: string; issued_at: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null;
   item_check: (ItemCheckView & { photo_url: string }) | null;
@@ -102,7 +103,7 @@ function downloadInvoice(view: View): void {
     issued_at: view.invoice.issued_at, lines: view.invoice.lines, total_amount: view.invoice.total_amount,
     payment_label: PAYMENT_LABEL[view.payment.method] ?? view.payment.method, payment_status_label: PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status,
     delivery_fee_payer: view.delivery_fee_payer, payment_verified: view.payment.status === 'VERIFIED',
-    service_name: view.service_name, pickup_address: view.pickup.address, destination_address: view.destination.address,
+    service_name: view.service_name, places: invoicePlaces(view),
     payment_proof_url: view.payment.has_proof ? '/api/v1/' + api('/payment-proof') : null,
     driver_name: view.driver?.name ?? null, boncengan_driver_name: view.boncengan_driver?.name ?? null,
   }, branding).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gambar Tidak Dapat Dibuat.', 'error'));
@@ -177,10 +178,11 @@ function searchingDriver(): HTMLElement {
 
 /** Place and goods rows of the invoice; Ed-Random names them for what they are: one Lokasi Bantuan and the Bantuan asked for. */
 function placeRows(view: View): (readonly [string, string])[] {
-  const where = view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '');
-  if (isRandom(view)) return [['Lokasi Bantuan', where], ['Bantuan', view.item_description ?? '—']];
-  if (view.cash) return [[view.cash.kind === 'SETOR' ? 'Alamat Pengambilan Dana' : 'Alamat Pengantaran Dana', where], ['Transaksi', view.item_description ?? '—']];
-  return [['Jemput', view.pickup.address], ['Tujuan', where], ...extraDestinationRows(view.destination), ['Barang', view.item_description ?? '—']];
+  const withRegion = { ...view.destination, address: view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '') };
+  const rows = invoicePlaces({ ...view, destination: withRegion }).map((place) => [place.label, place.name ? place.name + ' · ' + place.address : place.address] as const);
+  if (isRandom(view)) return [...rows, ['Bantuan', view.item_description ?? '—']];
+  if (view.cash) return [...rows, ['Transaksi', view.item_description ?? '—']];
+  return [...rows, ['Barang', view.item_description ?? '—']];
 }
 
 /** Tarik/Setor Tunai: the Nominal is beside the invoice, which holds only Ongkir and Biaya Admin. */

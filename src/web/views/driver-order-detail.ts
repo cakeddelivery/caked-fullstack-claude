@@ -37,6 +37,7 @@ import { attachSearchSelect } from '../ui/search-select.js';
 import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, nextActionLabel, stepsOfFamily, statusLabel, statusTone, stopWord } from './order-meta.js';
 import { orderProgressCard, progressSteps } from './order-progress.js';
 import { copyLink, whatsappUrl } from './order-share.js';
+import { invoicePlaces } from '../../shared/invoice-places.js';
 import { isProgressEvent } from '../../shared/order-progress.js';
 import { regionCheckView, regionPlaceWord, regionQuestionText, regionResultText, type RegionCheck, type RegionPlaceView, type RegionPoint } from '../../shared/region-check.js';
 
@@ -677,7 +678,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         issued_at: order.invoice_issued_at ?? new Date().toISOString(), lines: order.lines, total_amount: order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount,
         payment_label: PAYMENT_LABEL[order.payment_method] ?? order.payment_method, payment_status_label: PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status,
         delivery_fee_payer: order.delivery_fee_payer, payment_verified: order.payment_status === 'VERIFIED',
-        service_name: SERVICE_LABEL[order.service_code ?? '']?.replace('Layanan ', '') ?? null, pickup_address: order.pickup.address, destination_address: order.destination.address,
+        service_name: SERVICE_LABEL[order.service_code ?? '']?.replace('Layanan ', '') ?? null, places: invoicePlaces(order),
         boncengan_driver_name: order.boncengan_driver?.name ?? null, payment_proof_url: proofUrl,
       }, branding);
     } finally { if (proofUrl) URL.revokeObjectURL(proofUrl); }
