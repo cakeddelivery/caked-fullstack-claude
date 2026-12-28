@@ -334,7 +334,8 @@ try {
   await shot(ownerPhone.page, 'antrean-1-owner-topup');
   await shot(financeDesk.page, 'antrean-2-finance-ringkasan');
 
-  const leave = await api('POST', '/driver/leaves', sender.token, { reason: 'SAKIT', start_date: businessDate(), days: 1, note: 'Demam tinggi', photos: [tinyJpeg(6)] });
+  // Two days: a single day is refused (LEAVE_NOT_NEEDED) until this week's free day off is used, which is always so on a Monday.
+  const leave = await api('POST', '/driver/leaves', sender.token, { reason: 'SAKIT', start_date: businessDate(), days: 2, note: 'Demam tinggi', photos: [tinyJpeg(6)] });
   await becomes('tombol menu Owner setelah izin masuk', phoneMenu, start.menu + 1);
   await becomes('grup Driver HRD setelah izin masuk', driverRail, start.driver + 1);
   check(await seen(izinAlert.filter({ hasText: (izinBefore + 1) + ' izin' }), SOON), 'izin baru tidak muncul di Perlu Perhatian HRD');
