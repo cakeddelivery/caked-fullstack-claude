@@ -216,4 +216,16 @@ describe.skipIf(!databaseUrl)('Kasbon karyawan dan driver (Cak Ed, 23 Des 2026)'
     expect((await ok('GET', '/driver/kasbon', driver.token)).eligible).toBe(false);
     expect((await ok('GET', '/admin/driver-kasbons', hrd.token)).can_verify).toBe(true);
   });
+
+  it('refuses to pay out a kasbon once the Owner has blocked the driver, while Finance can still reject it', async () => {
+    const driver = await createDriver(db, areaId, { balanceAmount: 200_000 });
+    driverIds.push(driver.driverId);
+    await ok('POST', '/admin/drivers/' + driver.driverId + '/kasbon-access', owner.token, { mode: 'ALLOW' });
+    const asked = await ok('POST', '/driver/kasbon', driver.token, { amount: 100_000, method: 'DAILY', reason: 'Servis motor' });
+    await ok('POST', '/admin/driver-kasbons/' + asked.id + '/verify', hrd.token, { decision: 'APPROVE' });
+    await ok('POST', '/admin/drivers/' + driver.driverId + '/kasbon-access', owner.token, { mode: 'BLOCK', note: 'Sering telat' });
+    expect(await code('POST', '/admin/driver-kasbons/' + asked.id + '/approve', finance.token, { decision: 'APPROVE', amount: 100_000, method: 'DAILY', due_date: addDays(today, 10), proof: tinyJpeg(6) })).toBe('KASBON_DRIVER_BLOCKED');
+    expect(await movements(asked.id)).toEqual([]);
+    expect(await ok('POST', '/admin/driver-kasbons/' + asked.id + '/approve', finance.token, { decision: 'REJECT', note: 'Diblokir Owner' })).toMatchObject({ status: 'REJECTED' });
+  });
 });

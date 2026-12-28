@@ -324,6 +324,8 @@ export function createDriverKasbonService(db: Database, storage: FileStorage) {
         const driver = await driverOf(tx, row.driverId, true);
         if (driver.status !== 'ACTIVE') throw new AppError(422, 'KASBON_DRIVER_INACTIVE', 'Akun driver ini sedang tidak aktif.');
         const state = await eligibilityOf(tx, driver, now);
+        // The Owner may have blocked the driver after the request came in (audit 28 Des 2026).
+        if (state.access === 'BLOCK') throw new AppError(422, 'KASBON_DRIVER_BLOCKED', 'Owner memblokir kasbon untuk driver ini. Tolak pengajuan ini.');
         if (amount > state.limit) throw new AppError(422, 'KASBON_OVER_LIMIT', 'Batas kasbon driver ini ' + rupiah(state.limit) + '.', { limit: state.limit });
         const installment = installmentFor(amount, method, today, due);
         const perDay = method === 'DAILY' ? installment : Math.ceil(installment / 7);
