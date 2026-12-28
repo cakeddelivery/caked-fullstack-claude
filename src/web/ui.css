@@ -920,13 +920,13 @@ button.ce-alert:hover { filter: brightness(.97); }
 
 /* ---- Admin top bar tools: search, order manual, bell (Owner request, 28 Sep 2026) --------------------------- */
 .ce-admin-top { gap: var(--space-3); }
-.ce-admin-top .ce-breadcrumb { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
-.ce-admin-top .ce-breadcrumb strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The page name stays whole; the search field is the part that gives way (audit 28 Des 2026). */
+.ce-admin-top .ce-breadcrumb { flex: 0 0 auto; white-space: nowrap; }
 .ce-topbar-tools { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; }
 .ce-user-chip { margin-left: 0; flex: none; }
 .ce-search { position: relative; display: flex; flex: 1 1 280px; align-items: center; gap: var(--space-2); max-width: 460px; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 14px; border-radius: 16px; background: var(--surface-lavender-soft); color: var(--text-secondary); }
 .ce-search:focus-within { box-shadow: 0 0 0 2px var(--brand-hero); }
-.ce-search-input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-small); }
+.ce-search-input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: var(--text-small); text-overflow: ellipsis; }
 .ce-search-input::-webkit-search-cancel-button { display: none; }
 .ce-search-results { position: absolute; top: calc(100% + 6px); right: 0; left: 0; z-index: 60; display: grid; gap: 2px; max-height: 60vh; overflow-y: auto; padding: var(--space-2); border-radius: 18px; background: var(--surface-card); box-shadow: 0 16px 40px rgb(38 34 55 / 18%); }
 .ce-search-results[hidden], .ce-bell-panel[hidden] { display: none; }
@@ -2104,8 +2104,11 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-list-total { margin: 0; font-weight: 600; font-size: var(--text-small); }
 
 /* Monitoring Sistem (Owner) */
-.ce-monitor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
-@media (max-width: 900px) { .ce-monitor-grid { grid-template-columns: minmax(0, 1fr); } }
+/* Columns, not two fixed stacks: the cards have very different heights, so the browser balances them. */
+.ce-monitor-grid { columns: 2; column-gap: var(--space-4); }
+.ce-monitor-grid > * { break-inside: avoid; margin-bottom: var(--space-4); }
+@media (max-width: 900px) { .ce-monitor-grid { columns: 1; } }
+.ce-health-value { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 .ce-bars { display: flex; align-items: flex-end; gap: 2px; height: 64px; }
 .ce-bar { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--brand-accent); }
 .ce-bar.is-error { background: var(--danger, #c0392b); }
@@ -2747,6 +2750,10 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-card-section > h3 { margin: 0; font-size: 15px; }
 .ce-similar-choice { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; padding: var(--space-3); border: 1px solid #e7e3ed; border-radius: 14px; background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ce-similar-choice:active { border-color: #6834a6; background: #f5f0fb; }
+.ce-similar-choice.is-static { cursor: default; }
+/* Classes, not style attributes: the page's Content-Security-Policy drops inline styles (audit 28 Des 2026). */
+.ce-code-box { white-space: pre-wrap; word-break: break-all; padding: var(--space-3); border-radius: var(--radius-control); background: var(--surface-section); }
+.ce-code-small { font-size: var(--text-caption); }
 .ce-similar-main { display: grid; gap: 2px; min-width: 0; }
 .ce-similar-main small { overflow-wrap: anywhere; }
 .ce-similar-score { flex: none; padding: 3px 10px; border-radius: 999px; background: #efe9f8; color: #6834a6; font-size: 12px; font-weight: 700; }
@@ -3623,12 +3630,20 @@ html.is-theme-switching, html.is-theme-switching *, html.is-theme-switching *::b
   .ce-data:has(th.is-wide) .ce-cell-clip { max-width: 150px; }
   .ce-data:has(th.is-wide) :is(.ce-badge, .is-action .ce-btn) svg { display: none; }
   .ce-data:has(th.is-wide) :is(td, th) { padding-right: 10px; padding-left: 10px; }
+  .ce-data td.is-action :is(.ce-actions, .ce-row) { flex-wrap: wrap; justify-content: flex-end; }
+  .ce-data:not(:has(th.is-wide)) .ce-cell-clip { max-width: 150px; }
 }
 @container ce-data (min-width: 640px) and (max-width: 940px) {
   .ce-data:has(th.is-wide) :is(td, th) { padding-right: 7px; padding-left: 7px; }
   .ce-data:has(th.is-wide) .ce-cell-clip { max-width: 100px; }
 }
 @container ce-data (min-width: 640px) and (max-width: 1000px) { .ce-data:not(:has(th.is-wide)) :is(td, th) { padding-right: 10px; padding-left: 10px; } }
+/* A narrow laptop with the side menu open: tighter cells and no decorative icons keep the action on screen (audit 28 Des 2026). */
+@container ce-data (min-width: 640px) and (max-width: 940px) {
+  .ce-data:not(:has(th.is-wide)) :is(td, th) { padding-right: 7px; padding-left: 7px; }
+  .ce-data :is(.ce-badge, td.is-action .ce-btn) svg { display: none; }
+  .ce-data.has-actions-below td.is-action { width: 1%; min-width: 150px; }
+}
 .ce-pay-basis { min-width: 176px; }
 .ce-nowrap { white-space: nowrap; }
 /* Tombol di samping tombol lain: teks satu baris; ikon mengalah di layar sempit. */

@@ -61,7 +61,7 @@ export function renderAdminGacor(host: HTMLElement, app: AppContext): void {
   }
 
   function drawDaftar(board: Board): HTMLElement {
-    if (!board.gacor.length) return emptyState('star', 'Belum Ada Driver Gacor', canManage ? 'Tambahkan Driver Pilihan Dengan Tombol Tambah, Atau Lihat Tab Rekomendasi.' : 'Admin Operasional Dapat Menambahkan Driver Gacor.');
+    if (!board.gacor.length) return emptyState('star', 'Belum Ada Driver Gacor', canManage ? 'Tambahkan Driver Pilihan Dengan Tombol Tambah, Atau Lihat Tab Rekomendasi.' : 'Admin OPS Dapat Menambahkan Driver Gacor.');
     return dataTable([{ label: 'Driver', title: true }, { label: 'Order ' + board.window_days + ' Hari', num: true }, { label: 'Omset Ongkir', num: true }, { label: 'Rating' }, { label: 'Sejak' }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])],
       board.gacor.map((row) => [nameCell(row), String(row.completed_30d), rupiah(row.fee_30d), ratingText(row), dateTime(row.since),
         ...(canManage ? [button('Hapus', { size: 'sm', icon: 'minus', onClick: () => { void removeDriver(row); } })] : [])]));

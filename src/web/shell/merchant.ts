@@ -2,6 +2,7 @@ import type { AppContext } from '../session.js';
 import { createRouter } from '../ui/router.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
+import { lazyView } from '../ui/lazy-view.js';
 import { renderMerchantBills, renderMerchantMe, renderMerchantSales } from '../views/merchant-profile.js';
 import { renderMerchantBranches } from '../views/merchant-branches.js';
 import { renderMerchantProducts } from '../views/merchant-products.js';
@@ -65,8 +66,8 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
       '/cabang': (_route, host) => { renderMerchantBranches(page(host, '/saya', 'Cabang Dan Jadwal', true), app); },
       '/ringkasan': (_route, host) => { renderMerchantSales(page(host, '/saya', 'Ringkasan Penjualan', true)); },
       '/tagihan': (_route, host) => { renderMerchantBills(page(host, '/saya', 'Tagihan Mingguan', true)); },
-      '/panduan': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideList(host, router.navigate, route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
-      '/panduan/:bab': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true, '/panduan'); void import('../guide/merchant-view.js').then((module) => { title.textContent = module.merchantChapterTitle(route.params.bab ?? '') ?? 'Panduan Dan FAQ'; module.renderMerchantGuideChapter(host, route.params.bab ?? '', router.navigate); }); },
+      '/panduan': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); lazyView(host, () => import('../guide/merchant-view.js'), (module) => { module.renderMerchantGuideList(host, router.navigate, route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
+      '/panduan/:bab': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true, '/panduan'); lazyView(host, () => import('../guide/merchant-view.js'), (module) => { title.textContent = module.merchantChapterTitle(route.params.bab ?? '') ?? 'Panduan Dan FAQ'; module.renderMerchantGuideChapter(host, route.params.bab ?? '', router.navigate); }); },
     },
     '/beranda',
   );

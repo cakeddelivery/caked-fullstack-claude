@@ -8,6 +8,7 @@ import { AppError } from '../../shared/errors.js';
 import { countByColumn, decodeCursor, pageOf, pageQuery, withStats, pageOffset } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
+import { outboxKindLabel } from './whatsapp-switches.js';
 
 const listQuery = pageQuery.extend({ status: z.enum(['PENDING', 'SENT', 'FAILED', 'EXPIRED']).optional() });
 
@@ -17,7 +18,7 @@ const mask = (phone: string): string => (phone.length > 8 ? phone.slice(0, 5) + 
 export function registerNotificationRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const view = (row: typeof notificationOutbox.$inferSelect) => ({
-    id: row.id, kind: row.kind, recipient: mask(row.recipient), status: row.status, attempts: row.attempts, last_error: row.lastError, created_at: row.createdAt, sent_at: row.sentAt,
+    id: row.id, kind: row.kind, label: outboxKindLabel(row.kind), recipient: row.channel === 'PUSH' ? 'Notifikasi aplikasi' : mask(row.recipient), status: row.status, attempts: row.attempts, last_error: row.lastError, created_at: row.createdAt, sent_at: row.sentAt,
     next_attempt_at: row.status === 'PENDING' ? row.nextAttemptAt : null, can_retry: row.status === 'FAILED' && row.body !== '',
   });
 

@@ -460,7 +460,7 @@ async function renderMerchantFee(host: HTMLElement, canWrite: boolean): Promise<
   const reload = () => { void renderMerchantFee(host, canWrite); };
 
   function edit(): void {
-    const amount = field({ name: 'amount', label: 'Biaya Admin Per Transaksi (Rp)', type: 'number', required: true, min: 0, value: String(active?.amount ?? 500), hint: 'Dipotong Dari Pendapatan Merchant, Bukan Ditambahkan Ke Tagihan Customer. Berlaku Untuk Order Baru; Order Lama Tidak Berubah.' });
+    const amount = field({ name: 'amount', label: 'Biaya Admin Per Transaksi (Rp)', type: 'number', required: true, min: 0, value: String(active?.amount ?? 500), hint: 'Dipotong Dari Pendapatan Merchant, Bukan Ditambahkan Ke Tagihan Pelanggan. Berlaku Untuk Order Baru; Order Lama Tidak Berubah.' });
     drawerForm({ title: 'Ubah Biaya Admin Merchant', fields: [amount], submitLabel: 'Simpan', successMessage: 'Biaya Admin Diperbarui.', onSubmit: async () => { await put('admin/merchant-fee', { amount: Number(amount.value()) }); reload(); } });
   }
 

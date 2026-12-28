@@ -29,7 +29,7 @@ export function renderOwnerApiKeys(host: HTMLElement, _app: AppContext): void {
       title: 'Key Baru: ' + created.name, variant: 'sheet',
       body: [
         h('p', { class: 'ce-muted ce-keep' }, 'Key Ini Hanya Ditampilkan Sekali. Simpan Di Konfigurasi Hermes Sekarang; Setelah Ditutup, Key Tidak Bisa Dilihat Lagi.'),
-        h('code', { class: 'ce-block', style: 'word-break: break-all; padding: 12px; border-radius: 12px; background: var(--surface-section);' }, created.key),
+        h('code', { class: 'ce-block ce-code-box' }, created.key),
         h('small', { class: 'ce-hint' }, 'Berlaku Sampai ' + dateTime(created.expires_at) + ' · Kuota ' + created.daily_quota + ' Permintaan Per Hari.'),
       ],
       footer: copy,

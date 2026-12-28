@@ -8,6 +8,7 @@ import { siblingPortalUrl, portalKind } from '../ui/portal.js';
 import { installTile } from '../ui/install-app.js';
 import { enablePush, pushPermission } from '../ui/push.js';
 import { pageParam, pager } from '../ui/pager.js';
+import { roleLabel } from '../ui/role-label.js';
 import type { StepUpReason } from '../ui/step-up-gate.js';
 
 type Entry = { id: string; name?: string; platform?: string; current: boolean; issued_at: string; expires_at?: string; revoked_at: string | null; last_seen_at: string | null };
@@ -551,8 +552,8 @@ export function renderAccount(host: HTMLElement, app: AppContext, options: { pro
         options.heading ?? null,
         showProfile ? card('Profil', keyValues([
           ['Nama', identity.display_name ?? '—'],
-          ['Jenis Akses', identity.user_type ? badge(identity.user_type, 'brand') : '—'],
-          ['Peran', identity.roles.map((grant) => grant.role + ' (' + grant.scope + ')').join(', ') || '—'],
+          ['Jenis Akses', identity.user_type ? badge(roleLabel(identity.user_type), 'brand') : '—'],
+          ['Peran', identity.roles.map((grant) => roleLabel(grant.role)).join(', ') || '—'],
           ['Status Akun', identity.status ? badge(identity.status === 'ACTIVE' ? 'Aktif' : identity.status === 'INACTIVE' ? 'Nonaktif' : identity.status, identity.status === 'ACTIVE' ? 'success' : identity.status === 'INACTIVE' ? 'danger' : 'neutral') : '—']
         ])) : null,
         stepUpPanel(app),

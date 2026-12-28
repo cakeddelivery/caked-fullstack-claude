@@ -49,7 +49,7 @@ export function renderOwnerAiActions(host: HTMLElement, _app: AppContext): void 
         keyValues([
           ['Target', row.target_type + (row.target_id ? ' · ' + row.target_id : ' (Tidak Spesifik)')],
           ['Aksi Yang Diusulkan', row.proposed_action],
-          ['Data Yang Akan Berubah', h('pre', { class: 'ce-block', style: 'white-space: pre-wrap; padding: 12px; border-radius: 12px; background: var(--surface-section); font-size: var(--text-caption);' }, JSON.stringify(row.data_change, null, 2))],
+          ['Data Yang Akan Berubah', h('pre', { class: 'ce-block ce-code-box ce-code-small' }, JSON.stringify(row.data_change, null, 2))],
           ['Dampak', row.impact],
           ['Bukti / Alasan', row.evidence],
         ]),
@@ -98,7 +98,7 @@ export function renderOwnerAiActions(host: HTMLElement, _app: AppContext): void 
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    pageHead('Aksi AI', 'Setiap Aksi AI Berisiko Tinggi (AGENTS.md §7.4) Berhenti Di Sini Sampai Disetujui — Belum Ada Yang Membutuhkannya Hari Ini, Tapi Alurnya Sudah Siap.'),
+    pageHead('Aksi AI', 'Aksi AI Berisiko Tinggi Menunggu Persetujuan Owner Di Sini. Saat Ini Belum Ada Aksi AI Yang Membutuhkannya.'),
     card('Antrean Aksi AI', h('div', { class: 'ce-stack' }, filters, listHost))));
   void load();
 }

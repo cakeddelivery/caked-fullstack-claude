@@ -2,6 +2,7 @@ import { ApiError, get, patch } from '../ui/api.js';
 import { badge, button, field, openDialog, hubHead, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { type AppContext } from '../session.js';
+import { roleLabel } from '../ui/role-label.js';
 
 type PersonRow = { id: string; display_name: string; user_type: string; status: string; whatsapp_number?: string | null; email?: string | null };
 type Area = { id: string; name: string };
@@ -9,8 +10,6 @@ type PersonDetail = {
   id: string; display_name: string; user_type: string; status: string; whatsapp_number: string; email: string | null;
   driver: { nik: string | null; username: string | null; area_id: string; area_name: string; vehicle: { brand_model: string; plate_number: string; manufacture_year: number | null } | null } | null;
 };
-
-const ROLE_LABEL: Record<string, string> = { DRIVER: 'Driver', OWNER: 'Owner', OPS_ADMIN: 'Ops Admin', HRD: 'HRD', FINANCE_ADMIN: 'Finance Admin', MERCHANT: 'Merchant', CUSTOMER: 'Customer', DUTY_PHONE: 'HP Cak Ed' };
 
 /**
  * Data Pengguna (Owner decision, 5 Okt 2026): the Owner can change every person's details, drivers included. Role and
@@ -27,7 +26,7 @@ export function renderOwnerPeople(host: HTMLElement, _app: AppContext): void {
     const shown = rows.filter((row) => !term || row.display_name.toLowerCase().includes(term));
     if (!shown.length) { mount(list, h('p', { class: 'ce-muted ce-keep' }, rows.length ? 'Tidak Ada Pengguna Dengan Nama Itu.' : 'Belum Ada Pengguna.')); return; }
     mount(list, shown.map((row) => h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => { void openEdit(row.id); } },
-      h('div', null, h('strong', null, row.display_name), h('small', null, (ROLE_LABEL[row.user_type] ?? row.user_type) + ' · ' + (row.status === 'ACTIVE' ? 'aktif' : 'nonaktif'))),
+      h('div', null, h('strong', null, row.display_name), h('small', null, roleLabel(row.user_type) + ' · ' + (row.status === 'ACTIVE' ? 'aktif' : 'nonaktif'))),
       badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'))));
   }
 
@@ -67,7 +66,7 @@ export function renderOwnerPeople(host: HTMLElement, _app: AppContext): void {
     const dialog = openDialog({
       title: person.display_name, variant: 'drawer',
       body: [
-        h('p', { class: 'ce-muted ce-keep' }, (ROLE_LABEL[person.user_type] ?? person.user_type) + ' · Peran Dan Akses Tidak Diubah Di Sini.'),
+        h('p', { class: 'ce-muted ce-keep' }, roleLabel(person.user_type) + ' · Peran Dan Akses Tidak Diubah Di Sini.'),
         ...fields.map((item) => item.root),
       ],
       footer: save,

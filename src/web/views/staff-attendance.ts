@@ -4,10 +4,11 @@ import { get, post, type ApiError } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
-import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
+import { clock, dateOnly, dateTime, monthName, rupiah } from '../ui/format.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { bestPosition } from '../ui/best-position.js';
 import { opsPayBlock, type OpsPayParts } from '../ui/ops-pay.js';
+import { roleLabel } from '../ui/role-label.js';
 import { openLocationPermissionDialog, type Office } from './location-permission.js';
 import { photoField } from './register.js';
 
@@ -78,7 +79,7 @@ const readOnlyField = (label: string): { root: HTMLElement; input: HTMLInputElem
 /** Two fixed shifts (Cak Ed, 15 Nov 2026): a check-in before 12.00 Jakarta time is Shift 1, otherwise Shift 2. */
 const SHIFTS = [{ no: 1, hours: '07.00 - 14.30' }, { no: 2, hours: '14.30 - 22.00' }] as const;
 const CANCEL_REASONS: { code: string; label: string }[] = [
-  { code: 'BREAK_JUMAT', label: 'Break Jum\'at' }, { code: 'TIBA_TIBA', label: 'Tiba-Tiba (Tbtb)' }, { code: 'CUSTOMER_BATAL', label: 'Customer Batal' },
+  { code: 'BREAK_JUMAT', label: 'Break Jum\'at' }, { code: 'TIBA_TIBA', label: 'Tiba-Tiba (Tbtb)' }, { code: 'CUSTOMER_BATAL', label: 'Pelanggan Batal' },
   { code: 'DRIVER_TIDAK_ADA', label: 'Driver Tidak Ada' }, { code: 'LAINNYA', label: 'Lainnya' },
 ];
 const cancelLabel = (code: string): string => CANCEL_REASONS.find((item) => item.code === code)?.label ?? code;
@@ -291,7 +292,6 @@ export function openShiftReportDialog(options: { onDutyPhone: boolean; atOffice?
   dialog.root.classList.add('ce-dialog-report');
 }
 
-const ROLE_LABEL: Record<string, string> = { OPS_ADMIN: 'Admin OPS', FINANCE_ADMIN: 'Admin Keuangan', HRD: 'HRD', OWNER: 'Owner' };
 const longDate = (): string => new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
 const liveClock = (): string => new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace(/\./g, ':');
 
@@ -324,7 +324,7 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
       checkOutBtn.disabled = !data.checked_in || Boolean(data.checked_out) || (data.report_on_phone && !data.report_done);
       mount(statusHost, h('div', { class: 'ce-card' }, h('div', { class: 'ce-card-body' },
         h('div', { class: 'ce-absen-profile' }, h('span', { class: 'ce-absen-avatar', 'aria-hidden': 'true' }, (identity.display_name ?? '?').charAt(0).toUpperCase()),
-          h('div', null, h('strong', null, identity.display_name ?? 'Admin'), h('small', { class: 'ce-block ce-muted' }, ROLE_LABEL[roleCode] ?? roleCode))),
+          h('div', null, h('strong', null, identity.display_name ?? 'Admin'), h('small', { class: 'ce-block ce-muted' }, roleLabel(roleCode)))),
         h('div', { class: 'ce-absen-live' }, h('small', { class: 'ce-muted' }, 'Absensi Langsung'), clockEl, dateEl),
         h('div', { class: 'ce-absen-hours' }, h('small', { class: 'ce-muted' }, 'Jam Kerja'), ...SHIFTS.map((shift) => h('strong', { class: 'ce-block' }, 'Shift ' + shift.no + ': ' + shift.hours))),
         h('div', { class: 'ce-absen-actions' }, checkInBtn, checkOutBtn),
@@ -364,7 +364,7 @@ export function renderStaffAttendance(host: HTMLElement, app: AppContext): void 
       const { data } = await get<PayrollSlip[]>('staff/payroll-slips');
       if (!data.length) { mount(slipsHost, emptyState('wallet', 'Belum Ada Slip Gaji', 'Slip Gaji Anda Akan Muncul Di Sini Setelah Dibuat Admin Keuangan.')); return; }
       mount(slipsHost, dataTable([{ label: 'Periode', title: true }, { label: 'Kehadiran', num: true }, { label: 'Total', num: true }, { label: 'Status' }],
-        data.map((slip) => [slip.period_month, slip.attendance_days + ' hari', h('div', null, rupiah(slip.total_amount), opsPayBlock(slip)), badge(SLIP_STATUS[slip.status]!.label, SLIP_STATUS[slip.status]!.tone)])));
+        data.map((slip) => [monthName(slip.period_month), slip.attendance_days + ' hari', h('div', null, rupiah(slip.total_amount), opsPayBlock(slip)), badge(SLIP_STATUS[slip.status]!.label, SLIP_STATUS[slip.status]!.tone)])));
     } catch (error) { mount(slipsHost, errorState(error instanceof Error ? error.message : 'Slip Gaji Tidak Dapat Dimuat.', () => { void loadSlips(); })); }
   }
 

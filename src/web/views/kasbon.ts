@@ -25,7 +25,7 @@ type Rules = { min_tenure_months: number; min_on_bid_days: number; min_orders: n
 type Settings = { rules: Rules; drivers: { driver_id: string; driver_code: string; full_name: string; eligible: boolean; access: 'ALLOW' | 'BLOCK' | 'RULES'; limit: number; unmet: string[] }[] };
 
 const STATUS: Record<Status, { label: string; tone: Tone }> = {
-  REQUESTED: { label: 'Menunggu Verifikasi', tone: 'warning' }, VERIFIED: { label: 'Menunggu Finance', tone: 'info' }, ACTIVE: { label: 'Berjalan', tone: 'info' },
+  REQUESTED: { label: 'Menunggu Verifikasi', tone: 'warning' }, VERIFIED: { label: 'Menunggu Admin Keuangan', tone: 'info' }, ACTIVE: { label: 'Berjalan', tone: 'info' },
   PAID: { label: 'Lunas', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' }, CANCELLED: { label: 'Dibatalkan', tone: 'neutral' },
 };
 const METHODS = [{ value: 'DAILY', label: 'Harian' }, { value: 'WEEKLY', label: 'Mingguan' }];
@@ -80,7 +80,7 @@ function ownDriverParts(data: OwnDriver, reload: () => void): HTMLElement[] {
   if (!open && data.eligible) {
     parts.push(card('Ajukan Kasbon', [
       keyValues([['Batas Anda', rupiah(data.limit)], ['Tahap', String(data.tier)]]),
-      h('p', { class: 'ce-muted ce-desc-hide' }, 'Diverifikasi HRD Lalu Disetujui Finance. Cicilan Dipotong Dari Saldo Pukul 23:59.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Diverifikasi HRD Lalu Disetujui Admin Keuangan. Cicilan Dipotong Dari Saldo Pukul 23:59.'),
       button('Ajukan Kasbon', { icon: 'plus', variant: 'primary', full: true, onClick: () => openRequest(data, reload) }),
     ]));
   }
@@ -108,7 +108,7 @@ function driverRow(item: DriverKasbon, actions: (HTMLElement | null)[] = [], sho
       : h('small', null, 'Cicilan ' + (item.method === 'DAILY' ? 'Harian' : 'Mingguan')),
     item.status === 'ACTIVE' || item.status === 'PAID' ? payProgress(item) : null,
     item.verify_note ? h('small', null, 'Catatan HRD: ' + item.verify_note) : null,
-    item.review_note ? h('small', null, 'Catatan Finance: ' + item.review_note) : null,
+    item.review_note ? h('small', null, 'Catatan Admin Keuangan: ' + item.review_note) : null,
     item.proof_file_id ? h('div', { class: 'ce-doc-grid' }, authImage(item.proof_file_id, 'Bukti Transfer')) : null,
     h('div', { class: 'ce-row' }, badge(STATUS[item.status].label, STATUS[item.status].tone), actions)));
 }
@@ -172,7 +172,7 @@ export function renderAdminKasbon(host: HTMLElement, app: AppContext): void {
   if (has('HRD', 'FINANCE_ADMIN', 'OWNER')) section(async (root) => {
     const { data } = await get<DriverList>('admin/driver-kasbons');
     mount(root, card('Kasbon Driver · Belum Lunas ' + rupiah(data.outstanding), [
-      data.is_owner ? h('small', { class: 'ce-muted' }, 'Owner Memantau Saja. Verifikasi Oleh HRD, Persetujuan Oleh Admin Finance.') : null,
+      data.is_owner ? h('small', { class: 'ce-muted' }, 'Owner Memantau Saja. Verifikasi Oleh HRD, Persetujuan Oleh Admin Keuangan.') : null,
       data.is_owner ? h('div', { class: 'ce-kasbon-tools' },
         button('Aturan Syarat', { icon: 'shield', variant: 'secondary', full: true, onClick: () => void openRules(reload) }),
         button('Izin Driver', { icon: 'user', variant: 'secondary', full: true, onClick: () => void openAccess(reload) })) : null,
@@ -180,7 +180,7 @@ export function renderAdminKasbon(host: HTMLElement, app: AppContext): void {
     ]));
   });
 
-  mount(host, h('section', { class: 'ce-page ce-stack' }, pageHead('Kasbon', 'Kasbon Karyawan Dipotong Dari Gaji. Kasbon Driver Diverifikasi HRD Lalu Disetujui Finance.'), parts.map((part) => part.root)));
+  mount(host, h('section', { class: 'ce-page ce-stack' }, pageHead('Kasbon', 'Kasbon Karyawan Dipotong Dari Gaji. Kasbon Driver Diverifikasi HRD Lalu Disetujui Admin Keuangan.'), parts.map((part) => part.root)));
   reload();
   if (parts[0]) liveRefresh(parts[0].root, ['review'], async () => { reload(); }, 60_000);
 }
@@ -230,7 +230,7 @@ const checkList = (item: DriverKasbon): HTMLElement => h('div', { class: 'ce-sta
 
 function openVerify(item: DriverKasbon, reload: () => void): void {
   const note = field({ name: 'note', label: 'Catatan HRD (Opsional)', maxlength: 300 });
-  formDialog({ title: 'Verifikasi Kasbon ' + (item.full_name ?? ''), fields: [note], submitLabel: 'Loloskan Ke Finance', successMessage: 'Diteruskan Ke Finance.',
+  formDialog({ title: 'Verifikasi Kasbon ' + (item.full_name ?? ''), fields: [note], submitLabel: 'Loloskan Ke Admin Keuangan', successMessage: 'Diteruskan Ke Admin Keuangan.',
     intro: rupiah(item.requested_amount) + ' · ' + item.reason, extra: h('div', { class: 'ce-stack' }, checkList(item), keyValues([['Batas Tahap ' + (item.tier ?? 1), rupiah(item.limit ?? 0)], ['Saldo Driver', rupiah(item.balance ?? 0)]])),
     onSubmit: async () => { await post('admin/driver-kasbons/' + item.id + '/verify', { decision: 'APPROVE', ...(note.value() ? { note: note.value() } : {}) }); reload(); } });
 }

@@ -75,7 +75,7 @@ function trafficCard(data: Snapshot): HTMLElement {
 
 function healthCard(data: Snapshot): HTMLElement {
   const labels: Record<string, string> = { db: 'Database', outbox: 'Antrean WhatsApp', disk: 'Disk', daily_close: 'Tutup Buku Harian' };
-  return card('Kesehatan Sistem', keyValues(Object.entries(data.health.checks).map(([name, check]) => [labels[name] ?? name, h('span', null, badge(check.status === 'ok' ? 'Normal' : 'Bermasalah', check.status === 'ok' ? 'success' : 'danger'), check.detail && name === 'outbox' ? ' Gagal ' + String(check.detail.failed) + ' · Tertahan ' + String(check.detail.stuck_pending) : '')])));
+  return card('Kesehatan Sistem', keyValues(Object.entries(data.health.checks).map(([name, check]) => [labels[name] ?? name, h('span', { class: 'ce-health-value' }, badge(check.status === 'ok' ? 'Normal' : 'Bermasalah', check.status === 'ok' ? 'success' : 'danger'), check.detail && name === 'outbox' ? h('span', null, 'Gagal ' + String(check.detail.failed) + ' · Tertahan ' + String(check.detail.stuck_pending)) : null)])));
 }
 
 function backupCard(data: Snapshot): HTMLElement {
@@ -197,10 +197,10 @@ function renderSystemMonitoring(host: HTMLElement, _app: AppContext, tabs: HTMLE
     try {
       const { data } = await get<Snapshot>('admin/monitoring');
       stamp.textContent = 'Diperbarui ' + dateTime(data.generated_at);
-      const left = h('div', { class: 'ce-stack' }, serverCard(data), trafficCard(data), healthCard(data));
-      const right = h('div', { class: 'ce-stack' }, backupCard(data), walCard(data), cloudflareCard(data), servicesCard(data), sslDockerCard(data), renewalCard(data, () => { void load(); }));
+      // One list, split into two columns by the browser so both end at about the same height (Cak Ed, 28 Des 2026).
+      const cards = h('div', { class: 'ce-monitor-grid' }, serverCard(data), trafficCard(data), healthCard(data), backupCard(data), walCard(data), cloudflareCard(data), servicesCard(data), sslDockerCard(data), renewalCard(data, () => { void load(); }));
       // Keep a half-typed date form from being wiped by the poll: only redraw the cards when no field is focused.
-      if (!body.contains(document.activeElement) || document.activeElement === document.body) mount(body, alertsCard(data), h('div', { class: 'ce-monitor-grid' }, left, right));
+      if (!body.contains(document.activeElement) || document.activeElement === document.body) mount(body, alertsCard(data), cards);
     } catch (error) {
       mount(body, errorState(error instanceof Error ? error.message : 'Gagal Memuat Monitoring.', () => { void load(); }));
     } finally { loading = false; }

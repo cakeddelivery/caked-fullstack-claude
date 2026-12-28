@@ -1,4 +1,4 @@
-import type { AppContext } from '../session.js';
+import { hasRole, type AppContext } from '../session.js';
 import { get, post, put, type PageInfo } from '../ui/api.js';
 import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
@@ -6,16 +6,15 @@ import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { pageParam, pager } from '../ui/pager.js';
 
-type Message = { id: string; kind: string; recipient: string; status: 'PENDING' | 'SENT' | 'FAILED' | 'EXPIRED'; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string | null; can_retry: boolean };
+type Message = { id: string; kind: string; label: string; recipient: string; status: 'PENDING' | 'SENT' | 'FAILED' | 'EXPIRED'; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string | null; can_retry: boolean };
 
-const KIND_LABEL: Record<string, string> = { ORDER_ASSIGNED: 'Link Invoice Ke Pelanggan', DEPOSIT_APPROVED: 'Top-up Diverifikasi Ke Driver', CLAIM_PAID: 'Klaim TF Dibayar Ke Driver' };
 type TemplateItem = { code: string; label: string; placeholders: string[]; body: string; is_custom: boolean };
 const STATUS: Record<string, { label: string; tone: Tone }> = {
   FAILED: { label: 'Gagal', tone: 'danger' }, PENDING: { label: 'Menunggu Kirim', tone: 'warning' }, SENT: { label: 'Terkirim', tone: 'success' }, EXPIRED: { label: 'Kedaluwarsa', tone: 'neutral' },
 };
 
 /** Support view of the WhatsApp outbox: what is queued, what went out, what failed and why. Message text is not shown or kept after delivery. */
-export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
+export function renderAdminMessages(host: HTMLElement, app: AppContext): void {
   let status: Message['status'] = 'FAILED';
   let rows: Message[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Pesan' });
@@ -37,7 +36,7 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
           rows.map((row) => {
             const info = STATUS[row.status]!;
             return [
-              h('div', null, h('strong', null, KIND_LABEL[row.kind] ?? row.kind), row.last_error ? h('small', { class: 'ce-hint ce-block' }, row.last_error) : null),
+              h('div', null, h('strong', null, row.label), row.last_error ? h('small', { class: 'ce-hint ce-block' }, row.last_error) : null),
               row.recipient,
               dateTime(row.created_at),
               badge(info.label, info.tone),
@@ -79,7 +78,6 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
           h('div', null, h('strong', null, item.label), h('small', { class: 'ce-hint ce-block' }, item.body.length > 120 ? item.body.slice(0, 120) + '…' : item.body)),
           button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => editTemplate(item) }))))));
     } catch {
-      // Only the Owner can read the templates; for everyone else the card simply does not show.
       templatesHost.replaceChildren();
     }
   }
@@ -88,5 +86,6 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
     templatesHost, h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
-  void loadTemplates();
+  // Only the Owner may read the templates; asking as anyone else just logs a refused request.
+  if (hasRole(app.identity, 'OWNER')) void loadTemplates();
 }

@@ -192,7 +192,7 @@ async function dispatchTab(host: HTMLElement, canWrite: boolean): Promise<void> 
   const { data } = await get<DispatchConfig>('admin/settings/order-dispatch');
   let enabled = data.enabled;
   const seconds = numberField('offer_seconds', 'Waktu Tawar Per Driver (Detik)', data.offer_seconds, { min: 15, max: 120, hint: 'Bawaan 30 Detik.' });
-  const drivers = numberField('max_drivers', 'Jumlah Driver Sebelum Diserahkan Ke Ops Admin', data.max_drivers, { min: 1, max: 10, hint: 'Bawaan 3 Driver.' });
+  const drivers = numberField('max_drivers', 'Jumlah Driver Sebelum Diserahkan Ke Admin OPS', data.max_drivers, { min: 1, max: 10, hint: 'Bawaan 3 Driver.' });
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const status = h('span', null);
   const toggle = h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', disabled: !canWrite });
@@ -207,7 +207,7 @@ async function dispatchTab(host: HTMLElement, canWrite: boolean): Promise<void> 
   paint();
   mount(host, card(null, h('div', { class: 'ce-form' },
     keyValues([['Status', status]]),
-    h('p', { class: 'ce-muted ce-desc-hide' }, 'Saat Aktif, Order Dari Pelanggan Dan Order Manual Admin Ditawarkan Otomatis Ke Driver Antrean Stay Satu Per Satu, Mulai Dari Yang Paling Lama Menunggu. Bila Tidak Ada Yang Mengambil, Ops Admin Mendapat Popup Untuk Menugaskan. Saat Tidak Aktif, Order Menunggu Ditugaskan Admin Seperti Biasa. Order Yang Dibuat Driver Sendiri Tidak Terpengaruh.'),
+    h('p', { class: 'ce-muted ce-desc-hide' }, 'Saat Aktif, Order Dari Pelanggan Dan Order Manual Admin Ditawarkan Otomatis Ke Driver Antrean Stay Satu Per Satu, Mulai Dari Yang Paling Lama Menunggu. Bila Tidak Ada Yang Mengambil, Admin OPS Mendapat Popup Untuk Menugaskan. Saat Tidak Aktif, Order Menunggu Ditugaskan Admin Seperti Biasa. Order Yang Dibuat Driver Sendiri Tidak Terpengaruh.'),
     h('p', { class: 'ce-muted ce-desc-hide' }, 'Driver Yang Menolak Atau Mengabaikan ' + data.miss_limit + ' Kali Dalam Sehari Turun Ke Urutan Paling Bawah Antrean Stay.'),
     h('div', { class: 'ce-import-actions' }, toggle),
     seconds.root, drivers.root, notice,

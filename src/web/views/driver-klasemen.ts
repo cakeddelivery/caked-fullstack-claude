@@ -43,8 +43,8 @@ export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initia
     method.root.addEventListener('change', sync);
     sync();
     formDialog({
-      title: 'Klaim Hadiah ' + item.category_label, intro: 'Hadiah ' + rupiah(item.prize_amount) + '. Setelah Diklaim, Admin Finance Memverifikasi Lalu Hadiah Masuk Ke Saldo Atau Ditransfer.',
-      fields: [method, { root: bankBox, input: method.input, name: 'bank', value: () => '', setError: () => undefined }], submitLabel: 'Kirim Klaim', successMessage: 'Klaim Terkirim. Menunggu Verifikasi Admin Finance.',
+      title: 'Klaim Hadiah ' + item.category_label, intro: 'Hadiah ' + rupiah(item.prize_amount) + '. Setelah Diklaim, Admin Keuangan Memverifikasi Lalu Hadiah Masuk Ke Saldo Atau Ditransfer.',
+      fields: [method, { root: bankBox, input: method.input, name: 'bank', value: () => '', setError: () => undefined }], submitLabel: 'Kirim Klaim', successMessage: 'Klaim Terkirim. Menunggu Verifikasi Admin Keuangan.',
       onSubmit: async () => {
         const chosen = method.value() as 'SALDO' | 'TRANSFER';
         await post('driver/monthly-rewards/' + item.id + '/claim', { method: chosen });

@@ -12,6 +12,7 @@ import { themeSwitch } from '../ui/theme.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { createRouter, routeQuery } from '../ui/router.js';
 import { latestWaiting, offBarCount, publishWaiting, waitingFor, waitingIn, waitingOnBar, type WaitingCounts } from '../ui/waiting.js';
+import { lazyView } from '../ui/lazy-view.js';
 import { renderAccount } from '../views/account.js';
 import { renderAdminCollector } from '../views/admin-collector.js';
 import { renderAdminAttendance } from '../views/admin-attendance.js';
@@ -163,7 +164,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const body = h('div', { class: 'ce-admin-body' });
   const displayName = app.identity.display_name?.trim() || 'Admin';
   const initials = displayName.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
-  const roleLabel = app.identity.roles.some((grant) => grant.role === 'OWNER') ? 'Owner' : app.identity.roles.some((grant) => grant.role === 'FINANCE_ADMIN') ? 'Admin Keuangan' : app.identity.roles.some((grant) => grant.role === 'HRD') ? 'HRD' : 'Admin Operasional';
+  const roleLabel = app.identity.roles.some((grant) => grant.role === 'OWNER') ? 'Owner' : app.identity.roles.some((grant) => grant.role === 'FINANCE_ADMIN') ? 'Admin Keuangan' : app.identity.roles.some((grant) => grant.role === 'HRD') ? 'HRD' : 'Admin OPS';
   // Cak Ed, 14 Des 2026: the profile chip opens a small menu under it (Profil Saya, Panduan Dan FAQ, Keluar) instead of
   // going straight to the Profile page, so Keluar is one tap away on every Admin page.
   const accountMenu = h('div', { class: 'ce-account-menu', role: 'menu', hidden: true });
@@ -656,7 +657,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/driver/klasemen/:month': (route, host) => guarded('/driver/klasemen', 'drivers.read.all', (target) => renderAdminKlasemenDetail(target, app, (route as { params: Record<string, string> }).params.month ?? '', (path) => router.navigate(path)))(route, host),
       '/driver/gacor': guarded('/driver/gacor', 'drivers.read.all', (host) => renderAdminGacor(host, app)),
       '/mitra-master': guarded('/mitra-master', 'orders.read.all', (host) => renderAdminPartnerMaster(host, app)),
-      '/mitra/:id': (route, host) => { const id = (route as { params: Record<string, string> }).params.id ?? ''; guarded('/mitra', 'orders.read.all', (target) => renderAdminPartnerOrders(target, app, id, partnerMenu.find((partner) => partner.id === id)?.name))(route, host); },
+      '/mitra/:id': (route, host) => { const id = (route as { params: Record<string, string> }).params.id ?? ''; guarded('/mitra/' + id, 'orders.read.all', (target) => renderAdminPartnerOrders(target, app, id, partnerMenu.find((partner) => partner.id === id)?.name))(route, host); },
       '/driver/rating': guarded('/driver/rating', 'drivers.read.all', (host) => renderDriverRatings(host, app)),
       '/pelanggan': guarded('/pelanggan', 'orders.read.all', (host) => renderAdminCustomers(host, app)),
       '/pelanggan/loyalty': guarded('/pelanggan/loyalty', 'settings.tariff.read', (host) => renderLoyaltyPage(host, app)),
@@ -684,8 +685,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
         renderAccount(host, app, { heading: pageHead('Profil Saya', 'Akun Dan Verifikasi Tambahan.') });
       }),
       // Panduan Dan FAQ (Cak Ed, 16 Nov 2026): loaded on demand; the chapters shown follow the account's permissions.
-      '/panduan': (route, host) => { setActive('/panduan'); void import('../guide/admin-view.js').then((module) => { module.renderAdminGuideList(host, app, (path) => router.navigate(path), route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
-      '/panduan/:bab': (route, host) => { setActive('/panduan'); void import('../guide/admin-view.js').then((module) => { module.renderAdminGuideChapter(host, app, route.params.bab ?? '', (path) => router.navigate(path)); }); },
+      '/panduan': (route, host) => { setActive('/panduan'); lazyView(host, () => import('../guide/admin-view.js'), (module) => { module.renderAdminGuideList(host, app, (path) => router.navigate(path), route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
+      '/panduan/:bab': (route, host) => { setActive('/panduan'); lazyView(host, () => import('../guide/admin-view.js'), (module) => { module.renderAdminGuideChapter(host, app, route.params.bab ?? '', (path) => router.navigate(path)); }); },
       // Owner, 12 Okt 2026: was one long page (person list immediately followed by the whole Akses Owner panel) —
       // now the same one-row-per-section, tap-to-expand pattern as Keuangan/Laporan/Absensi & Gaji.
       '/akses-owner': guarded('/akses-owner', 'owner.users.manage', (host) => {

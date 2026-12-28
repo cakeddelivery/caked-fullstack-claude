@@ -106,7 +106,7 @@ const promoPage = (done: boolean) => k.page(
   merchantNav('r'));
 const promoSheet = (percent: boolean) => k.overlay(
   k.strong('Tambah Promo'),
-  k.small('Promo Berlaku Otomatis Saat Checkout Memenuhi Syarat — Customer Tidak Perlu Memasukkan Kode Apa Pun.'),
+  k.small('Promo Berlaku Otomatis Saat Checkout Memenuhi Syarat — Pelanggan Tidak Perlu Memasukkan Kode Apa Pun.'),
   k.field('Nama Promo', percent ? 'Diskon Akhir Bulan' : ''),
   k.row(k.chip('Persen', 'persen', percent), k.chip('Nominal Tetap'), k.chip('Gratis Ongkir')),
   percent ? k.field('Besar Diskon (%)', '10') : null,

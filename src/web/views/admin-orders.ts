@@ -147,7 +147,7 @@ function pendingFeeBlock(detail: Detail, canApprove: boolean, onDone: () => void
   const decide = (decision: 'APPROVE' | 'REJECT') => async () => { try { await post('admin/orders/' + detail.id + '/correction-review', { decision }); toast(decision === 'APPROVE' ? 'Koreksi Disetujui.' : 'Koreksi Ditolak.', 'success'); onDone(); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal.', 'error'); } };
   return h('div', { class: 'ce-stack' },
     h('small', { class: 'ce-hint' }, 'Menunggu Persetujuan: Ongkir Rp' + pending.current_fee.toLocaleString('id-ID') + ' Menjadi Rp' + pending.delivery_fee.toLocaleString('id-ID') + '. Alasan: ' + pending.reason),
-    canApprove ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => { void decide('APPROVE')(); } }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: () => { void decide('REJECT')(); } })) : h('small', { class: 'ce-hint ce-desc-hide' }, 'Admin Finance Atau Owner Yang Menyetujui.'));
+    canApprove ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => { void decide('APPROVE')(); } }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: () => { void decide('REJECT')(); } })) : h('small', { class: 'ce-hint ce-desc-hide' }, 'Admin Keuangan Atau Owner Yang Menyetujui.'));
 }
 
 /** Completed orders: Ops Admin and HRD correct ongkir, charge hujan, pulang pergi and parkir within 7 days; the driver's saldo follows (Cak Ed, 16 Nov 2026, poin 9). */
@@ -169,7 +169,7 @@ function openCompletedCorrection(detail: Detail, onDone: () => void): void {
       if ((trip.value() === 'true') !== flags.round_trip) body.round_trip = trip.value() === 'true';
       if (Number(parking.value()) !== flags.parking_amount) body.parking_amount = Number(parking.value());
       const result = await post('admin/orders/' + detail.id + '/correct-completed', body) as { pending_approval?: boolean } | undefined;
-      if (result?.pending_approval) toast('Perubahan Ongkir Di Atas Rp10.000 Atau 20% Menunggu Persetujuan Admin Finance Atau Owner.', 'success');
+      if (result?.pending_approval) toast('Perubahan Ongkir Di Atas Rp10.000 Atau 20% Menunggu Persetujuan Admin Keuangan Atau Owner.', 'success');
       onDone();
     },
   });

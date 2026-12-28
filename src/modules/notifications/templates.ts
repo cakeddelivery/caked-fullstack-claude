@@ -168,7 +168,7 @@ export const MESSAGE_TEMPLATES = {
     body: 'ORDER ANOMALI: {nama} {arah} charge hujan pada order {kode_order}. Cuaca menurut data: {identifikasi}. Mohon cek foto bukti dan ubah charge hujan bila perlu.\nBuka order: {link}\n— {usaha}',
   },
   ADMIN_CASH_TRANSFER: {
-    label: 'Tarik/Setor Tunai dikelola Admin: perlu transfer dari rekening Cak Ed (ke Finance Admin, Owner)',
+    label: 'Tarik/Setor Tunai dikelola Admin: perlu transfer dari rekening Cak Ed (ke Admin Keuangan, Owner)',
     placeholders: ['nama', 'kode_order', 'keterangan', 'link', 'usaha'] as const,
     body: 'Order {kode_order} ({nama}): {keterangan}\nSetelah transfer, unggah buktinya di detail order: {link}\n— {usaha}',
   },

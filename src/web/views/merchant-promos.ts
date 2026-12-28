@@ -26,7 +26,7 @@ function openPromo(branches: Branch[], products: Product[], promo: Promo | null,
   const showBranchField = !promo && branches.length > 1;
   const branch = showBranchField ? withValue(field({ name: 'branch_id', label: 'Cabang', required: true, options: branches.map((item) => ({ value: item.id, label: item.name })) }), branches[0]?.id ?? '') : null;
   const branchId = promo?.branch_id ?? branches[0]?.id ?? '';
-  const name = field({ name: 'name', label: 'Nama Promo', required: true, maxlength: 120, value: promo?.name ?? '', capitalize: true, hint: 'Ditampilkan Ke Customer, Mis. "Diskon Akhir Bulan".' });
+  const name = field({ name: 'name', label: 'Nama Promo', required: true, maxlength: 120, value: promo?.name ?? '', capitalize: true, hint: 'Ditampilkan Ke Pelanggan, Mis. "Diskon Akhir Bulan".' });
   const discountType = withValue(field({ name: 'discount_type', label: 'Jenis Diskon', required: true, buttons: true, options: [{ value: 'PERCENT', label: 'Persen' }, { value: 'FIXED', label: 'Nominal Tetap' }, { value: 'FREE_ONGKIR', label: 'Gratis Ongkir' }] }), promo?.discount_type ?? 'PERCENT');
   const discountPercent = field({ name: 'discount_percent', label: 'Besar Diskon (%)', type: 'number', min: 1, max: 100, inputmode: 'numeric', value: promo?.discount_percent ? String(promo.discount_percent) : '' });
   const discountAmount = field({ name: 'discount_amount', label: 'Besar Diskon (Rp)', type: 'number', min: 1, inputmode: 'numeric', value: promo?.discount_amount ? String(promo.discount_amount) : '' });
@@ -58,7 +58,7 @@ function openPromo(branches: Branch[], products: Product[], promo: Promo | null,
   const dialog = formDialog({
     title: promo ? 'Ubah Promo' : 'Tambah Promo', fields, submitLabel: 'Simpan', successMessage: 'Promo Disimpan.',
     intro: 'Promo Ditanggung Toko: Driver Membayar Harga Belanja Dikurangi Promo.',
-    about: 'Promo Berlaku Otomatis Saat Checkout Memenuhi Syarat — Customer Tidak Perlu Memasukkan Kode Apa Pun.',
+    about: 'Promo Berlaku Otomatis Saat Checkout Memenuhi Syarat — Pelanggan Tidak Perlu Memasukkan Kode Apa Pun.',
     onSubmit: async () => {
       const selectedProducts = [...productChecks.entries()].filter(([, box]) => box.checked).map(([id]) => id);
       const body: Record<string, unknown> = {

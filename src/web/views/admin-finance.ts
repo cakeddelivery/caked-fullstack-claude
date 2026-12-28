@@ -7,7 +7,7 @@ import { h, mount, type Child } from '../ui/dom.js';
 import { routeQuery } from '../ui/router.js';
 import { authImage } from '../ui/files.js';
 import type { IconName } from '../ui/icons.js';
-import { dateOnly, dateTime, rupiah } from '../ui/format.js';
+import { dateOnly, dateTime, periodDays, rupiah } from '../ui/format.js';
 import { rangePicker } from '../ui/range-picker.js';
 import { CLAIM_STATUS, type Claim } from './driver-claims.js';
 import { DEPOSIT_STATUS, ENTRY_LABEL, entryRow, signed } from './driver-wallet.js';
@@ -461,7 +461,7 @@ function openMerchantLedger(row: MerchantBalanceRow, canAdjust: boolean, onChang
       mount(body,
         card('Saldo Saat Ini', [h('strong', { class: 'ce-balance-value ce-balance-plain' }, rupiah(row.balance_amount)), canAdjust ? button('Koreksi Saldo', { icon: 'sliders', onClick: () => openMerchantAdjustment(row, () => { void load(); onChanged(); }) }) : null]),
         h('div', { class: 'ce-list' }, data.length ? data.map((entry) => h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, SETTLEMENT_KIND_LABEL[entry.kind]), h('small', null, entry.period_start && entry.period_end ? dateTime(entry.period_start) + ' – ' + dateTime(entry.period_end) : (entry.note ?? '—')), h('small', null, dateTime(entry.created_at))),
+          h('div', null, h('strong', null, SETTLEMENT_KIND_LABEL[entry.kind]), h('small', null, entry.period_start && entry.period_end ? periodDays(entry.period_start, entry.period_end) : (entry.note ?? '—')), h('small', null, dateTime(entry.created_at))),
           h('strong', { class: entry.net_amount < 0 ? 'ce-money-out' : 'ce-money' }, (entry.net_amount >= 0 ? '+ ' : '− ') + rupiah(Math.abs(entry.net_amount))))) : emptyState('wallet', 'Belum Ada Riwayat', 'Belum Ada Tagihan Atau Koreksi Untuk Merchant Ini.')));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.')); }
   };
