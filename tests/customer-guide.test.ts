@@ -16,8 +16,9 @@ describe('Panduan Dan FAQ pelanggan', () => {
 
   it('puts the matching videos in the chapters', () => {
     const of = (chapter: string) => videosForChapter('customer', chapter).map((video) => video.id);
-    expect(of('invoice')).toEqual(['info-invoice', 'sos-invoice']);
-    expect(of('gratis-ongkir')).toEqual(['info-invoice']);
+    expect(of('invoice')).toEqual(['info-nota', 'info-invoice', 'sos-invoice']);
+    expect(of('gratis-ongkir')).toEqual(['info-nota', 'info-invoice']);
+    expect(of('pesan')).toEqual(['sos-fitur', 'pesan-food', 'pesan-shop', 'pesan-bike', 'pesan-send', 'pesan-car', 'pesan-random', 'pesan-tunai']);
     expect(of('rating')).toEqual(['edu-rating']);
     expect(of('bantuan')).toEqual(['edu-bantuan']);
     expect(of('gabung')).toEqual(['sos-merchant', 'sos-driver']);

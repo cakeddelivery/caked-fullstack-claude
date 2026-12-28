@@ -22,6 +22,14 @@ export const TUTORIAL_VIDEOS: readonly TutorialVideo[] = [
   video('pelanggan', 'sos-website', 'Kenalan dengan Website Cak Ed', 'Pesan semua layanan dari app.caked.id.', phone),
   video('pelanggan', 'sos-fitur', 'Fitur di Website Cak Ed', 'Dari pilih layanan sampai pantau pesanan.', phone),
   video('pelanggan', 'sos-manfaat', 'Kenapa Order Lewat Website', 'Lebih jelas, tercatat, dan mudah dilacak.', phone),
+  video('pelanggan', 'pesan-food', 'Cara Pesan Ed Food', 'Pilih outlet, tambah menu, lalu checkout.', phone),
+  video('pelanggan', 'pesan-shop', 'Cara Pesan Ed Shop', 'Titip belanja, termasuk dari toko lain.', phone),
+  video('pelanggan', 'pesan-bike', 'Cara Pesan Ed Bike', 'Isi titik jemput dan tujuan.', phone),
+  video('pelanggan', 'pesan-send', 'Cara Pesan Ed Send', 'Kirim barang sampai ke penerima.', phone),
+  video('pelanggan', 'pesan-car', 'Cara Pesan Ed Car', 'Pilih jumlah penumpang dan jadwal.', phone),
+  video('pelanggan', 'pesan-random', 'Cara Pesan Ed Random', 'Minta bantuan kecil di rumah.', phone),
+  video('pelanggan', 'pesan-tunai', 'Cara Tarik Dan Setor Tunai', 'Uang dijemput atau diantar driver.', phone),
+  video('pelanggan', 'info-nota', 'Nota Diganti Link Invoice', 'Berlaku mulai 1 Januari 2027, order lama tetap tersimpan.', phone),
   video('pelanggan', 'info-invoice', 'Nota Berganti Jadi Invoice', 'Riwayat dan Gratis Ongkir kini tercatat otomatis.', phone),
   video('pelanggan', 'sos-invoice', 'Cara Pakai Link Invoice', 'Semua info pesanan ada di satu link.', phone),
   video('pelanggan', 'edu-rating', 'Cara Menilai Driver', 'Beri bintang setelah pesanan selesai.', phone),
@@ -87,7 +95,8 @@ export const GROUP_LABELS: Record<VideoGroup, string> = { pelanggan: 'Pelanggan'
 /** Bab Panduan tempat tiap video tampil (Cak Ed, 22 Des 2026: video digabung ke bab, bukan tab terpisah). Satu bab boleh punya
  * beberapa video, satu video boleh muncul di beberapa bab. Nomor bab mengikuti `id` bab di src/web/guide; tes memastikan semuanya ada. */
 export const VIDEO_CHAPTERS: Readonly<Record<string, readonly string[]>> = {
-  'sos-website': ['mulai'], 'sos-fitur': ['mulai', 'pesan'], 'sos-manfaat': ['mulai'], 'info-invoice': ['invoice', 'gratis-ongkir'], 'sos-invoice': ['invoice'],
+  'sos-website': ['mulai'], 'sos-fitur': ['mulai', 'pesan'], 'sos-manfaat': ['mulai'], 'pesan-food': ['pesan'], 'pesan-shop': ['pesan'], 'pesan-bike': ['pesan'], 'pesan-send': ['pesan'], 'pesan-car': ['pesan'], 'pesan-random': ['pesan'], 'pesan-tunai': ['pesan'],
+  'info-nota': ['invoice', 'gratis-ongkir'], 'info-invoice': ['invoice', 'gratis-ongkir'], 'sos-invoice': ['invoice'],
   'edu-rating': ['rating'], 'edu-bantuan': ['bantuan'], 'sos-merchant': ['gabung'], 'sos-driver': ['gabung'],
   masuk: ['mulai'], beranda: ['beranda'], 'on-bid': ['status-absen'], penawaran: ['penawaran'],
   kerjakan: ['kerjakan-order'], 'proses-shop': ['kerjakan-order'], 'proses-send': ['kerjakan-order'], 'proses-bike': ['kerjakan-order'], 'proses-car': ['kerjakan-order'], 'proses-random': ['kerjakan-order'],
