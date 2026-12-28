@@ -106,7 +106,7 @@ export function openLeaveForm(options: { path: string; title?: string; intro?: s
       if (note.value().length < 3) { toast('Isi Keterangan Izin.', 'error'); return; }
       if (!photos.length) { toast('Ambil Minimal 1 Foto Bukti.', 'error'); return; }
       await post(options.path, { reason: reason.value(), start_date: start.value(), days: Number(days.value() || '1'), note: note.value(), photos }, { timeoutMs: 60_000 });
-      toast('Izin Terkirim. Menunggu Verifikasi HRD, Admin Finance, Atau Owner.', 'success');
+      toast('Izin Terkirim. Menunggu Verifikasi HRD, Admin Keuangan, Atau Owner.', 'success');
       camera?.stop(); dialog.close(); options.onDone();
     }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Izin Belum Terkirim.', 'error'));
   });

@@ -26,6 +26,7 @@ export type Anomaly = {
 };
 
 const DAY = 86_400_000;
+const DEPOSIT_STATUS: Record<string, string> = { PENDING_REVIEW: 'Menunggu Verifikasi', APPROVED: 'Disetujui', REJECTED: 'Ditolak' };
 const maskPhone = (value: string): string => (value.length > 6 ? value.slice(0, 4) + '****' + value.slice(-3) : value);
 
 export function createAnomalyService(db: Database) {
@@ -72,7 +73,7 @@ export function createAnomalyService(db: Database) {
         items.push({
           type: 'DUPLICATE_PROOF', severity: 'HIGH', ...base(last.driverId),
           title: 'Bukti top-up dipakai ' + group.length + ' kali',
-          detail: group.map((row) => row.depositNumber + ' (' + (who.get(row.driverId)?.code ?? '-') + ', ' + rupiah(row.amount) + ', ' + row.status + ')').join(' · ') + (drivers_.length > 1 ? ' — Beda Driver, Periksa Dengan Teliti.' : ' — Driver Yang Sama.'),
+          detail: group.map((row) => row.depositNumber + ' (' + (who.get(row.driverId)?.code ?? '-') + ', ' + rupiah(row.amount) + ', ' + (DEPOSIT_STATUS[row.status] ?? row.status) + ')').join(' · ') + (drivers_.length > 1 ? ' — Beda Driver, Periksa Dengan Teliti.' : ' — Driver Yang Sama.'),
           count: group.length, last_at: last.at ?? first.at, refs: group.map((row) => row.depositNumber),
         });
       }

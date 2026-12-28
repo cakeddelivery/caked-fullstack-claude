@@ -47,6 +47,7 @@ if (!root) throw new Error('App Container Missing');
 function mountPage(node: HTMLElement): void {
   node.classList.add('ce-route-enter');
   mount(root!, node);
+  window.scrollTo(0, 0); // a new page starts at its top, not where the previous one was scrolled to (audit 28 Des 2026)
 }
 
 // The cart is deliberately client-side only and never persisted (AGENTS.md AC-CUS-004: a cart is always an
@@ -1139,7 +1140,7 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   const otherHost = h('div', { class: 'ce-stack' });
   const stopSpecs = (): StopSpec[] => {
     if (kind === 'RANDOM') return [{ key: 'to', title: 'Lokasi Bantuan', empty: 'Bantuan Di Alamat Mana?', addressLabel: 'Alamat Bantuan' }];
-    if (kind === 'CASH') return [{ key: 'to', title: 'Alamat', empty: 'Alamat Pengambilan Atau Pengantaran Dana', addressLabel: 'Alamat' }];
+    if (kind === 'CASH') return [{ key: 'to', title: 'Alamat', empty: 'Di Mana Alamat Anda?', addressLabel: 'Alamat' }];
     if (kind === 'SEND') return [
       { key: 'from', title: 'Barang Diambil Di', empty: 'Pilih Titik Pengambilan', addressLabel: 'Alamat Pengirim' },
       { key: 'to', title: 'Dikirim Ke', empty: 'Pilih Titik Penerima', addressLabel: 'Alamat Penerima' }];

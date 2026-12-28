@@ -1,5 +1,6 @@
 import { ApiError, get, request, type ApiResult } from './ui/api.js';
 import { friendlyError } from './ui/components.js';
+import { roleLabel } from './ui/role-label.js';
 
 export type AccessIdentity = {
   id?: string;
@@ -91,7 +92,7 @@ export function createOwnerAccess(host: HTMLElement) {
       if (current !== generation) return;
       staffPending = null;
       const data = object(result.data);
-      staffMessage(`Akun ${scalar(data.display_name)} Berhasil Dibuat Sebagai ${scalar(data.role)}. Muat ulang daftar Pengguna untuk melihatnya.`, 'success');
+      staffMessage(`Akun ${scalar(data.display_name)} Berhasil Dibuat Sebagai ${roleLabel(scalar(data.role))}. Muat ulang daftar Pengguna untuk melihatnya.`, 'success');
       void load('users');
     } catch (error) {
       if (current !== generation) return;
@@ -170,11 +171,11 @@ export function createOwnerAccess(host: HTMLElement) {
   /** Designate (or take back) an Ops/Finance Admin role on a Driver's own login — one account, both portals. */
   function driverAdminEditor(item: Row): HTMLElement {
     const select = node('select');
-    for (const [value, label] of [['OPS_ADMIN', 'Ops Admin'], ['HRD', 'HRD'], ['FINANCE_ADMIN', 'Finance Admin']] as const) { const option = node('option', label); option.value = value; select.append(option); }
+    for (const [value, label] of [['OPS_ADMIN', 'Admin OPS'], ['HRD', 'HRD'], ['FINANCE_ADMIN', 'Admin Keuangan']] as const) { const option = node('option', label); option.value = value; select.append(option); }
     const reasonInput = node('textarea'); reasonInput.required = true; reasonInput.minLength = 3; reasonInput.maxLength = 300; reasonInput.rows = 2;
     const fieldset = node('fieldset');
     const result = node('div'); result.hidden = true; result.setAttribute('aria-live', 'polite');
-    const held = rows(item.role_assignments).filter(a => STAFF_ROLE_CODES.includes(scalar(a.role_code)) && a.scope_type === 'GLOBAL' && a.status === 'ACTIVE' && !a.revoked_at).map(a => scalar(a.role_code));
+    const held = rows(item.role_assignments).filter(a => STAFF_ROLE_CODES.includes(scalar(a.role_code)) && a.scope_type === 'GLOBAL' && a.status === 'ACTIVE' && !a.revoked_at).map(a => roleLabel(scalar(a.role_code)));
     fieldset.append(node('legend', `Admin Di Login Yang Sama${held.length ? ` — Saat Ini: ${held.join(', ')}` : ''}`));
     field(fieldset, 'Peran Admin', select, `driver-admin-role-${scalar(item.id)}`);
     field(fieldset, 'Alasan (Tercatat Di Audit)', reasonInput, `driver-admin-reason-${scalar(item.id)}`);
@@ -199,7 +200,7 @@ export function createOwnerAccess(host: HTMLElement) {
     const details = node('details', '', 'rbac-record');
     const summary = node('summary');
     if (kind === 'users') {
-      summary.append(node('span', scalar(item.display_name), 'rbac-summary-title'), node('span', `${scalar(item.user_type)} · ${scalar(item.status)}`, 'rbac-summary-meta'));
+      summary.append(node('span', scalar(item.display_name), 'rbac-summary-title'), node('span', `${roleLabel(scalar(item.user_type))} · ${item.status === 'ACTIVE' ? 'Aktif' : item.status === 'INACTIVE' ? 'Nonaktif' : scalar(item.status)}`, 'rbac-summary-meta'));
     } else {
       const count = Array.isArray(item.permission_keys) ? item.permission_keys.length : 0;
       summary.append(node('span', scalar(item.code), 'rbac-summary-title'), node('span', `${scalar(item.status)} · ${count} Permission`, 'rbac-summary-meta'));
@@ -209,7 +210,7 @@ export function createOwnerAccess(host: HTMLElement) {
     if (kind === 'users') {
       detail(list, 'Versi Permission', item.permissions_version);
       for (const assignment of rows(item.role_assignments)) {
-        detail(list, 'Role / Scope', `${scalar(assignment.role_code)} · ${scalar(assignment.scope_type)}${assignment.scope_id ? ` · ${scalar(assignment.scope_id)}` : ''}`);
+        detail(list, 'Peran / Cakupan', `${roleLabel(scalar(assignment.role_code))} · ${assignment.scope_type === 'GLOBAL' ? 'Semua' : scalar(assignment.scope_type)}${assignment.scope_id ? ` · ${scalar(assignment.scope_id)}` : ''}`);
         detail(list, 'Status Assignment', assignment.status);
         if (assignment.effective_from) detail(list, 'Berlaku Mulai', assignment.effective_from);
         if (assignment.effective_until) detail(list, 'Berlaku Sampai', assignment.effective_until);
@@ -349,8 +350,8 @@ export function createOwnerAccess(host: HTMLElement) {
     // Direct staff onboarding (Owner decision, 29 Sep 2026): the two-person governance below needs a SECOND Owner
     // to approve, which a single-Owner deployment can never satisfy. This path is Owner alone, with the PIN,
     // restricted to OPS_ADMIN/FINANCE_ADMIN only — never OWNER, and never routed through ai_action_requests.
-    const addStaff = form('Tambah Akun Ops Admin / Finance Admin (Langsung, Tanpa Persetujuan Owner Lain)');
-    addStaff.fields.append(node('p', 'Dibuat Langsung Begitu Dikirim. Hanya Untuk Peran Ops Admin Dan Finance Admin.', 'muted'));
+    const addStaff = form('Tambah Akun Admin OPS / Admin Keuangan (Langsung, Tanpa Persetujuan Owner Lain)');
+    addStaff.fields.append(node('p', 'Dibuat Langsung Begitu Dikirim. Hanya Untuk Peran Admin OPS Dan Admin Keuangan.', 'muted'));
     const staffName = node('input'); staffName.required = true; staffName.maxLength = 120;
     field(addStaff.fields, 'Nama Lengkap', staffName, 'staff-name');
     const staffPhone = node('input'); staffPhone.type = 'tel'; staffPhone.required = true; staffPhone.maxLength = 30; staffPhone.placeholder = 'Contoh: 081234567890';
@@ -358,7 +359,7 @@ export function createOwnerAccess(host: HTMLElement) {
     const staffEmail = node('input'); staffEmail.type = 'email'; staffEmail.required = true; staffEmail.maxLength = 200; staffEmail.placeholder = 'nama@contoh.com';
     field(addStaff.fields, 'Email (Dipakai Untuk Masuk Dengan Google)', staffEmail, 'staff-email');
     const staffRole = node('select'); staffRole.required = true;
-    for (const [value, label] of [['OPS_ADMIN', 'Ops Admin'], ['HRD', 'HRD'], ['FINANCE_ADMIN', 'Finance Admin']] as const) { const option = node('option', label); option.value = value; staffRole.append(option); }
+    for (const [value, label] of [['OPS_ADMIN', 'Admin OPS'], ['HRD', 'HRD'], ['FINANCE_ADMIN', 'Admin Keuangan']] as const) { const option = node('option', label); option.value = value; staffRole.append(option); }
     field(addStaff.fields, 'Peran', staffRole, 'staff-role');
     staffNotice = node('div'); staffNotice.hidden = true; staffNotice.setAttribute('aria-live', 'polite'); addStaff.fields.append(staffNotice);
     const staffSubmit = node('button', 'Buat Akun', 'button primary'); staffSubmit.type = 'submit'; addStaff.fields.append(staffSubmit);

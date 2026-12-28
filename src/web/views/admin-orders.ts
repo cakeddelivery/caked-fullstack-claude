@@ -22,6 +22,7 @@ import { RAIN_EVENT_LABEL, rainCard, type RainChangeView, type RainOrderView } f
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { mapLink } from '../ui/map-link.js';
 import { routeQuery } from '../ui/router.js';
+import { withRegionList } from '../ui/outlet-point-tools.js';
 
 export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
@@ -147,7 +148,7 @@ function pendingFeeBlock(detail: Detail, canApprove: boolean, onDone: () => void
   const decide = (decision: 'APPROVE' | 'REJECT') => async () => { try { await post('admin/orders/' + detail.id + '/correction-review', { decision }); toast(decision === 'APPROVE' ? 'Koreksi Disetujui.' : 'Koreksi Ditolak.', 'success'); onDone(); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal.', 'error'); } };
   return h('div', { class: 'ce-stack' },
     h('small', { class: 'ce-hint' }, 'Menunggu Persetujuan: Ongkir Rp' + pending.current_fee.toLocaleString('id-ID') + ' Menjadi Rp' + pending.delivery_fee.toLocaleString('id-ID') + '. Alasan: ' + pending.reason),
-    canApprove ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => { void decide('APPROVE')(); } }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: () => { void decide('REJECT')(); } })) : h('small', { class: 'ce-hint ce-desc-hide' }, 'Admin Finance Atau Owner Yang Menyetujui.'));
+    canApprove ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => { void decide('APPROVE')(); } }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: () => { void decide('REJECT')(); } })) : h('small', { class: 'ce-hint ce-desc-hide' }, 'Admin Keuangan Atau Owner Yang Menyetujui.'));
 }
 
 /** Completed orders: Ops Admin and HRD correct ongkir, charge hujan, pulang pergi and parkir within 7 days; the driver's saldo follows (Cak Ed, 16 Nov 2026, poin 9). */
@@ -169,7 +170,7 @@ function openCompletedCorrection(detail: Detail, onDone: () => void): void {
       if ((trip.value() === 'true') !== flags.round_trip) body.round_trip = trip.value() === 'true';
       if (Number(parking.value()) !== flags.parking_amount) body.parking_amount = Number(parking.value());
       const result = await post('admin/orders/' + detail.id + '/correct-completed', body) as { pending_approval?: boolean } | undefined;
-      if (result?.pending_approval) toast('Perubahan Ongkir Di Atas Rp10.000 Atau 20% Menunggu Persetujuan Admin Finance Atau Owner.', 'success');
+      if (result?.pending_approval) toast('Perubahan Ongkir Di Atas Rp10.000 Atau 20% Menunggu Persetujuan Admin Keuangan Atau Owner.', 'success');
       onDone();
     },
   });
@@ -190,6 +191,7 @@ function openPlaceChange(detail: Detail, onDone: () => void): void {
   const name = field({ name: 'outlet_name', label: 'Nama Outlet Baru (Food/Shop)', maxlength: 160, capitalize: true });
   const address = field({ name: 'address', label: 'Alamat Baru', multiline: true, maxlength: 500, capitalize: true });
   const region = field({ name: 'region_name', label: 'Region Baru (Kosongkan Bila Tetap)', maxlength: 120 });
+  withRegionList(region);
   const photo = cameraField({ label: 'Foto Bukti', hint: 'Ambil Foto Dari Kamera.', shutterOutside: true });
   const save = button('Simpan Perubahan', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({ title: 'Ganti Outlet / Alamat ' + detail.order_code, variant: 'sheet', body: [h('small', { class: 'ce-hint ce-desc-hide' }, 'Ongkir Dihitung Ulang Dari Region Tempat Baru. Order Selesai: Selisih Komisi Masuk Saldo Driver (Maks. 7 Hari).'), place.root, reason.root, action.root, name.root, address.root, region.root, photo.root], footer: [photo.shutter ?? null, save], onClose: () => photo.stop() });

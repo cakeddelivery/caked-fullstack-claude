@@ -28,7 +28,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
   },
   {
     id: 'voucher-ongkir', title: 'Voucher Potongan Ongkir', summary: 'Kartu voucher ber-QR dan kode promo potongan ongkir untuk pelanggan: buat batch, unduh JPG, pantau pemakaian.', routes: ['/voucher'], checked: '2026-12-20', permission: 'vouchers.manage',
-    features: ['Buat Batch: Kode Pribadi atau Kode Promo Umum', 'Jumlah Kartu atau Daftar Penerima (Nama, WhatsApp)', 'Masa Berlaku 7/14/30/60/90 hari, tanggal tetap, atau isi sendiri', 'Pilih layanan: semua atau sebagian', 'Ajukan Ke Owner bila voucher Finance hari itu melewati Rp500.000', 'Lihat Kode, Unduh JPG per kode, Unduh Semua JPG (ZIP), Salin Semua Link', 'Matikan dan Nyalakan batch'],
+    features: ['Buat Batch: Kode Pribadi atau Kode Promo Umum', 'Jumlah Kartu atau Daftar Penerima (Nama, WhatsApp)', 'Masa Berlaku 7/14/30/60/90 hari, tanggal tetap, atau isi sendiri', 'Pilih layanan: semua atau sebagian', 'Ajukan Ke Owner bila voucher Admin Keuangan hari itu melewati Rp500.000', 'Lihat Kode, Unduh JPG per kode, Unduh Semua JPG (ZIP), Salin Semua Link', 'Matikan dan Nyalakan batch'],
     blocks: [
       { kind: 'list', title: 'Dua jenis kode', items: [
         'Kode Pribadi: tiap kartu punya kode unik 6 karakter (contoh 7K4M9Q) dan hanya bisa dipakai satu orang sekali. Cocok untuk kartu cetak atau JPG yang dikirim ke WhatsApp penerima.',
@@ -49,11 +49,11 @@ export const adminOwnerChapters: readonly Chapter[] = [
   },
   {
     id: 'data-pengguna', title: 'Data Pengguna Dan Akses Owner', summary: 'Akun semua peran, status akun, peran admin, dan persetujuan perubahan akses.', routes: ['/akses-owner'], checked: '2026-12-23', permission: 'owner.users.manage',
-    features: ['Daftar Data Pengguna dengan Cari Nama dan saringan peran serta status', 'Ubah data pengguna dan Simpan Perubahan', 'Akun HP Cak Ed: Buat Akun, Ganti Kata Sandi, dan Nonaktifkan', 'Akses Owner: Status Akun beserta alasan', 'Peran Admin: Tambahkan dan Cabut Peran', 'Tambah Akun Ops Admin atau Finance Admin langsung', 'Usulan Assignment Role dan Usulan Perubahan Nama Role', 'Tinjau Persetujuan: Setujui & Jalankan dan Tolak dengan bukti'],
+    features: ['Daftar Data Pengguna dengan Cari Nama dan saringan peran serta status', 'Ubah data pengguna dan Simpan Perubahan', 'Akun HP Cak Ed: Buat Akun, Ganti Kata Sandi, dan Nonaktifkan', 'Akses Owner: Status Akun beserta alasan', 'Peran Admin: Tambahkan dan Cabut Peran', 'Tambah Akun Admin OPS atau Admin Keuangan langsung', 'Usulan Assignment Role dan Usulan Perubahan Nama Role', 'Tinjau Persetujuan: Setujui & Jalankan dan Tolak dengan bukti'],
     blocks: [
-      { kind: 'p', text: 'Menu Data Pengguna ada di grup Akun Dan Keamanan dan hanya terbuka untuk Owner. Di sini Owner melihat seluruh akun (Driver, Owner, Ops Admin, Finance Admin, Merchant, dan Customer), mengubah datanya, mengatur status akun, dan mengelola peran staf.' },
+      { kind: 'p', text: 'Menu Data Pengguna ada di grup Akun Dan Keamanan dan hanya terbuka untuk Owner. Di sini Owner melihat seluruh akun (Driver, Owner, Admin OPS, Admin Keuangan, Merchant, dan Pelanggan), mengubah datanya, mengatur status akun, dan mengelola peran staf.' },
       { kind: 'steps', title: 'Mencari dan mengubah data pengguna', items: [
-        'Ketik di Cari Nama, lalu saring dengan peran (Driver, Owner, Ops Admin, Finance Admin, Merchant, Customer) dan status Aktif atau Nonaktif.',
+        'Ketik di Cari Nama, lalu saring dengan peran (Driver, Owner, Admin OPS, Admin Keuangan, Merchant, Pelanggan) dan status Aktif atau Nonaktif.',
         'Ketuk sebuah akun untuk membuka datanya: Nama Lengkap, Nomor WhatsApp, Email, NIK (16 digit), Username, dan Area Driver. Untuk driver tampil juga data kendaraan.',
         'Ubah isian yang perlu lalu ketuk Simpan Perubahan. Perubahan tercatat di Log Audit.',
       ] },
@@ -66,7 +66,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
       { kind: 'steps', title: 'Mengatur status akun dan peran admin', items: [
         'Di bagian Akses Owner, pilih akun lalu ubah Status Akun. Alasan wajib diisi supaya ada catatan siapa menonaktifkan siapa dan mengapa.',
         'Peran Admin: ketuk Tambahkan Peran untuk memberi akun peran staf, atau Cabut Peran untuk mencabutnya.',
-        'Tambah Akun Ops Admin atau Finance Admin langsung dari halaman ini bila staf baru belum punya akun.',
+        'Tambah Akun Admin OPS atau Admin Keuangan langsung dari halaman ini bila staf baru belum punya akun.',
       ] },
       { kind: 'steps', title: 'Menyetujui usulan akses', items: [
         'Usulan Assignment Role (Berikan atau Cabut) dan Usulan Perubahan Nama Role tidak langsung berlaku. Semuanya menunggu persetujuan.',
@@ -78,8 +78,8 @@ export const adminOwnerChapters: readonly Chapter[] = [
     faq: [
       { q: 'Kenapa alasan wajib diisi saat mengubah status akun?', a: 'Supaya riwayat akun menjelaskan siapa menonaktifkan atau mengaktifkan akun dan mengapa. Alasan tercatat juga di Log Audit.' },
       { q: 'Apakah usulan perubahan peran langsung berlaku setelah dikirim?', a: 'Tidak. Usulan menunggu Tinjau Persetujuan. Perubahan baru berjalan setelah Owner memilih Setujui & Jalankan dengan bukti.' },
-      { q: 'Staf baru belum punya akun, bagaimana membuatnya?', a: 'Gunakan Tambah Akun Ops Admin atau Finance Admin di halaman Akses Owner, lalu atur perannya di Peran Admin.' },
-      { q: 'Apakah Admin Operasional bisa membuka halaman ini?', a: 'Tidak. Data Pengguna hanya muncul untuk akun dengan izin pengelolaan pengguna Owner.' },
+      { q: 'Staf baru belum punya akun, bagaimana membuatnya?', a: 'Gunakan Tambah Akun Admin OPS atau Admin Keuangan di halaman Akses Owner, lalu atur perannya di Peran Admin.' },
+      { q: 'Apakah Admin OPS bisa membuka halaman ini?', a: 'Tidak. Data Pengguna hanya muncul untuk akun dengan izin pengelolaan pengguna Owner.' },
     ],
   },
   {
@@ -224,7 +224,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
       { q: 'Kenapa driver tidak bisa membuat order ke sebuah desa?', a: 'Wilayah itu belum punya tarif aktif. Tambahkan atau aktifkan di Ongkir Per Wilayah.' },
       { q: 'Apakah mengubah komisi driver mengubah order yang berjalan?', a: 'Tidak. Perubahan dicatat sebagai versi baru dan hanya berlaku untuk order baru.' },
       { q: 'Apa beda tipe LAMKOT dan NO LAMKOT?', a: 'LAMKOT adalah tarif dalam kota dan NO LAMKOT tarif luar kota. Keduanya memakai aturan hitung rute yang berbeda saat order memiliki lebih dari satu tempat.' },
-      { q: 'Kenapa menu tarif tidak ada di akun Admin Operasional?', a: 'Pengaturan umum tidak dibuka untuk Admin Operasional. HRD dan Admin Keuangan hanya melihat, dan mengubah tarif, layanan, serta komisi hanya Owner.' },
+      { q: 'Kenapa menu tarif tidak ada di akun Admin OPS?', a: 'Pengaturan umum tidak dibuka untuk Admin OPS. HRD dan Admin Keuangan hanya melihat, dan mengubah tarif, layanan, serta komisi hanya Owner.' },
     ],
   },
   {
@@ -236,7 +236,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Ubah nominal lalu simpan; berlaku untuk seluruh driver.',
       ] },
       { kind: 'list', title: 'Dispatch Order Ke Driver', items: [
-        'Saat Aktif, order dari pelanggan dan order manual admin ditawarkan otomatis ke driver Antrean Stay satu per satu, mulai dari yang paling lama menunggu. Bila tidak ada yang mengambil, Admin Operasional mendapat popup untuk menugaskan.',
+        'Saat Aktif, order dari pelanggan dan order manual admin ditawarkan otomatis ke driver Antrean Stay satu per satu, mulai dari yang paling lama menunggu. Bila tidak ada yang mengambil, Admin OPS mendapat popup untuk menugaskan.',
         'Saat Tidak Aktif, order menunggu ditugaskan admin seperti biasa. Order yang dibuat driver sendiri tidak terpengaruh. Ketuk Matikan Dispatch atau Aktifkan Dispatch untuk mengganti.',
         'Atur waktu tawar per driver (detik, bawaan 30) dan jumlah driver yang ditawari (bawaan 3), lalu Simpan Waktu Dan Jumlah Driver.',
         'Driver yang menolak atau mengabaikan penawaran sebanyak batas harian turun ke urutan paling bawah Antrean Stay.',

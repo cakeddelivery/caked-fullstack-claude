@@ -21,6 +21,9 @@ describe('Driver offline queue rules', () => {
   it('marks a progress step as sent late, so the server neither calls it too soon nor asks about the region', () => {
     const step = { progress_type: 'ARRIVED_PICKUP', expected_version: 0 };
     expect(lateBody('driver-progress', step)).toEqual({ ...step, queued: true });
+    // How long it waited on the phone goes along, so the charge tunggu uses the time it was pressed (Cak Ed, 28 Des 2026).
+    expect(lateBody('driver-progress', step, 1_000, 91_000)).toEqual({ ...step, queued: true, waited_seconds: 90 });
+    expect(lateBody('driver-progress', step, 0, 200_000_000)).toEqual({ ...step, queued: true, waited_seconds: 86_400 });
     expect(lateBody('driver-payment', { payment_method: 'CASH_COD' })).toEqual({ payment_method: 'CASH_COD' });
   });
 

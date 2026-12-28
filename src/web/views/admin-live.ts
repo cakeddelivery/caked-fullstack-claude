@@ -160,7 +160,7 @@ export function renderAdminLive(host: HTMLElement, app: AppContext): void {
       const { data } = await get<Live>('admin/operations/live' + (params.size ? '?' + params : ''));
       if (!areasReady) {
         areasReady = true;
-        (area.input as HTMLSelectElement).replaceChildren(...[{ id: '', name: 'Semua area' }, ...data.areas].map((item) => h('option', { value: item.id }, item.name)));
+        (area.input as HTMLSelectElement).replaceChildren(...[{ id: '', name: 'Semua Area' }, ...data.areas].map((item) => h('option', { value: item.id }, item.name)));
       }
       stamp.textContent = 'Diperbarui ' + clock(data.generated_at) + ' · Otomatis Tiap ' + data.refresh_seconds + ' detik';
       await ensureMap(data);

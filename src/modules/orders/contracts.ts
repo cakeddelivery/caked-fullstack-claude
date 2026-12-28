@@ -213,6 +213,8 @@ export const progressSchema = z
     pickup_details: pickupDetailsSchema.optional(),
     /** Set by the driver app when this step was saved on the phone without signal and is sent later; the gap rule does not apply. */
     queued: z.boolean().optional(),
+    /** With `queued`: how long ago the step was pressed, for the charge tunggu. */
+    waited_seconds: z.number().int().min(0).max(86_400).optional(),
     ...regionAnswerFields,
   })
   .strict()

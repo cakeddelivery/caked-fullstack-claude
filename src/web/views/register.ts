@@ -135,7 +135,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
       nodes: [card('Foto Dokumen', [...Object.values(photos).map((item) => item.root), text.platform_experience.root, text.platform_name.root]),
         card('Persetujuan', [
           h('p', { class: 'ce-muted ce-consent-text' },
-            'Data Pribadi Dan Dokumen Yang Anda Kirim Hanya Dipakai Untuk Verifikasi Mitra Driver. Setelah Disetujui Dan Anda Mulai Bertugas, Lokasi GPS Dibagikan Ke Admin Operasional Selama Status ON BID Atau BREAK, Dan Berhenti Dibagikan Begitu Anda OFF BID.'),
+            'Data Pribadi Dan Dokumen Yang Anda Kirim Hanya Dipakai Untuk Verifikasi Mitra Driver. Setelah Disetujui Dan Anda Mulai Bertugas, Lokasi GPS Dibagikan Ke Admin OPS Selama Status ON BID Atau BREAK, Dan Berhenti Dibagikan Begitu Anda OFF BID.'),
           consent.root,
         ])] },
   ];

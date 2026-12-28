@@ -48,6 +48,12 @@ export const WHATSAPP_CATALOG: Entry[] = [
 export function catalogKeyOf(kind: string): string { return kind.startsWith('HEALTH_') ? 'HEALTH' : kind; }
 const entryOf = (key: string): Entry | undefined => WHATSAPP_CATALOG.find((entry) => entry.kind === key);
 
+/** App notifications share the outbox but have no WhatsApp switch, so they are not in the catalog. */
+const PUSH_ONLY: Record<string, string> = { ANNOUNCEMENT: 'Pengumuman untuk driver', ORDER_PROGRESS: 'Kabar progres order ke pelanggan', ORDER_CHAT: 'Pesan chat driver ke pelanggan' };
+
+/** What the message log calls an outbox row, so no screen shows the stored kind. */
+export function outboxKindLabel(kind: string): string { return entryOf(catalogKeyOf(kind))?.label ?? PUSH_ONLY[kind] ?? 'Pesan lain'; }
+
 type Store = Database | Transaction;
 
 export async function disabledWhatsappKinds(store: Store): Promise<Set<string>> {

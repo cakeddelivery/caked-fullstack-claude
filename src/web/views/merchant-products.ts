@@ -94,7 +94,7 @@ function openAddChoice(group: Group, onSaved: () => void): void {
 function openAddGroup(product: Product, onSaved: () => void): void {
   const name = field({ name: 'name', label: 'Nama Grup Pilihan', required: true, maxlength: 80, capitalize: true, hint: 'Mis. "Ukuran" Atau "Topping".' });
   const selectionType = withValue(field({ name: 'selection_type', label: 'Tipe Pilihan', required: true, buttons: true, options: [{ value: 'SINGLE', label: 'Pilih Satu (Mis. Ukuran)' }, { value: 'MULTIPLE', label: 'Pilih Beberapa (Mis. Topping)' }] }), 'SINGLE');
-  const required = withValue(field({ name: 'required', label: 'Wajib Dipilih Customer?', buttons: true, options: [{ value: 'true', label: 'Wajib' }, { value: 'false', label: 'Opsional' }] }), 'false');
+  const required = withValue(field({ name: 'required', label: 'Wajib Dipilih Pelanggan?', buttons: true, options: [{ value: 'true', label: 'Wajib' }, { value: 'false', label: 'Opsional' }] }), 'false');
   formDialog({
     title: 'Tambah Grup Pilihan', fields: [name, selectionType, required], submitLabel: 'Simpan', successMessage: 'Grup Pilihan Ditambahkan.',
     about: 'Setelah Tersimpan, Tambahkan Pilihannya Satu Per Satu (Mis. Small/Medium/Large).',

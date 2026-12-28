@@ -549,7 +549,7 @@ async function pajakTab(host: HTMLElement, year: number): Promise<void> {
         data.final_until_year === null ? h('p', null, badge('Belum Diisi', 'warning'), h('span', { class: 'ce-desc-hide' }, ' Sistem Memakai PPh Final 0,5% Untuk Semua Tahun. Cek Di Coretax Atau KPP Tahun Terakhir CV Boleh 0,5%, Lalu Isi Di Sini. Tahun Sesudahnya Otomatis Memakai Tarif Umum PPh Badan.'))
           : h('p', null, 'PPh Final 0,5% Sampai Tahun Pajak ' + data.final_until_year + '.', h('span', { class: 'ce-desc-hide' }, ' Tahun Sesudahnya Memakai Tarif Umum PPh Badan (Estimasi).')),
         h('div', { class: 'ce-row ce-pajak-scheme' }, schemeSelect, button('Simpan Skema', { variant: 'secondary', onClick: saveScheme })),
-        h('p', { class: 'ce-hint ce-desc-hide' }, 'Mengubah Skema Menggeser Beban Pajak Di Laba Rugi, Jurnal, Dan Neraca Untuk Tahun Yang Berubah. Hanya Owner Dan Finance.'))),
+        h('p', { class: 'ce-hint ce-desc-hide' }, 'Mengubah Skema Menggeser Beban Pajak Di Laba Rugi, Jurnal, Dan Neraca Untuk Tahun Yang Berubah. Hanya Owner Dan Admin Keuangan.'))),
       card('Status Setoran', h('div', { class: 'ce-stack' }, alert)),
       h('div', { class: 'ce-row ce-pajak-bar' }, yearStep, exportBar('pajak', 7, null, year), button('Catat Setoran', { icon: 'wallet', onClick: () => recordPayment() })),
       cols([kpiGrid([

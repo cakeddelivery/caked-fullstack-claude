@@ -49,7 +49,7 @@ function download(blob: Blob, name: string): void {
 
 function imageOf(batch: Batch, code: Code | null): Promise<Blob> {
   const personal = batch.kind === 'PERSONAL';
-  const services = batch.service_codes && batch.service_codes.length ? servicesText(batch.service_codes) : 'Semua layanan';
+  const services = batch.service_codes && batch.service_codes.length ? servicesText(batch.service_codes) : 'Semua Layanan';
   return renderVoucherImage({
     amount: batch.amount, code: personal ? code!.code! : batch.public_code!, origin: customerOrigin(),
     kicker: personal ? 'Voucher Potongan Ongkir' : 'Kode Promo Ongkir', line1: validityText(batch),
@@ -88,7 +88,7 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
               batch.status === 'DISABLED' ? button('Nyalakan', { size: 'sm', onClick: () => { void toggle(batch, true); } }) : null),
           ]), { actionsBelow: true })
         : emptyState('l-ticket-percent', 'Belum Ada Voucher', 'Buat batch pertama: kartu ber-QR untuk dibagikan, atau kode promo untuk banyak orang.', button('Buat Batch Voucher', { variant: 'primary', onClick: () => createDialog() })),
-      h('p', { class: 'ce-hint ce-desc-hide' }, 'Voucher memotong ongkir pesanan berikutnya secara otomatis, sekali pakai. Sisa nilai yang tidak terpakai hangus. Finance bisa membuat voucher sampai total ' + rupiah(data.finance_limit) + ' per hari; selebihnya diajukan ke Owner.'));
+      h('p', { class: 'ce-hint ce-desc-hide' }, 'Voucher memotong ongkir pesanan berikutnya secara otomatis, sekali pakai. Sisa nilai yang tidak terpakai hangus. Admin Keuangan bisa membuat voucher sampai total ' + rupiah(data.finance_limit) + ' per hari; selebihnya diajukan ke Owner.'));
   }
 
   function decide(batch: Batch, decision: 'APPROVE' | 'REJECT'): void {
@@ -189,7 +189,7 @@ export function renderAdminVoucher(host: HTMLElement, _app: AppContext): void {
       const { quantity, cap } = total();
       const left = data ? Math.max(0, data.finance_limit - data.finance_used_today) : 0;
       const needsOwner = Boolean(data && !data.can_approve && cap > left);
-      summary.textContent = num(quantity) + ' voucher × ' + rupiah(Number(amount.value()) || 0) + ' = total paling banyak ' + rupiah(cap) + '.' + (needsOwner ? ' Sisa batas Finance hari ini ' + rupiah(left) + ', jadi batch ini diajukan ke Owner dulu sebelum aktif.' : '');
+      summary.textContent = num(quantity) + ' voucher × ' + rupiah(Number(amount.value()) || 0) + ' = total paling banyak ' + rupiah(cap) + '.' + (needsOwner ? ' Sisa batas Admin Keuangan hari ini ' + rupiah(left) + ', jadi batch ini diajukan ke Owner dulu sebelum aktif.' : '');
       submit.lastChild!.textContent = needsOwner ? 'Ajukan Ke Owner' : 'Buat Batch';
     }
     for (const item of [kind, shareMode, amount, count, recipients, quota, validity]) { item.input.addEventListener('input', refresh); item.input.addEventListener('change', refresh); }

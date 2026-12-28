@@ -2,7 +2,7 @@ import type { AppContext } from '../session.js';
 import { ApiError, get, patch, post } from '../ui/api.js';
 import { badge, button, card, errorState, field, formDialog, keyValues, openDialog, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { dateTime, rupiah } from '../ui/format.js';
+import { dateTime, periodDays, rupiah } from '../ui/format.js';
 import { compressImage } from '../ui/files.js';
 import { icon } from '../ui/icons.js';
 import { installApp, isInstalledApp } from '../ui/install-app.js';
@@ -93,7 +93,7 @@ function settlementCard(): HTMLElement {
     ({ data }) => mount(body,
       keyValues([['Saldo Berjalan', rupiah(data.balance_amount)]]),
       data.entries.length ? h('div', { class: 'ce-list' }, data.entries.map((row) => h('article', { class: 'ce-list-item' },
-        h('div', null, h('strong', null, SETTLEMENT_LABEL[row.kind]), h('small', null, row.period_start && row.period_end ? dateTime(row.period_start) + ' – ' + dateTime(row.period_end) : (row.note ?? '—')), h('small', null, dateTime(row.created_at))),
+        h('div', null, h('strong', null, SETTLEMENT_LABEL[row.kind]), h('small', null, row.period_start && row.period_end ? periodDays(row.period_start, row.period_end) : (row.note ?? '—')), h('small', null, dateTime(row.created_at))),
         h('strong', { class: 'ce-money' }, (row.net_amount >= 0 ? '+ ' : '− ') + rupiah(Math.abs(row.net_amount)))))) : h('p', { class: 'ce-muted ce-keep' }, 'Belum Ada Riwayat Tagihan.'),
     ),
     (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.')),

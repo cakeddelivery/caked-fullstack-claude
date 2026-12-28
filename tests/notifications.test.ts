@@ -230,7 +230,7 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     const listed = (await call('GET', '/admin/notifications?status=FAILED&limit=100', ops.token)).json().data;
     const row = await rowFor(key);
     const seen = listed.find((entry: { id: string }) => entry.id === row.id);
-    expect(seen).toMatchObject({ status: 'FAILED', can_retry: true, recipient: '+6281••••••890' });
+    expect(seen).toMatchObject({ status: 'FAILED', can_retry: true, recipient: '+6281••••••890', label: 'Pesan lain' });
     expect(JSON.stringify(listed)).not.toContain('+6281234567890');
 
     const retried = await call('POST', '/admin/notifications/' + row.id + '/retry', finance.token);

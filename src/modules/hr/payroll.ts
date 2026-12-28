@@ -234,7 +234,7 @@ export function createPayrollService(db: Database, storage: FileStorage) {
           const deduction = splitOf(person).employee;
           const net = Math.max(person.monthly_quota - deduction, 0);
           const remaining = Math.max(net - took, 0);
-          return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'QUOTA' as const, role: person.roles.has('OWNER') ? 'Owner' : 'Admin Finance',
+          return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'QUOTA' as const, role: person.roles.has('OWNER') ? 'Owner' : 'Admin Keuangan',
             total: net, paid: took, due: remaining, quota: person.monthly_quota, taken: took, remaining, attendance_days: null, daily_rate: null, incentive_amount: null, slip_status: null, bpjstk_deduction: deduction, ...bpjstkOf(person) };
         }
         if (person.roles.has('HRD')) {
@@ -258,7 +258,7 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         const kasbon = slip ? slip.kasbonDeduction : Math.min(kasbonMap.get(person.user_id) ?? 0, net);
         const total = slip ? slip.totalAmount : net - kasbon;
         const paid = slip?.status === 'PAID' ? total : 0;
-        return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'ATTENDANCE' as const, role: 'Admin Ops',
+        return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'ATTENDANCE' as const, role: 'Admin OPS',
           total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: slip?.dailyRate ?? person.daily_rate, incentive_amount: slip?.incentiveAmount ?? 0, slip_status: slip?.status ?? null, bpjstk_deduction: deduction, kasbon_deduction: kasbon,
           late_deduction: slip ? slip.lateDeduction : live.late_deduction, overtime_amount: slip ? slip.overtimeAmount : live.overtime_amount, order_incentive_amount: slip ? slip.orderIncentiveAmount : live.order_incentive_amount, day_details: slip ? slip.dayDetails as OpsDay[] : live.days, ...bpjstkOf(person) };
       });

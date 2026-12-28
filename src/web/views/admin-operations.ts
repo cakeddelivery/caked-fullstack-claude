@@ -35,7 +35,7 @@ export function renderAdminOperations(host: HTMLElement, _app: AppContext, navig
       const { data } = await get<Dashboard>('admin/operations/dashboard');
       const notices: HTMLElement[] = [];
       if (data.slow_orders.length) notices.push(h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }), h('span', null, data.slow_orders.length + ' Order Aktif Belum Ada Progres Lebih Dari ' + data.slow_order_minutes + ' menit.'), button('Lihat Order', { icon: 'package', onClick: () => navigate('/order') })));
-      if (data.drivers.blocked_by_balance > 0) notices.push(h('div', { class: 'ce-inline-notice', role: 'status' }, icon('wallet', { size: 18 }), h('span', null, data.drivers.blocked_by_balance + ' Driver Bersaldo Minus Tidak Dapat ON BID Atau Membuat Order. Top-up Ditangani Finance.')));
+      if (data.drivers.blocked_by_balance > 0) notices.push(h('div', { class: 'ce-inline-notice', role: 'status' }, icon('wallet', { size: 18 }), h('span', null, data.drivers.blocked_by_balance + ' Driver Bersaldo Minus Tidak Dapat ON BID Atau Membuat Order. Top-up Ditangani Admin Keuangan.')));
 
       const stageRows = STAGES.filter((stage) => (data.orders.active_by_status[stage] ?? 0) > 0);
       const other = Object.entries(data.orders.active_by_status).filter(([status]) => !(STAGES as readonly string[]).includes(status));

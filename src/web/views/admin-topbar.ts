@@ -12,8 +12,8 @@ type Feed = { generated_at: string; seen_at: string; unread: number; items: Feed
 type SearchHit = { type: 'order' | 'customer' | 'driver'; title: string; detail: string; path: string };
 
 const POLL_MS = 20_000;
-const SOURCE: Record<FeedItem['source'], { label: string; icon: IconName }> = { DRIVER: { label: 'Driver', icon: 'bike' }, CUSTOMER: { label: 'Customer', icon: 'users' }, MERCHANT: { label: 'Merchant', icon: 'shop' }, SISTEM: { label: 'Sistem', icon: 'bell' } };
-const FILTERS: { key: 'ALL' | FeedItem['source']; label: string }[] = [{ key: 'ALL', label: 'Semua' }, { key: 'DRIVER', label: 'Driver' }, { key: 'CUSTOMER', label: 'Customer' }, { key: 'MERCHANT', label: 'Merchant' }];
+const SOURCE: Record<FeedItem['source'], { label: string; icon: IconName }> = { DRIVER: { label: 'Driver', icon: 'bike' }, CUSTOMER: { label: 'Pelanggan', icon: 'users' }, MERCHANT: { label: 'Merchant', icon: 'shop' }, SISTEM: { label: 'Sistem', icon: 'bell' } };
+const FILTERS: { key: 'ALL' | FeedItem['source']; label: string }[] = [{ key: 'ALL', label: 'Semua' }, { key: 'DRIVER', label: 'Driver' }, { key: 'CUSTOMER', label: 'Pelanggan' }, { key: 'MERCHANT', label: 'Merchant' }];
 const GROUP: Record<SearchHit['type'], { label: string; icon: IconName }> = { order: { label: 'Order', icon: 'package' }, customer: { label: 'Pelanggan', icon: 'users' }, driver: { label: 'Driver', icon: 'bike' } };
 
 function timeAgo(value: string): string {

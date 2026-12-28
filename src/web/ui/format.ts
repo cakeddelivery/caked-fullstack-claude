@@ -22,6 +22,14 @@ export const dateShort = (value: unknown): string => {
   const date = asDate(value);
   return date ? date.toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: TIME_ZONE }) : '—';
 };
+/** A half-open period [start, end) as its first and last day: a week ending Monday 00.00 reads as ending on Sunday. */
+export const periodDays = (start: string, end: string): string => {
+  const last = new Date(Math.max(Date.parse(start), Date.parse(end) - 1));
+  return dateShort(start) + ' – ' + dateShort(last);
+};
+/** "2026-12" -> "Desember 2026"; anything else is shown as it came. */
+export const monthName = (period: string): string => (/^\d{4}-\d{2}$/.test(period)
+  ? new Date(period + '-15T12:00:00+07:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: TIME_ZONE }) : period);
 export const clock = (value: unknown): string => {
   const date = asDate(value);
   return date ? date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE, hour12: false }) : '--:--';

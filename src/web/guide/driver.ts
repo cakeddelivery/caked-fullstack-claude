@@ -338,7 +338,7 @@ export const driverGuide: Guide = {
         { kind: 'steps', title: 'Mengajukan kasbon', items: [
           'Buka Saldo. Bila Anda memenuhi syarat, kartu Kasbon tampil. Ketuk Buka Kasbon.',
           'Ketuk Ajukan Kasbon, isi nominal, pilih Harian atau Mingguan, dan tulis keperluan.',
-          'HRD memverifikasi, lalu Finance menyetujui dan mentransfer uangnya.',
+          'HRD memverifikasi, lalu Admin Keuangan menyetujui dan mentransfer uangnya.',
         ] },
         { kind: 'list', title: 'Cicilan', items: [
           'Cicilan dipotong otomatis dari saldo pukul 23:59, juga pada hari libur.',
@@ -360,7 +360,7 @@ export const driverGuide: Guide = {
           'Buka Profil, ketuk Izin, lalu Ajukan Izin.',
           'Pilih alasan, tanggal mulai (hari ini atau setelahnya), dan berapa hari.',
           'Tulis keterangan, ambil 1 sampai 3 foto bukti langsung dari kamera, lalu ketuk Ajukan Izin.',
-          'Izin diverifikasi HRD, Admin Finance, atau Owner. Statusnya tampil di Riwayat Izin.',
+          'Izin diverifikasi HRD, Admin Keuangan, atau Owner. Statusnya tampil di Riwayat Izin.',
         ] },
         { kind: 'list', items: [
           'Izin 1 hari hanya bila jatah libur minggu ini sudah dipakai. Bila belum, cukup OFF biasa.',
@@ -389,14 +389,14 @@ export const driverGuide: Guide = {
           'Buka Saldo, ketuk Hadiah Saya. Hadiah yang menunggu klaim tampil di sana.',
           'Pilih Hadiah Diambil Sebagai: tambah ke Saldo, atau Transfer Ke Rekening Terdaftar.',
           'Untuk transfer, rekening harus sudah terdaftar di Profil. Bila belum, muncul "Rekening Belum Terdaftar Di Profil. Lengkapi Dulu, Atau Pilih Tambah Ke Saldo."',
-          'Ketuk kirim. Status menjadi Menunggu Verifikasi sampai Admin Finance memverifikasi.',
+          'Ketuk kirim. Status menjadi Menunggu Verifikasi sampai Admin Keuangan memverifikasi.',
           'Klaim berlaku 7 hari sejak pemenang diumumkan.',
         ] },
       ],
       faq: [
         { q: 'Kapan pemenang diumumkan?', a: 'Otomatis tanggal 1 setiap bulan pukul 00:05 WIB. Pemenang menerima pesan WhatsApp berisi link menuju halaman hadiah.' },
         { q: 'Kenapa saya hanya dapat satu hadiah padahal juara dua kategori?', a: 'Aturannya satu driver maksimal satu hadiah di antara Order dan Ongkir. Hadiah Mitra RS terpisah dari aturan itu.' },
-        { q: 'Hadiah tidak saya klaim dalam 7 hari?', a: 'Masa klaim berakhir. Klaim sebelum batas waktu, atau hubungi Admin Finance bila ada kendala.' },
+        { q: 'Hadiah tidak saya klaim dalam 7 hari?', a: 'Masa klaim berakhir. Klaim sebelum batas waktu, atau hubungi Admin Keuangan bila ada kendala.' },
         { q: 'Rekening belum terdaftar, bagaimana?', a: 'Lengkapi rekening lewat Profil, Data Driver, Ajukan Perubahan. Atau pilih tambah ke Saldo.' },
       ],
     },

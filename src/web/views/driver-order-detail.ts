@@ -37,8 +37,10 @@ import { attachSearchSelect } from '../ui/search-select.js';
 import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, nextActionLabel, stepsOfFamily, statusLabel, statusTone, stopWord } from './order-meta.js';
 import { orderProgressCard, progressSteps } from './order-progress.js';
 import { copyLink, whatsappUrl } from './order-share.js';
+import { invoicePlaces } from '../../shared/invoice-places.js';
 import { isProgressEvent } from '../../shared/order-progress.js';
 import { regionCheckView, regionPlaceWord, regionQuestionText, regionResultText, type RegionCheck, type RegionPlaceView, type RegionPoint } from '../../shared/region-check.js';
+import { regionSheetSelect } from '../ui/region-sheet.js';
 
 type Detail = {
   correction?: { at: string; reason?: string; total_difference?: number; commission_difference?: number; before?: { total_amount: number }; after?: { total_amount: number }; confirmed_at: string | null } | null;
@@ -677,7 +679,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         issued_at: order.invoice_issued_at ?? new Date().toISOString(), lines: order.lines, total_amount: order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount,
         payment_label: PAYMENT_LABEL[order.payment_method] ?? order.payment_method, payment_status_label: PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status,
         delivery_fee_payer: order.delivery_fee_payer, payment_verified: order.payment_status === 'VERIFIED',
-        service_name: SERVICE_LABEL[order.service_code ?? '']?.replace('Layanan ', '') ?? null, pickup_address: order.pickup.address, destination_address: order.destination.address,
+        service_name: SERVICE_LABEL[order.service_code ?? '']?.replace('Layanan ', '') ?? null, places: invoicePlaces(order),
         boncengan_driver_name: order.boncengan_driver?.name ?? null, payment_proof_url: proofUrl,
       }, branding);
     } finally { if (proofUrl) URL.revokeObjectURL(proofUrl); }
@@ -826,6 +828,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const regionOptions = [{ value: '', label: 'Pilih Posisi Terakhir' }, { value: 'LAMKOT', label: 'Masih Di Lamkot (Tanpa Biaya)' }, ...(order.cancel_regions ?? []).map((name) => ({ value: name, label: name }))];
     const position = field({ name: 'position_region', label: 'Posisi Terakhir Driver (Region)', options: regionOptions, hint: 'Pelanggan Ditagih Menurut Region Ini. Titik Koordinat HP Anda Ikut Tercatat.' });
     if (order.cancel_stage !== 'TRANSIT' && order.pickup.region_name) position.input.value = order.pickup.region_name;
+    // Searchable like every other region list (Cak Ed, 28 Des 2026). The choices are NO LAMKOT regions plus the two fixed answers.
+    regionSheetSelect(position.input as HTMLSelectElement, 'Posisi Terakhir Driver', (order.cancel_regions ?? []).map((name) => ({ name, tariff_types: [] })));
     const coords: { lat?: number; lng?: number } = {};
     navigator.geolocation?.getCurrentPosition((place) => { coords.lat = place.coords.latitude; coords.lng = place.coords.longitude; }, () => undefined, { enableHighAccuracy: true, timeout: 5000, maximumAge: 30_000 });
     const positionBox = h('div', { hidden: true }, position.root);

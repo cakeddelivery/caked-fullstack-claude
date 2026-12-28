@@ -54,7 +54,7 @@ export function openOutletTidy(onDone: () => void): void {
     try {
       const { data } = await get<Duplicates>('admin/outlet-duplicates');
       const again = () => { onDone(); void render(); };
-      const row = (item: DupItem, group?: DupItem[]) => h('div', { class: 'ce-similar-choice', style: 'cursor:default' },
+      const row = (item: DupItem, group?: DupItem[]) => h('div', { class: 'ce-similar-choice is-static' },
         h('span', { class: 'ce-similar-main' }, h('strong', null, item.name), h('small', { class: 'ce-hint' }, where(item) + ' · ' + item.order_count + ' Order' + (item.has_point ? ' · Titik Ada' : ' · Tanpa Titik')),
           h('div', { class: 'ce-badges' }, item.claimed ? badge('Sudah Diklaim', 'success') : badge('Belum Diklaim', 'neutral')),
           h('div', { class: 'ce-outlet-actions' },

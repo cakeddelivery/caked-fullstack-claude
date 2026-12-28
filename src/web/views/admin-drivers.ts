@@ -301,7 +301,7 @@ function privilegeBlock(data: DriverDetail, canManage: boolean, canVerify: boole
   return h('div', { class: 'ce-stack' },
     toggle('Bebas Iuran Operasional', 'Iuran Harian Tidak Dipotong.', state.dues_exempt, save('dues_exempt')),
     toggle('Bebas Semua Denda', 'Denda Target Dan Denda Bolos Tidak Dipotong. BPJSTK Tetap.', state.penalty_exempt, save('penalty_exempt')),
-    canVerify ? null : h('small', { class: 'ce-hint ce-keep' }, 'Saklar Hanya Bisa Diubah HRD, Admin Finance, Atau Owner.'),
+    canVerify ? null : h('small', { class: 'ce-hint ce-keep' }, 'Saklar Hanya Bisa Diubah HRD, Admin Keuangan, Atau Owner.'),
     testAccountToggle(data, canManage),
     canManage ? button('Ajukan Izin Untuk Driver Ini', { icon: 'file', onClick: () => openLeaveForm({ path: 'admin/drivers/' + data.id + '/leaves', title: 'Ajukan Izin ' + data.full_name, onDone: () => undefined }) }) : null);
 }

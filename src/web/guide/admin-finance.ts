@@ -207,20 +207,20 @@ export const adminFinanceChapters: readonly Chapter[] = [
   },
   {
     id: 'absensi-gaji', title: 'Absensi Dan Gaji Karyawan', summary: 'Data karyawan, laporan shift, rekap gaji, slip gaji, dan BPJSTK staf.', routes: ['/absensi-gaji'], checked: '2026-11-16', permission: 'staff.attendance.read.all',
-    features: ['Data Karyawan (Admin Ops, HRD, Admin Finance, Owner)', 'Atur gaji (gaji per hari, gaji pokok, insentif, BPJSTK)', 'Laporan Shift dan Komplain Diproses', 'Rekap Gaji (kuota, pengambilan, BPJSTK)', 'Slip Gaji: Buat / Perbarui Draf, Tandai Dibayar, Batalkan'],
+    features: ['Data Karyawan (Admin OPS, HRD, Admin Keuangan, Owner)', 'Atur gaji (gaji per hari, gaji pokok, insentif, BPJSTK)', 'Laporan Shift dan Komplain Diproses', 'Rekap Gaji (kuota, pengambilan, BPJSTK)', 'Slip Gaji: Buat / Perbarui Draf, Tandai Dibayar, Batalkan'],
     blocks: [
       { kind: 'p', text: 'Halaman ini punya empat bagian: Karyawan, Laporan Shift, Rekap Gaji, dan Slip Gaji. Tanggal gajian adalah tanggal 2.' },
       { kind: 'list', title: 'Karyawan', items: [
-        'Daftar Admin Ops, HRD, Admin Finance, dan Owner beserta peran, status, gaji, dan BPJSTK per bulan. Akun dibuat lewat Data Pengguna.',
-        'Ubah Gaji: untuk Admin Ops isi Gaji Per Hari (Rp). Untuk HRD isi Gaji Pokok Per Bulan, Insentif Dari Komisi Driver (%) (standar 3% dari total komisi order semua driver dikurangi reward driver dalam sebulan), Total Iuran BPJSTK Per Bulan, dan Ditanggung Perusahaan (%); sisanya dipotong dari gaji. BPJSTK Owner ditanggung penuh perusahaan.',
+        'Daftar Admin OPS, HRD, Admin Keuangan, dan Owner beserta peran, status, gaji, dan BPJSTK per bulan. Akun dibuat lewat Data Pengguna.',
+        'Ubah Gaji: untuk Admin OPS isi Gaji Per Hari (Rp). Untuk HRD isi Gaji Pokok Per Bulan, Insentif Dari Komisi Driver (%) (standar 3% dari total komisi order semua driver dikurangi reward driver dalam sebulan), Total Iuran BPJSTK Per Bulan, dan Ditanggung Perusahaan (%); sisanya dipotong dari gaji. BPJSTK Owner ditanggung penuh perusahaan.',
       ] },
       { kind: 'list', title: 'Laporan Shift', items: [
-        'Laporan akhir shift Admin Ops: pending, save contact, cancel, order ditolak, komplain, dan data website.',
+        'Laporan akhir shift Admin OPS: pending, save contact, cancel, order ditolak, komplain, dan data website.',
         'Komplain terbuka perlu ditindaklanjuti: ketuk Tandai Komplain Selesai, unggah Bukti Penyelesaian, lalu Simpan.',
       ] },
       { kind: 'steps', title: 'Membuat dan membayar slip gaji', items: [
-        'Buka Slip Gaji, pilih Karyawan dan Periode (Bulan). Insentif (Rp) diisi manual untuk Admin Ops; untuk HRD diabaikan karena insentif dihitung otomatis dari komisi driver.',
-        'Ketuk Buat / Perbarui Draf. Hari kehadiran dan gaji dihitung otomatis dari absensi bulan itu x gaji per hari. Untuk Admin Ops, potongan telat (lebih 10 menit: 50% gaji harian; lebih 30 menit: dipotong satu hari gaji), lembur (per 30 menit penuh sesudah jam shift, gaji harian / 7,5 jam) dan insentif order ikut dihitung; kolom Lembur boleh diisi untuk mengoreksi, misalnya bila Absen Pulang terlambat ditekan. Membuat ulang untuk periode yang sama sebelum dibayar memperbarui draf, bukan menggandakan.',
+        'Buka Slip Gaji, pilih Karyawan dan Periode (Bulan). Insentif (Rp) diisi manual untuk Admin OPS; untuk HRD diabaikan karena insentif dihitung otomatis dari komisi driver.',
+        'Ketuk Buat / Perbarui Draf. Hari kehadiran dan gaji dihitung otomatis dari absensi bulan itu x gaji per hari. Untuk Admin OPS, potongan telat (lebih 10 menit: 50% gaji harian; lebih 30 menit: dipotong satu hari gaji), lembur (per 30 menit penuh sesudah jam shift, gaji harian / 7,5 jam) dan insentif order ikut dihitung; kolom Lembur boleh diisi untuk mengoreksi, misalnya bila Absen Pulang terlambat ditekan. Membuat ulang untuk periode yang sama sebelum dibayar memperbarui draf, bukan menggandakan.',
         'Setelah transfer gaji, unggah Bukti Transfer Gaji lalu ketuk Tandai Dibayar. Total Dibayarkan tercatat sebagai biaya Gaji dan mengurangi saldo perusahaan.',
         'Slip salah? Ketuk Batalkan Slip Gaji; pembayaran yang sudah tercatat di rekening dibalik (reversal).',
       ] },
@@ -233,7 +233,7 @@ export const adminFinanceChapters: readonly Chapter[] = [
     faq: [
       { q: 'Slip gaji sudah dibayar tapi nominalnya salah, bagaimana?', a: 'Batalkan slip (pembayaran dibalik), perbaiki gaji atau insentif, lalu buat slip baru untuk periode yang sama.' },
       { q: 'Berapa gaji HRD dihitung?', a: 'Gaji pokok ditambah insentif persen dari total komisi driver sebulan dikurangi reward driver. BPJSTK sebagian ditanggung perusahaan, sisanya dipotong dari gaji.' },
-      { q: 'Hari kehadiran admin kosong, kenapa?', a: 'Admin belum absen masuk di menu Absensi pada bulan itu. Gaji Admin Ops dihitung dari jumlah hari kehadiran x gaji per hari.' },
+      { q: 'Hari kehadiran admin kosong, kenapa?', a: 'Admin belum absen masuk di menu Absensi pada bulan itu. Gaji Admin OPS dihitung dari jumlah hari kehadiran x gaji per hari.' },
     ],
   },
 ];

@@ -25,8 +25,11 @@ export function resolvePath(path: string, refs: ReadonlyMap<string, string>): st
 /**
  * A progress step kept on the phone reaches the server later, back to back with the others: it carries `queued`, so the server skips the gap rule and
  * records the region without asking the driver, who is no longer looking (audit 22 Des 2026: the steps of an order created offline missed it).
+ * `waited_seconds` is how long it waited since it was pressed (at most a day), for the charge tunggu.
  */
-export const lateBody = (kind: QueuedKind, body: unknown): unknown => (kind === 'driver-progress' ? { ...(body as Record<string, unknown>), queued: true } : body);
+export const lateBody = (kind: QueuedKind, body: unknown, queuedAt?: number, now = Date.now()): unknown => (kind === 'driver-progress'
+  ? { ...(body as Record<string, unknown>), queued: true, ...(queuedAt === undefined ? {} : { waited_seconds: Math.min(86_400, Math.max(0, Math.round((now - queuedAt) / 1000))) }) }
+  : body);
 
 export const isTransientStatus = (status: number): boolean => status >= 500 || status === 429 || status === 408;
 

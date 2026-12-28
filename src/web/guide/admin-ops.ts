@@ -5,11 +5,11 @@ import type { Chapter } from './types.js';
 export const adminOpsChapters: readonly Chapter[] = [
   {
     id: 'mulai', title: 'Mengenal Portal Admin', summary: 'Masuk, menu samping, menu bawah di HP, dan profil.', routes: ['/menu', '/menu/:group', '/profil'], checked: '2026-12-22',
-    features: ['Menu samping (layar lebar) dan bilah bawah (HP)', 'Menu samping HP (drawer) dan grup menu', 'Kotak pencarian menu', 'Tab filter satu baris dan pencarian ikon', 'Mode gelap', 'Profil Saya', 'Verifikasi Tambahan dan PIN 6 digit', 'Email Login dan Akun Google', 'Perangkat dan sesi', 'Peran Admin Operasional dan HRD'],
+    features: ['Menu samping (layar lebar) dan bilah bawah (HP)', 'Menu samping HP (drawer) dan grup menu', 'Kotak pencarian menu', 'Tab filter satu baris dan pencarian ikon', 'Mode gelap', 'Profil Saya', 'Verifikasi Tambahan dan PIN 6 digit', 'Email Login dan Akun Google', 'Perangkat dan sesi', 'Peran Admin OPS dan HRD'],
     blocks: [
-      { kind: 'p', text: 'Portal Admin dipakai Admin Operasional, HRD, Admin Keuangan, dan Owner. Menu yang tampil mengikuti izin akun Anda, jadi sebagian menu yang disebut di panduan ini tidak muncul di akun lain. Panduan ini juga hanya menampilkan bab untuk menu yang bisa Anda buka.' },
+      { kind: 'p', text: 'Portal Admin dipakai Admin OPS, HRD, Admin Keuangan, dan Owner. Menu yang tampil mengikuti izin akun Anda, jadi sebagian menu yang disebut di panduan ini tidak muncul di akun lain. Panduan ini juga hanya menampilkan bab untuk menu yang bisa Anda buka.' },
       { kind: 'list', title: 'Cara berpindah halaman', items: [
-        'Layar lebar: menu ada di samping kiri, dikelompokkan menjadi Harian, Mitra, Finance, Karyawan, dan Pengaturan. Ketuk nama grup untuk membuka atau menutup isinya.',
+        'Layar lebar: menu ada di samping kiri, dikelompokkan menjadi Order, Driver, Mitra, Keuangan, Laporan, Tim, dan Pengaturan. Ketuk nama grup untuk membuka atau menutup isinya.',
         'HP: bilah bawah berisi empat tab sesuai peran Anda (misalnya Dashboard, Order, Absensi, dan Live). Menu lainnya ada di drawer: ketuk ikon tiga garis di kiri atas, lalu ketuk sebuah grup untuk membuka daftar halamannya. Halaman yang sudah ada di bilah bawah tidak diulang di drawer.',
         'Di drawer ada kotak pencarian: ketik nama halaman, hasilnya langsung muncul dari semua grup yang boleh Anda buka.',
         'Titik oranye pada ikon Absensi di bilah bawah berarti Anda belum absen hari ini.',
@@ -30,7 +30,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'note', tone: 'warn', title: 'Keamanan', text: 'Jangan bagikan PIN, kode OTP, atau kata sandi ke siapa pun. Bila perangkat hilang, cabut perangkatnya dari Profil Saya.' },
     ],
     faq: [
-      { q: 'Kenapa menu di akun saya tidak sama dengan yang disebut teman?', a: 'Menu mengikuti peran dan izin akun. Admin Operasional dan HRD punya pekerjaan harian yang sama, tetapi pengaturan umum tidak terbuka untuk Admin Operasional dan hanya bagian Tarif Dan Layanan yang terbuka untuk HRD. Menu Keuangan dan Akuntansi hanya untuk Admin Keuangan dan Owner.' },
+      { q: 'Kenapa menu di akun saya tidak sama dengan yang disebut teman?', a: 'Menu mengikuti peran dan izin akun. Admin OPS dan HRD punya pekerjaan harian yang sama, tetapi pengaturan umum tidak terbuka untuk Admin OPS dan hanya bagian Tarif Dan Layanan yang terbuka untuk HRD. Menu Keuangan dan Akuntansi hanya untuk Admin Keuangan dan Owner.' },
       { q: 'Muncul "Akses Tidak Tersedia", apa artinya?', a: 'Akun Anda tidak punya izin untuk halaman itu. Hubungi Owner bila Anda memang memerlukannya.' },
       { q: 'Di mana saya mencari sebuah halaman bila lupa grupnya?', a: 'Buka drawer menu (ikon tiga garis di kiri atas, HP) atau kotak Cari Menu di menu samping, lalu ketik namanya, atau gunakan panduan ini: ketuk bab yang sesuai lalu ketuk Buka halaman bila tersedia.' },
       { q: 'PIN saya salah terus, bagaimana?', a: 'Ketuk Lupa PIN? di permintaan PIN: verifikasi dulu dengan cara lama, lalu buat PIN 6 digit yang baru. Setelah lima kali salah, PIN terkunci 15 menit.' },
@@ -303,7 +303,7 @@ export const adminOpsChapters: readonly Chapter[] = [
     id: 'gacor', title: 'Gacor Dan Rating Driver', summary: 'Driver pilihan yang ditawari order lebih dulu, rekomendasi, dan skor rating.', routes: ['/driver/gacor', '/driver/rating'], checked: '2026-12-23', permission: 'drivers.read.all',
     features: ['Tab Daftar, Rekomendasi, Performa di Gacor', 'Tambah Driver Gacor dan Jadikan Gacor', 'Hapus Dari Gacor', 'Terima dan Abaikan rekomendasi', 'Turunkan dengan penilaian (Baik, Perlu Evaluasi) dan catatan', 'Rating Driver: skor gabungan dan ulasan pelanggan'],
     blocks: [
-      { kind: 'p', text: 'Driver Gacor ditawari order lebih dulu (untuk ongkir di atas batas tertentu). Admin Operasional dapat menambahkan driver Gacor; penurunan selalu keputusan admin.' },
+      { kind: 'p', text: 'Driver Gacor ditawari order lebih dulu (untuk ongkir di atas batas tertentu). Admin OPS dapat menambahkan driver Gacor; penurunan selalu keputusan admin.' },
       { kind: 'list', title: 'Gacor', items: [
         'Daftar: driver Gacor beserta Order, Omset Ongkir, Rating, dan Sejak kapan. Ketuk Tambah Driver, cari driver, lalu Jadikan Gacor. Ketuk Hapus lalu Hapus Dari Gacor untuk mengeluarkan.',
         'Rekomendasi: driver reguler berprestasi bulan ini. Ketuk Terima untuk menjadikannya Gacor atau Abaikan untuk menyingkirkan rekomendasinya.',
@@ -330,7 +330,7 @@ export const adminOpsChapters: readonly Chapter[] = [
   },
   {
     id: 'klasemen', title: 'Klasemen Dan Hadiah Bulanan', summary: 'Juara bulanan, verifikasi klaim hadiah, dan penutupan bulan.', routes: ['/driver/klasemen', '/driver/klasemen/:month'], checked: '2026-11-16', permission: 'drivers.read.all',
-    features: ['Tab Klasemen, Klaim Hadiah, Pengaturan', 'Pilih Bulan', 'Peringkat sementara dan hasil akhir', 'Tutup Bulan Dan Kirim Pemenang', 'Verifikasi hadiah (Tandai Sudah Ditransfer, Tambahkan Ke Saldo)', 'Kembalikan Klaim', 'Batalkan Hadiah', 'Pengaturan hadiah (hanya Owner atau Admin Finance)'],
+    features: ['Tab Klasemen, Klaim Hadiah, Pengaturan', 'Pilih Bulan', 'Peringkat sementara dan hasil akhir', 'Tutup Bulan Dan Kirim Pemenang', 'Verifikasi hadiah (Tandai Sudah Ditransfer, Tambahkan Ke Saldo)', 'Kembalikan Klaim', 'Batalkan Hadiah', 'Pengaturan hadiah (hanya Owner atau Admin Keuangan)'],
     blocks: [
       { kind: 'list', title: 'Isi halaman', items: [
         'Klasemen: pilih Bulan untuk melihat peringkat. Bulan berjalan berstatus peringkat sementara; bulan lewat adalah hasil akhir. Ketuk Lihat Detail Klasemen atau Pratinjau PDF untuk rincian.',
@@ -343,7 +343,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Bila data salah (misalnya nomor rekening), ketuk Kembalikan dan tulis alasan: driver bisa klaim ulang setelah memperbaiki.',
         'Hadiah yang tidak jadi dibayar bisa dibatalkan dengan Batalkan dan alasan pembatalan.',
       ] },
-      { kind: 'note', tone: 'info', title: 'Batas klaim', text: 'Driver punya batas hari untuk mengklaim; lewat batas hadiah hangus. Nominal hadiah dan batas klaim hanya bisa diubah Owner atau Admin Finance di tab Pengaturan.' },
+      { kind: 'note', tone: 'info', title: 'Batas klaim', text: 'Driver punya batas hari untuk mengklaim; lewat batas hadiah hangus. Nominal hadiah dan batas klaim hanya bisa diubah Owner atau Admin Keuangan di tab Pengaturan.' },
     ],
     faq: [
       { q: 'Kapan pemenang bulan ini diumumkan?', a: 'Otomatis tanggal 1 bulan berikutnya, lalu pemenang dikabari lewat WhatsApp dan klaim bisa diajukan driver.' },
@@ -384,7 +384,7 @@ export const adminOpsChapters: readonly Chapter[] = [
     features: ['Tab Menunggu Verifikasi, Disetujui, Ditolak', 'Foto bukti izin', 'Verifikasi dengan checklist per hari', 'Ubah Checklist izin yang sudah disetujui', 'Ajukan Izin Untuk Driver Ini (Detail Driver)', 'Saklar Bebas Iuran Operasional dan Bebas Semua Denda'],
     blocks: [
       { kind: 'p', text: 'Driver mengajukan izin dari Profil > Izin. Admin OPS bisa mengajukan atas nama driver lewat Data Driver > Detail > Izin Dan Hak Khusus. Izin hanya untuk hari ini atau setelahnya, dengan 1 sampai 3 foto dari kamera.' },
-      { kind: 'steps', title: 'Memverifikasi izin (HRD, Admin Finance, Owner)', items: [
+      { kind: 'steps', title: 'Memverifikasi izin (HRD, Admin Keuangan, Owner)', items: [
         'Buka Driver > Izin Driver, tab Menunggu Verifikasi.',
         'Ketuk Verifikasi, periksa alasan, keterangan, dan foto.',
         'Centang potongan yang tetap dibayar tiap hari izin: Iuran Operasional, Denda Target, BPJSTK, Denda Bolos. Bawaan: iuran dan BPJSTK dicentang, kedua denda tidak.',
@@ -393,11 +393,11 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'list', title: 'Aturan', items: [
         'Izin 1 hari hanya bisa diajukan bila jatah libur minggu itu sudah dipakai.',
         'Izin yang sudah disetujui tidak bisa dibatalkan. Checklist potongannya masih bisa diubah; hari yang sudah ditutup disesuaikan otomatis ke saldo driver.',
-        'Saklar Bebas Iuran Operasional dan Bebas Semua Denda ada di Detail Driver dan hanya bisa diubah HRD, Admin Finance, atau Owner. BPJSTK tetap ditagih.',
+        'Saklar Bebas Iuran Operasional dan Bebas Semua Denda ada di Detail Driver dan hanya bisa diubah HRD, Admin Keuangan, atau Owner. BPJSTK tetap ditagih.',
       ] },
     ],
     faq: [
-      { q: 'Admin OPS bisa memverifikasi izin?', a: 'Tidak. Admin OPS bisa melihat dan mengajukan izin untuk driver, verifikasi oleh HRD, Admin Finance, atau Owner.' },
+      { q: 'Admin OPS bisa memverifikasi izin?', a: 'Tidak. Admin OPS bisa melihat dan mengajukan izin untuk driver, verifikasi oleh HRD, Admin Keuangan, atau Owner.' },
       { q: 'Izin disetujui setelah hari itu sudah ditutup, bagaimana potongannya?', a: 'Potongan yang tidak dicentang dikembalikan otomatis ke saldo driver sebagai penyesuaian.' },
     ],
   },
@@ -443,7 +443,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Tulis balasan (minimal 5 karakter) lalu ketuk Kirim Balasan. Pelanggan membaca balasan di halaman invoice dan dikabari lewat WhatsApp.',
         'Setelah masalah beres, isi Catatan Penyelesaian lalu ketuk Tandai Selesai. Pelanggan ikut membaca catatan ini.',
       ] },
-      { kind: 'note', tone: 'warn', title: 'Hak membalas', text: 'Hanya Owner dan Admin Operasional yang dapat membalas keluhan.' },
+      { kind: 'note', tone: 'warn', title: 'Hak membalas', text: 'Hanya Owner dan Admin OPS yang dapat membalas keluhan.' },
     ],
     faq: [
       { q: 'Pelanggan bertanya soal reward gratis ongkir, di mana saya cek?', a: 'Buka Daftar Pelanggan, cari pelanggannya, lalu lihat Progres Loyalty dan status Reward Siap Diklaim atau Diklaim di detailnya.' },
@@ -453,7 +453,7 @@ export const adminOpsChapters: readonly Chapter[] = [
   },
   {
     id: 'mitra-rs', title: 'Mitra Rumah Sakit', summary: 'Transaksi tiap mitra (RSINU, RSIM, Prodia), koreksi, dan Master Mitra.', routes: ['/mitra/:id', '/mitra-master'], checked: '2026-12-27', permission: 'orders.read.all',
-    features: ['Transaksi Mitra dengan rentang tanggal', 'Status Selesai, Berjalan, Dibatalkan', 'Perlu Dicek Admin', 'Koreksi order (waktu, parkir, lama tunggu)', 'Batalkan Order mitra', 'Total Klaim Ke Mitra dan Dibayar Ke Driver', 'Master Mitra: Tambah Mitra, Ubah Mitra, Hapus Mitra (Owner atau HRD)', 'Tujuan dan ongkir pasien dan driver', 'Driver Terpilih (koordinator)', 'Pengaturan komisi, cara lapor, bebas komisi', 'Persentase Setoran Driver per mitra (Owner atau Finance)', 'Laporan Klaim Ke Mitra: Unduh PDF dan Unduh JPG', 'Send Tambahan di luar perjanjian'],
+    features: ['Transaksi Mitra dengan rentang tanggal', 'Status Selesai, Berjalan, Dibatalkan', 'Perlu Dicek Admin', 'Koreksi order (waktu, parkir, lama tunggu)', 'Batalkan Order mitra', 'Total Klaim Ke Mitra dan Dibayar Ke Driver', 'Master Mitra: Tambah Mitra, Ubah Mitra, Hapus Mitra (Owner atau HRD)', 'Tujuan dan ongkir pasien dan driver', 'Driver Terpilih (koordinator)', 'Pengaturan komisi, cara lapor, bebas komisi', 'Persentase Setoran Driver per mitra (Owner atau Admin Keuangan)', 'Laporan Klaim Ke Mitra: Unduh PDF dan Unduh JPG', 'Send Tambahan di luar perjanjian'],
     blocks: [
       { kind: 'list', title: 'Transaksi tiap mitra', items: [
         'Menu Rumah Sakit di grup Mitra berisi satu halaman per mitra. Pilih periode lewat tombol tanggal (tekan tanggal awal lalu tanggal akhir, lalu Terapkan). Ketuk baris order untuk membuka detailnya.',
@@ -465,10 +465,10 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Di halaman mitra, pilih periode, lalu ketuk Unduh PDF atau Unduh JPG. Pratinjau terbuka dengan kop surat, tabel, dan kolom tanda tangan; isi No. Invoice bila perlu, lalu ketuk Unduh atau Cetak. Ukuran halaman A4 mendatar; JPG satu berkas per halaman. Laporan memuat order selesai saja dan tidak memuat uang driver maupun setoran.',
         'Tanda tangan QR Admin Keuangan dan Owner tercetak otomatis di setiap pratinjau dan unduhan. QR yang dipindai membuka halaman verifikasi berisi nama, pengunduh, periode, jumlah transaksi, dan total. Bila data order berubah, halaman itu memberi tahu dan unduhan baru mendapat QR baru.',
         'Send Tambahan adalah order di luar perjanjian yang diinput driver dengan isian Alamat, Region, dan Barang. Hanya ongkirnya yang ditagih, dan masuk laporan klaim yang sama.',
-        'Persentase Setoran Driver per mitra diubah Owner atau Finance lewat Master Mitra, tab Pengaturan, Atur Setoran. Prodia mulai 10%.',
+        'Persentase Setoran Driver per mitra diubah Owner atau Admin Keuangan lewat Master Mitra, tab Pengaturan, Atur Setoran. Prodia mulai 10%.',
       ] },
       { kind: 'list', title: 'Master Mitra', items: [
-        'Admin Operasional melihat mitra, tujuan, dan ongkirnya, serta memilih driver. Tambah, ubah, dan hapus mitra atau tujuan hanya oleh Owner atau HRD.',
+        'Admin OPS melihat mitra, tujuan, dan ongkirnya, serta memilih driver. Tambah, ubah, dan hapus mitra atau tujuan hanya oleh Owner atau HRD.',
         'Tambah Mitra: isi Nama Mitra, Kode Mitra (huruf besar tanpa spasi), Awalan Nomor Invoice, Jenis Tarif, dan pilihan Memakai Parkir, Memakai Charge Tunggu, serta Aktif.',
         'Tujuan: tambah atau ubah tujuan beserta Ongkir Pasien (ditagih ke mitra, kelipatan Rp1.000), Ongkir Driver, dan Charge Luar Operasional (berlaku di luar jam 07.00–22.00).',
         'Cara Lapor: Tiba + Foto atau Ada / Kosong. Isi tempat yang dilaporkan satu per baris, atau kosongkan agar mengikuti nama tujuan.',
@@ -502,12 +502,12 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'steps', title: 'Memverifikasi top-up driver di HP Cak Ed', items: [
         'Buka tab Top-up, atau ketuk tautan pada pesan WhatsApp top-up. Ketuk Tinjau.',
         'Cocokkan nominal dan foto Bukti Transfer dengan mutasi bank, lalu ketuk Verifikasi Top-up. Bila tidak cocok, isi Catatan lalu ketuk Tolak.',
-        'Nama Anda tercatat sebagai "Diverifikasi Oleh" atau "Ditolak Oleh" dan terlihat oleh Finance dan Owner. Klaim transfer dan refund tetap dikerjakan Finance atau Owner.',
+        'Nama Anda tercatat sebagai "Diverifikasi Oleh" atau "Ditolak Oleh" dan terlihat oleh Admin Keuangan dan Owner. Klaim transfer dan refund tetap dikerjakan Admin Keuangan atau Owner.',
       ] },
       { kind: 'steps', title: 'Laporan shift dan absen pulang', items: [
         'Di HP Cak Ed buka tab Laporan Shift, lalu ketuk Isi Laporan Akhir Shift. Data order selesai dan batal dari website terisi otomatis.',
         'Isi jumlah Save Contact (isi 0 bila tidak ada), Order Ditolak, dan Order Pending bila ada.',
-        'Pilih alasan Cancel (misalnya Tiba-Tiba, Customer Batal, Driver Tidak Ada, Lainnya) lalu isi jumlahnya. Alasan yang sudah dipilih tidak muncul lagi.',
+        'Pilih alasan Cancel (misalnya Tiba-Tiba, Pelanggan Batal, Driver Tidak Ada, Lainnya) lalu isi jumlahnya. Alasan yang sudah dipilih tidak muncul lagi.',
         'Tambahkan Komplain bila ada: ketik nomor WhatsApp pelanggan lalu pilih dari daftar (muncul mulai angka ke-4), pilih Order pelanggan itu (yang terbaru di atas), pilih Target Komplain (Driver, Admin, atau Sistem), unggah bukti, lalu isi Alasan Komplain. Nama driver (dari order) dan admin yang bertugas terisi sendiri.',
         'Ketuk Kirim Laporan, lalu Salin Laporan WhatsApp dan tempel di grup. Tugas Anda di HP Cak Ed selesai dan petugas berikutnya bisa masuk.',
         'Buka Absensi di akun pribadi. Laporan Shift bertanda "Sudah Dikirim"; ketuk Absen Pulang.',
@@ -526,16 +526,16 @@ export const adminOpsChapters: readonly Chapter[] = [
   },
   {
     id: 'kasbon', title: 'Kasbon Karyawan Dan Driver', summary: 'Mengajukan kasbon gaji, serta memverifikasi dan menyetujui kasbon driver.', routes: ['/kasbon'], checked: '2026-12-27',
-    features: ['Kasbon Saya untuk Admin OPS dan HRD', 'Persetujuan Kasbon Karyawan', 'Verifikasi HRD untuk kasbon driver', 'Persetujuan Finance: nominal, cara cicil, jatuh tempo, bukti transfer', 'Ubah Jatuh Tempo', 'Aturan Syarat (Owner)', 'Izin Driver dengan pencarian (Owner)', 'Progress bar pembayaran'],
+    features: ['Kasbon Saya untuk Admin OPS dan HRD', 'Persetujuan Kasbon Karyawan', 'Verifikasi HRD untuk kasbon driver', 'Persetujuan Admin Keuangan: nominal, cara cicil, jatuh tempo, bukti transfer', 'Ubah Jatuh Tempo', 'Aturan Syarat (Owner)', 'Izin Driver dengan pencarian (Owner)', 'Progress bar pembayaran'],
     blocks: [
       { kind: 'list', title: 'Kasbon karyawan (Admin OPS dan HRD)', items: [
         'Batas kasbon adalah 50% dari gaji pokok yang sudah terkumpul bulan ini, sesudah potongan telat Admin OPS; insentif dan lembur tidak dihitung.',
-        'Ketuk Ajukan Kasbon, isi nominal dan keperluan. Admin Finance atau Owner menyetujui dengan bukti transfer.',
+        'Ketuk Ajukan Kasbon, isi nominal dan keperluan. Admin Keuangan atau Owner menyetujui dengan bukti transfer.',
         'Kasbon dipotong sekaligus dari gaji bulan itu, dibayarkan pada gajian tanggal 2 bulan berikutnya.',
       ] },
       { kind: 'steps', title: 'Memproses kasbon driver', items: [
         'HRD memeriksa daftar syarat lalu ketuk Verifikasi, atau Tolak dengan alasan. Owner hanya melihat.',
-        'Admin Finance ketuk Setujui, isi nominal, cara cicil Harian atau Mingguan, jatuh tempo, dan bukti transfer.',
+        'Admin Keuangan ketuk Setujui, isi nominal, cara cicil Harian atau Mingguan, jatuh tempo, dan bukti transfer.',
         'Cicilan dipotong otomatis dari saldo driver pukul 23:59. Jatuh tempo bisa diubah lewat Ubah Jatuh Tempo.',
       ] },
       { kind: 'note', tone: 'info', title: 'Aturan syarat driver', text: 'Hanya Owner: Aturan Syarat mengubah syarat dan batas, Izin Driver mengizinkan atau memblokir driver tertentu dan bisa dicari dengan nama atau kode.' },

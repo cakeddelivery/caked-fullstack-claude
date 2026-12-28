@@ -158,7 +158,10 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       const [service] = await db.select({ name: serviceTypes.name, code: serviceTypes.code }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
       // Boncengan: the second driver is named on the invoice (name and plate only, never a phone number).
       const [partner] = order.boncenganDriverId ? await db.select({ name: users.displayName, plate: driverVehicles.plateNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).leftJoin(driverVehicles, eq(driverVehicles.driverId, drivers.id)).where(eq(drivers.id, order.boncenganDriverId)).limit(1) : [];
-      const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
+      type PickupPlaceRow = { address: string; outlet_name?: string | null; merchant_name?: string | null; service_code?: string | null };
+      const pickup = order.pickupSnapshot as PickupPlaceRow & { region_name: string | null; additional?: PickupPlaceRow[] };
+      // The invoice names every outlet or store (Cak Ed, 28 Des 2026); charges and positions of the places stay out.
+      const pickupPlace = (row: PickupPlaceRow) => ({ address: row.address, outlet_name: row.outlet_name ?? row.merchant_name ?? null, service_code: row.service_code ?? null });
       const destination = order.destinationSnapshot as { address: string; region_name: string | null; additional?: { address: string; region_name: string | null; recipient_name?: string | null; quantity?: number }[] };
       return {
         service_name: service?.name ?? null, service_code: service?.code ?? null,
@@ -168,7 +171,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null,
         nota_url: notaFileId ? '/api/v1/public/orders/' + token + '/nota' : null,
         item_check: check ? checkView(check) : null, item_checks: checks.map(checkView),
-        pickup: { address: pickup.address, region_name: pickup.region_name }, destination: { address: destination.address, region_name: destination.region_name, ...(destination.additional?.length ? { additional: destination.additional.map((place) => ({ address: place.address, region_name: place.region_name, recipient_name: place.recipient_name ?? null, quantity: place.quantity ?? 0 })) } : {}) }, item_description: order.itemDescription, scheduled_pickup_at: order.scheduledPickupAt,
+        pickup: { ...pickupPlace(pickup), region_name: pickup.region_name, ...(pickup.additional?.length ? { additional: pickup.additional.map(pickupPlace) } : {}) }, destination: { address: destination.address, region_name: destination.region_name, ...(destination.additional?.length ? { additional: destination.additional.map((place) => ({ address: place.address, region_name: place.region_name, recipient_name: place.recipient_name ?? null, quantity: place.quantity ?? 0 })) } : {}) }, item_description: order.itemDescription, scheduled_pickup_at: order.scheduledPickupAt,
         driver: driver ? { name: driver.name, gacor: driver.gacorSince !== null, whatsapp_number: driver.whatsapp, vehicle: vehicle?.brand ?? null, plate_number: vehicle?.plate ?? null, unread_messages: unread?.total ?? 0, photo_url: selfie?.fileId ? '/api/v1/public/orders/' + token + '/driver-photo' : null } : null,
         payment: payment ? { method: payment.method, status: payment.status, has_proof: Boolean(payment.proofAssetId) } : { method: order.paymentMethod, status: order.paymentStatus, has_proof: false },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,

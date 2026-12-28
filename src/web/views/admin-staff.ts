@@ -1,11 +1,11 @@
 import { compactRows, miniTiles } from '../ui/layout-rows.js';
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, openDialog, skeleton, toast, withBusy, type Tone, wideNote } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import type { IconName } from '../ui/icons.js';
 import { authImage } from '../ui/files.js';
-import { dateOnly, rupiah } from '../ui/format.js';
+import { dateOnly, rupiah, monthName } from '../ui/format.js';
 import { opsPayBlock, type OpsPayParts } from '../ui/ops-pay.js';
 import { photoField } from './register.js';
 import { renderHub, type HubSection } from './admin-hub.js';
@@ -70,15 +70,15 @@ async function staffTab(host: HTMLElement, canManageRate: boolean): Promise<void
   mount(host, skeleton(3));
   try {
     const { data } = await get<Staff[]>('admin/staff');
-    if (!data.length) { mount(host, emptyState('users', 'Belum Ada Admin Ops Atau HRD', 'Akun Admin Ops Dan HRD Dibuat Lewat Data Pengguna.')); return; }
+    if (!data.length) { mount(host, emptyState('users', 'Belum Ada Admin OPS Atau HRD', 'Akun Admin OPS Dan HRD Dibuat Lewat Data Pengguna.')); return; }
     const active = data.filter((staff) => staff.status === 'ACTIVE').length;
     const hrd = data.filter((staff) => staff.is_hrd).length;
     // Satu baris pendek per karyawan (nama + peran + status, gaji dan BPJSTK di bawahnya), bukan tabel enam kolom yang di HP menjadi kartu tinggi.
     mount(host, h('div', { class: 'ce-stack' },
-      miniTiles([{ label: 'Karyawan', value: String(data.length) }, { label: 'Aktif', value: String(active) }, { label: 'Admin Ops / HRD', value: (data.length - hrd) + ' / ' + hrd }]),
+      miniTiles([{ label: 'Karyawan', value: String(data.length) }, { label: 'Aktif', value: String(active) }, { label: 'Admin OPS / HRD', value: (data.length - hrd) + ' / ' + hrd }]),
       canManageRate ? h('div', { class: 'ce-row-between' }, h('span', null), button('Aturan Gaji Admin OPS', { size: 'sm', icon: 'sliders', onClick: () => { void openOpsRulesDialog(); } })) : null,
       compactRows(data.map((staff) => ({
-        name: [h('strong', null, staff.display_name), ' ', h('span', { class: 'ce-muted' }, staff.is_hrd ? 'HRD' : 'Admin Ops'), ' ', staff.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral')],
+        name: [h('strong', null, staff.display_name), ' ', h('span', { class: 'ce-muted' }, staff.is_hrd ? 'HRD' : 'Admin OPS'), ' ', staff.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral')],
         sub: (staff.is_hrd ? rupiah(staff.base_salary) + ' + ' + staff.incentive_bps / 100 + '% Komisi' : rupiah(staff.daily_rate) + ' / Hari') + ' · BPJSTK ' + rupiah(staff.bpjstk_monthly),
         value: canManageRate ? button('Ubah Gaji', { size: 'sm', icon: 'sliders', onClick: () => openRateDialog(staff, () => { void staffTab(host, canManageRate); }) }) : '',
       })))));
@@ -109,7 +109,7 @@ async function shiftReportsTab(host: HTMLElement): Promise<void> {
   mount(host, skeleton(3));
   try {
     const { data } = await get<ShiftReport[]>('admin/staff/shift-reports?limit=30');
-    if (!data.length) { mount(host, emptyState('history', 'Belum Ada Laporan Shift', 'Laporan Akhir Shift Admin Ops Akan Muncul Di Sini.')); return; }
+    if (!data.length) { mount(host, emptyState('history', 'Belum Ada Laporan Shift', 'Laporan Akhir Shift Admin OPS Akan Muncul Di Sini.')); return; }
     mount(host, data.map((report) => card(dateOnly(report.business_date) + ' · ' + (report.display_name ?? '—'), [
       h('div', { class: 'ce-two' }, h('div', null, h('small', { class: 'ce-muted' }, 'Order Ditolak'), h('strong', { class: 'ce-block' }, String(report.rejected_order_count))),
         h('div', null, h('small', { class: 'ce-muted' }, 'Order Pending'), h('strong', { class: 'ce-block' }, String(report.pending_order_count)))),
@@ -166,7 +166,7 @@ function openWithdrawDialog(row: RecapRow, period: string, onSaved: () => void):
   const note = field({ name: 'note', label: 'Catatan (Opsional)', multiline: true, maxlength: 300 });
   formDialog({
     title: 'Catat Pengambilan Gaji — ' + row.display_name, fields: [amount, note], submitLabel: 'Simpan', successMessage: 'Pengambilan Gaji Dicatat.',
-    intro: 'Dicatat Sebagai Biaya "Gaji" Dan Mengurangi Saldo Perusahaan. Tidak Boleh Melebihi Sisa Kuota Bulan ' + period + '.',
+    intro: 'Dicatat Sebagai Biaya "Gaji" Dan Mengurangi Saldo Perusahaan. Tidak Boleh Melebihi Sisa Kuota Bulan ' + monthName(period) + '.',
     onSubmit: async () => {
       const { data } = await post<{ saldo_warning: string | null }>('admin/payroll/withdrawals', { user_id: row.user_id, period_month: period, amount: Number(amount.value()), note: note.value() || undefined });
       if (data.saldo_warning) toast(data.saldo_warning, 'error');
@@ -202,7 +202,7 @@ async function openWithdrawalHistory(row: RecapRow, period: string, onChanged: (
 
 function payBpjstk(row: RecapRow, period: string, onDone: () => void): void {
   void (async () => {
-    if (!await confirmDialog('Bayar BPJSTK ' + row.display_name, 'Total Iuran ' + rupiah(row.bpjstk_monthly) + ' (Perusahaan ' + rupiah(row.bpjstk_company_share) + (row.bpjstk_employee_share ? ', Potong Gaji ' + rupiah(row.bpjstk_employee_share) : '') + ') Dicatat Sebagai Biaya "BPJSTK Staf" Untuk Periode ' + period + ' Dan Mengurangi Saldo Perusahaan.', 'Bayar')) return;
+    if (!await confirmDialog('Bayar BPJSTK ' + row.display_name, 'Total Iuran ' + rupiah(row.bpjstk_monthly) + ' (Perusahaan ' + rupiah(row.bpjstk_company_share) + (row.bpjstk_employee_share ? ', Potong Gaji ' + rupiah(row.bpjstk_employee_share) : '') + ') Dicatat Sebagai Biaya "BPJSTK Staf" Untuk Periode ' + monthName(period) + ' Dan Mengurangi Saldo Perusahaan.', 'Bayar')) return;
     try { await post('admin/payroll/bpjstk', { user_id: row.user_id, period_month: period }); toast('BPJSTK Dicatat Dibayar.', 'success'); onDone(); }
     catch (error) { toast(error instanceof Error ? error.message : 'Gagal Mencatat BPJSTK.', 'error'); }
   })();
@@ -239,16 +239,16 @@ async function recapTab(host: HTMLElement, canManageQuota: boolean, period = thi
     mount(host, h('div', { class: 'ce-stack' },
       month.root,
       kpiGrid([
-        kpiCard('purple', 'wallet', 'Total Gaji ' + data.period_month, rupiah(data.totals.total), 'Semua Admin'),
+        kpiCard('purple', 'wallet', 'Total Gaji ' + monthName(data.period_month), rupiah(data.totals.total), 'Semua Admin'),
         kpiCard('mint', 'check', 'Sudah Dibayar / Diambil', rupiah(data.totals.paid)),
         kpiCard('orange', 'alert', 'Harus Dibayar Sampai ' + dateOnly(data.pay_date), rupiah(data.totals.due), 'Tanggal Gajian: Tanggal 2'),
         kpiCard('purple', 'wallet', 'BPJSTK Staf Belum Disetor', rupiah(data.totals.bpjstk_due), 'Sudah Disetor ' + rupiah(data.totals.bpjstk_paid)),
       ]),
-      data.rows.length ? dataTable([{ label: 'Nama', title: true }, { label: 'Dasar Gaji' }, { label: 'Total', num: true }, { label: 'Sudah Dibayar', num: true }, { label: 'Harus Dibayar', num: true }, { label: 'BPJSTK Perusahaan', num: true }, { label: 'Aksi', action: true }],
+      data.rows.length ? dataTable([{ label: 'Nama', title: true }, { label: 'Dasar Gaji' }, { label: 'Total', num: true, wide: true }, { label: 'Sudah Dibayar', num: true, wide: true }, { label: 'Harus Dibayar', num: true }, { label: 'BPJSTK Perusahaan', num: true }, { label: 'Aksi', action: true }],
         data.rows.map((row) => [
           h('div', null, h('strong', null, row.display_name), h('small', { class: 'ce-hint ce-block' }, row.role)),
           salaryBasis(row),
-          rupiah(row.total), rupiah(row.paid), h('strong', null, rupiah(row.due)),
+          rupiah(row.total), rupiah(row.paid), h('div', null, h('strong', null, rupiah(row.due)), wideNote('Total ' + rupiah(row.total), 'Dibayar ' + rupiah(row.paid))),
           row.bpjstk_monthly > 0 ? h('div', null, rupiah(row.bpjstk_monthly) + (row.bpjstk_paid ? ' · Sudah Dibayar' : ' · Belum Dibayar'),
             h('small', { class: 'ce-hint ce-block' }, 'Perusahaan ' + rupiah(row.bpjstk_company_share) + (row.bpjstk_employee_share ? '' : ' (Penuh)'))) : h('span', { class: 'ce-muted' }, 'Belum Diatur'),
           h('div', { class: 'ce-actions' },
@@ -260,8 +260,8 @@ async function recapTab(host: HTMLElement, canManageQuota: boolean, period = thi
             row.bpjstk_monthly > 0 && !row.bpjstk_paid ? button('Bayar BPJSTK', { size: 'sm', variant: 'primary', icon: 'check', onClick: () => payBpjstk(row, data.period_month, refresh) }) : null,
             row.bpjstk_paid && row.bpjstk_payment_id ? button('Batalkan BPJSTK', { size: 'sm', variant: 'danger', icon: 'cross', onClick: () => voidBpjstk(row, refresh) }) : null,
             canManageQuota ? button('Atur BPJSTK', { size: 'sm', icon: 'sliders', onClick: () => openBpjstkDialog(row, refresh) }) : null),
-        ]), { actionsBelow: true }) : emptyState('users', 'Belum Ada Karyawan', 'Akun Admin Ops, HRD, Admin Finance, Dan Owner Akan Muncul Di Sini.'),
-      h('p', { class: 'ce-muted ce-desc-hide' }, 'Admin Ops: Hari Absen × Gaji Per Hari − Potong Telat + Lembur + Insentif Order + Insentif. HRD: Gaji Pokok + Insentif Persen × (Komisi − Reward Driver). Admin Finance Dan Owner: Kuota Bulanan, Sisanya Dibayarkan Dan Tidak Dibawa Ke Bulan Depan. BPJSTK Ditanggung Perusahaan Sesuai Persen (Owner Penuh), Sisanya Dipotong Dari Gaji.')));
+        ]), { actionsBelow: true }) : emptyState('users', 'Belum Ada Karyawan', 'Akun Admin OPS, HRD, Admin Keuangan, Dan Owner Akan Muncul Di Sini.'),
+      h('p', { class: 'ce-muted ce-desc-hide' }, 'Admin OPS: Hari Absen × Gaji Per Hari − Potong Telat + Lembur + Insentif Order + Insentif. HRD: Gaji Pokok + Insentif Persen × (Komisi − Reward Driver). Admin Keuangan Dan Owner: Kuota Bulanan, Sisanya Dibayarkan Dan Tidak Dibawa Ke Bulan Depan. BPJSTK Ditanggung Perusahaan Sesuai Persen (Owner Penuh), Sisanya Dipotong Dari Gaji.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Rekap Gaji Tidak Dapat Dimuat.', () => { void recapTab(host, canManageQuota, period); })); }
 }
 
@@ -272,11 +272,11 @@ async function payrollTab(host: HTMLElement): Promise<void> {
     const refresh = () => { void payrollTab(host); };
     mount(host, h('div', { class: 'ce-stack' },
       h('div', { class: 'ce-row-between' }, h('span', null), button('Buat Slip Gaji', { variant: 'primary', icon: 'plus', onClick: () => openGenerateDialog(staffList, refresh) })),
-      slips.length ? dataTable([{ label: 'Slip', title: true }, { label: 'Karyawan' }, { label: 'Periode' }, { label: 'Kehadiran', num: true }, { label: 'Total', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
+      slips.length ? dataTable([{ label: 'Slip', title: true }, { label: 'Karyawan' }, { label: 'Periode', wide: true }, { label: 'Kehadiran', num: true, wide: true }, { label: 'Total', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
         slips.map((slip) => [
           h('strong', null, slip.slip_number),
-          slip.display_name ?? '—',
-          slip.period_month,
+          h('div', null, slip.display_name ?? '—', wideNote(monthName(slip.period_month), slip.attendance_days + ' hari')),
+          monthName(slip.period_month),
           slip.attendance_days + ' hari',
           h('div', null, rupiah(slip.total_amount), opsPayBlock(slip)),
           badge(SLIP_STATUS[slip.status]!.label, SLIP_STATUS[slip.status]!.tone),
@@ -284,7 +284,7 @@ async function payrollTab(host: HTMLElement): Promise<void> {
             slip.pay_proof_file_id ? authImage(slip.pay_proof_file_id, 'Bukti Transfer ' + slip.slip_number) : null,
             slip.status === 'DRAFT' ? button('Bayar', { size: 'sm', variant: 'primary', icon: 'check', onClick: () => openPayDialog(slip, refresh) }) : null,
             slip.status !== 'VOID' ? button('Batalkan', { size: 'sm', variant: 'danger', icon: 'cross', onClick: () => openVoidSlip(slip, refresh) }) : null),
-        ])) : emptyState('wallet', 'Belum Ada Slip Gaji', 'Buat Slip Gaji Untuk Karyawan Dan Periode Yang Diinginkan.')));
+        ]), { actionsBelow: true }) : emptyState('wallet', 'Belum Ada Slip Gaji', 'Buat Slip Gaji Untuk Karyawan Dan Periode Yang Diinginkan.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Slip Gaji Tidak Dapat Dimuat.', () => { void payrollTab(host); })); }
 }
 
@@ -312,5 +312,5 @@ export function renderAdminStaff(host: HTMLElement, app: AppContext, initial?: s
     const openComplaints = data.reduce((sum, report) => sum + report.complaints.filter((c) => c.status === 'PROSES').length, 0);
     return kpiGrid([kpiCard('orange', 'alert', 'Komplain Diproses', String(openComplaints), openComplaints > 0 ? 'Perlu Ditindaklanjuti' : 'Tidak Ada Komplain Terbuka', () => hub?.select('shift-reports'))]);
   };
-  hub = renderHub(host, { title: 'Absensi & Gaji', titleFollowsSection: true, subtitle: 'Absensi Admin Ops, Laporan Akhir Shift, Dan Slip Gaji Bulanan.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['recap', 'payroll'], phoneMenu: true, inSidebar: true });
+  hub = renderHub(host, { title: 'Absensi & Gaji', titleFollowsSection: true, subtitle: 'Absensi Admin OPS, Laporan Akhir Shift, Dan Slip Gaji Bulanan.', sections, ...(initial ? { initial } : {}), kpis, kpiHiddenOn: ['recap', 'payroll'], phoneMenu: true, inSidebar: true });
 }
