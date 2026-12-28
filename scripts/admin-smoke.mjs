@@ -74,6 +74,8 @@ async function settle(page) {
   // No 'networkidle' wait: since the realtime stream (SSE) is always open the page is never network-idle.
   await page.waitForTimeout(150);
   await page.waitForFunction(() => !document.querySelector('.ce-skeleton'), undefined, { timeout: 10_000 }).catch(() => undefined);
+  // Content rises a few pixels as it enters (ce-content-in), so positions are read only once the entry motion has ended.
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().endTime === Infinity), undefined, { timeout: 10_000 }).catch(() => undefined);
 }
 
 async function checkPage(page, name, mobile) {
