@@ -23,6 +23,30 @@ describe('region dropdown master ongkir states', () => {
     expect(rankRegions([], '')).toEqual([]);
   });
 
+  it('puts LAMKOT first, then orders by kabupaten, kecamatan, and desa', () => {
+    const master = [
+      { name: 'Jogoroto, Jogoroto, Jombang', tariff_types: ['NO_LAMKOT'] },
+      { name: 'Jiken, Tulangan, Sidoarjo', tariff_types: ['NO_LAMKOT'] },
+      { name: 'Jipo, Kepohbaru, Bojonegoro', tariff_types: ['NO_LAMKOT'] },
+      { name: 'Tumenggungan, Lamongan, Lamongan', tariff_types: ['LAMKOT'] },
+      { name: 'Jetis, Lamongan, Lamongan', tariff_types: ['LAMKOT'] },
+      { name: 'Jimbarankulon, Wonoayu, Sidoarjo', tariff_types: ['NO_LAMKOT'] },
+    ];
+    expect(rankRegions(master, '').map((row) => row.name)).toEqual([
+      'Jetis, Lamongan, Lamongan', 'Tumenggungan, Lamongan, Lamongan', 'Jipo, Kepohbaru, Bojonegoro',
+      'Jogoroto, Jogoroto, Jombang', 'Jiken, Tulangan, Sidoarjo', 'Jimbarankulon, Wonoayu, Sidoarjo',
+    ]);
+    expect(rankRegions(master, 'jetis lamongan').map((row) => row.name)).toEqual(['Jetis, Lamongan, Lamongan']);
+    expect(rankRegions(master, 'sidoarjo').map((row) => row.name)).toEqual(['Jiken, Tulangan, Sidoarjo', 'Jimbarankulon, Wonoayu, Sidoarjo']);
+  });
+
+  it('gives the route card and the cancel position a search box instead of a bare browser dropdown', () => {
+    expect(readFileSync('src/web/views/route-plan-card.ts', 'utf8')).toContain('regionSheetSelect(select');
+    expect(readFileSync('src/web/views/driver-order-detail.ts', 'utf8')).toContain('regionSheetSelect(position.input');
+    expect(readFileSync('src/web/views/admin-orders.ts', 'utf8')).toContain('withRegionList(region)');
+    expect(readFileSync('src/web/views/driver-profile-change.ts', 'utf8')).toContain('withRegionList(region)');
+  });
+
   it('keeps manual origin/destination selections and intentional clears protected from parser results', () => {
     const guard = new DraftGuard();
     const generation = guard.begin();

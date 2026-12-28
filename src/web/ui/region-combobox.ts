@@ -16,14 +16,33 @@ const MAX_ROWS = 60;
 const norm = (value: string): string => value.trim().toLowerCase();
 const isLamkot = (option: RegionOption): boolean => option.tariff_types.includes('LAMKOT');
 
-/** Desa/Kelurahan matching what was typed: LAMKOT regions first, then names starting with the typed letters, then alphabetical. */
+/** "Desa, Kecamatan, Kabupaten" split into its parts; null when a name is not written that way. */
+export function regionParts(name: string): { desa: string; kecamatan: string; kabupaten: string } | null {
+  const parts = name.split(',').map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 3) return null;
+  return { desa: parts.slice(0, -2).join(', '), kecamatan: parts[parts.length - 2]!, kabupaten: parts[parts.length - 1]! };
+}
+
+/**
+ * The order of every region list (Cak Ed, 28 Des 2026): LAMKOT on top, then by Kabupaten, then Kecamatan, then Desa.
+ * While searching, a Desa that starts with the typed letters stays above one that only contains them. Every typed word
+ * must appear, so "jetis lamongan" finds "Jetis, Lamongan, Lamongan".
+ */
 export function rankRegions(options: readonly RegionOption[], typed: string): RegionOption[] {
-  const query = norm(typed);
+  const words = norm(typed).split(/[\s,]+/).filter(Boolean);
+  const starts = (option: RegionOption): number => Number(words.length > 0 && norm(option.name).startsWith(words[0]!));
+  const compare = (a: string, b: string): number => a.localeCompare(b, 'id');
   return options
-    .filter((option) => !query || norm(option.name).includes(query))
-    .sort((a, b) => Number(isLamkot(b)) - Number(isLamkot(a))
-      || Number(norm(b.name).startsWith(query)) - Number(norm(a.name).startsWith(query))
-      || a.name.localeCompare(b.name, 'id'));
+    .filter((option) => words.every((word) => norm(option.name).includes(word)))
+    .sort((a, b) => {
+      const left = regionParts(a.name);
+      const right = regionParts(b.name);
+      return Number(isLamkot(b)) - Number(isLamkot(a))
+        || starts(b) - starts(a)
+        || Number(Boolean(right)) - Number(Boolean(left))
+        || (left && right ? compare(left.kabupaten, right.kabupaten) || compare(left.kecamatan, right.kecamatan) || compare(left.desa, right.desa) : 0)
+        || compare(a.name, b.name);
+    });
 }
 
 export const findRegion = (options: readonly RegionOption[], value: string): RegionOption | undefined => options.find((option) => norm(option.name) === norm(value));
@@ -90,7 +109,7 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
     input.dispatchEvent(new Event('change', { bubbles: true }));
     picking = false;
   }
-  function open(): void {
+  function open(showAll = false): void {
     if (picking) return;
     const all = getOptions();
     const message = regionListMessage(all, load?.status ?? 'ready');
@@ -100,7 +119,9 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
       dropdown.hidden = false; input.setAttribute('aria-expanded', 'true');
       return;
     }
-    items = rankRegions(all, input.value).slice(0, MAX_ROWS);
+    // Opening a field that already holds a region shows the whole list again, not only the row already chosen.
+    const matches = rankRegions(all, showAll && findRegion(all, input.value) ? '' : input.value);
+    items = matches.slice(0, MAX_ROWS);
     if (!items.length) {
       mount(dropdown, h('div', { class: 'ce-combo-empty', role: 'status' }, 'Tidak Ada Di Master Data. Periksa Ejaan Atau Pilih Dari Daftar.'));
     } else {
@@ -108,7 +129,8 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
         type: 'button', class: 'ce-combo-option', role: 'option', id: id + '-' + index, 'aria-selected': 'false', tabindex: '-1',
         // mousedown keeps focus on the input, so the list is still open when the click lands.
         onMousedown: (event: Event) => event.preventDefault(), onClick: () => pick(option),
-      }, h('span', null, option.name), isLamkot(option) ? h('span', { class: 'ce-combo-tag' }, 'LAMKOT') : h('span', { class: 'ce-combo-tag ce-combo-tag-muted' }, 'NO LAMKOT'))));
+      }, h('span', null, option.name), isLamkot(option) ? h('span', { class: 'ce-combo-tag' }, 'LAMKOT') : h('span', { class: 'ce-combo-tag ce-combo-tag-muted' }, 'NO LAMKOT'))),
+      matches.length > MAX_ROWS ? h('div', { class: 'ce-combo-empty' }, 'Ketik Desa, Kecamatan, Atau Kabupaten Untuk Mencari Yang Lain.') : null);
     }
     dropdown.hidden = false;
     wrap.classList.add('is-open');
@@ -118,8 +140,8 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
 
   // Only a field the person is typing in shows suggestions: values filled by master data (events fired from code) must not pop the list open.
   input.addEventListener('input', () => { if (document.activeElement === input) open(); });
-  input.addEventListener('focus', open);
-  input.addEventListener('click', () => { if (dropdown.hidden) open(); });
+  input.addEventListener('focus', () => { input.select(); open(true); });
+  input.addEventListener('click', () => { if (dropdown.hidden) open(true); });
   input.addEventListener('blur', () => close());
   input.addEventListener('keydown', (event) => {
     if (dropdown.hidden) { if (event.key === 'ArrowDown') { event.preventDefault(); open(); } return; }

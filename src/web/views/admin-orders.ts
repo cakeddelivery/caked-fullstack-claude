@@ -22,6 +22,7 @@ import { RAIN_EVENT_LABEL, rainCard, type RainChangeView, type RainOrderView } f
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { mapLink } from '../ui/map-link.js';
 import { routeQuery } from '../ui/router.js';
+import { withRegionList } from '../ui/outlet-point-tools.js';
 
 export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
@@ -190,6 +191,7 @@ function openPlaceChange(detail: Detail, onDone: () => void): void {
   const name = field({ name: 'outlet_name', label: 'Nama Outlet Baru (Food/Shop)', maxlength: 160, capitalize: true });
   const address = field({ name: 'address', label: 'Alamat Baru', multiline: true, maxlength: 500, capitalize: true });
   const region = field({ name: 'region_name', label: 'Region Baru (Kosongkan Bila Tetap)', maxlength: 120 });
+  withRegionList(region);
   const photo = cameraField({ label: 'Foto Bukti', hint: 'Ambil Foto Dari Kamera.', shutterOutside: true });
   const save = button('Simpan Perubahan', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({ title: 'Ganti Outlet / Alamat ' + detail.order_code, variant: 'sheet', body: [h('small', { class: 'ce-hint ce-desc-hide' }, 'Ongkir Dihitung Ulang Dari Region Tempat Baru. Order Selesai: Selisih Komisi Masuk Saldo Driver (Maks. 7 Hari).'), place.root, reason.root, action.root, name.root, address.root, region.root, photo.root], footer: [photo.shutter ?? null, save], onClose: () => photo.stop() });

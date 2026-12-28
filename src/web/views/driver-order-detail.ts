@@ -40,6 +40,7 @@ import { copyLink, whatsappUrl } from './order-share.js';
 import { invoicePlaces } from '../../shared/invoice-places.js';
 import { isProgressEvent } from '../../shared/order-progress.js';
 import { regionCheckView, regionPlaceWord, regionQuestionText, regionResultText, type RegionCheck, type RegionPlaceView, type RegionPoint } from '../../shared/region-check.js';
+import { regionSheetSelect } from '../ui/region-sheet.js';
 
 type Detail = {
   correction?: { at: string; reason?: string; total_difference?: number; commission_difference?: number; before?: { total_amount: number }; after?: { total_amount: number }; confirmed_at: string | null } | null;
@@ -827,6 +828,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const regionOptions = [{ value: '', label: 'Pilih Posisi Terakhir' }, { value: 'LAMKOT', label: 'Masih Di Lamkot (Tanpa Biaya)' }, ...(order.cancel_regions ?? []).map((name) => ({ value: name, label: name }))];
     const position = field({ name: 'position_region', label: 'Posisi Terakhir Driver (Region)', options: regionOptions, hint: 'Pelanggan Ditagih Menurut Region Ini. Titik Koordinat HP Anda Ikut Tercatat.' });
     if (order.cancel_stage !== 'TRANSIT' && order.pickup.region_name) position.input.value = order.pickup.region_name;
+    // Searchable like every other region list (Cak Ed, 28 Des 2026). The choices are NO LAMKOT regions plus the two fixed answers.
+    regionSheetSelect(position.input as HTMLSelectElement, 'Posisi Terakhir Driver', (order.cancel_regions ?? []).map((name) => ({ name, tariff_types: [] })));
     const coords: { lat?: number; lng?: number } = {};
     navigator.geolocation?.getCurrentPosition((place) => { coords.lat = place.coords.latitude; coords.lng = place.coords.longitude; }, () => undefined, { enableHighAccuracy: true, timeout: 5000, maximumAge: 30_000 });
     const positionBox = h('div', { hidden: true }, position.root);

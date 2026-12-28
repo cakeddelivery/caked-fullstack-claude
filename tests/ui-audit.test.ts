@@ -36,6 +36,13 @@ describe('wording on screen', () => {
     expect(hits).toEqual([]);
   });
 
+  it('lists all seven services on caked.id', () => {
+    const page = readFileSync('company-site/index.html', 'utf8');
+    expect(page.match(/class="service-card"/g)).toHaveLength(7);
+    expect(page).toContain('Tujuh layanan');
+    expect(page).toContain('<h3>Tarik/Setor</h3>');
+  });
+
   it('writes a payroll month by name', () => {
     expect(monthName('2026-12')).toBe('Desember 2026');
     expect(monthName('—')).toBe('—');
