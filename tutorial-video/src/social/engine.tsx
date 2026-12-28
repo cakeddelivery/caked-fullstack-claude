@@ -72,7 +72,8 @@ export const Social: FC<{ id: SocialId; scenes: SceneDef[] }> = ({ id, scenes })
       {scenes.map(({ bg, wipe = 'circle', View }, i) => (
         <Sequence key={i} name={`${i + 1}`} from={parts[i].from} durationInFrames={parts[i].length + (i < scenes.length - 1 ? WIPE + 1 : 0)}>
           <Line.Provider value={{ id, index: i }}>
-            {i ? <Enter wipe={wipe}><Bg kind={bg} /><AbsoluteFill style={{ color: isLight(bg) ? color.ink : color.white }}><View /></AbsoluteFill></Enter> : <><Bg kind={bg} /><View /></>}
+            {/* isolate: lapisan di dalam adegan lama tidak boleh menutupi adegan baru saat berganti. */}
+            <AbsoluteFill style={{ isolation: 'isolate' }}>{i ? <Enter wipe={wipe}><Bg kind={bg} /><AbsoluteFill style={{ color: isLight(bg) ? color.ink : color.white }}><View /></AbsoluteFill></Enter> : <><Bg kind={bg} /><View /></>}</AbsoluteFill>
           </Line.Provider>
           {i ? <Audio src={staticFile('audio/sfx-whoosh.mp3')} volume={0.28} /> : null}
         </Sequence>
