@@ -7,6 +7,8 @@ const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
 const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
 const photo = z.string().min(64).max(700_000);
 const tariffType = z.enum(['LAMKOT', 'NO_LAMKOT']);
+/** Foto nota yang dikirim untuk dibaca AI: hanya gambar JPEG atau PNG dalam bentuk data URL. */
+export const notaReadSchema = z.object({ photo: photo.regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/) }).strict();
 
 export const SERVICE_CODES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'] as const;
 const pricingFields = {

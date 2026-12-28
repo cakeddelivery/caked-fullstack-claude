@@ -5,6 +5,8 @@ import { normalizeWhatsapp } from '../shared/security.js';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 /** Model Groq bawaan untuk cadangan pembaca chat (tersedia di paket gratis per Des 2026). Bisa diganti lewat GROQ_MODEL. */
 export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
+/** Model Groq yang bisa membaca gambar, cadangan untuk foto nota yang tidak terbaca di HP (paket gratis, Des 2026). Bisa diganti lewat GROQ_VISION_MODEL. */
+export const DEFAULT_GROQ_VISION_MODEL = 'qwen/qwen3.8-27b';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -63,6 +65,7 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().min(10).optional(),
   GROQ_API_KEY: z.string().min(10).optional(),
   GROQ_MODEL: z.string().min(3).default(DEFAULT_GROQ_MODEL),
+  GROQ_VISION_MODEL: z.string().min(3).default(DEFAULT_GROQ_VISION_MODEL),
   /** Nama model seri 1.x yang masih tertinggal di .env diganti sendiri, karena setiap panggilannya pasti ditolak Google. */
   GEMINI_MODEL: z.string().min(3).default(DEFAULT_GEMINI_MODEL).transform((model) => (/^gemini-1\./.test(model) ? DEFAULT_GEMINI_MODEL : model)),
   AI_PARSER_MODEL: z.string().min(3).default('claude-haiku-4-5-20251001'),
@@ -143,6 +146,7 @@ export interface Config {
   geminiApiKey?: string;
   groqApiKey?: string;
   groqModel?: string;
+  groqVisionModel?: string;
   geminiModel?: string;
   /** See ANTHROPIC_WORKSPACE_ID above. */
   aiWorkspaceId?: string;
@@ -251,6 +255,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     geminiModel: value.GEMINI_MODEL,
     ...(value.GROQ_API_KEY ? { groqApiKey: value.GROQ_API_KEY } : {}),
     groqModel: value.GROQ_MODEL,
+    groqVisionModel: value.GROQ_VISION_MODEL,
     ...(value.ANTHROPIC_WORKSPACE_ID ? { aiWorkspaceId: value.ANTHROPIC_WORKSPACE_ID } : {}),
     aiParserModel: value.AI_PARSER_MODEL,
     map: { styleUrl: value.MAP_STYLE_URL, attribution: value.MAP_ATTRIBUTION },

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { and, asc, eq, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
 import { areas, driverApplications, driverDeposits, drivers, fileAssets, payments, transferClaims, users } from './db/schema.js';
-import { DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL, type Config } from './config/env.js';
+import { DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL, DEFAULT_GROQ_VISION_MODEL, type Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
 import { createAuthService } from './modules/auth/service.js';
@@ -32,6 +32,7 @@ import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
 import { registerOperationRoutes } from './modules/operations/service.js';
 import { createOrderAssistant, type OrderParser } from './adapters/order-parser.js';
+import { createGroqNotaReader, type NotaReader } from './adapters/nota-reader.js';
 import { createFinanceAdvisor, type FinanceAdvisor } from './adapters/finance-advisor.js';
 import { registerAdvisorRoutes } from './modules/reports/advisor.js';
 import { createRuleParser } from './adapters/rule-order-parser.js';
@@ -136,7 +137,7 @@ const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; orderAssistant?: OrderParser | null; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch; rainSatellite?: RainSatellite; rainPhotoAssessor?: RainPhotoAssessor };
+export type AppOptions = { orderParser?: OrderParser; orderAssistant?: OrderParser | null; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch; rainSatellite?: RainSatellite; rainPhotoAssessor?: RainPhotoAssessor; notaReader?: NotaReader | null };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl, config.dbPoolMax);
@@ -474,7 +475,10 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerRefundRoutes(app, resources.db, storage, authenticate);
   // Weather photos of the charge hujan: the same Gemini, advice for the driver and Admin (Cak Ed, 22 Des 2026).
   const rainPhotoAssessor = options.rainPhotoAssessor ?? (config.geminiApiKey ? createGeminiRainPhotoAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? DEFAULT_GEMINI_MODEL }) : disabledRainPhotoAssessor);
-  const orderService = registerOrderRoutes(app, resources.db, storage, config, authenticate, { rainSatellite, rainPhotoAssessor });
+  // Cadangan AI untuk foto nota: hanya bila kunci Groq ada; pembaca utamanya berjalan di HP driver (Cak Ed, 28 Des 2026).
+  const notaReader = options.notaReader !== undefined ? options.notaReader
+    : config.groqApiKey ? createGroqNotaReader({ apiKey: config.groqApiKey, model: config.groqVisionModel ?? DEFAULT_GROQ_VISION_MODEL }) : null;
+  const orderService = registerOrderRoutes(app, resources.db, storage, config, authenticate, { rainSatellite, rainPhotoAssessor, notaReader });
   registerPartnerRoutes(app, resources.db, storage, authenticate, (principal, input) => orderService.quote(principal, input));
   registerRouteSuggestRoutes(app, resources.db, authenticate, options.routeFetcher);
   registerCustomerAddressRoutes(app, resources.db, authenticate);

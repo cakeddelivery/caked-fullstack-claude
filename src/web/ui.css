@@ -80,6 +80,7 @@
 :is(.ce-field, .ce-chat-compose) :is(input, select, textarea):focus, .ce-input:focus { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--brand-primary-soft); outline: 0; }
 .ce-field [aria-invalid='true'] { border-color: var(--status-danger); }
 .ce-hint { color: var(--text-tertiary); }
+.ce-nota-line { display: block; }
 .ce-hint-success { color: var(--status-success); font-weight: 600; }
 .ce-hint-info { color: var(--status-info); font-weight: 600; }
 .ce-hint-danger { color: var(--status-danger); font-weight: 600; }

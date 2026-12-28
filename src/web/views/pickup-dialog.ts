@@ -2,6 +2,8 @@ import { ApiError, post } from '../ui/api.js';
 import { numberStepper } from '../ui/number-stepper.js';
 import { button, field, type Field, openDialog, toast, withBusy } from '../ui/components.js';
 import { cameraField } from '../ui/camera-field.js';
+import { notaFill, type NotaResult } from '../../shared/nota-total.js';
+import { readNota } from '../ui/nota-ocr.js';
 import { h } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { UNIT_GROUP, type Family } from './order-meta.js';
@@ -86,7 +88,7 @@ export function switchRow(label: string, on = false): { root: HTMLElement; on: (
 /** The satuan buttons wrap onto more lines inside the popup instead of squeezing their labels (Cak Ed, 13 Des 2026). */
 const wrapTabs = <T extends { root: HTMLElement }>(box: T): T => { box.root.querySelector('.ce-tabs')?.classList.add('ce-tabs-wrap'); return box; };
 
-export function openPickupDialog(options: { order: PickupOrder; tiers: readonly SizeTier[]; mode?: 'pickup' | 'edit'; onConfirm: (details: PickupDetails, photo: string) => Promise<void> }): void {
+export function openPickupDialog(options: { /** Order yang sedang diambil; dibutuhkan cadangan AI pembaca nota. */ orderId?: string; order: PickupOrder; tiers: readonly SizeTier[]; mode?: 'pickup' | 'edit'; onConfirm: (details: PickupDetails, photo: string) => Promise<void> }): void {
   const { order } = options;
   const editing = options.mode === 'edit';
   const code = order.service_code ?? '';
@@ -100,7 +102,17 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   };
   const units = unitsFor(code);
 
-  const nota = cameraField({ label: 'Foto Nota', hint: 'Ambil Foto Nota Langsung Dari Kamera.' });
+  // Foto Nota opsional dan paling atas: total dan jumlahnya dibaca untuk mengisi kolom Food, Shop, dan Send (Cak Ed, 28 Des 2026).
+  let onNota: (photo: string) => void = () => undefined;
+  const nota = cameraField({ label: 'Foto Nota (Opsional)', hint: 'Ambil Foto Nota Langsung Dari Kamera.', manual: 'Foto Nota', fit: true, torch: true, photoSide: 1600, onChange: (photo) => onNota(photo) });
+  const notaNote = h('small', { class: 'ce-hint ce-keep', role: 'status', hidden: true });
+  // Setiap kolom yang diisi dari nota diberi tanda, karena total menjadi tagihan dan jumlah ikut menentukan charge.
+  const mark = (): HTMLElement => h('small', { class: 'ce-hint ce-keep', hidden: true }, 'Dari Nota, Mohon Dicek.');
+  const rowMark = mark();
+  const countMark = mark();
+  const goodsMark = mark();
+  const payMark = mark();
+  const sendCountMark = mark();
   const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, required: !editing, value: code === 'ED_BIKE' && !editing ? '1' : '', quickMode: 'set', quick: ['1', '2', '3', '4', '5'] });
   count.input.setAttribute('placeholder', '0');
   // Ed Shop has two counts (Owner, 21 Okt 2026): Jumlah Item = kinds of product bought, charged per item above the master limit.
@@ -129,9 +141,9 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   goodsCount.input.setAttribute('placeholder', '0');
   const goodsUnit = wrapTabs(field({ name: 'goods_unit', label: 'Satuan', buttons: shopUnits.length <= 6, options: shopUnits.map((unit) => ({ value: unit, label: unit })), value: savedGoods && shopUnits.includes(savedGoods.unit) ? savedGoods.unit : shopUnits[0]! }));
   // Ed Send Total Pembayaran: what the driver pays the sender first, paid back by the receiver (Cak Ed, 29 Nov 2026). It is saved as a purchase row.
-  type SendPay = { index: number; name: string; amount: HTMLInputElement };
+  type SendPay = { index: number; name: string; amount: HTMLInputElement; mark: HTMLElement };
   const sendPays: SendPay[] = [];
-  const payField = (input: HTMLInputElement): HTMLElement => h('div', { class: 'ce-field' }, h('label', null, 'Total Pembayaran'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), numberStepper(input, { money: true })),
+  const payField = (input: HTMLInputElement, notaMark: HTMLElement): HTMLElement => h('div', { class: 'ce-field' }, h('label', null, 'Total Pembayaran'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), numberStepper(input, { money: true })), notaMark,
     h('small', { class: 'ce-hint ce-desc-hide' }, 'Isi Bila Anda Membayar Dulu Ke Pengirim; Penerima Yang Menggantinya. Kosongkan Bila Tidak Ada.'));
 
   // Validasi Barang for Ed Send: the same camera check the form used to show, now done at pickup.
@@ -193,9 +205,10 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       const pay = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total Pembayaran ' + place.label }) as HTMLInputElement;
       pay.value = stored.get(name)?.amount ? String(stored.get(name)!.amount) : '';
       pay.placeholder = '0';
-      if (mixedServices) sendPays.push({ index, name, amount: pay });
+      const paid: SendPay = { index, name, amount: pay, mark: mark() };
+      if (mixedServices) sendPays.push(paid);
       return h('div', { class: 'ce-purchase-block' }, h('strong', { class: 'ce-purchase-outlet' }, place.label + ' · ' + (SERVICE_NAME[place.service] ?? place.service)),
-        mixedServices ? payField(pay) : null, h('div', { class: 'ce-purchase-parking' }, sendParking.root));
+        mixedServices ? payField(pay, paid.mark) : null, h('div', { class: 'ce-purchase-parking' }, sendParking.root));
     }
     // An Ed Shop place asks Jumlah Item in place of Jumlah Pesanan, so the driver types the count once (Owner, 2 Nov 2026).
     const shopPlace = place.service === 'ED_SHOP';
@@ -226,6 +239,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
         h('div', { class: 'ce-field' }, h('label', null, countLabel), numberStepper(qty)),
         h('div', { class: 'ce-field' }, h('label', null, 'Satuan'), unit),
         h('div', { class: 'ce-field' }, h('label', null, 'Total Pembelian'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), numberStepper(amount, { money: true })))),
+      !editing && !fixedHere ? rowMark : null,
       h('div', { class: 'ce-purchase-parking' }, parking.root));
   });
   refreshTotal();
@@ -252,19 +266,105 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     return total > 0 ? total : order.item_count ?? 0;
   };
   const confirm = button(editing ? 'Simpan Rincian' : 'Pesanan Diambil', { variant: 'primary', icon: 'check', full: true });
+
+  // Satu nota untuk satu tempat yang sedang diambil: hanya kolom tempat itu yang diisi. Pesanan Marketplace yang sudah tetap tidak
+  // dibaca karena notanya memuat pesanan itu juga; Bike dan Car tidak punya kolomnya.
+  type NotaTarget = { input: HTMLInputElement; label: string; mark: HTMLElement; money?: boolean; from: (nota: NotaResult) => number | null };
+  const targets: NotaTarget[] = [];
+  if (options.orderId && !editing && (hasPlaces || isSend)) {
+    const row = hasPlaces && rows.length === 1 && !rows[0]!.optional ? rows[0]! : null;
+    if (row) {
+      const shop = row.service === 'ED_SHOP';
+      targets.push({ input: row.qty, label: shop ? 'Jumlah Item' : 'Jumlah Pesanan', mark: rowMark, from: (read) => (shop ? read.items : read.quantity) });
+      targets.push({ input: row.amount, label: 'Total Pembelian', mark: rowMark, money: true, from: (read) => read.total });
+      // Jumlah Barang di Rincian Order untuk seluruh order, jadi hanya dari nota bila tempat belinya satu.
+      if (showGoods && places.length === 1) targets.push({ input: goodsCount.input as HTMLInputElement, label: 'Jumlah Barang', mark: goodsMark, from: (read) => read.quantity });
+    }
+    const sendHere = places[shown[0]!]!.service === 'ED_SEND';
+    if (sendHere && sendStop) targets.push({ input: sendCount.input as HTMLInputElement, label: 'Jumlah Barang', mark: sendCountMark, from: (read) => read.quantity });
+    if (sendHere && isSend) targets.push({ input: count.input as HTMLInputElement, label: 'Jumlah Barang', mark: countMark, from: (read) => read.quantity });
+    const sendPay = sendHere ? (pureSend ? { amount: soloPay, mark: payMark } : sendPays.find((entry) => entry.index === shown[0])) : undefined;
+    if (sendPay) targets.push({ input: sendPay.amount, label: 'Total Pembayaran', mark: sendPay.mark, money: true, from: (read) => read.total });
+  }
+  let notaTurn = 0;
+  const filled = new Map<HTMLInputElement, string>();
+  const shownValue = (target: NotaTarget, value: number): string => target.label + ' ' + (target.money ? rupiah(value) : String(value));
+  const markRow = (): void => {
+    const parts = targets.filter((target) => target.mark === rowMark && filled.has(target.input)).map((target) => (target.money ? 'Total' : 'Jumlah'));
+    rowMark.textContent = parts.join(' Dan ') + ' Dari Nota, Mohon Dicek.';
+    rowMark.hidden = !parts.length;
+  };
+  const unmark = (target: NotaTarget): void => {
+    filled.delete(target.input);
+    if (target.mark === rowMark) markRow(); else target.mark.hidden = true;
+  };
+  for (const target of targets) target.input.addEventListener('input', () => { if (filled.has(target.input) && target.input.value !== filled.get(target.input)) unmark(target); });
+  const fill = (target: NotaTarget, value: number): void => {
+    filled.set(target.input, String(value));
+    target.input.value = String(value);
+    target.input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (target.mark === rowMark) markRow(); else target.mark.hidden = false;
+  };
+  // Foto memenuhi layar HP: bawa driver ke angka yang harus dicek.
+  const reveal = (target: NotaTarget): void => { target.input.closest('.ce-purchase-block, .ce-field')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); };
+  const report = (read: NotaResult): void => {
+    if (read.total === null) { notaNote.replaceChildren('Nota Tidak Terbaca, Isi Kolom Secara Manual.'); return; }
+    const done: string[] = [];
+    const differs: { target: NotaTarget; value: number }[] = [];
+    const unread: string[] = [];
+    let first: NotaTarget | null = null;
+    for (const target of targets) {
+      const value = target.from(read);
+      if (value === null) { if (!target.input.value) unread.push(target.label); continue; }
+      const action = notaFill(target.input.value, filled.get(target.input) ?? '', value);
+      if (action === 'SUGGEST') differs.push({ target, value });
+      else if (action === 'FILL') { fill(target, value); done.push(shownValue(target, value)); first ??= target; }
+    }
+    const lines: (string | HTMLElement)[] = [];
+    const say = (text: string): void => { lines.push(h('span', { class: 'ce-nota-line' }, text)); };
+    if (done.length) say('Nota Terbaca: ' + done.join(', ') + '. Mohon Dicek.');
+    if (differs.length) {
+      const use = button('Pakai', { variant: 'ghost', onClick: () => { for (const item of differs) fill(item.target, item.value); use.remove(); reveal(differs[0]!.target); } });
+      say('Di Nota Tertulis ' + differs.map((item) => shownValue(item.target, item.value)).join(', ') + '.');
+      lines.push(use);
+    }
+    if (unread.length) say(unread.join(' Dan ') + ' Tidak Terbaca Jelas, Isi Sendiri.');
+    // Ed Send dihitung per satuan yang diantar, sedangkan nota mencatat barang belanjaan: keduanya bisa berbeda.
+    if (targets.some((target) => (target.mark === countMark || target.mark === sendCountMark) && filled.has(target.input))) say('Cek Jumlah Barang Sesuai Satuan Yang Dikirim.');
+    // Nota Ed Send bisa sudah dibayar pelanggan sendiri: mengisinya berarti penerima ditagih.
+    if (targets.some((target) => target.label === 'Total Pembayaran' && filled.has(target.input))) say('Kosongkan Total Pembayaran Bila Anda Tidak Membayar Dulu.');
+    if (!lines.length) say('Isian Cocok Dengan Nota.');
+    notaNote.replaceChildren(...lines);
+    if (first) reveal(first);
+  };
+  if (targets.length) onNota = (photo) => {
+    const turn = ++notaTurn;
+    // Foto diganti: angka dari nota lama ikut dibuang selama driver belum mengubahnya.
+    for (const target of targets) {
+      if (!filled.has(target.input)) continue;
+      const untouched = target.input.value === filled.get(target.input);
+      unmark(target);
+      if (untouched) { target.input.value = ''; target.input.dispatchEvent(new Event('input', { bubbles: true })); }
+    }
+    notaNote.hidden = !photo;
+    if (!photo) return;
+    notaNote.replaceChildren('Membaca Nota…');
+    void readNota(options.orderId!, photo, () => turn === notaTurn).then((read) => { if (turn === notaTurn) report(read); });
+  };
+
   const dialog = openDialog({
-    title: editing ? 'Ubah Pembelian' : 'Pesanan Diambil', variant: 'sheet', onClose: nota.stop,
+    title: editing ? 'Ubah Pembelian' : 'Pesanan Diambil', variant: 'sheet', onClose: () => { notaTurn += 1; nota.stop(); },
     body: [
+      editing ? null : h('div', { class: 'ce-stack' }, nota.root, notaNote),
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian Per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), totalRow))) : null,
-      showGoods ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, goodsCount.root), goodsUnit.root)) : null,
-      sendStop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Barang Ed Send'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, sendCount.root), sendUnit.root)) : null,
-      editing || isSend ? null : nota.root,
+      showGoods ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, goodsCount.root, goodsMark), goodsUnit.root)) : null,
+      sendStop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Barang Ed Send'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, sendCount.root, sendCountMark), sendUnit.root)) : null,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
       hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' },
-        isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
+        isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, count.root, countMark), isSend ? unitField.root : null),
         isSend && showSend ? petField.root : null,
-        isSend && showSend && !mixedServices ? payField(soloPay) : null,
+        isSend && showSend && !mixedServices ? payField(soloPay, payMark) : null,
         isMarketplace || (isSend && !showSend) ? null : description.root,
         showCheck ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)) : null,
     ],

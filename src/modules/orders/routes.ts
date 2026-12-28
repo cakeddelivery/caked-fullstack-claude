@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, placeChangeSchema, outletApprovalSchema, outletSetSchema, completedCorrectionSchema, correctionReviewSchema, rainCheckSchema, rainPhotoCheckSchema, rainRequestSchema, rainReviewSchema, rainSetSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, adminRainLookupSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceCartOrderSchema, marketplaceCartQuoteSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, regionCheckSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, placeChangeSchema, outletApprovalSchema, outletSetSchema, completedCorrectionSchema, correctionReviewSchema, rainCheckSchema, rainPhotoCheckSchema, rainRequestSchema, rainReviewSchema, rainSetSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, adminRainLookupSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceCartOrderSchema, marketplaceCartQuoteSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, notaReadSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, regionCheckSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 import { createDispatchService, registerDispatchRoutes } from './dispatch.js';
 
@@ -68,6 +68,8 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const principal = await authenticate(request);
     return envelope(request, await service.updatePickupDetails(principal, id(request.params), pickupDetailsSchema.parse(request.body), request.id));
   });
+  // Cadangan AI foto nota: dibatasi per sesi karena jatah model gratis kecil.
+  app.post('/api/v1/driver/orders/:order_id/nota-read', { bodyLimit: 1_200_000, config: { rateLimit: { max: 12, timeWindow: '10 minutes' } } }, async (request) => envelope(request, await service.readNota(await authenticate(request), id(request.params), notaReadSchema.parse(request.body).photo)));
   app.post('/api/v1/driver/orders/:order_id/pickup-address', async (request) => {
     const principal = await authenticate(request);
     const input = z.object({ address: z.string().trim().min(5).max(500), place_index: z.number().int().min(0).max(20).optional() }).strict().parse(request.body);
