@@ -298,7 +298,7 @@ function gameBanner(): HTMLElement {
       h('span', { class: 'ce-game-banner-cta' }, 'Main Sekarang')),
     h('span', { class: 'ce-game-banner-art', 'aria-hidden': 'true' },
       h('span', { class: 'ce-game-phone' }, h('img', { src: '/game/preview.jpg', alt: '', width: 220, height: 360, loading: 'lazy' })),
-      h('img', { class: 'ce-game-mascot', src: '/brand/driver-mascot.png', alt: '', width: 140, height: 117, loading: 'lazy' })));
+      h('img', { class: 'ce-game-mascot', src: '/brand/driver-mascot.webp', alt: '', width: 140, height: 117, loading: 'lazy' })));
 }
 
 /** Cak Ed, 9 Des 2026: search under "Mau Pesan Apa Hari Ini?" finds outlets (Food) and stores (Shop) by name AND the products they sell. */

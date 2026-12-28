@@ -167,7 +167,7 @@ function searchingDriver(): HTMLElement {
   return h('div', { class: 'ce-searching', role: 'status' },
     h('div', { class: 'ce-searching-scene', 'aria-hidden': 'true' },
       h('span', { class: 'ce-searching-ping' }), h('span', { class: 'ce-searching-ping ce-searching-ping-2' }),
-      h('img', { class: 'ce-searching-mascot', src: '/brand/driver-mascot.png', alt: '', width: 140, height: 117 }),
+      h('img', { class: 'ce-searching-mascot', src: '/brand/driver-mascot.webp', alt: '', width: 140, height: 117 }),
       h('span', { class: 'ce-searching-road' })),
     h('strong', null, 'Sedang Mencari Driver Untuk Anda'),
     h('small', { class: 'ce-muted' }, 'Mohon Tunggu Sebentar. Halaman Ini Berubah Sendiri Begitu Driver Menerima Pesanan.'),

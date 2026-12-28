@@ -12,9 +12,11 @@ export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance' |
 export type CueExtra = { text?: string; key?: string };
 const cueHandlers = new Set<{ onCue: (topic: string, extra: CueExtra) => void; onReady?: () => void }>();
 
-type Listener = { topics: ReadonlySet<RealtimeTopic>; fn: () => void; timer: number };
+type Listener = { topics: ReadonlySet<RealtimeTopic>; fn: () => void; timer: number; since: number; resync: boolean };
 
 const DEBOUNCE_MS = 150;
+/** A screen this young has just fetched its own data, so the first connect of the stream does not fetch it all a second time. */
+const FRESH_MS = 3_000;
 const MAX_BACKOFF_MS = 30_000;
 /** After this long in the background the stream is closed to spare the phone's battery and the server's sockets. */
 const HIDDEN_CLOSE_MS = 2 * 60_000;
@@ -31,9 +33,10 @@ let hiddenTimer = 0;
 
 export const realtimeLive = (): boolean => live;
 
-function notify(topic: RealtimeTopic | null): void {
+function notify(topic: RealtimeTopic | null, firstConnect = false): void {
   for (const listener of listeners) {
     if (topic && !listener.topics.has(topic)) continue;
+    if (firstConnect && !listener.resync && Date.now() - listener.since < FRESH_MS) continue;
     window.clearTimeout(listener.timer);
     listener.timer = window.setTimeout(listener.fn, DEBOUNCE_MS);
   }
@@ -46,7 +49,7 @@ function handleBlock(block: string): void {
     if (line.startsWith('event:')) event = line.slice(6).trim();
     else if (line.startsWith('data:')) data += line.slice(5).trim();
   }
-  if (event === 'ready') { live = true; attempt = 0; notify(null); for (const handler of cueHandlers) handler.onReady?.(); return; }
+  if (event === 'ready') { const firstConnect = attempt === 0; live = true; attempt = 0; notify(null, firstConnect); for (const handler of cueHandlers) handler.onReady?.(); return; }
   if (event !== 'change') return;
   try {
     const { topic, text, key } = JSON.parse(data) as { topic?: string } & CueExtra;
@@ -108,8 +111,8 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('online', () => { if (running && !live) { window.clearTimeout(retryTimer); attempt = 0; if (credentials.token) void connect(); } });
 
-function subscribe(topics: RealtimeTopic[], fn: () => void): () => void {
-  const listener: Listener = { topics: new Set(topics), fn, timer: 0 };
+function subscribe(topics: RealtimeTopic[], fn: () => void, resync = false): () => void {
+  const listener: Listener = { topics: new Set(topics), fn, timer: 0, since: Date.now(), resync };
   listeners.add(listener);
   start();
   return () => {
@@ -122,9 +125,10 @@ function subscribe(topics: RealtimeTopic[], fn: () => void): () => void {
 /**
  * Keeps one screen fresh: `load` runs when the server signals one of `topics`, when the app comes back to the foreground,
  * and on a timer (`fallbackMs` while the stream is down, `LIVE_SAFETY_MS` while it is up). It stops by itself once `host`
- * leaves the page. `load` must refresh quietly (no skeleton), because it can run every few seconds.
+ * leaves the page. `load` must refresh quietly (no skeleton), because it can run every few seconds. The caller loads its own
+ * data first; `resync` also reloads when the stream first connects, for something that cannot wait (an order offer with a countdown).
  */
-export function liveRefresh(host: HTMLElement, topics: RealtimeTopic[], load: () => unknown, fallbackMs = 5_000): () => void {
+export function liveRefresh(host: HTMLElement, topics: RealtimeTopic[], load: () => unknown, fallbackMs = 5_000, resync = false): () => void {
   let last = Date.now();
   let busy = false;
   let again = false;
@@ -137,7 +141,7 @@ export function liveRefresh(host: HTMLElement, topics: RealtimeTopic[], load: ()
   };
   const stopAll = (): void => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); unsubscribe(); };
   const trigger = (): void => { if (!host.isConnected) { stopAll(); return; } if (!document.hidden) void run(); };
-  const unsubscribe = subscribe(topics, trigger);
+  const unsubscribe = subscribe(topics, trigger, resync);
   const timer = window.setInterval(() => {
     if (!host.isConnected) { stopAll(); return; }
     if (document.hidden) return;

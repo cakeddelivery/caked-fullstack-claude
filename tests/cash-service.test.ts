@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +28,12 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
   const paymentRow = async (id: string) => (await db.select().from(payments).where(eq(payments.orderId, id)))[0]!;
 
   beforeAll(async () => {
+    // The amounts below are daytime amounts. Outside 07.00-23.00 WIB an order also pays Luar Jam Operasional (and at night the Charge
+    // Malam), so the clock starts at the last 12.00 WIB that has passed, and keeps running from there.
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+    const noon = Date.parse(day + 'T12:00:00+07:00');
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    vi.setSystemTime(noon <= Date.now() ? noon : noon - 86_400_000);
     await prepareDatabase(db);
     areaId = await createArea(db, 'TNI');
     // A customer's own order is priced in the service area (the first active one), an admin test driver in the area made here.
@@ -42,6 +48,7 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
   afterAll(async () => {
     if (accountId) await db.update(companyAccounts).set({ status: 'INACTIVE' }).where(eq(companyAccounts.id, accountId));
     await app?.close(); await resources.client.end(); rmSync(storageDir, { recursive: true, force: true });
+    vi.useRealTimers();
   });
 
   const driverFor = () => createDriver(db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 200_000, bankName: 'BCA', bankAccountNumber: '555000111' });

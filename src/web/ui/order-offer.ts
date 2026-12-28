@@ -102,6 +102,6 @@ export function watchOrderOffers(host: HTMLElement, navigate: (path: string) => 
       if (data.offer.id !== shown || !close) { if (close) close(); open(data.offer); }
     } catch { /* offline or signed out: the next signal tries again */ }
   };
-  liveRefresh(host, ['orders'], check, 5_000);
+  liveRefresh(host, ['orders'], check, 5_000, true);
   void check();
 }

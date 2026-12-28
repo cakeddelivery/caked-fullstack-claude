@@ -75,6 +75,7 @@ function showLogin(notice?: string, keepRoute = false): void {
     // The login is drawn when the splash starts to fade and rises into place underneath it (crossfade, no blank flash).
     void playSplash(() => { draw(); root!.firstElementChild?.classList.add('ce-auth-enter'); });
   } else draw();
+  warmShellWhenIdle();
 }
 
 /** On the customer host the registration pages are entered from the marketplace and lead back to it; elsewhere back means the login page. */
@@ -93,6 +94,24 @@ async function logout(): Promise<void> {
   clearOfflineQueue();
   credentials.announceLogout();
   showLogin('Anda Berhasil Keluar. Sesi Telah Dicabut.');
+}
+
+/**
+ * Downloads this portal's screens ahead of need (while the password is typed, or while the session is checked), so the home screen
+ * does not start that download only after signing in. A failure is ignored here; `enter` asks for the same file again.
+ */
+function warmShell(): void {
+  const kind = portalKind();
+  if (!navigator.onLine) return;
+  if (kind === 'driver') void import('./shell/driver.js').catch(() => undefined);
+  else if (kind === 'admin') void import('./shell/admin.js').catch(() => undefined);
+  else if (kind === 'merchant') void import('./shell/merchant.js').catch(() => undefined);
+}
+
+/** After the login screen and its pictures are in, so the download never delays what is on screen. */
+function warmShellWhenIdle(): void {
+  const later = () => window.setTimeout(warmShell, 200);
+  if (document.readyState === 'complete') later(); else window.addEventListener('load', later, { once: true });
 }
 
 /** True while the app runs on the identity remembered from the last sign-in because it was opened with no signal (the Driver can still work: see offline-queue). */
@@ -130,7 +149,8 @@ async function enter(remembered?: Identity): Promise<AppContext | null> {
   teardown = kind === 'duty' ? (await import('./shell/duty-phone.js')).mountDutyPhoneShell(root!, app)
     : kind === 'driver' ? (await import('./shell/driver.js')).mountDriverShell(root!, app)
     : kind === 'merchant' ? (await import('./shell/merchant.js')).mountMerchantShell(root!, app)
-    : (await import('./shell/admin.js')).mountAdminShell(root!, app, await get<{ id: string; code: string; name: string }[]>('admin/partners/menu').then((result) => result.data, () => []));
+    : await Promise.all([import('./shell/admin.js'), get<{ id: string; code: string; name: string }[]>('admin/partners/menu').then((result) => result.data, () => [])])
+      .then(([shell, partners]) => shell.mountAdminShell(root!, app, partners));
   // Push notifications for the driver and the staff apps (the merchant portal has none yet); never while the app runs offline.
   // Warm the stored copy of the order form so the first "Order Baru" of the session also opens instantly.
   if (kind === 'driver' && !offlineStart) void import('./ui/offline-cache.js').then((module) => module.getCached('driver/order-form')).catch(() => undefined);
@@ -172,6 +192,8 @@ async function boot(): Promise<void> {
   const googleNotice = googleErrorNotice();
   const stepUpReturn = takeStepUpReturn();
   showLoading();
+  // A signed-in phone goes straight to the portal: fetch its screens while the session is being renewed.
+  if (document.cookie.split(';').some((part) => part.trim() === 'ce_s=1')) warmShell();
   const state = await restoreSession();
   if (state === 'unreachable') { if (await enterOffline()) return; showUnreachable(); return; }
   if (state === 'denied') { showLogin(googleNotice, true); return; }

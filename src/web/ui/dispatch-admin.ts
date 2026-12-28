@@ -83,6 +83,6 @@ export function watchDispatchForAdmin(host: HTMLElement): void {
       if (next && !openFor && !document.querySelector('dialog[open]')) show(next);
     } catch { /* offline or no access: try again at the next signal */ }
   };
-  liveRefresh(host, ['orders'], check, 15_000);
+  liveRefresh(host, ['orders'], check, 15_000, true);
   void check();
 }
