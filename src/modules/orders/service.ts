@@ -2131,6 +2131,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const cash = order.cashDetail as CashDetail | null;
         if (!cash) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order ini bukan Tarik/Setor Tunai.');
         if (!['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pilihan tidak bisa diubah setelah uang diproses.', { current_status: order.status });
+        // The Nominal already left the rekening Cak Ed: taking it over now would let the driver claim it a second time (audit 28 Des 2026).
+        if (cash.admin_proof_file_id) throw new AppError(422, 'ORDER_INVALID_STATE', 'Admin sudah mentransfer uangnya, jadi pilihan tidak bisa diubah.');
         let next: CashDetail = { ...cash, handler: input.handler };
         let method = order.paymentMethod;
         if (input.handler === 'ADMIN' && cash.kind === 'TARIK' && cash.channel === 'DRIVER') {

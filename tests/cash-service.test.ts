@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { areas, companyAccounts, drivers, orders, payments, setupCharges } from '../src/db/schema.js';
+import { areas, companyAccounts, drivers, notificationOutbox, orders, payments, setupCharges } from '../src/db/schema.js';
 import { mainOmsetSql } from '../src/modules/finance/ledger.js';
+import { autoCompleteOpenOrders } from '../src/modules/orders/auto-complete.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
@@ -54,7 +55,7 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
       destination: { address: 'Jl. Uang 1', region_name: region }, driver_id: driver.driverId, payment_method: 'CASH_COD', cash,
     });
     expect(created.statusCode, created.body).toBe(201);
-    return { driver, id: created.json().data.id as string };
+    return { driver, customer, id: created.json().data.id as string };
   }
   const step = (token: string, id: string, progress_type: string, extra: Record<string, unknown> = {}) => call('POST', '/driver/orders/' + id + '/progress', token, { progress_type, ...extra });
   // The account is named: other test files leave their own rekening TF active.
@@ -149,6 +150,44 @@ describe.skipIf(!databaseUrl)('Layanan Tarik dan Setor Tunai', () => {
     expect((await call('POST', '/admin/orders/' + id + '/cash-proof', finance.token, { photo: tinyJpeg(10) })).statusCode).toBe(200);
     expect((await orderRow(id)).cashDetail).toMatchObject({ handler: 'ADMIN', deposit_account: 'BRI 1234567890 a.n. CV Uji', admin_proof_file_id: expect.any(String) });
     expect(await balanceOf(driver.driverId)).toBe(200_000 - (await orderRow(id)).commissionAmount - 5_000);
+  });
+
+  it('Tarik dikelola Admin: setelah Admin mentransfer Nominal, driver tidak bisa mengambil alih lalu mengklaimnya lagi', async () => {
+    const { driver, id } = await cashOrder({ kind: 'TARIK', amount: 400_000, pay_to: 'DRIVER' });
+    expect((await handle(driver.token, id, 'ADMIN')).statusCode).toBe(200);
+    expect((await call('POST', '/admin/orders/' + id + '/cash-proof', finance.token, { photo: tinyJpeg(11) })).statusCode).toBe(200);
+    expect((await handle(driver.token, id, 'DRIVER')).json().error?.code).toBe('ORDER_INVALID_STATE');
+    expect((await orderRow(id)).cashDetail).toMatchObject({ handler: 'ADMIN', admin_proof_file_id: expect.any(String) });
+    await press(driver.token, id, 'GOING_TO_PICKUP', { evidence_photo: tinyJpeg(12) });
+    for (const progress of ['ARRIVED_PICKUP', 'PICKED_UP']) await press(driver.token, id, progress);
+    await press(driver.token, id, 'COMPLETED', { evidence_photo: tinyJpeg(13) });
+    expect((await call('GET', '/driver/claims/eligible', driver.token)).json().data.total_amount).toBe(15_000);
+  });
+
+  it('Tarik dikelola Admin: setelah Admin mentransfer Nominal, hanya Admin yang bisa membatalkan', async () => {
+    const { driver, customer, id } = await cashOrder({ kind: 'TARIK', amount: 350_000, pay_to: 'DRIVER' });
+    expect((await handle(driver.token, id, 'ADMIN')).statusCode).toBe(200);
+    expect((await call('POST', '/admin/orders/' + id + '/cash-proof', finance.token, { photo: tinyJpeg(14) })).statusCode).toBe(200);
+    const refused = await call('POST', '/driver/orders/' + id + '/cancel', driver.token, { reason_code: 'CUSTOMER_NOT_RESPONDING' });
+    expect(refused.json().error?.code, refused.body).toBe('CASH_ALREADY_TRANSFERRED');
+    const byCustomer = await call('POST', '/customer/orders/' + id + '/cancel', customer.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });
+    expect(byCustomer.json().error?.code, byCustomer.body).toBe('CASH_ALREADY_TRANSFERRED');
+    expect((await orderRow(id)).status).toBe('ASSIGNED');
+    const cancelled = await call('POST', '/admin/orders/' + id + '/cancel', ops.token, { reason_code: 'CUSTOMER_NOT_RESPONDING' });
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+  });
+
+  it('Setor dikelola Admin yang ditutup sistem pukul 23.59 tetap memberi tahu Admin Keuangan untuk mentransfer', async () => {
+    const { driver, id } = await cashOrder({ kind: 'SETOR', amount: 600_000, bank_name: 'Mandiri', account_number: '9003', account_holder: 'Pak Tujuan' });
+    expect((await handle(driver.token, id, 'ADMIN')).statusCode).toBe(200);
+    await press(driver.token, id, 'GOING_TO_PICKUP');
+    const notices = async () => (await db.select({ body: notificationOutbox.body }).from(notificationOutbox).where(and(eq(notificationOutbox.entityId, id), eq(notificationOutbox.kind, 'ADMIN_CASH_TRANSFER')))).map((row) => row.body);
+    expect(await notices()).toEqual([]);
+    expect(await autoCompleteOpenOrders(db, [driver.driverId], 'uji-setor-otomatis')).toBe(1);
+    const sent = await notices();
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent[0]).toContain('ditutup otomatis');
+    expect(sent[0]).toContain('Rp600.000 ke Mandiri 9003 a.n. Pak Tujuan');
   });
 
   it('pelanggan memesan sendiri, dan menolak rekening yang tidak dikenal atau transaksi yang kosong', async () => {
