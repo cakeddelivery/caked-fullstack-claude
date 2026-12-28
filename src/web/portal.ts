@@ -549,6 +549,9 @@ function toggleSupport(): void {
 /** Kept as one persistent element, like the history card, so the invoice's own refresh never clears a message being typed. */
 const supportCard = h('div', { class: 'ce-stack' }, button('Butuh Bantuan? Hubungi Kami', { icon: 'chat', full: true, onClick: toggleSupport }), supportBody);
 
+/** Panduan pelanggan ada di app.caked.id; dari invoice langsung ke bab invoice (Cak Ed, 28 Des 2026). */
+const guideLink = h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/marketplace#/panduan/invoice' }, 'Panduan Dan FAQ');
+
 /** Kept as one persistent element so the 30-second refresh of the invoice does not close or reset an open history. */
 const historyCard = h('div', { class: 'ce-stack' },
   button('Lihat Riwayat Pesanan Saya', { icon: 'history', full: true, onClick: toggleHistory }),
@@ -576,6 +579,7 @@ function renderCompleted(view: View): void {
     ratingCard(view),
     merchantRatingCard(view),
     supportCard,
+    guideLink,
     view.invoice ? button('Unduh Invoice (JPG)', { variant: 'ghost', icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
     button('Kembali Ke Riwayat Pesanan Saya', { icon: 'history', full: true, onClick: toggleHistory }),
     historyBody,
@@ -620,6 +624,7 @@ function render(view: View): void {
     ratingCard(view),
     merchantRatingCard(view),
     supportCard,
+    guideLink,
     historyCard,
     branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
   window.clearInterval(timer);

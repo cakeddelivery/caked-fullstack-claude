@@ -1,7 +1,7 @@
 /** Video tutorial (Cak Ed, 22 Des 2026): daftar video yang tampil di dalam bab Panduan Dan FAQ tiap portal.
  * Berkas MP4 tidak ada di kode: Owner mengunggahnya, lalu disimpan di penyimpanan media (R2). Daftar ini dipakai server
- * (siapa boleh melihat apa) dan tampilan (judul dan urutan). */
-export type VideoGroup = 'driver' | 'merchant' | 'admin' | 'hrd' | 'keuangan';
+ * (siapa boleh melihat apa) dan tampilan (judul dan urutan). Kelompok `pelanggan` boleh ditonton siapa pun tanpa masuk (Cak Ed, 28 Des 2026). */
+export type VideoGroup = 'pelanggan' | 'driver' | 'merchant' | 'admin' | 'hrd' | 'keuangan';
 export type VideoMode = 'hp' | 'desktop';
 export type TutorialVideo = {
   id: string;
@@ -19,6 +19,16 @@ const both: readonly VideoMode[] = ['hp', 'desktop'];
 const video = (group: VideoGroup, id: string, title: string, summary: string, modes: readonly VideoMode[], hold?: boolean): TutorialVideo => ({ id, group, title, summary, modes, ...(hold ? { hold } : {}) });
 
 export const TUTORIAL_VIDEOS: readonly TutorialVideo[] = [
+  video('pelanggan', 'sos-website', 'Kenalan dengan Website Cak Ed', 'Pesan semua layanan dari app.caked.id.', phone),
+  video('pelanggan', 'sos-fitur', 'Fitur di Website Cak Ed', 'Dari pilih layanan sampai pantau pesanan.', phone),
+  video('pelanggan', 'sos-manfaat', 'Kenapa Order Lewat Website', 'Lebih jelas, tercatat, dan mudah dilacak.', phone),
+  video('pelanggan', 'info-invoice', 'Nota Berganti Jadi Invoice', 'Riwayat dan Gratis Ongkir kini tercatat otomatis.', phone),
+  video('pelanggan', 'sos-invoice', 'Cara Pakai Link Invoice', 'Semua info pesanan ada di satu link.', phone),
+  video('pelanggan', 'edu-rating', 'Cara Menilai Driver', 'Beri bintang setelah pesanan selesai.', phone),
+  video('pelanggan', 'edu-bantuan', 'Cara Meminta Bantuan', 'Kirim keluhan langsung dari invoice.', phone),
+  video('pelanggan', 'sos-merchant', 'Gabung Jadi Merchant', 'Jual makanan atau barang lewat Cak Ed.', phone),
+  video('pelanggan', 'sos-driver', 'Gabung Jadi Mitra Driver', 'Syarat dan cara mendaftar.', phone),
+
   video('driver', 'masuk', 'Masuk Pertama Kali', 'Login, ganti kata sandi, dan nyalakan izin.', phone),
   video('driver', 'beranda', 'Mengenal Beranda', 'Arti setiap kartu dan tombol.', phone),
   video('driver', 'on-bid', 'Cara ON BID dan OFF BID', 'Order hanya masuk saat status kamu ON BID.', phone),
@@ -72,11 +82,13 @@ export const TUTORIAL_VIDEOS: readonly TutorialVideo[] = [
   video('keuangan', 'keuangan-pajak', 'Rekap dan Setoran Pajak', 'Cek yang harus disetor, lalu catat buktinya.', both),
 ];
 
-export const GROUP_LABELS: Record<VideoGroup, string> = { driver: 'Driver', merchant: 'Merchant', admin: 'Admin Operasional', hrd: 'HRD', keuangan: 'Keuangan' };
+export const GROUP_LABELS: Record<VideoGroup, string> = { pelanggan: 'Pelanggan', driver: 'Driver', merchant: 'Merchant', admin: 'Admin Operasional', hrd: 'HRD', keuangan: 'Keuangan' };
 
 /** Bab Panduan tempat tiap video tampil (Cak Ed, 22 Des 2026: video digabung ke bab, bukan tab terpisah). Satu bab boleh punya
  * beberapa video, satu video boleh muncul di beberapa bab. Nomor bab mengikuti `id` bab di src/web/guide; tes memastikan semuanya ada. */
 export const VIDEO_CHAPTERS: Readonly<Record<string, readonly string[]>> = {
+  'sos-website': ['mulai'], 'sos-fitur': ['mulai', 'pesan'], 'sos-manfaat': ['mulai'], 'info-invoice': ['invoice', 'gratis-ongkir'], 'sos-invoice': ['invoice'],
+  'edu-rating': ['rating'], 'edu-bantuan': ['bantuan'], 'sos-merchant': ['gabung'], 'sos-driver': ['gabung'],
   masuk: ['mulai'], beranda: ['beranda'], 'on-bid': ['status-absen'], penawaran: ['penawaran'],
   kerjakan: ['kerjakan-order'], 'proses-shop': ['kerjakan-order'], 'proses-send': ['kerjakan-order'], 'proses-bike': ['kerjakan-order'], 'proses-car': ['kerjakan-order'], 'proses-random': ['kerjakan-order'],
   'order-baru': ['order-baru'], riwayat: ['riwayat'], topup: ['saldo'], 'klaim-tf': ['saldo'], potongan: ['saldo'], klasemen: ['klasemen-hadiah'], izin: ['izin'], profil: ['profil'], masalah: ['masalah'],
@@ -88,16 +100,19 @@ export const VIDEO_CHAPTERS: Readonly<Record<string, readonly string[]>> = {
   'keuangan-gaji': ['absensi-gaji'], 'keuangan-transaksi': ['transaksi-rekening'], 'keuangan-saldo-aturan': ['saldo-driver', 'aturan-tutup-hari'], 'keuangan-pembukuan': ['akuntansi', 'laporan'], 'keuangan-pajak': ['akuntansi'],
 };
 
-/** Video yang dibuka dari panduan satu portal: Driver dan Merchant punya panduan sendiri, semua video staf ada di panduan Admin. */
-export const guideGroups = (guideRole: string): readonly VideoGroup[] => (guideRole === 'driver' ? ['driver'] : guideRole === 'merchant' ? ['merchant'] : ['admin', 'hrd', 'keuangan']);
+/** Video yang dibuka dari panduan satu portal: Pelanggan, Driver, dan Merchant punya panduan sendiri, semua video staf ada di panduan Admin. */
+export const guideGroups = (guideRole: string): readonly VideoGroup[] => (guideRole === 'customer' ? ['pelanggan'] : guideRole === 'driver' ? ['driver'] : guideRole === 'merchant' ? ['merchant'] : ['admin', 'hrd', 'keuangan']);
 export const videosForChapter = (guideRole: string, chapterId: string): readonly TutorialVideo[] =>
   TUTORIAL_VIDEOS.filter((item) => guideGroups(guideRole).includes(item.group) && (VIDEO_CHAPTERS[item.id] ?? []).includes(chapterId));
+
+/** Kelompok yang boleh ditonton tanpa masuk. */
+export const PUBLIC_GROUPS: readonly VideoGroup[] = ['pelanggan'];
 
 export const STAFF_ROLES_FOR_VIDEOS = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'] as const;
 
 /** Kelompok video yang boleh dilihat akun dengan peran-peran ini: staf Admin melihat semuanya, Driver dan Merchant hanya miliknya. */
 export function visibleGroups(roleCodes: readonly string[]): readonly VideoGroup[] {
-  if (roleCodes.some((role) => (STAFF_ROLES_FOR_VIDEOS as readonly string[]).includes(role))) return ['admin', 'hrd', 'keuangan', 'driver', 'merchant'];
+  if (roleCodes.some((role) => (STAFF_ROLES_FOR_VIDEOS as readonly string[]).includes(role))) return ['admin', 'hrd', 'keuangan', 'driver', 'merchant', 'pelanggan'];
   const groups: VideoGroup[] = [];
   if (roleCodes.includes('DRIVER')) groups.push('driver');
   if (roleCodes.includes('MERCHANT')) groups.push('merchant');

@@ -9,12 +9,13 @@ import { createObjectVideoStorage } from '../src/adapters/video-storage.js';
 import { createDatabase } from '../src/db/client.js';
 import { TUTORIAL_VIDEOS, VIDEO_CHAPTERS, guideGroups, matchUploadName, thumbUrl, videosForChapter, visibleGroups } from '../src/shared/tutorial-videos.js';
 import { adminGuide } from '../src/web/guide/admin.js';
+import { customerGuide } from '../src/web/guide/customer.js';
 import { driverGuide } from '../src/web/guide/driver.js';
 import { merchantGuide } from '../src/web/guide/merchant.js';
 import { authHeader, createActor, createArea, createDriver, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 describe('Tutorial videos inside Panduan chapters', () => {
-  const guides = [driverGuide, merchantGuide, adminGuide];
+  const guides = [customerGuide, driverGuide, merchantGuide, adminGuide];
 
   it('places every video in chapters that exist in the guide of its app', () => {
     expect(Object.keys(VIDEO_CHAPTERS).sort()).toEqual(TUTORIAL_VIDEOS.map((video) => video.id).sort());
@@ -80,7 +81,7 @@ describe('Tutorial video catalog', () => {
   });
 
   it('shows staff everything and the others only their own group', () => {
-    expect(visibleGroups(['OWNER'])).toEqual(expect.arrayContaining(['admin', 'hrd', 'keuangan', 'driver', 'merchant']));
+    expect(visibleGroups(['OWNER'])).toEqual(expect.arrayContaining(['admin', 'hrd', 'keuangan', 'driver', 'merchant', 'pelanggan']));
     expect(visibleGroups(['FINANCE_ADMIN'])).toContain('merchant');
     expect(visibleGroups(['DRIVER'])).toEqual(['driver']);
     expect(visibleGroups(['MERCHANT'])).toEqual(['merchant']);
@@ -198,6 +199,24 @@ describe.skipIf(!databaseUrl)('Tutorial video API', () => {
     expect((await link(driver.token, 'merchant-daftar', 'hp')).statusCode).toBe(404);
     expect((await link(driver.token, 'on-bid', 'desktop')).statusCode).toBe(404);
     expect((await link(ops.token, 'on-bid', 'hp')).statusCode).toBe(200);
+  });
+
+  it('opens only the customer videos to visitors who are not signed in', async () => {
+    const visitorList = async () => (await app.inject({ method: 'GET', url: '/api/v1/public/tutorial-videos' })).json().data as { videos: { id: string; available: string[] }[]; can_upload: boolean };
+    const before = await visitorList();
+    expect(before.videos.every((video) => TUTORIAL_VIDEOS.find((entry) => entry.id === video.id)!.group === 'pelanggan')).toBe(true);
+    expect(before.videos.find((video) => video.id === 'info-invoice')!.available).toEqual([]);
+    expect(before.can_upload).toBe(false);
+
+    // A new upload shows at once, although the list is kept for a minute.
+    expect((await upload(owner.token, 'info-invoice', 'hp', mp4())).statusCode).toBe(200);
+    expect((await visitorList()).videos.find((video) => video.id === 'info-invoice')!.available).toEqual(['hp']);
+
+    const visitorLink = (id: string) => app.inject({ method: 'POST', url: '/api/v1/public/tutorial-videos/' + id + '/link', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ mode: 'hp' }) });
+    const opened = await visitorLink('info-invoice');
+    expect(opened.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: opened.json().data.url })).statusCode).toBe(200);
+    for (const id of ['on-bid', 'merchant-daftar', 'admin-dashboard', 'edu-rating']) expect((await visitorLink(id)).statusCode, id).toBe(404);
   });
 
   it('streams the video with Range support through a signed link, and rejects a forged or expired one', async () => {
