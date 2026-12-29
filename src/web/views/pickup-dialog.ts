@@ -82,6 +82,10 @@ export function switchRow(label: string, on = false): { root: HTMLElement; on: (
   return { root: h('div', { class: 'ce-switch-item' }, h('span', { class: 'ce-switch-item-label' }, label), btn), on: () => btn.getAttribute('aria-checked') === 'true', button: btn };
 }
 
+/** Baris total dengan latar sendiri, supaya tidak terbaca sebagai nominal outlet di atasnya (Cak Ed, 29 Des 2026). */
+export const purchaseTotalBar = (label: string, amount: string | HTMLElement, note: string | null = null): HTMLElement =>
+  h('div', { class: 'ce-purchase-sum' }, h('div', null, h('strong', null, label), note ? h('small', null, note) : null), typeof amount === 'string' ? h('strong', null, amount) : amount);
+
 /**
  * The popup behind "Pesanan diambil" (Owner, 5 Okt 2026; changed 6 Okt 2026): one block per outlet with its purchase (jumlah,
  * satuan, total) and its own parkir, then the nota photo, the item details, and Validasi Barang for Ed Send. Charge hujan and PP
@@ -381,7 +385,7 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
     body: [
       editing ? null : h('div', { class: 'ce-stack' }, nota.root, notaNote),
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian Per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
-        h('div', { class: 'ce-row-between' }, h('span', null, shown.length > 1 ? 'Total Semua ' + (word === 'Outlet' || word === 'Toko' ? word : 'Tempat') : 'Total Pembelian'), totalRow))) : null,
+        purchaseTotalBar(shown.length > 1 ? 'Total Semua ' + (word === 'Outlet' || word === 'Toko' ? word : 'Tempat') : 'Total Pembelian', totalRow))) : null,
       showGoods ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, goodsCount.root, goodsMark), goodsUnit.root)) : null,
       sendStop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Barang Ed Send'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, sendCount.root, sendCountMark), sendUnit.root)) : null,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,

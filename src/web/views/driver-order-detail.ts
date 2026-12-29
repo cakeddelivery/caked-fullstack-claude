@@ -25,7 +25,7 @@ import { extraDestinationRows, extraPlaceRows, itemCheckCards, pickupWord, stopL
 import { driverRain } from './driver-rain.js';
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { purchaseForPlace } from '../../shared/purchase-rows.js';
-import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
+import { openPickupDialog, purchaseTotalBar, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
 import { suggestField } from './driver-order-form.js';
 import { openSetOutletDialog, searchMinutesLeft } from './driver-outlet-set.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
@@ -305,18 +305,21 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const stored = order.purchases ?? [];
     if (!showPlaces && !otherProducts.length && !stored.length) return null;
     const places = order.pickup_stops?.labels ?? [stopLabel(order.pickup.outlet_name, order.pickup.address), ...(order.pickup.additional ?? []).map((place) => stopLabel(place.outlet_name, place.address))];
+    let filledPlaces = 0;
     const rows = places.map((placeName, index) => {
       const row = purchaseForPlace(stored, [order.pickup, ...(order.pickup.additional ?? [])], word, index);
+      if (row) filledPlaces += 1;
       return h('div', { class: 'ce-purchase-block' }, h('strong', null, word + ' ' + (index + 1) + ' — ' + placeName),
         row ? h('div', { class: 'ce-purchase-line-read' }, h('span', null, row.service_code === 'ED_SEND' ? 'Total Pembayaran' : row.quantity + ' ' + (row.unit ?? '—')), h('strong', null, rupiah(row.amount)))
           : (order.fixed_items?.length ? null : h('small', { class: 'ce-hint ce-keep' }, 'Belum Diisi.')), parkingOf(index) > 0 ? h('small', { class: 'ce-hint' }, 'Parkir ' + rupiah(parkingOf(index))) : null);
     });
     const total = stored.reduce((sum, row) => sum + row.amount, 0);
     // Tepat di bawah outlet terakhir, "Total Pembelian" terbaca sebagai nominal outlet itu (Cak Ed, 29 Des 2026).
-    const totalLabel = places.length > 1 ? 'Total Semua ' + (word === 'Outlet' || word === 'Toko' ? word : 'Tempat') : 'Total Pembelian';
+    const placeWord = word === 'Outlet' || word === 'Toko' ? word : 'Tempat';
+    const many = places.length > 1;
     return card('Pembelian', [
       // Nothing noted at the shop yet and the customer already chose the products: those rows below say it all, a "Total Rp0" would contradict them.
-      showPlaces ? h('div', { class: 'ce-stack' }, rows, !stored.length && otherProducts.length ? null : h('div', { class: 'ce-row-between' }, h('span', null, totalLabel), h('strong', null, rupiah(total)))) : null,
+      showPlaces ? h('div', { class: 'ce-stack' }, rows, !stored.length && otherProducts.length ? null : purchaseTotalBar(many ? 'Total Semua ' + placeWord : 'Total Pembelian', rupiah(total), many && !order.fixed_items?.length ? filledPlaces + ' Dari ' + places.length + ' ' + placeWord + ' Terisi' : null)) : null,
       order.pickup.goods_size?.length ? h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Ukuran & Berat Barang Dari Merchant (Tidak Perlu Validasi Barang)'),
         order.pickup.goods_total ? keyValues([['Total Berat', String(order.pickup.goods_total.weight_kg).replace('.', ',') + ' kg'], ['Total Volumetrik', String(order.pickup.goods_total.volumetric_kg).replace('.', ',') + ' kg'], ['Sisi Terpanjang', order.pickup.goods_total.longest_side_cm + ' cm']] as const) : null,
         order.pickup.goods_total?.incomplete ? h('small', { class: 'ce-hint' }, 'Sebagian Produk Belum Diisi Ukurannya, Total Hanya Dari Produk Yang Terisi.') : null,
