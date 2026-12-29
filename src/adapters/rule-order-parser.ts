@@ -1,7 +1,7 @@
 import { normalizeWhatsapp } from '../shared/security.js';
 import { readChat, type ChatReading } from '../shared/order-chat/read.js';
 import { regionIndex } from '../shared/order-chat/regions.js';
-import { cleanOutletName } from '../web/ui/outlet-name.js';
+import { readOutletColumn } from '../web/ui/outlet-name.js';
 import { isMarketplaceService } from '../web/ui/order-service-schema.js';
 import { rawParseSchema, type OrderParser, type ParserContext, type RawParse } from './order-parser.js';
 
@@ -37,7 +37,7 @@ export function rawFromReading(chat: ChatReading, context: ParserContext): RawPa
   const code = chat.service.code;
   const market = isMarketplaceService(code) || (!code && chat.pickup.outlet !== null);
   const ride = code === 'ED_BIKE' || code === 'ED_CAR';
-  const outlet = chat.pickup.outlet ? cleanOutletName(chat.pickup.outlet) : null;
+  const outlet = chat.pickup.outlet ? readOutletColumn(chat.pickup.outlet) : null;
   const phone = (value: string | null): string | null => (value ? normalizeWhatsapp(value) : null);
   const items = market ? findItems(chat.items, context.products) : [];
   // Barang yang dibawa penumpang bukan "Detail Barang": Ed Bike dan Ed Car tidak punya kolomnya, jadi masuk catatan.
@@ -50,7 +50,7 @@ export function rawFromReading(chat: ChatReading, context: ParserContext): RawPa
     service_code: code,
     customer_name: clip(chat.customer.name, 120), customer_whatsapp: phone(chat.customer.phone),
     recipient_name: clip(chat.recipient.name, 120), recipient_whatsapp: phone(chat.recipient.phone),
-    pickup_outlet_name: clip(outlet?.name, 160), pickup_address: clip(chat.pickup.address, 500), pickup_region: chat.pickup.region.name,
+    pickup_outlet_name: clip(outlet?.name, 160), pickup_address: clip(chat.pickup.address ?? outlet?.address, 500), pickup_region: chat.pickup.region.name,
     destination_address: clip(chat.destination.address, 500), destination_region: chat.destination.region.name,
     ...(items.length ? { items } : {}),
     item_description: ride ? null : clip(chat.items.join('\n'), 1000),

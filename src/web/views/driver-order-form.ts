@@ -34,6 +34,7 @@ import { addressSuggestions } from '../ui/address-suggest.js';
 import { addClearButton } from '../ui/clear-button.js';
 import { itemSizeHint, needsDimensions, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
 import { shareLinkRow } from './order-share.js';
+import { OUTLET_NAME_FORMAT_HINT, guardOutletName } from '../ui/outlet-name.js';
 
 type Family = 'MARKETPLACE' | 'DELIVERY' | 'RIDE';
 type FormData = {
@@ -392,7 +393,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       stopSeq = Math.max(stopSeq, id);
       const stopRef: { current: Stop | null } = { current: null };
       const outlet = suggestField<Outlet>({
-        name: 'stop' + id + '.outlet', label: OUTLET_LABEL, placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2,
+        name: 'stop' + id + '.outlet', label: OUTLET_LABEL, hint: OUTLET_NAME_FORMAT_HINT, placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2,
         search: async (typed) => {
           // Without signal the outlets already seen on this phone answer instead.
           // Outlets are classified by service (Cak Ed, 1 Des 2026): a Food outlet does not show under Shop.
@@ -404,7 +405,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           return data.map((row) => ({ label: row.name, data: extras.outlets.find((known) => known.id === row.id) ?? { id: row.id, name: row.name, address: '', region_name: null } }));
         },
         isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
-        foundText: 'Toko Ditemukan.', newText: 'Outlet Baru. Format: Nama Brand - Desa/Cabang, Contoh: Geprekin - Sukomulyo. Tanpa Nama Pakai Nama Produk + Lokasi. Jangan Tulis Nomor HP Atau Perintah Pelanggan.',
+        foundText: 'Toko Ditemukan.', newText: 'Outlet Baru. Cek Lagi Penulisan Namanya.',
         onMatch: (item) => {
           const stop = stopRef.current;
           if (!stop || !host.isConnected) return;
@@ -419,6 +420,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           scheduleQuote();
         },
       });
+      guardOutletName(outlet);
       const address = addressSuggestions(field({ name: 'stop' + id + '.address', label: pickupTitleFor(f.service_code.value(), familyNow()), required: true, multiline: true, maxlength: 500, capitalize: true }));
       const region = field({ name: 'stop' + id + '.region', label: 'Region Asal', maxlength: 120, capitalize: true });
       attachRegionCombobox(region, () => form.regions, regionLoad);

@@ -5,7 +5,7 @@ import type { RegionIndex } from '../../shared/order-chat/regions.js';
 import { tokenize } from '../../shared/order-chat/tokens.js';
 import { NUMBER_WORDS } from '../../shared/order-chat/words.js';
 import type { ChatCheckItem, RegionCandidate } from './order-manual-draft.js';
-import { cleanOutletName } from './outlet-name.js';
+import { readOutletColumn } from './outlet-name.js';
 import { filterServiceDraft, isMarketplaceService } from './order-service-schema.js';
 
 const UNIT_NAMES: Readonly<Record<string, string>> = { porsi: 'Porsi', prsi: 'Porsi', prs: 'Porsi', pcs: 'Pcs', pc: 'Pcs', box: 'Box', paket: 'Paket', karton: 'Karton', dokumen: 'Dokumen' };
@@ -53,10 +53,10 @@ export function readOrderChat(text: string, activeService?: string, options: { r
   put('recipient_name', reading.recipient.name); put('recipient_whatsapp', reading.recipient.phone);
   if (reading.pickup.outlet) {
     // Cak Ed, 30 Nov 2026: a pasted chat line is not an outlet name; the customer's instruction goes to the notes.
-    const outlet = cleanOutletName(reading.pickup.outlet);
+    const outlet = readOutletColumn(reading.pickup.outlet);
     put('pickup_outlet_name', outlet.name); notes.push(...outlet.removed);
   }
-  put('pickup_address', reading.pickup.address); put('origin_region', reading.pickup.region.name);
+  put('pickup_address', reading.pickup.address ?? (reading.pickup.outlet ? readOutletColumn(reading.pickup.outlet).address : null)); put('origin_region', reading.pickup.region.name);
   put('destination_address', reading.destination.address); put('destination_region', reading.destination.region.name);
   put('payment_method', reading.payment);
   if (code === 'ED_SEND') put('delivery_fee_payer', reading.payer);

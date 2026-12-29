@@ -57,6 +57,16 @@ describe.skipIf(!databaseUrl)('Rapikan outlet dobel: nama, cabang, gabung, hapus
     expect(created.json().data.name).toBe('Ayam Tidy - Made');
   });
 
+  it('outlet yang diketik saat offline tetap dicek: yang jelas sama dipakai ulang, yang beda tetap baru', async () => {
+    const first = (await resolve('Bakso Antre Lamongan', { address: 'Jl. Antre 1', region_name: 'Made' })).json().data as { id: string };
+    const same = await resolve('Bakso Antre', { address: 'Jl. Antre 1', region_name: 'Made', unattended: true });
+    expect(same.json().data.id).toBe(first.id);
+    await resolve('Kedai Antre Huruf A', { address: 'Jl. Antre 2', region_name: 'Made' });
+    const other = await resolve('Kedai Antre Huruf B', { address: 'Jl. Antre 3', region_name: 'Made', unattended: true });
+    expect(other.statusCode).toBe(200);
+    expect(other.json().data.name).toContain('Huruf B');
+  });
+
   it('hanya Owner/Admin OPS yang bisa hapus dan gabung; order lama ikut pindah; outlet diklaim tidak bisa dihapus', async () => {
     const a = (await resolve('Toko Gabung Asal Tidy', { address: 'Jl. A 1', region_name: 'Made' })).json().data as { id: string };
     const b = (await resolve('Toko Gabung Tujuan Tidy', { address: 'Jl. B 2', region_name: 'Made' })).json().data as { id: string };

@@ -7,6 +7,7 @@ import { attachRegionCombobox } from '../ui/region-combobox.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { readPosition, type Position } from './attendance-dialog.js';
 import { suggestField } from './driver-order-form.js';
+import { OUTLET_NAME_FORMAT_HINT, guardOutletName } from '../ui/outlet-name.js';
 
 type OutletHit = { id: string; name: string; address: string; region_name: string | null; latitude?: number | null; longitude?: number | null };
 type Similar = { id: string; name: string; address: string; region_name: string | null; similarity: number };
@@ -44,7 +45,10 @@ export async function openSetOutletDialog(order: { id: string; searchRegion: str
     onMatch: (item) => { picked = item.data; syncPhoto(); regionFor.hidden = Boolean(item.data.region_name); if (item.data.region_name) region.input.value = item.data.region_name; },
     onCleared: () => { picked = null; syncPhoto(); },
   });
-  const name = field({ name: 'new_name', label: 'Nama Outlet Baru', maxlength: 160, capitalize: true, hint: 'Tulis Nama Outlet. Tanpa Nama: Nama Produk + Lokasi, Contoh: Nasi Goreng Depan SD Babat.' });
+  const name = field({ name: 'new_name', label: 'Nama Outlet Baru', maxlength: 160, capitalize: true, hint: OUTLET_NAME_FORMAT_HINT });
+  guardOutletName(name);
+  // "Simpan lagi" confirms only the name the warning was about.
+  name.input.addEventListener('input', () => { confirmNew = false; });
   const address = addressSuggestions(field({ name: 'new_address', label: 'Alamat Outlet Baru', multiline: true, maxlength: 500, capitalize: true }));
   const region = field({ name: 'outlet_region', label: 'Region Outlet', maxlength: 120, capitalize: true, value: order.searchRegion ?? '', hint: 'Ongkir Dihitung Ulang Dari Region Ini. Boleh Region Mana Pun.' });
   attachRegionCombobox(region, () => regions);

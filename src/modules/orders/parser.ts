@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { OrderParserError, disabledParser, type OrderParser, type ParserContext, type ParserTelemetry, type RawParse } from '../../adapters/order-parser.js';
 import { rawFromReading } from '../../adapters/rule-order-parser.js';
 import { ItemAssessorError, type ItemPhotoAssessor } from '../../adapters/item-photo-assessor.js';
-import { cleanOutletName } from '../../web/ui/outlet-name.js';
+import { outletKey, readOutletColumn } from '../../web/ui/outlet-name.js';
 import type { Database } from '../../db/client.js';
 import type { OrderParserSettings } from '../settings/order-parser.js';
 import { aiParserLogs, areas, customers, outlets, products, serviceTypes, setupCharges } from '../../db/schema.js';
@@ -189,7 +189,8 @@ export function createParserService(db: Database, parser: OrderParser, assistant
     const [known] = whatsapp ? await db.select({ name: customers.name }).from(customers).where(and(eq(customers.whatsappNumber, whatsapp), isNull(customers.deletedAt))) : [];
 
     // The name written in the chat is the outlet name even when it is not in master data; the address stays separate (Owner, 6 Okt 2026).
-    const outletName = raw.pickup_outlet_name ? cleanOutletName(raw.pickup_outlet_name).name || null : null;
+    const column = raw.pickup_outlet_name ? readOutletColumn(raw.pickup_outlet_name) : null;
+    const outletName = column?.name || null;
     const outlet = outletRows.find((item) => item.id === raw.pickup_outlet_id) ?? (outcome.readBy === 'AI' ? null : findOutlet(outletName, master));
     const pickupRegion = masterRegion(raw.pickup_region) ?? (raw.pickup_address ? null : masterRegion(outlet?.region));
 
@@ -217,7 +218,7 @@ export function createParserService(db: Database, parser: OrderParser, assistant
       service_code: service?.code ?? null, customer_name: raw.customer_name ?? known?.name ?? null, customer_whatsapp: whatsapp, customer_known: Boolean(known),
       recipient_name: service?.code === 'ED_SEND' ? raw.recipient_name ?? null : null,
       recipient_whatsapp: service?.code === 'ED_SEND' && recipientPhone ? normalizeWhatsapp(recipientPhone) : null,
-      pickup: { outlet_id: outlet?.id ?? null, outlet_name: outletName ?? outlet?.name ?? null, address: raw.pickup_address ?? outlet?.address ?? null, region_name: pickupRegion },
+      pickup: { outlet_id: outlet?.id ?? null, outlet_name: outletName ?? outlet?.name ?? null, address: raw.pickup_address ?? column?.address ?? outlet?.address ?? null, region_name: pickupRegion },
       destination: { address: raw.destination_address ?? null, region_name: regionName, region_candidates },
       items, item_description: raw.item_description ?? null, payment_method: raw.payment_method ?? null, notes: raw.notes ?? null, confidence, warnings,
       delivery_fee_payer: raw.delivery_fee_payer ?? null, passenger_count: raw.passenger_count ?? null, scheduled_at: raw.scheduled_at ?? null, schedule_text: raw.schedule_text ?? null,
@@ -229,7 +230,7 @@ export function createParserService(db: Database, parser: OrderParser, assistant
 
 /** Outlet terdaftar dengan nama yang persis sama. Nama yang hanya mirip bisa cabang atau warung lain, jadi tidak dipakai. */
 function findOutlet(name: string | null | undefined, master: MasterData): MasterData['outletRows'][number] | null {
-  const normal = (value: string): string => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const normal = outletKey;
   const wanted = name ? normal(name) : '';
   if (wanted.length < 3) return null;
   const found = master.outletRows.filter((row) => normal(row.name) === wanted);
