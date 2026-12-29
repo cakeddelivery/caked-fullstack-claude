@@ -1023,6 +1023,13 @@
       "when": 1798347200000,
       "tag": "0147_izin_game_balap",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1798347300000,
+      "tag": "0148_reward_driver_mitra",
+      "breakpoints": true
     }
   ]
 }

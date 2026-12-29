@@ -2215,6 +2215,10 @@ export const partners = pgTable('partners', {
   invoicePrefix: text('invoice_prefix').notNull(),
   /** Persentase Setoran khusus driver mitra ini (Cak Ed, 23 Des 2026; Prodia). Null = ikut persentase tiap tujuan. */
   commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }),
+  /** Hak khusus driver order Mitra (Cak Ed, 29 Des 2026). Null = tanpa reward minimal. */
+  rewardPercent: numeric('reward_percent', { precision: 5, scale: 2 }),
+  rewardMinOrders: integer('reward_min_orders').notNull().default(1),
+  penaltyFree: boolean('penalty_free').notNull().default(false),
   nextSeq: integer('next_seq').notNull().default(1),
   allowParking: boolean('allow_parking').notNull().default(true),
   allowWaiting: boolean('allow_waiting').notNull().default(true),
@@ -2225,6 +2229,7 @@ export const partners = pgTable('partners', {
   uniqueIndex('partners_code_active_unique').on(t.code).where(sql`${t.deletedAt} is null`),
   check('partners_kind_valid', sql`${t.kind} in ('PER_TUJUAN', 'KUNJUNGAN')`),
   check('partners_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('partners_reward_valid', sql`(${t.rewardPercent} is null or (${t.rewardPercent} > 0 and ${t.rewardPercent} <= 100)) and ${t.rewardMinOrders} >= 1`),
   check('partners_commission_valid', sql`${t.commissionPercent} is null or (${t.commissionPercent} >= 0 and ${t.commissionPercent} <= 100)`),
 ]);
 export const partnerServices = pgTable('partner_services', {

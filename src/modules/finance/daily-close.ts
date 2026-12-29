@@ -1,11 +1,14 @@
 import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { dailyCloseRuns, driverFeeRules, driverLeaves, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
+import { dailyCloseRuns, driverFeeRules, driverLeaves, driverRewardLevels, drivers, driverStatusEvents } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';
 import { applyBidStatus } from '../drivers/operations.js';
-import { mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
+import { postEntry } from './ledger.js';
+import { dayStatsFor } from './day-stats.js';
+import { dayOutcome, mitraPrivileges, mitraWorkDays } from './mitra-reward.js';
+import { settleMitraDay } from './mitra-settle.js';
 import { targetPenaltyDue } from './target-penalty.js';
 import { runKasbonInstallments } from './driver-kasbon.js';
 import { attendanceAddDays, attendanceWeekStart, attendanceForWeek, leaveOn, offChargeDays, postOffFees } from './attendance-fees.js';
@@ -72,7 +75,9 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
 
     const started = await db.selectDistinct({ id: driverStatusEvents.driverId }).from(driverStatusEvents).where(and(eq(driverStatusEvents.toState, 'ON_BID'), gte(driverStatusEvents.occurredAt, start), lt(driverStatusEvents.occurredAt, end)));
     const stillOn = isToday ? await db.select({ id: drivers.id }).from(drivers).where(ne(drivers.bidStatus, 'OFF_BID')) : [];
-    const driverIds = [...new Set([...started.map((row) => row.id), ...stillOn.map((row) => row.id)])];
+    // A day with a Mitra order is a working day even without ON BID (Cak Ed, 29 Des 2026).
+    const mitraDrivers = [...await mitraWorkDays(db, date, date)].map((key) => key.slice(0, key.indexOf(':')));
+    const driverIds = [...new Set([...started.map((row) => row.id), ...stillOn.map((row) => row.id), ...mitraDrivers])];
     const summary: CloseSummary = { business_date: date, drivers_processed: 0, drivers_off_bid: 0, dues: 0, penalties: 0, bpjstk: 0, rewards: 0, forced_off_active_orders: 0 };
 
     const week = attendanceWeekStart(date);
@@ -121,18 +126,8 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
     if (isToday || input.trigger === 'SCHEDULE') summary.auto_completed_orders = await autoCompleteOpenOrders(db, driverIds, input.requestId);
 
     if (driverIds.length > 0) {
-      // Omset follows each driver's share: a Boncengan order is split between the two drivers (Owner, 1 Nov 2026), not given whole to the first.
-      const stats = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int` })
-        .from(orders).where(and(inArray(orders.assignedDriverId, driverIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end))).groupBy(orders.assignedDriverId);
-      const partnerStats = await db.select({ driverId: orders.boncenganDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` })
-        .from(orders).where(and(inArray(orders.boncenganDriverId, driverIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end))).groupBy(orders.boncenganDriverId);
-      const dayStats = new Map<string | null, { total: number; omset: number }>(stats.map((row) => [row.driverId, { total: row.total, omset: row.omset }]));
-      // A cancelled order whose ongkir was paid (shop found closed, Cak Ed 8 Nov 2026) counts as the driver's order for reward and denda.
-      const closedShop = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.cancellationFeeAmount}), 0)::int` })
-        .from(orders).where(and(inArray(orders.assignedDriverId, driverIds), eq(orders.status, 'CANCELLED'), isNotNull(orders.closedShopPlaceCount), gte(orders.cancelledAt, start), lt(orders.cancelledAt, end))).groupBy(orders.assignedDriverId);
-      for (const row of closedShop) dayStats.set(row.driverId, { total: (dayStats.get(row.driverId)?.total ?? 0) + row.total, omset: (dayStats.get(row.driverId)?.omset ?? 0) + row.omset });
-      // A Boncengan order counts in full for both drivers (Owner, 1 Nov 2026).
-      for (const row of partnerStats) dayStats.set(row.driverId, { total: (dayStats.get(row.driverId)?.total ?? 0) + row.total, omset: (dayStats.get(row.driverId)?.omset ?? 0) + row.omset });
+      const dayStats = await dayStatsFor(db, driverIds, start, end);
+      const privileged = await mitraPrivileges(db, date);
       const rows = await db.select().from(drivers).where(inArray(drivers.id, driverIds));
 
       const bpjs = rule('BPJSTK_DAILY');
@@ -152,7 +147,9 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
           const dues = charged && !driver.duesExempt ? rule('DAILY_DUES') : undefined;
           if (dues && dues.amount > 0 && await postEntry(tx, { ...common, type: 'DAILY_DUES', amount: -dues.amount, description: 'Iuran operasional ' + date })) summary.dues += dues.amount;
 
-          const penalty = charged && !driver.penaltyExempt ? rule('DAILY_PENALTY') : undefined;
+          const { reward, levelName, penaltyFree } = charged ? dayOutcome(levels, privileged.get(driver.id) ?? [], day) : { reward: 0, levelName: '', penaltyFree: false };
+          // Cak Ed, 29 Des 2026: a Mitra privilege (RSINU/RSIM) waives the denda target, see mitra-reward.ts.
+          const penalty = charged && !driver.penaltyExempt && !penaltyFree ? rule('DAILY_PENALTY') : undefined;
           // Cak Ed, 22 Nov 2026 (poin 14): tiers by order count and omset, see target-penalty.ts.
           if (penalty && penalty.amount > 0 && targetPenaltyDue(day.total, day.omset)
             && await postEntry(tx, { ...common, type: 'DAILY_PENALTY', amount: -penalty.amount, description: 'Denda target harian ' + date })) summary.penalties += penalty.amount;
@@ -163,13 +160,6 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
             if (charge > 0 && await postEntry(tx, { ...common, type: 'DAILY_BPJSTK', amount: -charge, description: 'BPJS Ketenagakerjaan ' + date })) summary.bpjstk += charge;
           }
 
-          let reward = 0;
-          let levelName = '';
-          for (const level of charged ? levels : []) {
-            const hit = (level.minOrders > 0 && day.total >= level.minOrders) || (level.minDeliveryTotal > 0 && day.omset >= level.minDeliveryTotal);
-            const value = Math.round(day.omset * (Number(level.rewardPercent) / 100));
-            if (hit && value > reward) { reward = value; levelName = level.name; }
-          }
           if (reward > 0 && await postEntry(tx, { ...common, type: 'DAILY_REWARD', amount: reward, description: 'Reward ' + levelName + ' ' + date, metadata: { ...common.metadata, level: levelName } })) summary.rewards += reward;
 
           // Shift ends at close for everyone (Owner decision, 28 Sep 2026: every day needs a fresh ON BID). A driver with
@@ -186,6 +176,8 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
     if (!isToday || input.trigger === 'SCHEDULE' || closeHour * 60 + closeMinute >= 1439) await runKasbonInstallments(db, date, input.runBy);
     await writeAudit(db, { correlationId: input.requestId, actorId: input.runBy, source: input.trigger === 'SCHEDULE' ? 'system' : 'human', action: 'finance.daily_close', entityType: 'daily_close', entityId: null, after: summary });
     await db.update(dailyCloseRuns).set({ status: 'COMPLETED', summary, finishedAt: new Date() }).where(eq(dailyCloseRuns.businessDate, date));
+    // A Mitra order that finished while the close was running is counted now; later ones are picked up by the scheduler.
+    summary.rewards += (await settleMitraDay(db, date)).rewards;
     return { ...summary, already_done: false };
   } catch (error) {
     await db.update(dailyCloseRuns).set({ status: 'FAILED', finishedAt: new Date() }).where(eq(dailyCloseRuns.businessDate, date));
@@ -222,6 +214,8 @@ export function startDailyCloseScheduler(db: Database, log: { info: (message: st
       const [missed] = await db.select({ status: dailyCloseRuns.status, startedAt: dailyCloseRuns.startedAt }).from(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, yesterday));
       if (needsCatchUp(missed, Date.now())) await runDailyClose(db, { date: yesterday, trigger: 'SCHEDULE', runBy: null, requestId: 'daily-close-catch-up' });
       if (due) await runDailyClose(db, { date: today, trigger: 'SCHEDULE', runBy: null, requestId: 'daily-close-' + today });
+      // Mitra orders finished after their day was closed (past 23:59) still earn that day's reward.
+      for (const date of [previousDay(yesterday), yesterday, today]) await settleMitraDay(db, date);
     } catch (error) {
       log.error('Daily close failed: ' + (error instanceof Error ? error.message : 'unknown'));
     } finally { busy = false; }

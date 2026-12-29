@@ -48,5 +48,5 @@ describe.skipIf(!databaseUrl)('Membuka halaman tidak pernah meminta PIN (Postgre
       if (response.headers['content-type']?.toString().includes('json') && response.json().error?.code === 'ELEVATION_REQUIRED') asking.push(path);
     }
     expect(asking).toEqual(['/api/v1/auth/google/link/start']);
-  });
+  }, 60_000); // Calls every GET route one by one: about 11 s on the CI runner, too close to the 15 s default.
 });

@@ -11,7 +11,7 @@ import { orderProgressCard, partnerSteps } from './order-progress.js';
 
 type Service = { id: string; name: string; patient_fee: number; driver_fee: number; out_of_hours_charge: number; margin: number; stops: string[] | null; stop_labels: string[]; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; tariff_type: 'LAMKOT' | 'NO_LAMKOT' | null; commission_percent: number; commission_free_monthly: number; once_per_day: boolean; status: string };
 type Member = { driver_id: string; name: string; username: string | null; is_coordinator: boolean };
-type PartnerRow = { id: string; code: string; name: string; kind: 'PER_TUJUAN' | 'KUNJUNGAN'; invoice_prefix: string; allow_parking: boolean; allow_waiting: boolean; status: string; commission_percent: number | null; services: Service[]; drivers: Member[] };
+type PartnerRow = { id: string; code: string; name: string; kind: 'PER_TUJUAN' | 'KUNJUNGAN'; invoice_prefix: string; allow_parking: boolean; allow_waiting: boolean; status: string; commission_percent: number | null; reward_percent: number | null; reward_min_orders: number; penalty_free: boolean; services: Service[]; drivers: Member[] };
 type Master = { partners: PartnerRow[]; driver_roster: { id: string; name: string; username: string | null }[] };
 type StopRow = { seq: number; label: string; result: 'ADA' | 'KOSONG' | null; reported_at: string | null; latitude: number | null; longitude: number | null; photo_file_id: string | null };
 type SendDetails = { address: string; region: string; item_description: string };
@@ -33,6 +33,9 @@ const checkbox = (label: string, checked: boolean): { root: HTMLElement; checked
   return { root: h('label', { class: 'ce-check' }, input, h('span', null, label)), checked: () => input.checked };
 };
 const wholeRupiah = (value: string): number => Math.max(0, Math.round(Number(value.replace(/\D/g, '')) || 0));
+
+const rewardSummary = (partner: PartnerRow): string => partner.reward_percent === null && !partner.penalty_free ? 'Ikut Reguler'
+  : [partner.reward_percent === null ? '' : partner.reward_percent + '%', partner.penalty_free ? 'Bebas Denda' : ''].filter(Boolean).join(', ');
 
 /** Mitra > Rumah Sakit > Master: tujuan with ongkir pasien (ditagih ke mitra) and ongkir driver (dibayar ke driver), and the drivers chosen for each mitra. */
 export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): void {
@@ -163,10 +166,22 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
         canSetDrivers ? button('Atur Driver', { icon: 'users', size: 'sm', onClick: () => driversDialog(partner) }) : null)));
   }
 
+  function rewardDialog(partner: PartnerRow): void {
+    const percent = field({ name: 'percent', label: 'Reward Minimal (%)', type: 'number', inputmode: 'decimal', value: partner.reward_percent === null ? '' : String(partner.reward_percent), min: 0, max: 100, hint: 'Dari Omset Order Reguler Hari Itu. Level Reward Yang Lebih Tinggi Tetap Berlaku. Kosongkan Bila Tidak Ada.' });
+    const minOrders = field({ name: 'min_orders', label: 'Minimal Order Reguler', type: 'number', inputmode: 'numeric', value: String(partner.reward_min_orders), min: 1, max: 100, required: true });
+    const penaltyFree = checkbox('Bebas Denda Target Harian', partner.penalty_free);
+    const save = button('Simpan', { variant: 'primary' });
+    const dialog = openDialog({ title: 'Reward Driver ' + partner.name, body: h('div', { class: 'ce-stack' }, h('p', { class: 'ce-hint ce-keep' }, 'Berlaku Pada Hari Driver Menyelesaikan Order Mitra Ini Dan Memenuhi Minimal Order Reguler.'), percent.root, minOrders.root, penaltyFree.root), footer: [button('Batal', { onClick: () => dialog.close() }), save] });
+    save.addEventListener('click', () => { void withBusy(save, async () => {
+      const raw = percent.value().trim();
+      if (await change(() => put('admin/partners/' + partner.id + '/reward', { reward_percent: raw === '' || Number(raw) === 0 ? null : Number(raw), reward_min_orders: Number(minOrders.value()) || 1, penalty_free: penaltyFree.checked() }), 'Reward Driver Disimpan.')) dialog.close();
+    }); });
+  }
+
   function settingsTab(partners: PartnerRow[]): HTMLElement[] {
     return partners.map((partner) => h('article', { class: 'ce-list-item' },
-      h('div', null, h('strong', null, partner.name + ' '), statusBadge(partner), h('small', { class: 'ce-hint ce-block' }, 'Kode ' + partner.code + ' · Invoice ' + partner.invoice_prefix + ' · ' + (partner.allow_parking ? 'Parkir' : 'Tanpa Parkir') + ' · ' + (partner.allow_waiting ? 'Charge Tunggu' : 'Tanpa Charge Tunggu')), h('small', { class: 'ce-hint ce-block' }, 'Setoran Driver: ' + (partner.commission_percent === null ? 'Ikut Tiap Tujuan' : partner.commission_percent + '%'))),
-      canSetCommission ? button('Atur Setoran', { size: 'sm', onClick: () => commissionDialog(partner) }) : null,
+      h('div', null, h('strong', null, partner.name + ' '), statusBadge(partner), h('small', { class: 'ce-hint ce-block' }, 'Kode ' + partner.code + ' · Invoice ' + partner.invoice_prefix + ' · ' + (partner.allow_parking ? 'Parkir' : 'Tanpa Parkir') + ' · ' + (partner.allow_waiting ? 'Charge Tunggu' : 'Tanpa Charge Tunggu')), h('small', { class: 'ce-hint ce-block' }, 'Setoran Driver: ' + (partner.commission_percent === null ? 'Ikut Tiap Tujuan' : partner.commission_percent + '%')), h('small', { class: 'ce-hint ce-block' }, 'Reward: ' + rewardSummary(partner))),
+      canSetCommission ? h('div', { class: 'ce-row ce-row-fit' }, button('Atur Setoran', { size: 'sm', onClick: () => commissionDialog(partner) }), button('Atur Reward', { size: 'sm', onClick: () => rewardDialog(partner) })) : null,
       canManage ? h('div', { class: 'ce-row ce-row-fit' }, button('Ubah', { size: 'sm', onClick: () => partnerDialog(partner) }), button('Hapus', { size: 'sm', onClick: () => { void (async () => {
         if (await confirmDialog('Hapus ' + partner.name + '?', 'Mitra Dan Semua Tujuannya Disembunyikan. Transaksi Lama Tetap Tersimpan Untuk Laporan.', 'Hapus Mitra', true)) await change(() => del('admin/partners/' + partner.id), 'Mitra Dihapus.', true);
       })(); } })) : null));

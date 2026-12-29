@@ -29,6 +29,7 @@ const issueSchema = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to
   .refine((value) => value.from <= value.to && (Date.parse(value.to) - Date.parse(value.from)) / 86_400_000 <= 92, { message: 'Rentang klaim maksimal 3 bulan.', path: ['to'] });
 const codeParams = z.object({ code: z.string().regex(/^[A-Za-z0-9_-]{22}$/) });
 const commissionSchema = z.object({ commission_percent: z.number().min(0).max(100).multipleOf(0.01).nullable() }).strict();
+const rewardSchema = z.object({ reward_percent: z.number().gt(0).max(100).multipleOf(0.01).nullable(), reward_min_orders: z.number().int().min(1).max(100), penalty_free: z.boolean() }).strict();
 const claimQuery = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).strict()
   .refine((value) => value.from <= value.to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['to'] })
   .refine((value) => (Date.parse(value.to) - Date.parse(value.from)) / 86_400_000 <= 92, { message: 'Rentang klaim maksimal 3 bulan.', path: ['to'] });
@@ -52,6 +53,7 @@ export function registerPartnerRoutes(app: FastifyInstance, db: Database, storag
   app.delete('/api/v1/admin/partners/:partner_id/services/:service_id', async (request) => envelope(request, await service.deleteService(await authenticate(request), param(request.params, 'partner_id'), param(request.params, 'service_id'), request.id)));
   app.put('/api/v1/admin/partners/:partner_id/drivers', async (request) => envelope(request, await service.setDrivers(await authenticate(request), param(request.params, 'partner_id'), driversSchema.parse(request.body).drivers, request.id)));
   app.put('/api/v1/admin/partners/:partner_id/commission', async (request) => envelope(request, await service.setCommission(await authenticate(request), param(request.params, 'partner_id'), commissionSchema.parse(request.body).commission_percent, request.id)));
+  app.put('/api/v1/admin/partners/:partner_id/reward', async (request) => envelope(request, await service.setReward(await authenticate(request), param(request.params, 'partner_id'), rewardSchema.parse(request.body), request.id)));
   app.get('/api/v1/admin/partners/:partner_id/claim', async (request) => envelope(request, await service.claim(await authenticate(request), param(request.params, 'partner_id'), claimQuery.parse(request.query))));
   app.post('/api/v1/admin/partners/:partner_id/claim/issue', async (request) => envelope(request, await service.issueClaim(await authenticate(request), param(request.params, 'partner_id'), issueSchema.parse(request.body), request.id)));
   app.get('/verifikasi/klaim/:code', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {

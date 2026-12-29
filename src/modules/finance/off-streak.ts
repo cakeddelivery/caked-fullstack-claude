@@ -3,6 +3,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { driverStatusEvents } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import { attendanceAddDays } from './attendance-fees.js';
+import { mitraWorkDays } from './mitra-reward.js';
 
 /** Owner, 12 Nov 2026: whole-day OFF fees stop after this many consecutive OFF days; the minus saldo becomes an arrears to settle before resign or reactivation. */
 export const MAX_OFF_FEE_DAYS = 7;
@@ -12,7 +13,7 @@ export async function workedDays(db: Database | Transaction, fromDate: string, t
   const events = await db.select().from(driverStatusEvents).where(and(
     gte(driverStatusEvents.occurredAt, new Date(fromDate + 'T00:00:00+07:00')), lt(driverStatusEvents.occurredAt, new Date(attendanceAddDays(toDate, 1) + 'T00:00:00+07:00')),
     or(eq(driverStatusEvents.toState, 'ON_BID'), eq(driverStatusEvents.toState, 'BREAK'), eq(driverStatusEvents.fromState, 'ON_BID'), eq(driverStatusEvents.fromState, 'BREAK'))));
-  return new Set(events.map((event) => event.driverId + ':' + businessDate(event.occurredAt)));
+  return new Set([...events.map((event) => event.driverId + ':' + businessDate(event.occurredAt)), ...await mitraWorkDays(db, fromDate, toDate)]);
 }
 
 /** Consecutive whole-day OFF days ending the day before `date`, counted back (at most MAX_OFF_FEE_DAYS) but not before `floor`, the driver's first chargeable day. */
