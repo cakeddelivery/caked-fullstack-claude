@@ -15,11 +15,12 @@ WAIT_SECONDS="${WAIT_SECONDS:-120}"
 
 compose() { APP_IMAGE="$IMAGE" ENV_FILE="$ENV_FILE" docker compose -f docker-compose.prod.yml -f docker-compose.rolling.yml ${EXTRA_COMPOSE_FILE:+-f "$EXTRA_COMPOSE_FILE"} --env-file "$ENV_FILE" --profile rolling "$@"; }
 
+# /health/route too: Caddy sends nothing to an image without it (older than this deploy method).
 wait_ready() {
   i=0
   while [ "$i" -lt "$WAIT_SECONDS" ]; do
     id=$(compose ps -q "$1")
-    if [ -n "$id" ] && docker exec "$id" node -e "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+    if [ -n "$id" ] && docker exec "$id" node -e "Promise.all(['ready','route'].map(p=>fetch('http://127.0.0.1:3000/health/'+p))).then(r=>process.exit(r.every(x=>x.ok)?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
       return 0
     fi
     i=$((i + 2)); sleep 2

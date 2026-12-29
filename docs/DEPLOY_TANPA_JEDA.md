@@ -11,15 +11,21 @@ di akhir, jadi perintah lain (`docker compose exec app ...`) tidak berubah.
 
 Penjadwal dan antrean pesan hanya jalan di satu proses (kunci di PostgreSQL), jadi tidak terkirim dua kali.
 
-## Pasang di server (sekali, sesudah 1 Januari 2027)
-Urutannya penting. Jangan lakukan langkah 2 sebelum langkah 1 live.
-1. Rilis biasa yang berisi kode ini. Cek: `sudo docker compose exec -T app node -e "fetch('http://127.0.0.1:3000/health/route').then(r=>console.log(r.status))"` menampilkan `200`.
-2. Ubah blok `(app_proxy)` di `deploy/Caddyfile` server seperti di repo (hanya blok itu dan opsi `log` global; jangan timpa
-   berkasnya, ada perubahan lokal). Tulis dengan `cat >` supaya mount tetap terbaca, lalu
-   `sudo docker compose exec caddy caddy validate --config /etc/caddy/Caddyfile` dan `caddy reload`.
-3. Salin `docker-compose.rolling.yml` dan `deploy/rolling/` ke folder `/home/ubuntu/cak-ed`.
-4. Ubah `/usr/local/bin/cak-ed-production-deploy`: sesudah cadangan, ganti langkah migrate dan `up -d` dengan
-   `sh deploy/rolling/deploy.sh "$IMAGE"`. Simpan salinan adapter lama.
+## Pasang di server (sekali)
+Kode ini harus sudah live di production (deploy biasa) sebelum dipasang. Di server:
+
+```
+cd /home/ubuntu/cak-ed
+git fetch -q origin main && git checkout origin/main -- docker-compose.rolling.yml deploy/rolling
+sudo bash deploy/rolling/pasang.sh cek      # hanya memeriksa dan menampilkan perubahan
+sudo bash deploy/rolling/pasang.sh pasang
+```
+
+`pasang` mencadangkan lalu mengubah hanya blok `(app_proxy)` + opsi `log` di Caddyfile server (baris lain tetap) dan dua
+baris di `/usr/local/bin/cak-ed-production-deploy` (migrate + `up -d` diganti `deploy/rolling/deploy.sh`). Kalau situs
+tidak menjawab sesudah Caddy dimuat ulang, Caddyfile lama dikembalikan otomatis.
+
+Kembali ke cara deploy lama: `sudo bash deploy/rolling/pasang.sh kembali`.
 
 ## Kembali ke versi lama
 `sudo sh deploy/rolling/deploy.sh <image sebelumnya>` (dicetak di akhir setiap deploy). Migrasi tidak dibalik.
