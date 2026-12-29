@@ -94,6 +94,7 @@ function showRegister(kind: 'driver' | 'merchant' = 'driver'): void {
 async function logout(): Promise<void> {
   try { await post('auth/logout', {}); } catch { /* the session may already be gone; local sign-out still applies */ }
   clearOfflineQueue();
+  if (window.location.pathname === '/panel') await import('./views/wa-panel.js').then((module) => { module.clearPanelData(); }, () => undefined);
   credentials.announceLogout();
   showLogin('Anda Berhasil Keluar. Sesi Telah Dicabut.');
 }
@@ -146,8 +147,14 @@ async function enter(remembered?: Identity): Promise<AppContext | null> {
   }
   // A reload keeps the screen the user was on; only a fresh sign-in starts at the home screen.
   if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' || kind === 'merchant' ? '/beranda' : kind === 'duty' ? '/keuangan' : '/dashboard';
-  // The Chrome side panel next to WhatsApp Web shows its own page instead of the whole Admin shell.
-  if (kind === 'admin' && window.location.pathname === '/panel') {
+  // The Chrome side panel next to WhatsApp Web shows its own page instead of the whole Admin shell. No other shell opens in it.
+  if (window.location.pathname === '/panel') {
+    if (kind !== 'admin') {
+      mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, h('div', { class: 'ce-auth-body' },
+        card('Panel Khusus Admin', h('p', { class: 'ce-muted' }, 'Akun Ini Tidak Bisa Memakai Panel Order.')),
+        button('Keluar', { onClick: () => { void logout(); } })))));
+      return null;
+    }
     teardown = (await import('./views/wa-panel.js')).mountWaPanel(root!, app);
     return app;
   }

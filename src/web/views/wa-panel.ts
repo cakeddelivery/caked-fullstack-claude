@@ -39,20 +39,30 @@ async function copy(text: string, done: string): Promise<void> {
   try { await navigator.clipboard.writeText(text); toast(done, 'success'); } catch { toast('Tidak Bisa Menyalin. Seret Teksnya Ke WhatsApp.', 'error'); }
 }
 
+/** Called on logout, so the next person on this computer does not see them. */
+export function clearPanelData(): void {
+  try {
+    for (const key of Object.keys(window.localStorage)) if (key.startsWith(UNSENT_KEY) || key.startsWith(WAITING_KEY)) window.localStorage.removeItem(key);
+  } catch { /* storage blocked: nothing was saved */ }
+}
+
 export function mountWaPanel(root: HTMLElement, app: AppContext): () => void {
   const can = (permission: string): boolean => app.identity.permissions.includes(permission);
   const canOrder = can('orders.correct');
   let tab: Tab = 'order';
   let order: ManualOrderHandle | null = null;
-  let unsent = load<Unsent[]>(UNSENT_KEY, []);
-  let waiting = load<string[]>(WAITING_KEY, []);
+  // Per account, and removed on logout: these hold customer names, chats and invoice links.
+  const unsentKey = UNSENT_KEY + ':' + (app.identity.id ?? '');
+  const waitingKey = WAITING_KEY + ':' + (app.identity.id ?? '');
+  let unsent = load<Unsent[]>(unsentKey, []);
+  let waiting = load<string[]>(waitingKey, []);
   let noDriver = 0;
   let ownDrag = false;
   const nav = h('div', { class: 'ce-tabs ce-seg ce-wa-nav', role: 'group', 'aria-label': 'Menu Panel' });
   const body = h('div', { class: 'ce-wa-body' });
 
-  const keepUnsent = (next: Unsent[]): void => { unsent = next; save(UNSENT_KEY, next); redraw(); };
-  const keepWaiting = (next: string[]): void => { waiting = next; save(WAITING_KEY, next); redraw(); };
+  const keepUnsent = (next: Unsent[]): void => { unsent = next; save(unsentKey, next); redraw(); };
+  const keepWaiting = (next: string[]): void => { waiting = next; save(waitingKey, next); redraw(); };
   const navigate = (path: string): void => { window.history.replaceState(null, '', '#' + path); show('status'); };
 
   function openOrder(): ManualOrderHandle {
@@ -110,7 +120,8 @@ export function mountWaPanel(root: HTMLElement, app: AppContext): () => void {
     void addChat(event.dataTransfer?.getData('text/plain') ?? '');
   };
   const onPaste = (event: ClipboardEvent): void => {
-    if (isOtherField(event.target)) return;
+    // A stray Ctrl+V on another tab must not be read as an order.
+    if (isOtherField(event.target) || (tab !== 'order' && !order?.isOpen())) return;
     const text = event.clipboardData?.getData('text/plain') ?? '';
     if (!text.trim()) return;
     event.preventDefault();

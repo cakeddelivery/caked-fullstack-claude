@@ -30,14 +30,19 @@ describe.skipIf(!databaseUrl)('/panel page', () => {
   const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-panel-'));
   beforeAll(async () => { app = await buildApp(testConfig(databaseUrl!, storageDir, 3096)); });
   afterAll(async () => { await app?.close(); rmSync(storageDir, { recursive: true, force: true }); });
+  const ancestors = (response: { headers: Record<string, unknown> }) => String(response.headers['content-security-policy']).match(/frame-ancestors [^;]*/)?.[0];
   const page = (url: string) => app.inject({ url, headers: { host: '127.0.0.1:3096' } });
 
   it('may be framed only by the extension; every other page stays unframeable', async () => {
     const panel = await page('/panel');
     expect(panel.statusCode).toBe(200);
-    expect(panel.headers['content-security-policy']).toContain('frame-ancestors ' + PANEL_EXTENSION_ORIGIN);
+    expect(ancestors(panel)).toBe('frame-ancestors ' + PANEL_EXTENSION_ORIGIN);
     expect(panel.headers['x-frame-options']).toBeUndefined();
-    const home = await page('/');
-    expect(home.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+  });
+
+  it.each(['/', '/index.html', '/boot-guard.js', '/panel/', '/Panel', '/tidak-ada', '/health/live', '/api/v1/auth/me'])('%s still refuses framing', async (url) => {
+    const other = await page(url);
+    expect(ancestors(other)).toBe("frame-ancestors 'none'");
+    expect(other.headers['x-frame-options']).toBe('SAMEORIGIN');
   });
 });
