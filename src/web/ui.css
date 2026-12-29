@@ -4035,3 +4035,18 @@ body:has(> #app > .ce-marketplace) > .ce-dialog-sheet .ce-dialog-body > :is(p, h
 .ce-kasbon-access .ce-btn, .ce-kasbon-tools .ce-btn { width: 100%; justify-content: center; }
 .ce-kasbon-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 
+
+/* ---- Side panel WhatsApp (/panel) ---- */
+.ce-wa { max-width: 560px; margin: 0 auto; min-height: 100vh; }
+.ce-wa-head { position: sticky; top: 0; z-index: 5; padding: var(--ce-space-2, 8px); background: var(--ce-bg, inherit); }
+.ce-wa-nav { display: flex; }
+.ce-wa-nav .ce-tab { flex: 1; display: inline-flex; gap: 6px; align-items: center; justify-content: center; }
+.ce-wa-body { padding: 8px 12px 96px; }
+.ce-wa-drop { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 24px 12px; text-align: center; border: 2px dashed #51159b; border-radius: 12px; }
+body.ce-wa-dragging .ce-wa-drop, body.ce-wa-dragging .ce-dialog-body { outline: 3px solid #51159b; outline-offset: -3px; }
+.ce-wa-clip { white-space: pre-line; overflow-wrap: anywhere; max-height: 6em; overflow: hidden; }
+.ce-wa-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.ce-wa-check { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.ce-wa-reply { display: flex; flex-direction: column; gap: 8px; padding: 12px; cursor: grab; }
+.ce-wa-check input { width: 20px; height: 20px; flex: none; }
+.ce-wa-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: #c62828; color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; }

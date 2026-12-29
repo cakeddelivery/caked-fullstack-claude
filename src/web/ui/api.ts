@@ -90,7 +90,8 @@ export async function restoreSession(): Promise<RefreshState> {
   });
   if (borrowed) return 'ok';
   // No companion flag means there is no cookie to exchange: skip the pointless (and noisy) 401.
-  if (!document.cookie.split(';').some((part) => part.trim() === 'ce_s=1')) return 'denied';
+  // Inside the side panel's frame the browser sends the cookies but hides them from document.cookie, so there the server is asked.
+  if (window.location.pathname !== '/panel' && !document.cookie.split(';').some((part) => part.trim() === 'ce_s=1')) return 'denied';
   return refreshSession();
 }
 

@@ -27,7 +27,21 @@ const PICKUP_LABEL: Record<string, string> = { ED_FOOD: 'Alamat Pembelian (Toko/
  * ordinary order at WAITING_ADMIN with the fare read from the destination region, exactly like a Customer-portal order;
  * the admin then assigns a driver from the order list, and the invoice link can be sent to the customer straight away.
  */
-export function openAdminOrderDialog(navigate: (path: string) => void, onCreated?: () => void): void {
+export type ManualOrderHandle = {
+  isOpen: () => boolean;
+  /** Menambah teks ke kolom chat lalu membacanya; isian yang sudah diketik admin dipertahankan. */
+  addChat: (text: string) => void;
+  whatsapp: () => string;
+  setWhatsapp: (value: string) => void;
+  chatLength: () => number;
+};
+/** Dipakai panel samping: menambahkan sesuatu di layar "Order Dibuat", dan membuat order berikutnya lewat panel. */
+export type ManualOrderOptions = {
+  onDone?: (order: { order_code: string; portal_message: string; customer_name: string }) => HTMLElement;
+  again?: () => void;
+};
+
+export function openAdminOrderDialog(navigate: (path: string) => void, onCreated?: () => void, options: ManualOrderOptions = {}): ManualOrderHandle {
   const idempotencyKey = crypto.randomUUID();
   const service = field({ name: 'service_code', label: 'Jenis Layanan', required: true, buttons: true, options: SERVICES, value: 'ED_FOOD' });
   const whatsapp = field({ name: 'customer_whatsapp', label: 'Nomor WhatsApp Pelanggan', type: 'tel', required: true, inputmode: 'tel', placeholder: 'Contoh: 081234567890' });
@@ -262,12 +276,27 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
         h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted ce-keep' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), payload.driver_id ? badge('Ditugaskan', 'success', 'check') : badge('Menunggu Admin', 'info', 'stay')),
         h('p', { class: 'ce-muted ce-keep' }, payload.driver_id ? 'Order Sudah Ditugaskan Ke Driver. Kirim Invoice Ke Pelanggan:' : 'Tugaskan Driver Dari Daftar Order. Kirim Invoice Ke Pelanggan:'),
         shareLinkRow(link, message, data.customer_whatsapp, 'Link Berlaku Sampai ' + new Date(data.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.'),
+        options.onDone?.(data) ?? null,
         button('Buka Di Daftar Order', { variant: 'primary', icon: 'package', onClick: () => { done.close(); navigate('/order?q=' + data.order_code); } }),
-        button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => { done.close(); openAdminOrderDialog(navigate, onCreated); } })) });
+        button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => { done.close(); if (options.again) options.again(); else openAdminOrderDialog(navigate, onCreated); } })) });
     }, (error) => {
       if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; return; }
       if ((error as { code?: string }).code === 'RAIN_REASON_REQUIRED') rain.setError('Wajib Diisi.');
       summary.hidden = false; summary.textContent = error.message;
     });
   });
+  return {
+    isOpen: () => dialog.root.isConnected && dialog.root.open && !dialog.root.matches('.is-closing, .is-leaving'),
+    addChat(text) {
+      chat.input.value = chat.value() ? chat.value() + '\n' + text : text;
+      // Menyimpan draf, dan bila chat sudah pernah dibaca, membacanya ulang tanpa menimpa ketikan admin.
+      chat.input.dispatchEvent(new Event('input', { bubbles: true }));
+      if (chatRead || chat.value().length < 10) return;
+      chatWatch.cancel();
+      void withBusy(readButton, () => readChat(null, true), readFailed);
+    },
+    whatsapp: () => whatsapp.value(),
+    setWhatsapp: (value) => { setField(whatsapp, value); },
+    chatLength: () => chat.value().length,
+  };
 }

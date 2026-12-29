@@ -2,6 +2,7 @@ import Fastify, { LogController, type FastifyInstance, type FastifyReply, type F
 import { closedPage, createAccessClosure } from './modules/settings/access-closure.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import { PANEL_EXTENSION_ORIGIN } from './shared/panel-extension.js';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { createHash } from 'node:crypto';
@@ -175,7 +176,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // One page load fetches 100+ script modules, so counting static files in this budget made a plain refresh return
   // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
   const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/gabung/', '/daftar-staf/', '/pratinjau/', '/game/'];
-  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/push-handlers.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/game', '/riwayat', '/masuk', '/daftar']);
+  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/push-handlers.js', '/boot-guard.js', '/favicon.ico', '/panel', '/marketplace', '/game', '/riwayat', '/masuk', '/daftar']);
   // Signed-in requests are counted per session (a hash of the bearer token), not per address: drivers and staff who share one
   // office/base network or one mobile-carrier address (CGNAT) used to share a single 100/min bucket. The token is only an
   // opaque value checked against the database later, so anyone can send made-up tokens to open new buckets; that is why every
@@ -510,6 +511,16 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const sendPage = (request: FastifyRequest, reply: FastifyReply, file: string, own?: { title: string; description: string; image?: string }) =>
     reply.type('text/html; charset=utf-8').send(renderHtml(file, portalKindOf(config, request.headers.host), request.headers.host, own));
   const MARKETPLACE_FACE = { title: 'Marketplace · Cak Ed', description: 'Belanja di Marketplace Cak Ed: pesan dari Merchant Food dan Shop favorit Anda.', image: '/brand/logo.png' };
+  // Side panel Chrome (Cak Ed, 29 Des 2026): only this page may be framed, and only by the Cak Ed extension. Every other
+  // page keeps the global frame-ancestors rule.
+  app.get('/panel', async (request, reply) => {
+    const kind = portalKindOf(config, request.headers.host);
+    if (kind !== 'admin' && kind !== 'other') return reply.redirect('/');
+    const policy = String(reply.getHeader('content-security-policy') ?? '');
+    reply.header('content-security-policy', policy.replace(/frame-ancestors [^;]*/, "frame-ancestors " + PANEL_EXTENSION_ORIGIN));
+    reply.removeHeader('x-frame-options');
+    return sendPage(request, reply, 'index.html');
+  });
   app.get('/favicon.ico', async (_request, reply) => reply.sendFile('icons/icon-192.png'));
   app.get('/', async (request, reply) => sendPage(request, reply, portalKindOf(config, request.headers.host) === 'app' ? 'marketplace.html' : 'index.html', portalKindOf(config, request.headers.host) === 'app' ? MARKETPLACE_FACE : undefined));
   // One address per new driver applicant (sent to admins by WhatsApp): the page carries a link preview with the applicant's
