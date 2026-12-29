@@ -69,6 +69,8 @@ function showLogin(notice?: string, keepRoute = false): void {
   credentials.clear();
   // A link that needs a sign-in (WhatsApp notice) keeps its screen, so signing in lands there instead of on the home screen.
   window.history.replaceState(null, '', keepRoute ? window.location.pathname + window.location.hash : window.location.pathname);
+  // Google refuses to open inside a frame: in the side panel the admin signs in on a normal tab first.
+  if (!notice && window.location.pathname === '/panel' && window.self !== window.top) notice = 'Login Google: Tekan "Masuk Di Tab" Di Atas, Masuk Di Sana, Lalu Tekan "Muat Ulang".';
   const draw = () => renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: async () => { await enter(); }, onRegister: (kind) => showRegister(kind) });
   // The launch splash plays once per session and only on a plain start (not after a logout notice or a Google error).
   if (!notice && splashWanted()) {
@@ -144,6 +146,11 @@ async function enter(remembered?: Identity): Promise<AppContext | null> {
   }
   // A reload keeps the screen the user was on; only a fresh sign-in starts at the home screen.
   if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' || kind === 'merchant' ? '/beranda' : kind === 'duty' ? '/keuangan' : '/dashboard';
+  // The Chrome side panel next to WhatsApp Web shows its own page instead of the whole Admin shell.
+  if (kind === 'admin' && window.location.pathname === '/panel') {
+    teardown = (await import('./views/wa-panel.js')).mountWaPanel(root!, app);
+    return app;
+  }
   // Dynamic import per shell: a static import here would make the browser fetch all three shells' module
   // graphs (and every view they import) on every portal host, even though each host only ever uses one.
   teardown = kind === 'duty' ? (await import('./shell/duty-phone.js')).mountDutyPhoneShell(root!, app)

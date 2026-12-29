@@ -1,0 +1,43 @@
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { PANEL_EXTENSION_ORIGIN } from '../src/shared/panel-extension.js';
+import { requireTestDatabase, testConfig } from './helpers.js';
+
+type Manifest = { key: string; permissions: string[]; host_permissions: string[]; content_scripts?: unknown };
+const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8')) as Manifest;
+
+describe('side panel extension stays away from WhatsApp (Cak Ed, 29 Des 2026)', () => {
+  it('has no content script and no permission beyond the Cak Ed admin hosts', () => {
+    expect(manifest.content_scripts).toBeUndefined();
+    expect(manifest.permissions).toEqual(['sidePanel']);
+    expect(manifest.host_permissions).toEqual(['https://admin.caked.id/*', 'https://staging-admin.caked.id/*']);
+  });
+
+  it('has the ID the server allows to frame /panel', () => {
+    const hex = createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex').slice(0, 32);
+    const id = [...hex].map((digit) => String.fromCharCode(97 + Number.parseInt(digit, 16))).join('');
+    expect(PANEL_EXTENSION_ORIGIN).toBe('chrome-extension://' + id);
+  });
+});
+
+const databaseUrl = requireTestDatabase();
+describe.skipIf(!databaseUrl)('/panel page', () => {
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-panel-'));
+  beforeAll(async () => { app = await buildApp(testConfig(databaseUrl!, storageDir, 3096)); });
+  afterAll(async () => { await app?.close(); rmSync(storageDir, { recursive: true, force: true }); });
+  const page = (url: string) => app.inject({ url, headers: { host: '127.0.0.1:3096' } });
+
+  it('may be framed only by the extension; every other page stays unframeable', async () => {
+    const panel = await page('/panel');
+    expect(panel.statusCode).toBe(200);
+    expect(panel.headers['content-security-policy']).toContain('frame-ancestors ' + PANEL_EXTENSION_ORIGIN);
+    expect(panel.headers['x-frame-options']).toBeUndefined();
+    const home = await page('/');
+    expect(home.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+  });
+});
