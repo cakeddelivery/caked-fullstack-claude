@@ -8,6 +8,8 @@ export const depositSchema = z.object({
   amount: topupAmount,
   /** Kode yang dipesan lewat POST /driver/deposits/code. Kosong hanya dari aplikasi versi lama yang belum dimuat ulang. */
   unique_code: z.number().int().min(1).max(499).optional(),
+  /** Nominal yang terbaca di foto bukti; null = tidak terbaca, tidak dikirim = tidak diperiksa. */
+  proof_amount: z.number().int().min(1).max(100_000_000).nullable().optional(),
   proof: z.string('Bukti transfer wajib diunggah.').trim().min(64, 'Bukti transfer wajib diunggah.').max(1_400_000),
   note: z.string().trim().max(300).optional(),
 }).strict();

@@ -12,6 +12,7 @@ export const adminFinanceChapters: readonly Chapter[] = [
       { kind: 'steps', title: 'Memverifikasi top-up saldo driver', items: [
         'Buka Top-up Saldo dan pilih status Menunggu (default).',
         'Ketuk Tinjau pada sebuah top-up. Periksa Driver, Nominal, Kode Unik (tiga angka terakhir nominal, ikut jadi saldo), waktu Diajukan, Catatan Driver, dan foto Bukti Transfer.',
+        'Tanda Perlu Dicek berarti nominal di bukti terbaca berbeda atau tidak terbaca oleh HP driver. Pembaca otomatis bisa salah, jadi lihat fotonya dan tetap cocokkan dengan mutasi, juga saat tertulis Nominal Cocok.',
         'Cocokkan dengan mutasi bank. Bila cocok ketuk Verifikasi: muncul "Top-up Terverifikasi. Saldo Driver Bertambah."',
         'Bila uang yang masuk berbeda, misalnya driver lupa kode uniknya, ubah Uang Masuk sesuai mutasi lalu verifikasi. Saldo bertambah sebesar uang yang masuk.',
         'Bila uangnya tidak ada, isi Catatan (alasan, minimal 3 karakter) lalu ketuk Tolak: "Top-up Ditolak Dan Saldo Tidak Berubah."',

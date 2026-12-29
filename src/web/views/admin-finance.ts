@@ -24,7 +24,7 @@ import { periodFilter, presetRange, type DateRange } from '../ui/period-filter.j
 import { miniTiles } from '../ui/layout-rows.js';
 
 type DepositRow = {
-  id: string; deposit_number: string; amount: number; requested_amount: number | null; unique_code: number | null; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; proof_file_id: string | null;
+  id: string; deposit_number: string; amount: number; requested_amount: number | null; unique_code: number | null; proof_amount: number | null; proof_check: 'MATCH' | 'DIFFERENT' | 'UNREAD' | null; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; proof_file_id: string | null;
   submitted_at: string; reviewed_at: string | null; driver_id: string; driver_code: string; full_name: string;
   channel: 'QRIS' | 'TRANSFER' | null; settled_at: string | null; settled_by?: string | null;
   /** Who decided it, e.g. "Rina (HP Cak Ed)"; null while it waits. */
@@ -67,6 +67,10 @@ function openLinked<T>(endpoint: string, open: (row: T) => void): void {
 
 const reviewerLabel = (status: DepositRow['status']): string => status === 'REJECTED' ? 'Ditolak Oleh' : 'Diverifikasi Oleh';
 
+/** What the driver's phone read on the proof. It only points the admin to what to compare; the bank mutation decides. */
+const proofBadge = (row: DepositRow): HTMLElement | null => row.proof_check === 'MATCH' ? badge('Nominal Cocok', 'success') : row.proof_check ? badge('Perlu Dicek', 'danger') : null;
+const amountBox = (label: string, value: string, tone = ''): HTMLElement => h('div', { class: tone }, h('small', null, label), h('strong', null, value));
+
 function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void): void {
   const status = DEPOSIT_STATUS[row.status]!;
   const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib Diisi Saat Menolak.', capitalize: true });
@@ -82,6 +86,8 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
     different.hidden = !valid || value === row.amount;
     if (!different.hidden) different.textContent = 'Berbeda Dari Yang Diminta (' + rupiah(row.amount) + '). Saldo Driver Bertambah ' + rupiah(value) + '.';
   });
+  const useRead = row.proof_check === 'DIFFERENT' && row.proof_amount !== null
+    ? button('Isi Sesuai Bukti: ' + rupiah(row.proof_amount), { size: 'sm', onClick: () => { received.input.value = String(row.proof_amount); received.input.dispatchEvent(new Event('input', { bubbles: true })); } }) : null;
   const decide = (decision: 'APPROVE' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
     note.setError(null); received.setError(null);
     if (decision === 'REJECT' && note.value().length < 3) { note.setError('Tulis Alasan Penolakan (Minimal 3 Karakter).'); note.input.focus(); return; }
@@ -102,10 +108,12 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
   const dialog = openDialog({
     title: row.deposit_number, variant: 'drawer',
     body: h('div', { class: 'ce-stack' },
-      h('div', null, badge(status.label, status.tone)),
+      h('div', { class: 'ce-topup-badges' }, badge(status.label, status.tone), row.status === 'PENDING_REVIEW' ? proofBadge(row) : null),
+      row.proof_check ? h('div', { class: 'ce-topup-compare' }, amountBox('Diminta', rupiah(row.requested_amount ?? row.amount)),
+        amountBox('Terbaca Di Bukti', row.proof_amount === null ? 'Tidak Terbaca' : rupiah(row.proof_amount), row.proof_check === 'MATCH' ? 'is-ok' : 'is-warn'), amountBox('Kode Unik', row.unique_code ? String(row.unique_code).padStart(3, '0') : '—')) : null,
       card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ...(row.status === 'APPROVED' && row.requested_amount && row.requested_amount !== row.amount ? [['Diminta', rupiah(row.requested_amount)] as const, ['Uang Masuk', rupiah(row.amount)] as const] : [['Nominal', rupiah(row.amount)] as const]), ...(row.unique_code ? [['Kode Unik', String(row.unique_code).padStart(3, '0') + ' (Ikut Jadi Saldo)'] as const] : []), ['Diajukan', dateTime(row.submitted_at)], ['Catatan Driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, [reviewerLabel(row.status), row.reviewed_by ?? '—'] as const, ['Catatan Verifikasi', row.review_note ?? '—'] as const, ...(row.channel === 'QRIS' ? [['QRIS', row.settled_at ? 'Cair ' + dateTime(row.settled_at) + (row.settled_by ? ' oleh ' + row.settled_by : '') : 'Belum Cair'] as const] : [])])])),
       card('Bukti Transfer', row.proof_file_id ? authImage(row.proof_file_id, 'Bukti Transfer ' + row.deposit_number) : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Bukti.')),
-      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, received.root, different, note.root, approve, button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, received.root, useRead, different, note.root, approve, button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
@@ -132,7 +140,7 @@ export function depositsTab(host: HTMLElement, canVerify: boolean, withPeriod = 
         const decided = status !== 'PENDING_REVIEW';
         mount(list, dataTable([{ label: 'Driver', title: true }, ...(decided ? [{ label: reviewerLabel(status) }] : []), { label: 'No. Top-up' }, { label: 'Diajukan' }, { label: 'Nominal', num: true }, { label: 'Aksi', action: true }],
           rows.map((row) => [
-            h('strong', null, row.full_name), ...(decided ? [row.reviewed_by ?? '—'] : []), row.deposit_number, dateTime(row.submitted_at), rupiah(row.amount),
+            decided || !row.proof_check || row.proof_check === 'MATCH' ? h('strong', null, row.full_name) : h('span', { class: 'ce-topup-badges' }, h('strong', null, row.full_name), proofBadge(row)), ...(decided ? [row.reviewed_by ?? '—'] : []), row.deposit_number, dateTime(row.submitted_at), rupiah(row.amount),
             button(row.status === 'PENDING_REVIEW' && canVerify ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING_REVIEW' && canVerify ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openDeposit(row, canVerify, () => { void load('page'); }) }),
           ])));
       }

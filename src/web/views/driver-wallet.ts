@@ -11,6 +11,9 @@ import { icon } from '../ui/icons.js';
 import { kasbonEntry } from './kasbon.js';
 import { claimRow, claimsSection, type Claim } from './driver-claims.js';
 import { photoField } from './register.js';
+import { compressImage } from '../ui/files.js';
+import { prepareOcr, readTransferLines } from '../ui/nota-ocr.js';
+import { proofCheckOf, readTransferAmount } from '../../shared/transfer-amount.js';
 import { pageSize } from '../ui/paging.js';
 import { pageParam, pager } from '../ui/pager.js';
 
@@ -128,7 +131,7 @@ function openTopUp(onDone: () => void): void {
     try {
       const { data } = await post<TopupCode>('driver/deposits/code', { amount: value });
       if (turn !== asked) return;
-      code = data; paintPay('ready');
+      code = data; paintPay('ready'); prepareOcr();
     } catch (error) {
       if (turn !== asked) return;
       paintPay('failed');
@@ -144,12 +147,52 @@ function openTopUp(onDone: () => void): void {
     chipButtons.forEach((chip, index) => chip.setAttribute('aria-pressed', String(value === TOPUP_SUGGESTIONS[index])));
     if (code?.amount === value) return;
     window.clearTimeout(typing);
-    asked += 1; code = null; amount.setError(null); paintPay(value >= 10000 ? 'loading' : 'empty'); refresh();
+    asked += 1; code = null; agree.checked = false; amount.setError(null); paintPay(value >= 10000 ? 'loading' : 'empty'); refresh();
     // Wait for the last digit, so typing 100.000 does not reserve a code for 10.000 on the way.
     typing = window.setTimeout(() => { void loadCode(); }, 500);
   });
 
-  const proof = photoField('proof', 'Bukti Transfer', { required: true, onChange: () => refresh() });
+  // The phone reads the amount on the proof (Cak Ed, 29 Des 2026). It only helps: a wrong or failed reading never stops the driver, who then
+  // states that the amount is right, and the admin sees "Perlu Dicek".
+  let lines: string[] | null = null;
+  let reading = 0;
+  const proof = photoField('proof', 'Bukti Transfer', { required: true, onChange: () => { void readProof(); } });
+  async function readProof(): Promise<void> {
+    const turn = ++reading;
+    lines = null; agree.checked = false;
+    refresh();
+    const file = (proof.input as HTMLInputElement).files?.[0];
+    if (!proof.value() || !file) return;
+    // The upload is made small for mobile data; reading uses a sharper copy that stays on the phone.
+    const sharp = await compressImage(file, 2200, 4_000_000).catch(() => proof.value());
+    const found = await readTransferLines(sharp, (texts) => code !== null && readTransferAmount(texts, code.total_amount).amount === code.total_amount);
+    if (turn !== reading) return;
+    lines = found; refresh();
+  }
+  const agree = h('input', { type: 'checkbox' }) as HTMLInputElement;
+  agree.addEventListener('change', () => refresh());
+  const agreeText = h('span');
+  const agreeRow = h('label', { class: 'ce-topup-agree', hidden: true }, agree, agreeText);
+  const hint = h('div', { class: 'ce-topup-hint', role: 'status', hidden: true });
+  const paintHint = (tone: 'wait' | 'ok' | 'warn', title: string, text: string): void => {
+    hint.className = 'ce-topup-hint is-' + tone;
+    mount(hint, icon(tone === 'ok' ? 'check' : tone === 'warn' ? 'alert' : 'history', { size: 18 }), h('div', null, h('strong', null, title), h('span', null, text)));
+  };
+  /** Whether the proof lets the request go: it matches, or the driver stated that the amount is right. */
+  function checkProof(): boolean {
+    hint.hidden = !proof.value();
+    agreeRow.hidden = true;
+    if (!proof.value() || !code) { hint.hidden = true; return false; }
+    if (lines === null) { paintHint('wait', 'Membaca Nominal…', 'Sebentar Ya, Bukti Sedang Dicocokkan.'); return false; }
+    const { amount: found } = readTransferAmount(lines, code.total_amount);
+    const check = proofCheckOf(found, code.total_amount);
+    if (check === 'MATCH') { paintHint('ok', 'Nominal Cocok: ' + rupiah(code.total_amount), 'Biaya Admin Tidak Dihitung. Silakan Kirim.'); return true; }
+    if (check === 'DIFFERENT') paintHint('warn', 'Terbaca ' + rupiah(found!) + ', Berbeda', 'Ganti Foto Bila Salah Pilih.');
+    else paintHint('warn', 'Nominal Belum Terbaca', 'Coba Foto Yang Lebih Jelas, Atau Centang Di Bawah.');
+    agreeText.textContent = 'Saya Sudah Bayar ' + rupiah(code.total_amount) + ', Mohon Dicek Admin.';
+    agreeRow.hidden = false;
+    return agree.checked;
+  }
   const tile = h('label', { class: 'ce-topup-upload', for: 'f-proof' });
   const paintTile = (): void => {
     const chosen = proof.value() !== '';
@@ -186,7 +229,7 @@ function openTopUp(onDone: () => void): void {
         throw new ApiError('Bukti Transfer Wajib Diunggah.', 400, 'VALIDATION_ERROR');
       }
       try {
-        await post('driver/deposits', { amount: code.amount, unique_code: code.unique_code, proof: proof.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotencyKey: key });
+        await post('driver/deposits', { amount: code.amount, unique_code: code.unique_code, proof_amount: readTransferAmount(lines ?? [], code.total_amount).amount, proof: proof.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotencyKey: key });
       } catch (error) {
         if (error instanceof ApiError && error.code === 'TOPUP_CODE_EXPIRED') await loadCode();
         throw error;
@@ -195,9 +238,9 @@ function openTopUp(onDone: () => void): void {
     },
   });
   dialog.root.classList.add('ce-dialog-topup');
-  amount.root.after(chips, pay, pairLabel, pair, addNote);
+  amount.root.after(chips, pay, pairLabel, pair, hint, agreeRow, addNote);
   const submit = dialog.root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-  function refresh(): void { paintTile(); submit.disabled = !code || !proof.value(); }
+  function refresh(): void { paintTile(); submit.disabled = !checkProof(); }
   // On a phone the keyboard would cover the very popup that has to fit on one screen, so it opens only when the driver taps the box.
   if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) amountInput.blur();
   if (note.value()) showNote();
