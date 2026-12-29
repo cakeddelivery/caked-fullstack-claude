@@ -11,7 +11,7 @@ import { countByColumn, decodeCursor, pageOf, pageQuery, withStats, pageOffset }
 import { normalizeWhatsapp } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
-import { branchName, cleanOutletName, hasBranchMark, outletBrand } from '../../web/ui/outlet-name.js';
+import { branchName, cleanOutletName, hasBranchMark, outletBrand, outletKey, outletNameProblem } from '../../web/ui/outlet-name.js';
 import { authorize } from '../rbac/policy.js';
 
 const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
@@ -38,7 +38,7 @@ export const productSchema = z.object({
 export const productUpdateSchema = productSchema.partial().strict();
 const outletQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), area_id: z.string().uuid().optional() });
 const productQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), type: z.enum(['FOOD', 'DRINK', 'GOODS', 'SERVICE']).optional() });
-export const outletResolveSchema = z.object({ service_code: z.enum(['ED_FOOD', 'ED_SHOP']).optional(), name: text(120, 2), address: text(500, 5).optional(), region_name: text(120, 2).optional(), confirm_new: z.boolean().optional() }).strict();
+export const outletResolveSchema = z.object({ service_code: z.enum(['ED_FOOD', 'ED_SHOP']).optional(), name: text(120, 2), address: text(500, 5).optional(), region_name: text(120, 2).optional(), confirm_new: z.boolean().optional(), /** Saved by the offline queue: nobody is there to answer "same outlet?". */ unattended: z.boolean().optional() }).strict();
 export const productResolveSchema = z.object({ name: text(160, 2), price: z.number().int().min(0).max(100_000_000), unit: text(20).default('Pcs') }).strict();
 
 export function createCatalogService(db: Database) {
@@ -200,15 +200,14 @@ export function createCatalogService(db: Database) {
      * up duplicates later from Master Data. Audited with a distinct action so admin-created and driver-created
      * outlets stay distinguishable.
      */
-    async findOrCreateOutlet(principal: Principal, input: { name: string; service_code?: 'ED_FOOD' | 'ED_SHOP' | undefined; address?: string | undefined; region_name?: string | undefined; confirm_new?: boolean | undefined }, requestId: string) {
+    async findOrCreateOutlet(principal: Principal, input: { name: string; service_code?: 'ED_FOOD' | 'ED_SHOP' | undefined; address?: string | undefined; region_name?: string | undefined; confirm_new?: boolean | undefined; unattended?: boolean | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         const { actor, driver } = await requireOwnDriver(tx, principal, 'orders.create.own');
         const family = input.service_code === 'ED_FOOD' ? 'FOOD' : input.service_code === 'ED_SHOP' ? 'SHOP' : null;
         // Cak Ed, 30 Nov 2026: a pasted chat line ("Geprekin Mana Aja Kirim Ke SMP ... 0897...") is cut back to the outlet's own name first.
         const cleaned = cleanOutletName(input.name);
-        if (cleaned.name.length < 3) {
-          throw new AppError(422, 'OUTLET_NAME_INVALID', 'Nama outlet belum jelas. Tulis nama outlet yang dimaksud, format: Nama Brand - Desa/Cabang. Jangan tulis nomor HP atau perintah pelanggan.');
-        }
+        const problem = outletNameProblem(input.name);
+        if (problem) throw new AppError(422, 'OUTLET_NAME_INVALID', problem);
         let name = cleaned.name;
         let normalized = normalizeName(name);
         const [existing] = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.nameNormalized, normalized), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
@@ -237,10 +236,22 @@ export function createCatalogService(db: Database) {
           const theirs = words(outletBrand(row.name));
           const [small, large] = mine.length <= theirs.length ? [mine, theirs] : [theirs, mine];
           const contained = small.length > 0 && small.join('').length >= 5 && small.every((word) => large.includes(word));
-          const score = Math.max(nameSimilarity(row.name, name), contained ? 0.85 : 0);
+          const score = Math.max(nameSimilarity(row.name, name), nameSimilarity(outletKey(row.name), outletKey(name)), contained ? 0.85 : 0);
           return { row, score };
         }).filter((item) => item.score >= SIMILAR_NAME_RATIO).sort((x, y) => y.score - x.score).slice(0, 5);
-        if (!input.confirm_new && related.length) {
+        // Cak Ed, 29 Des 2026: an outlet typed while offline no longer skips this check. It reuses the outlet of the same region that is
+        // clearly the same place; a name that differs by a letter or number ("Toko A", "Toko B") stays a new outlet.
+        if (input.unattended) {
+          const region = input.region_name?.trim().toLowerCase();
+          const same = related.find(({ row }) => {
+            if (!region || row.regionName?.trim().toLowerCase() !== region) return false;
+            const a = outletKey(outletBrand(row.name)); const b = outletKey(outletBrand(name));
+            if (a.replace(/ /g, '') === b.replace(/ /g, '')) return true;
+            return nameSimilarity(a, b) >= 0.85 && [...a.split(' '), ...b.split(' ')].every((word) => word.length > 2);
+          });
+          if (same) return outletView(same.row);
+        }
+        if (!input.confirm_new && !input.unattended && related.length) {
           const candidates = related.map((item) => ({ ...outletView(item.row), similarity: Math.round(item.score * 100) / 100 }));
           throw new AppError(409, 'OUTLET_SIMILAR', 'Ada outlet dengan nama mirip. Pilih outlet yang sama atau simpan sebagai outlet baru.', { candidates: candidates.map((row) => ({ id: row.id, name: row.name, address: row.address, region_name: row.region_name, similarity: row.similarity })) });
         }

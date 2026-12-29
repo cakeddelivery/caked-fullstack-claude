@@ -9,6 +9,7 @@ import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.j
 import { halfHourOptions } from '../ui/time-options.js';
 import { readPosition } from './attendance-dialog.js';
 import { photoField } from './register.js';
+import { OUTLET_NAME_FORMAT_HINT } from '../ui/outlet-name.js';
 
 type Me = { enabled: boolean; fee_amount: number; counts: { SUBMITTED: number; APPROVED: number; REJECTED: number } };
 type Submission = {
@@ -47,7 +48,7 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
     const idempotencyKey = { value: crypto.randomUUID() };
     let position: { latitude: number; longitude: number } | null = null;
     const f = {
-      name: field({ name: 'name', label: 'Nama Outlet / Toko', required: true, maxlength: 120, capitalize: true }),
+      name: field({ name: 'name', label: 'Nama Outlet / Toko', hint: OUTLET_NAME_FORMAT_HINT, required: true, maxlength: 120, capitalize: true }),
       service_family: field({ name: 'service_family', label: 'Jenis Outlet', required: true, buttons: true, options: [{ value: 'FOOD', label: 'Ed Food' }, { value: 'SHOP', label: 'Ed Shop' }] }),
       address: field({ name: 'address', label: 'Alamat Lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
       region_name: field({ name: 'region_name', label: 'Region Ongkir', required: true, maxlength: 120, capitalize: true, hint: 'Ketik Atau Pilih Dari Daftar Region Ongkir.' }),

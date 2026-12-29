@@ -41,6 +41,7 @@ import { invoicePlaces } from '../../shared/invoice-places.js';
 import { isProgressEvent } from '../../shared/order-progress.js';
 import { regionCheckView, regionPlaceWord, regionQuestionText, regionResultText, type RegionCheck, type RegionPlaceView, type RegionPoint } from '../../shared/region-check.js';
 import { regionSheetSelect } from '../ui/region-sheet.js';
+import { OUTLET_NAME_FORMAT_HINT, guardOutletName } from '../ui/outlet-name.js';
 
 type Detail = {
   correction?: { at: string; reason?: string; total_difference?: number; commission_difference?: number; before?: { total_amount: number }; after?: { total_amount: number }; confirmed_at: string | null } | null;
@@ -372,7 +373,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const regions = await getCached<{ regions: { name: string; tariff_types: string[] }[] }>('driver/order-form').then(({ data }) => data.regions).catch(() => [] as { name: string; tariff_types: string[] }[]);
     type OutletHit = { id: string; name: string; address: string; region_name: string | null };
     const name = suggestField<OutletHit>({
-      name: 'outlet_name', label: 'Nama Outlet Atau Toko', placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2,
+      name: 'outlet_name', label: 'Nama Outlet Atau Toko', hint: OUTLET_NAME_FORMAT_HINT, placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2,
       search: async (typed) => {
         const wanted = service.value();
         const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed) + (wanted === 'ED_FOOD' || wanted === 'ED_SHOP' ? '&service=' + wanted : ''), { timeoutMs: 8000, retry: false }).catch(async (error: unknown) => {
@@ -386,6 +387,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       onMatch: (item) => { if (item.data.address) address.input.value = item.data.address; if (item.data.region_name) region.input.value = item.data.region_name; },
       onCleared: () => { address.input.value = ''; region.input.value = ''; },
     });
+    guardOutletName(name);
     const address = addressSuggestions(field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, capitalize: true }));
     const region = field({ name: 'region_name', label: 'Region', maxlength: 120, hint: 'Pilih Dari Master. LAMKOT Memakai Tambah Tempat; NO LAMKOT Memakai Ongkir Region.' });
     attachRegionCombobox(region, () => regions);
@@ -754,7 +756,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     attachRegionSuggestion(address, region, () => regions.map((option) => option.name), { quietWhenNone: true });
     const lock = (locked: boolean) => { for (const item of [address, region]) { (item.input as HTMLInputElement | HTMLTextAreaElement).readOnly = locked; item.input.classList.toggle('is-locked', locked); } };
     const name = suggestField<MasterHit>({
-      name: 'outlet_name', label: 'Nama Outlet Baru', placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2, maxlength: 160,
+      name: 'outlet_name', label: 'Nama Outlet Baru', hint: OUTLET_NAME_FORMAT_HINT, placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2, maxlength: 160,
       search: async (typed) => {
         const wanted = place.service;
         const { data } = await get<MasterHit[]>('driver/outlets?q=' + encodeURIComponent(typed) + (wanted === 'ED_FOOD' || wanted === 'ED_SHOP' ? '&service=' + wanted : ''), { timeoutMs: 8000, retry: false }).catch(async (error: unknown) => {
@@ -775,6 +777,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       },
       onCleared: () => { picked = null; lock(false); address.input.value = ''; region.input.value = ''; },
     });
+    guardOutletName(name);
     name.input.addEventListener('input', () => { if (picked && name.value().trim().toLowerCase() !== picked.name.trim().toLowerCase()) { picked = null; lock(false); } });
     name.root.hidden = !place.outlet;
     const fields = h('div', { class: 'ce-stack' }, name.root, address.root, region.root);

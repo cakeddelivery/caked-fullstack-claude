@@ -65,8 +65,8 @@ export function openOutletTidy(onDone: () => void): void {
         h('p', { class: 'ce-muted ce-desc-hide' }, 'Nama Yang Sama Brand Bisa Jadi Cabang. Bila Cabang, Ubah Nama Jadi "Brand - Desa/Cabang". Bila Dobel, Gabungkan.'),
         h('h3', { class: 'ce-section-title' }, 'Nama Mirip (' + data.groups.length + ' Kelompok)'),
         data.groups.length ? data.groups.map((group) => h('div', { class: 'ce-stack ce-card' }, group.map((item) => row(item, group)))) : emptyState('shop', 'Tidak Ada Yang Mirip', 'Semua Nama Outlet Sudah Berbeda.'),
-        h('h3', { class: 'ce-section-title' }, 'Nama Berisi Nomor HP / Perintah (' + data.pasted.length + ')'),
-        data.pasted.length ? data.pasted.map((item) => row(item)) : emptyState('shop', 'Bersih', 'Tidak Ada Nama Outlet Hasil Tempel Chat.'));
+        h('h3', { class: 'ce-section-title' }, 'Nama Perlu Dirapikan (' + data.pasted.length + ')'),
+        data.pasted.length ? data.pasted.map((item) => row(item)) : emptyState('shop', 'Bersih', 'Tidak Ada Nama Yang Perlu Dirapikan.'));
     } catch (error) { mount(body, h('p', { class: 'ce-muted ce-keep' }, message(error))); }
   }
   void render();

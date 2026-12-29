@@ -167,6 +167,12 @@ export const driverGuide: Guide = {
           'Ongkir dihitung ulang dari region outlet, boleh region mana pun. Naik sampai Rp20.000 langsung berlaku dan pelanggan diberi tahu lewat WhatsApp. Naik lebih dari itu menunggu persetujuan Admin OPS dulu. Turun langsung berlaku.',
           'Outlet tidak ketemu? Batalkan order dengan alasan Outlet Tidak Ditemukan, tanpa biaya untuk pelanggan. Lewat 60 menit Admin OPS, HRD, dan Owner mendapat pemberitahuan.',
         ] },
+        { kind: 'list', title: 'Menulis nama outlet', items: [
+          'Tulis nama tempatnya saja, contoh: Geprekin - Sukomulyo. Cari dulu di daftar, pilih bila sudah ada.',
+          'Jangan tulis nomor urut ("1. Chatime"), jumlah pesanan ("2 Box Lumpia"), nomor HP, tautan peta, alamat jalan, atau pesan pelanggan ("terserah", "tolong fotoin menu").',
+          'Toko tanpa nama ditulis produk dan lokasinya, contoh: Nasi Goreng Depan SD Babat.',
+          'Outlet yang diketik saat HP tanpa sinyal tetap dicek saat terkirim; bila sama dengan yang sudah ada di region itu, dipakai yang sudah ada.',
+        ] },
         { kind: 'list', title: 'Validasi Barang', items: [
           'Khusus Ed Send: setiap penerima punya tombol Validasi Barang agar ukuran dan charge jelas.',
           'Pilih ukuran barang dibanding motor, lalu foto barang di atas motor supaya ukurannya bisa dibandingkan. Isi panjang, lebar, tinggi, dan berat bila diminta. Charge yang berlaku adalah yang terbesar.',
