@@ -199,7 +199,7 @@ function openTopUp(onDone: () => void): void {
     if (check === 'MATCH') { paintHint('ok', 'Nominal Cocok: ' + rupiah(code.total_amount), 'Biaya Admin Tidak Dihitung. Silakan Kirim.'); return true; }
     if (check === 'DIFFERENT') paintHint('warn', 'Terbaca ' + rupiah(found!) + ', Berbeda', 'Ganti Foto Bila Salah Pilih.');
     else paintHint('warn', 'Nominal Belum Terbaca', 'Coba Foto Lebih Jelas, Atau Centang Ini.');
-    agreeText.textContent = 'Saya Sudah Bayar ' + rupiah(code.total_amount) + ', Mohon Dicek Admin.';
+    agreeText.textContent = 'Sudah Bayar ' + rupiah(code.total_amount) + ', Mohon Dicek Admin.';
     agreeRow.hidden = false;
     return agree.checked;
   }
