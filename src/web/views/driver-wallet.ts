@@ -111,9 +111,12 @@ function openTopUp(onDone: () => void): void {
     paintCopy(false);
     if (state === 'ready' && code) {
       const shown = rupiah(code.total_amount);
-      mount(total, shown.slice(0, -3), h('mark', null, shown.slice(-3)));
+      // The last three digits are the code only for whole thousands; Rp 75.123 + 115 = Rp 75.238 (Cak Ed, 30 Des 2026).
+      const round = code.amount % 1000 === 0;
+      if (round) mount(total, shown.slice(0, -3), h('mark', null, shown.slice(-3)));
+      else mount(total, shown);
       copyBox.setAttribute('aria-label', 'Salin ' + shown);
-      explain.textContent = shown.slice(-3) + ' = Kode Unik, Bukan Biaya Admin. Saldo Anda Bertambah Penuh ' + shown + '.';
+      explain.textContent = (round ? shown.slice(-3) + ' = Kode Unik' : rupiah(code.amount) + ' + Kode Unik ' + code.unique_code) + ', Bukan Biaya Admin. Saldo Anda Bertambah Penuh ' + shown + '.';
       return;
     }
     mount(total, 'Rp —');
