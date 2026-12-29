@@ -115,13 +115,13 @@ export const prepareOcr = (): void => { void loadWorker().catch(() => undefined)
 
 /**
  * Baris tulisan pada bukti transfer top-up, dibaca di HP saja: bukti pembayaran tidak dikirim ke AI. Tangkapan layar dibaca apa adanya;
- * foto kertas atau layar yang belum memuat nominal dicoba lagi setelah diratakan. Kosong bila gagal atau terlalu lama.
+ * foto kertas atau layar yang belum memuat nominal dicoba lagi setelah diratakan. Kosong bila gagal; batas tunggunya
+ * diatur pemanggil, karena hasil yang terlambat masih berguna.
  */
 export async function readTransferLines(photo: string, enough: (lines: string[]) => boolean): Promise<string[]> {
-  const work = (async () => {
+  try {
     const worker = await loadWorker();
     const plain = (await linesOf(worker, photo)).map((line) => line.text);
     return enough(plain) ? plain : [...plain, ...(await linesOf(worker, await flatten(photo))).map((line) => line.text)];
-  })();
-  return Promise.race([work.catch(() => []), new Promise<string[]>((resolve) => { setTimeout(() => resolve([]), PHONE_WAIT_MS); })]);
+  } catch { return []; }
 }
