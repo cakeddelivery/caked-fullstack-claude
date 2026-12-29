@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { setupCharges } from '../src/db/schema.js';
+import { orderItems, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
@@ -270,6 +270,15 @@ it('does not count a purchase twice when the pickup popup confirms an outlet typ
     expect(detail.purchases.map((row) => row.amount).sort()).toEqual([25000, 40000]);
     expect(detail.pickup.quantity).toBe(3);
     expect(detail.pickup.additional?.[0]?.quantity).toBe(4);
+  });
+  it('Order Manual: the one row Total pembelian is replaced when the first outlet is picked up, never billed twice (Cak Ed, 29 Des 2026)', async () => {
+    const order = await created('ED_FOOD');
+    await resources.db.insert(orderItems).values({ orderId: order.id, productId: null, nameSnapshot: 'Total pembelian', productType: 'PURCHASE', quantity: 1, unitPrice: 50000, subtotal: 50000 });
+    await toArrived(order.id);
+    const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', pickup_details: { purchases: [{ name: 'Outlet 1 — Toko Berkah, Jl. Lamongrejo 12', amount: 50000, quantity: 1, unit: 'Porsi', place_index: 0 }] } });
+    expect(picked.statusCode).toBe(200);
+    const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { purchases: { amount: number }[] };
+    expect(detail.purchases.map((row) => row.amount)).toEqual([50000]);
   });
   it('visits each outlet before the customer, and sums the parkir of every outlet (Owner, 6 Okt 2026)', async () => {
     const order = await created('ED_FOOD');
