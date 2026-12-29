@@ -17,6 +17,7 @@ import { authorize } from '../rbac/policy.js';
 import { authorizeDepositRead, authorizeDepositReview, viaDutyPhone } from '../hr/duty-phone.js';
 import { dayRange } from './daily-close.js';
 import { idr, proofLink, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
+import { proofCheckOf } from '../../shared/transfer-amount.js';
 import { reserveTopupCode, spendTopupCode } from './topup-code.js';
 import { minOnBidBalance } from './min-balance.js';
 import { driverFeesFrom, feesStartDate } from './fee-start.js';
@@ -57,7 +58,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
   const levelView = (row: typeof driverRewardLevels.$inferSelect) => ({ id: row.id, name: row.name, min_orders: row.minOrders, min_delivery_total: row.minDeliveryTotal, reward_percent: Number(row.rewardPercent), status: row.status });
   const entryView = (row: typeof driverBalanceEntries.$inferSelect) => ({ id: row.id, type: row.entryType, amount: row.amount, balance_after: row.balanceAfter, business_date: row.businessDate, description: row.description, order_id: row.orderId, created_at: row.createdAt });
   const depositView = (row: typeof driverDeposits.$inferSelect) => ({
-    id: row.id, deposit_number: row.depositNumber, amount: row.amount, requested_amount: row.requestedAmount, unique_code: row.uniqueCode, deposit_date: row.depositDate, status: row.status, note: row.note, proof_file_id: row.proofAssetId,
+    id: row.id, deposit_number: row.depositNumber, amount: row.amount, requested_amount: row.requestedAmount, unique_code: row.uniqueCode, proof_amount: row.proofAmount, proof_check: row.proofCheck, deposit_date: row.depositDate, status: row.status, note: row.note, proof_file_id: row.proofAssetId,
     submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, channel: row.channel, settled_at: row.settledAt,
   });
 
@@ -148,7 +149,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       return db.transaction((tx) => reserveTopupCode(tx, driver.id, amount));
     },
 
-    async submitDeposit(principal: Principal, input: { amount: number; unique_code?: number | undefined; proof: string; note?: string | undefined }, requestId: string) {
+    async submitDeposit(principal: Principal, input: { amount: number; unique_code?: number | undefined; proof_amount?: number | null | undefined; proof: string; note?: string | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'settlements.submit.own');
       const image = decodeImageDataUrl(input.proof, 'proof');
       const stored = await storage.put(image.bytes, image.extension, 'deposits'); // uploaded before the transaction opens (perf audit, 13 Okt 2026)
@@ -159,7 +160,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         if ((pending?.total ?? 0) >= 3) throw new AppError(422, 'DEPOSIT_TOO_MANY_PENDING', 'Masih ada 3 top-up yang menunggu verifikasi. Tunggu Admin Keuangan memprosesnya.');
         const total = input.unique_code === undefined ? input.amount : await spendTopupCode(tx, driver.id, input.amount, input.unique_code);
         const number = await nextDepositNumber(tx);
-        const [created] = await tx.insert(driverDeposits).values({ depositNumber: number, driverId: driver.id, amount: total, requestedAmount: total, uniqueCode: input.unique_code ?? null, depositDate: businessDate(), note: input.note ?? null }).returning();
+        const [created] = await tx.insert(driverDeposits).values({ depositNumber: number, driverId: driver.id, amount: total, requestedAmount: total, uniqueCode: input.unique_code ?? null, ...(input.proof_amount === undefined ? {} : { proofAmount: input.proof_amount, proofCheck: proofCheckOf(input.proof_amount, total) }), depositDate: businessDate(), note: input.note ?? null }).returning();
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_DEPOSIT', ownerId: created!.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
         const [updated] = await tx.update(driverDeposits).set({ proofAssetId: asset!.id }).where(eq(driverDeposits.id, created!.id)).returning();
         emit('finance', [keys.staff, keys.driver(driver.id)]);

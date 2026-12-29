@@ -117,9 +117,20 @@ describe.skipIf(!databaseUrl)('Kode unik top-up', () => {
     for (const entry of bank) expect(entry.amount).toBe(50_000);
   });
 
+  it('compares the amount read on the proof on the server and never refuses because of it', async () => {
+    const person = await createDriver(resources.db, areaId);
+    for (const [base, read, check] of [[30_000, 'same', 'MATCH'], [35_000, 35_000, 'DIFFERENT'], [40_000, null, 'UNREAD']] as const) {
+      const code = await reserve(person.token, base);
+      const proof_amount = read === 'same' ? code.total_amount : read;
+      const sent = await call('POST', '/driver/deposits', person.token, { amount: base, unique_code: code.unique_code, proof_amount, proof: tinyJpeg(photo++) }, idem());
+      expect(sent.statusCode).toBe(201);
+      expect(sent.json().data).toMatchObject({ proof_amount, proof_check: check, amount: code.total_amount });
+    }
+  });
+
   it('still accepts the previous app version, which sends no code', async () => {
     const sent = await send(second.token, 25_000);
     expect(sent.statusCode).toBe(201);
-    expect(sent.json().data).toMatchObject({ amount: 25_000, requested_amount: 25_000, unique_code: null });
+    expect(sent.json().data).toMatchObject({ amount: 25_000, requested_amount: 25_000, unique_code: null, proof_check: null });
   });
 });

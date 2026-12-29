@@ -1038,6 +1038,9 @@ export const driverDeposits = pgTable('driver_deposits', {
   /** Nominal yang diminta driver, termasuk kode unik; null = top-up sebelum kode unik ada. */
   requestedAmount: integer('requested_amount'),
   uniqueCode: integer('unique_code'),
+  /** Nominal yang terbaca di foto bukti oleh HP driver dan hasil bandingnya; null = tidak diperiksa. Bahan pemeriksaan admin saja. */
+  proofAmount: integer('proof_amount'),
+  proofCheck: text('proof_check'),
   depositDate: text('deposit_date').notNull(),
   proofAssetId: uuid('proof_asset_id').references(() => fileAssets.id),
   status: text('status').notNull().default('PENDING_REVIEW'),
@@ -1060,6 +1063,7 @@ export const driverDeposits = pgTable('driver_deposits', {
   index('driver_deposits_status_submitted_index').on(t.status, t.submittedAt),
   check('driver_deposits_status_valid', sql`${t.status} in ('PENDING_REVIEW', 'APPROVED', 'REJECTED')`),
   check('driver_deposits_amount_valid', sql`${t.amount} > 0`),
+  check('driver_deposits_proof_check_valid', sql`${t.proofCheck} is null or ${t.proofCheck} in ('MATCH', 'DIFFERENT', 'UNREAD')`),
   check('driver_deposits_unique_code_valid', sql`${t.uniqueCode} is null or ${t.uniqueCode} between 1 and 499`),
 ]);
 

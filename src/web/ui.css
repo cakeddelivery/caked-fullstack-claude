@@ -634,6 +634,20 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-topup-link { padding: 4px 0; color: var(--brand-primary); border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .ce-topup-pay .ce-topup-link { padding: 0; font-size: inherit; text-decoration: underline; }
 .ce-topup-note { align-self: center; }
+.ce-topup-hint { display: flex; align-items: flex-start; gap: 8px; padding: 5px 10px; color: var(--text-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-section); font-size: 12px; line-height: 1.35; }
+.ce-topup-hint svg { flex: none; }
+.ce-topup-hint strong { display: block; font-size: 13px; }
+.ce-topup-hint.is-ok { color: var(--status-success); border-color: currentColor; background: var(--status-success-soft); }
+.ce-topup-hint.is-warn { color: var(--status-warning); border-color: currentColor; background: var(--status-warning-soft); }
+.ce-dialog-topup .ce-topup-agree { display: flex; align-items: flex-start; gap: 8px; padding: 2px 0; font-size: 12px; line-height: 1.35; cursor: pointer; }
+.ce-dialog-topup .ce-topup-agree input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--brand-primary); }
+.ce-topup-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ce-topup-compare { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; text-align: center; }
+.ce-topup-compare > div { padding: 8px 4px; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+.ce-topup-compare small { display: block; color: var(--text-secondary); font-size: 11px; }
+.ce-topup-compare strong { font-size: 14px; }
+.ce-topup-compare .is-ok { border-color: var(--status-success); background: var(--status-success-soft); }
+.ce-topup-compare .is-warn { border-color: var(--status-warning); background: var(--status-warning-soft); }
 @media (max-height: 660px) {
   .ce-dialog-topup .ce-form { gap: 4px; }
   .ce-topup-qris img { height: 84px; }

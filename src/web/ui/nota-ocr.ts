@@ -31,6 +31,11 @@ function loadWorker(): Promise<Worker> {
   return loading;
 }
 
+async function linesOf(worker: Worker, image: string): Promise<NotaLine[]> {
+  const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
+  return (data.blocks ?? []).flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines.map((line) => ({ text: line.text.trim(), words: line.words }))));
+}
+
 /** `text` semua tulisan yang terbaca HP, untuk mengecek nama outlet di nota. */
 export type NotaReading = NotaResult & { text?: string };
 
@@ -76,8 +81,7 @@ export async function readNotaOnPhone(photo: string): Promise<NotaReading> {
   const worker = await loadWorker();
   let text = '';
   const read = async (image: string): Promise<NotaResult> => {
-    const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
-    const lines: NotaLine[] = (data.blocks ?? []).flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines.map((line) => ({ text: line.text.trim(), words: line.words }))));
+    const lines = await linesOf(worker, image);
     text += lines.map((line) => line.text).join('\n') + '\n';
     return readNotaLines(lines);
   };
@@ -104,4 +108,20 @@ export async function readNota(orderId: string, photo: string, wanted: () => boo
   if (onPhone.total !== null || !wanted()) return onPhone;
   const answer = await within(post<NotaResult>('driver/orders/' + orderId + '/nota-read', { photo }).then(({ data }) => data), SERVER_WAIT_MS);
   return { ...answer, ...(onPhone.text ? { text: onPhone.text } : {}) };
+}
+
+/** Mengunduh OCR lebih dulu (sekali saja, lalu tersimpan), supaya bukti transfer langsung terbaca saat dipilih. */
+export const prepareOcr = (): void => { void loadWorker().catch(() => undefined); };
+
+/**
+ * Baris tulisan pada bukti transfer top-up, dibaca di HP saja: bukti pembayaran tidak dikirim ke AI. Tangkapan layar dibaca apa adanya;
+ * foto kertas atau layar yang belum memuat nominal dicoba lagi setelah diratakan. Kosong bila gagal atau terlalu lama.
+ */
+export async function readTransferLines(photo: string, enough: (lines: string[]) => boolean): Promise<string[]> {
+  const work = (async () => {
+    const worker = await loadWorker();
+    const plain = (await linesOf(worker, photo)).map((line) => line.text);
+    return enough(plain) ? plain : [...plain, ...(await linesOf(worker, await flatten(photo))).map((line) => line.text)];
+  })();
+  return Promise.race([work.catch(() => []), new Promise<string[]>((resolve) => { setTimeout(() => resolve([]), PHONE_WAIT_MS); })]);
 }

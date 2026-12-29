@@ -300,7 +300,7 @@ export const driverGuide: Guide = {
           'Pilih nominal cepat atau ketik nominal sendiri, minimal Rp10.000.',
           'Ketuk kotak Bayar Tepat Sebesar untuk menyalin nominalnya, misalnya Rp50.236. Tiga angka terakhir adalah kode unik, bukan biaya admin: semuanya masuk ke saldo Anda. Kode tidak berubah selama 24 jam walau popup ditutup.',
           'Ketuk gambar QRIS untuk memperbesar atau mengunduhnya, lalu bayar persis sebesar nominal tadi.',
-          'Ketuk Unggah Bukti: foto atau tangkapan layar. Catatan bersifat opsional.',
+          'Ketuk Unggah Bukti: foto atau tangkapan layar. Nominalnya dicek otomatis di HP. Hijau berarti cocok. Kuning berarti berbeda atau tidak terbaca: ganti fotonya, atau centang pernyataan sudah bayar lalu kirim untuk dicek Admin. Catatan bersifat opsional.',
           'Ketuk Kirim Untuk Diverifikasi. Saldo bertambah setelah Admin Keuangan memverifikasi.',
         ] },
         { kind: 'list', title: 'Status top-up', items: ['Menunggu Verifikasi: sedang diperiksa Admin Keuangan.', 'Terverifikasi: saldo sudah bertambah.', 'Ditolak: lihat catatan penolakan, lalu kirim ulang dengan bukti yang benar.'] },

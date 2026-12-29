@@ -536,7 +536,7 @@ GPS progress snapshots berbeda dari temporary live locations.
 
 Entity:
 
-- `driver_deposits` (`requested_amount` = nominal diminta termasuk `unique_code`; `amount` = uang yang masuk)
+- `driver_deposits` (`requested_amount` = nominal diminta termasuk `unique_code`; `amount` = uang yang masuk; `proof_amount`/`proof_check` = nominal yang dibaca HP driver di foto bukti, hanya bahan pemeriksaan admin)
 - `driver_topup_codes` (kode unik 1-499 yang dipesan driver, berlaku 24 jam)
 - `driver_deposit_proofs`
 - `driver_settlements`
