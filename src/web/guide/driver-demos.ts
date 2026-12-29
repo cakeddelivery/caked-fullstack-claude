@@ -85,8 +85,9 @@ const saldoPage = (pending: boolean) => k.page(k.bar(), k.body(
 
 const topupSheet = (selected: boolean, proof: boolean) => k.overlay(
   k.strong('Top-up Saldo'),
-  k.field('Nominal Top-up (Rp)', selected ? '50000' : ''),
+  k.field('Nominal Top-up', selected ? 'Rp. 50.000' : 'Rp.'),
   k.row(k.chip('Rp 20.000'), k.chip('Rp 50.000', 'n50', selected), k.chip('Rp 75.000'), k.chip('Rp 100.000')),
+  selected ? k.notice('Bayar Tepat Sebesar Rp 50.236 · Salin. 236 kode unik, ikut jadi saldo.') : null,
   k.box(proof ? '✓ bukti-transfer.jpg' : 'Bukti Transfer · ketuk untuk memilih foto', proof ? undefined : 'bukti', proof),
   k.button('Kirim Untuk Diverifikasi', proof ? 'kirim' : undefined, proof ? '' : 'ghost'));
 
@@ -104,7 +105,7 @@ export const topupDemo: DemoSpec = {
     { screen: 'home', target: 'saldo', title: 'Ketuk chip Saldo', text: 'Chip dompet di kanan atas Beranda membuka halaman Saldo.' },
     { screen: 'saldo', target: 'topup', title: 'Ketuk Top Up', text: 'Tombol oranye di kartu Saldo Aktif.' },
     { screen: 'sheet', target: 'n50', title: 'Pilih nominal', text: 'Pilih nominal cepat, atau ketik sendiri (minimal Rp 10.000).' },
-    { screen: 'nominal', target: 'bukti', title: 'Unggah bukti transfer', text: 'Foto atau tangkapan layar bukti transfer. QRIS bisa di-scan atau diunduh di lembar yang sama.' },
+    { screen: 'nominal', target: 'bukti', title: 'Unggah bukti transfer', text: 'Bayar persis Rp 50.236 lewat QRIS di lembar yang sama (kode unik ikut jadi saldo), lalu unggah buktinya.' },
     { screen: 'bukti', target: 'kirim', title: 'Kirim untuk diverifikasi', text: 'Ketuk Kirim Untuk Diverifikasi.' },
     { screen: 'sent', title: 'Menunggu verifikasi', text: 'Muncul pemberitahuan top-up menunggu. Saldo naik setelah Admin Keuangan menyetujui.', hold: 2400 },
   ],

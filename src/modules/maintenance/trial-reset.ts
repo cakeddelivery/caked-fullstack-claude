@@ -21,7 +21,7 @@ export const CLEAR_TABLES = [
   'invoice_items', 'invoices', 'payments',
   'driver_progress_snapshots', 'order_assignments', 'order_offers', 'order_events',
   'partner_claim_signatures', 'partner_claim_documents', 'partner_order_stops', 'partner_orders',
-  'driver_deposits', 'driver_balance_entries', 'driver_leaves', 'driver_monthly_rewards',
+  'driver_topup_codes', 'driver_deposits', 'driver_balance_entries', 'driver_leaves', 'driver_monthly_rewards',
   'driver_kasbons', 'staff_kasbon_repayments', 'staff_kasbons',
   'orders',
   'daily_close_runs', 'driver_weekly_close_runs', 'transfer_claims', 'driver_refund_requests',

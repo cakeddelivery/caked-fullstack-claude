@@ -7,7 +7,7 @@ import { safeHash } from '../../shared/security.js';
 import { pageQuery } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { adjustmentSchema, closeOutSchema, allEntriesQuery, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, merchantAdjustmentSchema, merchantBalanceListQuery, merchantSettlementRunSchema, rewardLevelSchema, weeklyCloseSchema } from './contracts.js';
+import { adjustmentSchema, closeOutSchema, allEntriesQuery, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, merchantAdjustmentSchema, merchantBalanceListQuery, merchantSettlementRunSchema, rewardLevelSchema, topupCodeSchema, weeklyCloseSchema } from './contracts.js';
 import { runDailyClose } from './daily-close.js';
 import { runWeeklyMerchantSettlement } from './merchant-settlement.js';
 import { runWeeklyAttendanceClose } from './weekly-attendance.js';
@@ -25,6 +25,8 @@ export function registerFinanceRoutes(app: FastifyInstance, db: Database, storag
   app.get('/api/v1/driver/wallet', async (request) => envelope(request, await service.wallet(await authenticate(request))));
   app.get('/api/v1/driver/wallet/ledger', async (request) => paged(request, await service.ownLedger(await authenticate(request), ledgerQuery.parse(request.query))));
   app.get('/api/v1/driver/deposits', async (request) => paged(request, await service.ownDeposits(await authenticate(request), pageQuery.parse(request.query))));
+  app.post('/api/v1/driver/deposits/code', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request) =>
+    envelope(request, await service.topupCode(await authenticate(request), topupCodeSchema.parse(request.body).amount)));
   app.post('/api/v1/driver/deposits', { bodyLimit: 1_800_000 }, async (request, reply: FastifyReply) => {
     const principal = await authenticate(request);
     const input = depositSchema.parse(request.body);

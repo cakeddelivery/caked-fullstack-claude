@@ -502,7 +502,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       ] },
       { kind: 'steps', title: 'Memverifikasi top-up driver di HP Cak Ed', items: [
         'Buka tab Top-up, atau ketuk tautan pada pesan WhatsApp top-up. Ketuk Tinjau.',
-        'Cocokkan nominal dan foto Bukti Transfer dengan mutasi bank, lalu ketuk Verifikasi Top-up. Bila tidak cocok, isi Catatan lalu ketuk Tolak.',
+        'Cocokkan nominal dan foto Bukti Transfer dengan mutasi bank, lalu ketuk Verifikasi. Bila uang yang masuk berbeda, ubah Uang Masuk sesuai mutasi dulu. Bila uangnya tidak ada, isi Catatan lalu ketuk Tolak.',
         'Nama Anda tercatat sebagai "Diverifikasi Oleh" atau "Ditolak Oleh" dan terlihat oleh Admin Keuangan dan Owner. Klaim transfer dan refund tetap dikerjakan Admin Keuangan atau Owner.',
       ] },
       { kind: 'steps', title: 'Laporan shift dan absen pulang', items: [

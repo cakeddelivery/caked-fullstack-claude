@@ -125,7 +125,7 @@ try {
   await open(finance.page, '/keuangan?tab=deposits&open=' + deposit.id);
   check(await seen(finance.page.locator('dialog[open]', { hasText: deposit.deposit_number })), 'top-up tidak terbuka');
   await noPopup(finance.page, 'PIN diminta hanya karena membuka top-up');
-  await press(finance.page, 'Verifikasi Top-up');
+  await press(finance.page, 'Verifikasi Rp 150.000');
   await press(finance.page, 'Verifikasi');
   check(await seen(popup(finance.page)), 'popup PIN tidak muncul saat aksi butuh PIN');
   check(await popup(finance.page).getByRole('button', { name: /^Tampilkan/ }).count() === 1, 'tombol mata di isian PIN harus tepat satu');
@@ -146,7 +146,7 @@ try {
   const second = await api('POST', '/driver/deposits', driver.token, { amount: 50_000, proof: tinyJpeg(4), note: 'TF kedua' });
   await open(finance.page, '/keuangan?tab=deposits&open=' + second.id);
   await seen(finance.page.locator('dialog[open]', { hasText: second.deposit_number }));
-  await press(finance.page, 'Verifikasi Top-up');
+  await press(finance.page, 'Verifikasi Rp 50.000');
   await press(finance.page, 'Verifikasi');
   check(await seen(finance.page.getByText('Top-up Terverifikasi', { exact: false })), 'top-up kedua tidak selesai');
   check(await popup(finance.page).count() === 0, 'PIN diminta lagi dalam 12 jam');

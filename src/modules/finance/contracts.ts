@@ -1,8 +1,13 @@
 import { z } from 'zod';
 import { pageQuery } from '../../shared/pagination.js';
 
+const topupAmount = z.number().int().min(10_000).max(50_000_000);
+export const topupCodeSchema = z.object({ amount: topupAmount }).strict();
 export const depositSchema = z.object({
-  amount: z.number().int().min(10_000).max(50_000_000),
+  /** Nominal pilihan driver, tanpa kode unik. */
+  amount: topupAmount,
+  /** Kode yang dipesan lewat POST /driver/deposits/code. Kosong hanya dari aplikasi versi lama yang belum dimuat ulang. */
+  unique_code: z.number().int().min(1).max(499).optional(),
   proof: z.string('Bukti transfer wajib diunggah.').trim().min(64, 'Bukti transfer wajib diunggah.').max(1_400_000),
   note: z.string().trim().max(300).optional(),
 }).strict();
@@ -14,7 +19,11 @@ export const allEntriesQuery = pageQuery.extend({ date_from: isoDate.optional(),
 /** `date_from`/`date_to`: filter periode Top-up Saldo, menurut tanggal pengajuan (hari WIB). */
 export const depositListQuery = pageQuery.extend({ status: z.enum(['PENDING_REVIEW', 'APPROVED', 'REJECTED']).optional(), driver_id: z.string().uuid().optional(), id: z.string().uuid().optional(), date_from: isoDate.optional(), date_to: isoDate.optional() })
   .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
-export const depositReviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().max(300).optional(), channel: z.literal('QRIS').optional() }).strict().refine((value) => value.decision === 'APPROVE' || Boolean(value.note), { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
+export const depositReviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().max(300).optional(), channel: z.literal('QRIS').optional(),
+  /** Uang yang benar-benar masuk menurut mutasi, bila berbeda dari yang diminta (Cak Ed, 29 Des 2026). */
+  received_amount: z.number().int().min(1).max(60_000_000).optional() }).strict()
+  .refine((value) => value.decision === 'APPROVE' || Boolean(value.note), { message: 'Alasan penolakan wajib diisi.', path: ['note'] })
+  .refine((value) => value.decision === 'APPROVE' || value.received_amount === undefined, { message: 'Uang masuk hanya untuk top-up yang diverifikasi.', path: ['received_amount'] });
 /**
  * Penyesuaian saldo driver wajib berjenis (audit B1, Owner 12 Nov 2026), so Laba Rugi knows what it was:
  * KOREKSI_POTONGAN gives back a fee charged by mistake (lowers revenue), DENDA charges a manual fine (revenue, must be
