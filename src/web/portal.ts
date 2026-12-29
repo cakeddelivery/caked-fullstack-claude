@@ -35,7 +35,7 @@ type View = {
   item_checks?: (ItemCheckView & { photo_url: string })[];
   nota_url: string | null;
   progress: Progress;
-  reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
+  reward: { program: { name: string; min_orders: number; window_days: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
   rating: { can_rate: boolean; score: number | null; review: string | null; reason?: string | null; can_edit?: boolean; edited?: boolean };
   merchant: { name: string; rating: { can_rate: boolean; score: number | null; review: string | null } } | null;
 };
@@ -242,9 +242,9 @@ function rewardCard(view: View): HTMLElement | null {
     })();
   } }) : null;
   return h('section', { class: 'ce-card ce-reward-promo' },
-    h('div', { class: 'ce-reward-promo-head' }, h('span', { class: 'ce-reward-promo-star' }, icon('star', { size: 28, filled: true })), h('div', null, h('strong', null, 'Gratis Ongkir'), h('small', null, reward.program.reward_percent + '% Dari Total Ongkir'))),
+    h('div', { class: 'ce-reward-promo-head' }, h('span', { class: 'ce-reward-promo-star' }, icon('star', { size: 28, filled: true })), h('div', null, h('strong', null, 'Gratis Ongkir'), h('small', null, 'Syarat Dan Ketentuan Berlaku'))),
     h('div', { class: 'ce-card-body' },
-      h('p', { class: 'ce-muted' }, 'Selesaikan ' + reward.program.min_orders + ' Pesanan Dalam ' + reward.program.window_days + ' Hari Untuk Mendapat Potongan ' + reward.program.reward_percent + '% Dari Total Ongkir.'),
+      h('p', { class: 'ce-muted' }, 'Selesaikan ' + reward.program.min_orders + ' Pesanan Dalam ' + reward.program.window_days + ' Hari Untuk Mendapat Gratis Ongkir.'),
       progress ? progressBar((progress.orders_in_cycle / progress.min_orders) * 100, 'Kemajuan Reward') : null,
       progress ? h('small', { class: 'ce-hint' }, progress.orders_in_cycle + ' dari ' + progress.min_orders + ' Pesanan Selesai') : null,
       claim,
@@ -549,6 +549,9 @@ function toggleSupport(): void {
 /** Kept as one persistent element, like the history card, so the invoice's own refresh never clears a message being typed. */
 const supportCard = h('div', { class: 'ce-stack' }, button('Butuh Bantuan? Hubungi Kami', { icon: 'chat', full: true, onClick: toggleSupport }), supportBody);
 
+/** Panduan pelanggan ada di app.caked.id; dari invoice langsung ke bab invoice (Cak Ed, 28 Des 2026). */
+const guideLink = h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/marketplace#/panduan/invoice' }, 'Panduan Dan FAQ');
+
 /** Kept as one persistent element so the 30-second refresh of the invoice does not close or reset an open history. */
 const historyCard = h('div', { class: 'ce-stack' },
   button('Lihat Riwayat Pesanan Saya', { icon: 'history', full: true, onClick: toggleHistory }),
@@ -576,6 +579,7 @@ function renderCompleted(view: View): void {
     ratingCard(view),
     merchantRatingCard(view),
     supportCard,
+    guideLink,
     view.invoice ? button('Unduh Invoice (JPG)', { variant: 'ghost', icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
     button('Kembali Ke Riwayat Pesanan Saya', { icon: 'history', full: true, onClick: toggleHistory }),
     historyBody,
@@ -620,6 +624,7 @@ function render(view: View): void {
     ratingCard(view),
     merchantRatingCard(view),
     supportCard,
+    guideLink,
     historyCard,
     branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
   window.clearInterval(timer);

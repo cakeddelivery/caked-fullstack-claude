@@ -29,7 +29,7 @@ export function renderGuideList(host: HTMLElement, guide: Guide, navigate: Navig
   let query = '';
   const results = h('div', { class: 'ce-guide-results' });
   const appVideos = guide.role === 'admin' ? renderAppVideos() : null;
-  const extras = h('div', { class: 'ce-stack' }, appVideos, renderVideoUploader(() => { if (appVideos) renderAppVideos(appVideos); }));
+  const extras = h('div', { class: 'ce-stack' }, appVideos, guide.role === 'customer' ? null : renderVideoUploader(() => { if (appVideos) renderAppVideos(appVideos); }));
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Panduan Atau FAQ' });
   const search = h('input', { type: 'search', class: 'ce-guide-search', placeholder: 'Cari Panduan Atau Pertanyaan…', 'aria-label': 'Cari Panduan Atau Pertanyaan' }) as HTMLInputElement;
   const matches = (...parts: readonly string[]): boolean => !query || parts.some((part) => norm(part).includes(query));

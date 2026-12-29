@@ -19,6 +19,7 @@ import { numberStepper } from './ui/number-stepper.js';
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
 import { customerLoginPanel } from './ui/customer-login.js';
+import { lazyView } from './ui/lazy-view.js';
 import { installTile } from './ui/install-app.js';
 import { customerPushCard } from './ui/push-card.js';
 import { gacorBadge, gacorInfoButton } from './ui/gacor-badge.js';
@@ -42,9 +43,14 @@ type Banner = { id: string; image_url: string; merchant: Merchant };
 const root = document.getElementById('app');
 if (!root) throw new Error('App Container Missing');
 
+const GUIDE_HASH = '#/panduan';
+const onGuidePath = (): boolean => window.location.hash === GUIDE_HASH || window.location.hash.startsWith(GUIDE_HASH + '/');
+
 /** Every full-page view mounts through here instead of `mount(root!, ...)` directly, so every page change (and
  * everything a form submit leads to) gets the same soft fade-in — one shared animation, not one invented per page. */
 function mountPage(node: HTMLElement): void {
+  // The guide is the only page with an address of its own; leaving it drops that address so a refresh opens Beranda again.
+  if (onGuidePath() && !node.classList.contains('ce-mp-guide')) window.history.replaceState(null, '', window.location.pathname);
   node.classList.add('ce-route-enter');
   mount(root!, node);
   window.scrollTo(0, 0); // a new page starts at its top, not where the previous one was scrolled to (audit 28 Des 2026)
@@ -335,6 +341,7 @@ async function showBeranda(): Promise<void> {
     serviceGrid(), promoCarousel('ALL'),
     merchantRail('Outlet Paling Laris', 'FOOD', 'sort=rating', () => { void showJelajah('FOOD'); }),
     merchantRail('Toko Paling Laris', 'SHOP', 'sort=rating', () => { void showJelajah('SHOP'); }),
+    guideLink(),
     joinSection());
   const found = h('div', { class: 'ce-stack', hidden: true });
   const search = searchBox((node) => { found.hidden = !node; normal.hidden = !!node; if (node) mount(found, node); });
@@ -1532,6 +1539,7 @@ function drawLoggedOut(body: HTMLElement): void {
   mount(body,
     profileHead('Belum Masuk', 'Masuk Untuk Melihat Riwayat Pesanan'),
     card('Masuk Dengan WhatsApp', customerLoginPanel({ intro: 'Kami Kirim Kode 6 Digit Ke WhatsApp Anda.', onSignedIn: () => { void showProfil(); } })),
+    guideLink(),
     joinSection());
 }
 
@@ -1551,8 +1559,31 @@ function drawProfile(body: HTMLElement, me: { display_name: string; whatsapp_num
     addressCard(),
     customerPushCard(),
     installTile(),
+    guideLink(),
     joinSection(), logoutBtn);
 }
+
+// ---- Panduan Dan FAQ (Cak Ed, 28 Des 2026): open to everyone, with the customer videos inside the chapters ----------
+
+const guideLink = (): HTMLElement => button('Panduan Dan FAQ', { variant: 'secondary', icon: 'info', full: true, onClick: () => { openGuide(GUIDE_HASH); } });
+
+/** Each chapter gets a history entry, so the phone's back button walks back through the guide instead of leaving the website. */
+function openGuide(hash: string): void {
+  window.history.pushState(null, '', hash);
+  showPanduan();
+}
+function showPanduan(): void {
+  const host = h('div');
+  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-mp-guide ce-has-bottom-nav' }, padded(host), marketplaceBottomNav('profil')));
+  const chapter = window.location.hash.slice(GUIDE_HASH.length + 1) || null;
+  lazyView(host, () => import('./guide/customer-view.js'), (module) => {
+    module.renderCustomerGuide(host, chapter, (path) => { if (path.startsWith('/panduan')) openGuide('#' + path); else void showProfil(); });
+  });
+}
+window.addEventListener('popstate', () => {
+  if (onGuidePath()) showPanduan();
+  else if (document.querySelector('.ce-mp-guide')) void showProfil();
+});
 
 async function showProfil(): Promise<void> {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
@@ -1576,7 +1607,8 @@ if (storePath) {
   void get<Merchant>('marketplace/merchants/by-slug/' + encodeURIComponent(slug), { anonymous: true })
     .then(({ data }) => showMerchant(data))
     .catch(() => { void showBeranda().then(() => toast('Toko Tidak Ditemukan Atau Belum Aktif.', 'error')); });
-} else if (window.location.hash.startsWith('#/daftar')) {
+} else if (onGuidePath()) showPanduan();
+else if (window.location.hash.startsWith('#/daftar')) {
   // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
   window.location.replace(window.location.hash.startsWith('#/daftar-merchant') ? '/daftar/merchant' : '/daftar/driver');
 } else void showBeranda();

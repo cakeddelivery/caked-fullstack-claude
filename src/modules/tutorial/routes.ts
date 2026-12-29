@@ -5,13 +5,14 @@ import type { VideoStorage } from '../../adapters/video-storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import { AppError } from '../../shared/errors.js';
-import { TUTORIAL_VIDEOS, findVideo, storageKey, visibleGroups, type TutorialVideo, type VideoMode } from '../../shared/tutorial-videos.js';
+import { PUBLIC_GROUPS, TUTORIAL_VIDEOS, findVideo, storageKey, visibleGroups, type TutorialVideo, type VideoGroup, type VideoMode } from '../../shared/tutorial-videos.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext } from '../rbac/policy.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
 const LINK_TTL_MS = 30 * 60_000;
+const PUBLIC_LIST_TTL_MS = 60_000;
 const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 /** Permintaan tanpa batas akhir ("bytes=0-", Chrome dan Firefox) dijawab paling banyak 4 MB (belasan detik video); pemutar meminta lanjutannya
  * sendiri. Tanpa batas ini, video yang dijeda menahan satu koneksi R2 selama halamannya terbuka, dan koneksi itu jumlahnya terbatas untuk semua
@@ -35,25 +36,46 @@ export function registerTutorialVideoRoutes(app: FastifyInstance, db: Database, 
     return video;
   };
 
+  const listing = (groups: readonly VideoGroup[], stored: Map<string, number>) => TUTORIAL_VIDEOS.filter((video) => !video.hold && groups.includes(video.group)).map((video) => ({
+    id: video.id, group: video.group, title: video.title, summary: video.summary, modes: video.modes,
+    available: video.modes.filter((mode) => stored.has(storageKey(video.id, mode))),
+  }));
+  const playLink = async (video: TutorialVideo, mode: VideoMode) => {
+    if (!video.modes.includes(mode) || (await storage.size(storageKey(video.id, mode))) === null) throw new AppError(404, 'NOT_FOUND', 'Video ini belum tersedia.');
+    const expires = Date.now() + LINK_TTL_MS;
+    return { url: '/api/v1/tutorial-videos/play/' + video.id + '/' + mode + '?exp=' + expires + '&sig=' + sign(video.id, mode, expires), expires_at: new Date(expires).toISOString() };
+  };
+  const readMode = (request: FastifyRequest): VideoMode => modeSchema.parse((request.body as { mode?: string } | undefined)?.mode);
+  const readId = (request: FastifyRequest): string => idSchema.parse((request.params as { id?: string }).id);
+
+  // Panduan pelanggan dibaca tanpa masuk, jadi videonya juga (Cak Ed, 28 Des 2026). Hanya kelompok `pelanggan` yang bisa keluar dari sini.
+  // Daftarnya disimpan sebentar supaya halaman terbuka ini tidak menanyai penyimpanan di setiap kunjungan.
+  let publicStored: { at: number; files: Promise<Map<string, number>> } | null = null;
+  const publicFiles = (): Promise<Map<string, number>> => {
+    if (!publicStored || Date.now() - publicStored.at > PUBLIC_LIST_TTL_MS) {
+      const files = storage.list();
+      publicStored = { at: Date.now(), files };
+      files.catch(() => { publicStored = null; });
+    }
+    return publicStored.files;
+  };
+  const publicLimit = { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } };
+  app.get('/api/v1/public/tutorial-videos', publicLimit, async (request) => envelope(request, { videos: listing(PUBLIC_GROUPS, await publicFiles()), can_upload: false }));
+  app.post('/api/v1/public/tutorial-videos/:id/link', publicLimit, async (request) => {
+    const video = findVideo(readId(request));
+    if (!video || video.hold || !PUBLIC_GROUPS.includes(video.group)) throw new AppError(404, 'NOT_FOUND', 'Video tidak ditemukan.');
+    return envelope(request, await playLink(video, readMode(request)));
+  });
+
   app.get('/api/v1/tutorial-videos', async (request) => {
     const { roleCodes } = await context(request);
-    const groups = visibleGroups(roleCodes);
-    const stored = await storage.list();
-    const data = TUTORIAL_VIDEOS.filter((video) => !video.hold && groups.includes(video.group)).map((video) => ({
-      id: video.id, group: video.group, title: video.title, summary: video.summary, modes: video.modes,
-      available: video.modes.filter((mode) => stored.has(storageKey(video.id, mode))),
-    }));
-    return envelope(request, { videos: data, can_upload: roleCodes.includes('OWNER') });
+    return envelope(request, { videos: listing(visibleGroups(roleCodes), await storage.list()), can_upload: roleCodes.includes('OWNER') });
   });
 
   app.post('/api/v1/tutorial-videos/:id/link', async (request) => {
     const { roleCodes } = await context(request);
-    const id = idSchema.parse((request.params as { id?: string }).id);
-    const mode = modeSchema.parse((request.body as { mode?: string } | undefined)?.mode);
-    const video = allowedVideo(findVideo(id), roleCodes);
-    if (!video.modes.includes(mode) || (await storage.size(storageKey(id, mode))) === null) throw new AppError(404, 'NOT_FOUND', 'Video ini belum tersedia.');
-    const expires = Date.now() + LINK_TTL_MS;
-    return envelope(request, { url: '/api/v1/tutorial-videos/play/' + id + '/' + mode + '?exp=' + expires + '&sig=' + sign(id, mode, expires), expires_at: new Date(expires).toISOString() });
+    const video = allowedVideo(findVideo(readId(request)), roleCodes);
+    return envelope(request, await playLink(video, readMode(request)));
   });
 
   // Dibuka langsung oleh elemen video; tanda tangan dan masa berlakunya menggantikan header Authorization.
@@ -96,6 +118,7 @@ export function registerTutorialVideoRoutes(app: FastifyInstance, db: Database, 
       // MP4 yang sah memuat penanda "ftyp" pada byte ke-5 sampai ke-8.
       if (!Buffer.isBuffer(bytes) || bytes.length < 1024 || bytes.subarray(4, 8).toString('latin1') !== 'ftyp') throw new AppError(422, 'VIDEO_INVALID', 'Berkas bukan video MP4 yang valid.');
       await storage.put(storageKey(params.id, params.mode), bytes);
+      publicStored = null;
       request.log.info({ video: params.id, mode: params.mode, size: bytes.length }, 'tutorial video uploaded');
       return envelope(request, { id: params.id, mode: params.mode, size: bytes.length });
     });

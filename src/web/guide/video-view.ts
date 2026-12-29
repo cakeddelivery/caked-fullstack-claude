@@ -6,6 +6,9 @@ import { matchUploadName, thumbUrl, videosForChapter, TUTORIAL_VIDEOS, type Vide
 type VideoRow = { id: string; group: VideoGroup; title: string; summary: string; modes: VideoMode[]; available: VideoMode[] };
 type VideoList = { videos: VideoRow[]; can_upload: boolean };
 
+/** Video pelanggan punya alamat sendiri yang tidak meminta masuk. */
+const source = (open: boolean): string => (open ? 'public/tutorial-videos' : 'tutorial-videos');
+
 /** Hanya satu video yang aktif: membuka video baru menutup dan menjeda video inline sebelumnya (pratinjaunya kembali ke thumbnail). */
 let closeActive: (() => void) | null = null;
 
@@ -30,7 +33,7 @@ function startPlayer(host: HTMLElement, row: VideoRow, mode: VideoMode, extra: R
   video.addEventListener('error', () => fail(PLAY_FAILED), { once: true });
   video.load();
   mount(host, video);
-  ask<{ url: string }>('tutorial-videos/' + row.id + '/link', { mode }).then(({ data }) => {
+  ask<{ url: string }>(source(row.group === 'pelanggan') + '/' + row.id + '/link', { mode }, { anonymous: row.group === 'pelanggan' }).then(({ data }) => {
     if (!wanted()) return;
     video.src = data.url;
     // Bila peramban menolak memutar otomatis (hemat daya di iPhone), sampul dan tombol putar bawaannya tetap tampil.
@@ -114,10 +117,19 @@ function uploader(onDone: () => void, uploaded: number): HTMLElement {
 }
 
 let cache: Promise<VideoList> | null = null;
+let publicCache: Promise<VideoList> | null = null;
+/** Daftar video pelanggan, dimuat tanpa masuk. */
+function loadPublicVideos(): Promise<VideoList> {
+  if (!publicCache) {
+    publicCache = get<VideoList>(source(true), { anonymous: true }).then((response) => response.data);
+    publicCache.catch(() => { publicCache = null; });
+  }
+  return publicCache;
+}
 /** Daftar video yang boleh dilihat akun ini (diatur server), dimuat sekali per kunjungan dan dipakai semua bab. */
 function loadVideos(force = false): Promise<VideoList> {
   if (!cache || force) {
-    cache = get<VideoList>('tutorial-videos').then((response) => response.data);
+    cache = get<VideoList>(source(false)).then((response) => response.data);
     cache.catch(() => { cache = null; });
   }
   return cache;
@@ -174,7 +186,7 @@ export function renderChapterVideos(guideRole: string, chapterId: string): HTMLE
   const host = h('section', { class: 'ce-guide-faqgroup ce-guide-chaptervideos', hidden: true });
   const wanted = new Set(videosForChapter(guideRole, chapterId).map((item) => item.id));
   if (!wanted.size) return host;
-  void loadVideos().then((list) => {
+  void (guideRole === 'customer' ? loadPublicVideos() : loadVideos()).then((list) => {
     const rows = list.videos.filter((row) => wanted.has(row.id) && row.available.length > 0);
     if (!rows.length) return;
     host.hidden = false;
@@ -197,17 +209,17 @@ export function renderVideoUploader(onUploaded: () => void = () => undefined): H
   return host;
 }
 
-/** Staf Admin boleh melihat semua video, termasuk video aplikasi Driver dan Merchant. Videonya tidak punya bab di panduan Admin,
+/** Staf Admin boleh melihat semua video, termasuk video aplikasi Driver, Merchant, dan pelanggan. Videonya tidak punya bab di panduan Admin,
  * jadi dikumpulkan di bawah daftar bab, satu lipatan untuk tiap aplikasi. */
 export function renderAppVideos(host: HTMLElement = h('div', { class: 'ce-guide-appvideos', hidden: true })): HTMLElement {
   void loadVideos().then((list) => {
-    const sections = ([['driver', 'Video Aplikasi Driver'], ['merchant', 'Video Aplikasi Merchant']] as const).flatMap(([group, label]) => {
+    const sections = ([['driver', 'Video Aplikasi Driver'], ['merchant', 'Video Aplikasi Merchant'], ['pelanggan', 'Video Untuk Pelanggan']] as const).flatMap(([group, label]) => {
       const rows = list.videos.filter((row) => row.group === group && row.available.length > 0);
       return rows.length ? [h('details', { class: 'ce-guide-faq ce-guide-appvideo' }, h('summary', null, label + ' (' + rows.length + ')'), h('div', { class: 'ce-list' }, rows.map(videoCard)))] : [];
     });
     if (!sections.length) return;
     host.hidden = false;
-    mount(host, h('h2', null, 'Video Untuk Driver Dan Merchant'), h('p', { class: 'ce-muted ce-desc-hide' }, 'Admin bisa melihat semua video yang dipakai Driver dan Merchant.'), sections);
+    mount(host, h('h2', null, 'Video Untuk Driver, Merchant, Dan Pelanggan'), h('p', { class: 'ce-muted ce-desc-hide' }, 'Admin bisa melihat semua video yang dipakai Driver, Merchant, dan pelanggan.'), sections);
   }).catch(() => undefined);
   return host;
 }

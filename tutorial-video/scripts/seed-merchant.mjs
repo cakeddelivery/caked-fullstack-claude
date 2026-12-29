@@ -33,7 +33,7 @@ await call('POST', '/merchant/profile', owner.token, { name: 'Warung Bu Ani', me
 await call('PATCH', '/merchant/profile/photos', owner.token, { logo: photo('brand/generik/makanan.jpg'), front_photo: photo('brand/generik/bakar.jpg') });
 const [branch] = await call('GET', '/merchant/branches', owner.token);
 await call('PATCH', '/admin/merchant-branches/' + branch.id + '/region', opsToken, { region_name: 'Tumenggungan', tariff_type: 'LAMKOT' });
-await call('PATCH', '/merchant/branches/' + branch.id, owner.token, { opens_at: '07:00', closes_at: '21:00' });
+await call('PATCH', '/merchant/branches/' + branch.id, owner.token, { opens_at: process.env.OPEN_ALL_DAY ? '00:00' : '07:00', closes_at: process.env.OPEN_ALL_DAY ? '23:59' : '21:00' });
 await db.update(t.merchants).set({ verificationStatus: 'VERIFIED' }).where(eq(t.merchants.ownerId, owner.userId));
 const [merchant] = await db.select().from(t.merchants).where(eq(t.merchants.ownerId, owner.userId));
 

@@ -146,7 +146,10 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
     expect((await view(orders[1]!.portal_url)).json().data.reward).toMatchObject({ available: null, progress: { orders_in_cycle: 2, min_orders: 3 } });
     await complete(orders[2]!.id);
 
-    const earned = (await view(orders[2]!.portal_url)).json().data.reward;
+    // Persen di balik gratis ongkir bersifat internal: tidak boleh ikut terkirim ke halaman pelanggan (Owner, 28 Des 2026).
+    const page = await view(orders[2]!.portal_url);
+    expect(page.body).not.toContain('percent');
+    const earned = page.json().data.reward;
     expect(earned.available.amount).toBe(3000);
     // Claiming needs a signed-in customer (Owner, 25 Okt 2026): the link alone, a guest, or another customer's session is refused.
     const anonymous = await call('POST', '/public/orders/' + tokenOf(orders[2]!.portal_url) + '/reward-claim', null, {});

@@ -31,7 +31,7 @@ export type Chapter = {
   only?: DriverDuty;
 };
 
-export type Guide = { role: 'driver' | 'merchant' | 'admin' | 'ops' | 'hrd' | 'finance' | 'owner'; title: string; intro: string; chapters: readonly Chapter[] };
+export type Guide = { role: 'customer' | 'driver' | 'merchant' | 'admin' | 'ops' | 'hrd' | 'finance' | 'owner'; title: string; intro: string; chapters: readonly Chapter[] };
 
 /** Chapters about work for chosen drivers only (Order Mitra, Collect Data) are left out for everyone else. */
 export const chaptersFor = (chapters: readonly Chapter[], duties: readonly DriverDuty[]): Chapter[] => chapters.filter((chapter) => !chapter.only || duties.includes(chapter.only));
