@@ -69,6 +69,9 @@ function groupThousands(input: HTMLInputElement): void {
   input.setSelectionRange(caret, caret);
 }
 
+/** How long the driver waits for the reading before being allowed to send without it. */
+const OCR_WAIT_MS = 12_000;
+
 function openQris(url: string): void {
   openDialog({ title: 'QRIS CAK ED DELIVERY', guard: false, body: h('div', { class: 'ce-qris' },
     h('img', { class: 'ce-qris-image', src: url, alt: 'QRIS CAK ED DELIVERY' }),
@@ -85,6 +88,9 @@ function openTopUp(onDone: () => void): void {
   const box = h('div', { class: 'ce-topup-amount' }, h('span', { 'aria-hidden': 'true' }, 'Rp.'));
   amountInput.replaceWith(box);
   box.append(amountInput);
+  // Set once the dialog exists; a restored draft already fires `input` while the dialog is being built.
+  let submit: HTMLButtonElement | null = null;
+  prepareOcr();
   const typed = (): number => Number(amountInput.value.replace(/\D/g, ''));
 
   const chipButtons = TOPUP_SUGGESTIONS.map((value) => button(rupiah(value), { onClick: () => { amountInput.value = String(value); amountInput.dispatchEvent(new Event('input', { bubbles: true })); } }));
@@ -131,7 +137,7 @@ function openTopUp(onDone: () => void): void {
     try {
       const { data } = await post<TopupCode>('driver/deposits/code', { amount: value });
       if (turn !== asked) return;
-      code = data; paintPay('ready'); prepareOcr();
+      code = data; paintPay('ready');
     } catch (error) {
       if (turn !== asked) return;
       paintPay('failed');
@@ -165,9 +171,13 @@ function openTopUp(onDone: () => void): void {
     if (!proof.value() || !file) return;
     // The upload is made small for mobile data; reading uses a sharper copy that stays on the phone.
     const sharp = await compressImage(file, 2200, 4_000_000).catch(() => proof.value());
+    const show = (found: string[]): void => { if (turn === reading) { lines = found; refresh(); } };
+    // On a slow connection the first download of the reader takes long: the driver may then send with the statement, and a late reading
+    // still turns the hint green.
+    const waiting = window.setTimeout(() => show([]), OCR_WAIT_MS);
     const found = await readTransferLines(sharp, (texts) => code !== null && readTransferAmount(texts, code.total_amount).amount === code.total_amount);
-    if (turn !== reading) return;
-    lines = found; refresh();
+    window.clearTimeout(waiting);
+    show(found);
   }
   const agree = h('input', { type: 'checkbox' }) as HTMLInputElement;
   agree.addEventListener('change', () => refresh());
@@ -188,7 +198,7 @@ function openTopUp(onDone: () => void): void {
     const check = proofCheckOf(found, code.total_amount);
     if (check === 'MATCH') { paintHint('ok', 'Nominal Cocok: ' + rupiah(code.total_amount), 'Biaya Admin Tidak Dihitung. Silakan Kirim.'); return true; }
     if (check === 'DIFFERENT') paintHint('warn', 'Terbaca ' + rupiah(found!) + ', Berbeda', 'Ganti Foto Bila Salah Pilih.');
-    else paintHint('warn', 'Nominal Belum Terbaca', 'Coba Foto Yang Lebih Jelas, Atau Centang Di Bawah.');
+    else paintHint('warn', 'Nominal Belum Terbaca', 'Coba Foto Lebih Jelas, Atau Centang Ini.');
     agreeText.textContent = 'Saya Sudah Bayar ' + rupiah(code.total_amount) + ', Mohon Dicek Admin.';
     agreeRow.hidden = false;
     return agree.checked;
@@ -239,8 +249,8 @@ function openTopUp(onDone: () => void): void {
   });
   dialog.root.classList.add('ce-dialog-topup');
   amount.root.after(chips, pay, pairLabel, pair, hint, agreeRow, addNote);
-  const submit = dialog.root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-  function refresh(): void { paintTile(); submit.disabled = !checkProof(); }
+  submit = dialog.root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  function refresh(): void { paintTile(); const ready = checkProof(); if (submit) submit.disabled = !ready; }
   // On a phone the keyboard would cover the very popup that has to fit on one screen, so it opens only when the driver taps the box.
   if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) amountInput.blur();
   if (note.value()) showNote();
