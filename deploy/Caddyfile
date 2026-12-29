@@ -4,6 +4,10 @@
 # silently persists across deploys.
 {
 	acme_ca https://acme-v02.api.letsencrypt.org/directory
+	# app-green is absent between deploys; do not log its failing health check every second.
+	log default {
+		exclude http.handlers.reverse_proxy.health_checker
+	}
 
 	# Cloudflare proxy support (audit kesiapan rilis, 8 Nov 2026). Only a connection that really comes from a Cloudflare edge
 	# address may tell us the visitor's IP (CF-Connecting-IP); from anyone else the header is ignored, so it cannot be spoofed.
@@ -31,9 +35,20 @@
 	request_body @other_body {
 		max_size 8MB
 	}
-	reverse_proxy app:3000 {
-		health_uri /health/live
-		health_interval 30s
+	# Two upstreams for deploys without downtime (deploy/rolling/deploy.sh): `app` normally, `app-green` only while `app`
+	# is being replaced. /health/route says "stop sending" before a container closes. No connection reuse: a request is
+	# never written into a connection the old container is closing, and a refused connection is retried on the other one.
+	reverse_proxy app:3000 app-green:3000 {
+		lb_policy first
+		lb_try_duration 10s
+		lb_try_interval 250ms
+		health_uri /health/route
+		health_interval 1s
+		health_timeout 5s
+		transport http {
+			keepalive off
+			dial_timeout 2s
+		}
 		# The app reads the visitor from X-Forwarded-For (TRUST_PROXY=uniquelocal). Always overwrite it with the client IP Caddy
 		# worked out above, never forward a value the visitor sent: directly it is the connection's address, behind Cloudflare
 		# it is CF-Connecting-IP.
