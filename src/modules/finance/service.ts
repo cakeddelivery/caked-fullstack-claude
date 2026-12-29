@@ -22,6 +22,7 @@ import { driverFeesFrom, feesStartDate } from './fee-start.js';
 import { attendanceAddDays } from './attendance-fees.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { boncenganSplit, mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
+import { dayOutcome, mitraPrivileges } from './mitra-reward.js';
 import { TARGET_RULE_TEXT, targetPenaltyDue } from './target-penalty.js';
 import { bpjstkChargeFor, bpjstkPaidThisMonth } from './bpjstk-cap.js';
 
@@ -95,7 +96,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const { driver } = await requireOwnDriver(db, principal, 'settlements.read.own');
       const date = businessDate();
       // Independent reads, issued together (perf, 12 Nov 2026: Dompet was among the slowest endpoints in the load test).
-      const [today, rules, levels, [pending], [fresh], minimum, bpjsPaid, [firstTopUp], feesStart] = await Promise.all([
+      const [today, rules, levels, [pending], [fresh], minimum, bpjsPaid, [firstTopUp], feesStart, privileged] = await Promise.all([
         todayFigures(db, driver.id, date),
         db.select().from(driverFeeRules).where(eq(driverFeeRules.status, 'ACTIVE')),
         db.select().from(driverRewardLevels).where(eq(driverRewardLevels.status, 'ACTIVE')).orderBy(driverRewardLevels.minOrders),
@@ -106,6 +107,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         // Whole-day OFF fees start the day after the driver's first approved top-up (Owner, 12 Nov 2026).
         db.select({ date: sql<string | null>`min(${driverBalanceEntries.businessDate})` }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driver.id), eq(driverBalanceEntries.entryType, 'DEPOSIT'))),
         feesStartDate(db),
+        mitraPrivileges(db, date, driver.id),
       ]);
       const rule = (code: string) => rules.find((row) => row.code === code);
       const penalty = rule('DAILY_PENALTY');
@@ -114,12 +116,9 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       // Stops once this month's BPJSTK bill is paid; the last day is only the remainder (Owner, 12 Nov 2026).
       const bpjs = driver.bpjstkActive && bpjsRule ? bpjstkChargeFor(bpjsRule, bpjsPaid.get(driver.id) ?? 0) : 0;
       const offFrom = driverFeesFrom(feesStart, firstTopUp?.date ?? undefined, (day) => attendanceAddDays(day, 1));
-      const willBePenalised = Boolean(penalty && penalty.amount > 0 && !driver.penaltyExempt && targetPenaltyDue(today.orders, today.omset));
-      let bestReward = 0;
-      for (const level of levels) {
-        const hit = (level.minOrders > 0 && today.orders >= level.minOrders) || (level.minDeliveryTotal > 0 && today.omset >= level.minDeliveryTotal);
-        bestReward = Math.max(bestReward, hit ? Math.round(today.omset * (Number(level.rewardPercent) / 100)) : 0);
-      }
+      // Same outcome as the nightly close, so the Mitra privileges show up in the Simulasi tab too.
+      const { reward: bestReward, penaltyFree } = dayOutcome(levels, privileged.get(driver.id) ?? [], { total: today.orders, omset: today.omset });
+      const willBePenalised = Boolean(penalty && penalty.amount > 0 && !driver.penaltyExempt && !penaltyFree && targetPenaltyDue(today.orders, today.omset));
       return {
         balance: fresh?.balance ?? 0, blocked: (fresh?.balance ?? 0) < minimum, min_on_bid_balance: minimum, business_date: date, bid_status: driver.bidStatus,
         today: { completed_orders: today.orders, omset: today.omset, commission: today.commission },

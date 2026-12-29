@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createDatabase } from '../src/db/client.js';
 import type { drivers } from '../src/db/schema.js';
 import { appSettings, dailyCloseRuns, driverBalanceEntries, driverRewardLevels, driverStatusEvents, orders, partnerOrders, partners, serviceTypes } from '../src/db/schema.js';
@@ -8,7 +11,9 @@ import { settleMitraDay } from '../src/modules/finance/mitra-settle.js';
 import { MITRA_RULE_START_KEY } from '../src/modules/finance/mitra-reward.js';
 import { runWeeklyAttendanceClose } from '../src/modules/finance/weekly-attendance.js';
 import { ensureFinanceDefaults } from '../src/modules/finance/service.js';
-import { createArea, createCustomer, createDriver, prepareDatabase, requireTestDatabase } from './helpers.js';
+import { buildApp } from '../src/app.js';
+import { businessDate } from '../src/shared/time.js';
+import { authHeader, createArea, createCustomer, createDriver, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -121,6 +126,17 @@ describe.skipIf(!databaseUrl)('Reward dan denda driver order Mitra (Cak Ed, 29 D
     await close(day);
     const after = await ledger(late.driverId, day);
     expect(after).toMatchObject({ DAILY_REWARD: 2000, ADJUSTMENT: -before.DAILY_PENALTY!, DAILY_PENALTY: before.DAILY_PENALTY });
+  });
+
+  it('Simulasi dompet driver ikut menghitung hak Mitra', async () => {
+    const today = businessDate();
+    const driverWithMitra = await driver(true); await regular(driverWithMitra.driverId, 3, 40_000);
+    await db.update(orders).set({ completedAt: new Date() }).where(eq(orders.assignedDriverId, driverWithMitra.driverId));
+    await mitra(driverWithMitra.driverId, 'RSINU', 'COMPLETED', today);
+    const app = await buildApp(testConfig(databaseUrl!, await mkdtemp(join(tmpdir(), 'mitra-')), 3019));
+    const response = await app.inject({ method: 'GET', url: '/api/v1/driver/wallet', headers: authHeader(driverWithMitra.token) });
+    await app.close();
+    expect(response.json().data.close_preview).toMatchObject({ reward: 2000, penalty: 0 });
   });
 
   it('hari sebelum aturan berlaku tidak dihitung', async () => {
