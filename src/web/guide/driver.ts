@@ -317,6 +317,8 @@ export const driverGuide: Guide = {
           'OFF 7 hari berturut-turut: potongan berhenti mulai hari ke-8 sampai Anda ON BID lagi atau resign. Saldo minus menjadi tunggakan yang harus dilunasi lewat top-up sebelum resign atau aktif kembali.',
           'Driver baru: potongan hari OFF belum berlaku sebelum top-up pertama terverifikasi. Mulai sehari setelahnya, OFF pertama gratis.',
           'Driver Training tidak dikenai iuran, denda, BPJS, dan tidak ikut reward.',
+          'Driver terpilih RSINU dan RSIM: bila hari itu ada order Mitra selesai dan minimal 1 order reguler, reward minimal 5% dari omset reguler dan bebas Denda Target. Order Mitra tidak menambah jumlah order atau omset.',
+          'Hari yang hanya berisi order Mitra tetap dihitung hari kerja, sehingga Iuran, BPJS, dan Denda Target tetap berlaku.',
           'Saldo minimal ON BID tertulis di kartu. Di bawah itu Anda tidak bisa ON BID.',
         ] },
         { kind: 'steps', title: 'Klaim order transfer', items: [

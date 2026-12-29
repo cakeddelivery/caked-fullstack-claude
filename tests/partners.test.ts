@@ -243,6 +243,15 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     const [order] = await db.select({ percent: partnerOrders.commissionPercent }).from(partnerOrders).where(eq(partnerOrders.id, made.json().data.id as string));
     expect(Number(order!.percent)).toBe(12.5);
     expect((await post(boss.token, url, { commission_percent: 10 }, 'PUT')).statusCode).toBe(200);
+    // Reward driver per mitra: izin yang sama dengan Setoran (Cak Ed, 29 Des 2026).
+    const reward = '/api/v1/admin/partners/' + ids['PRODIA'] + '/reward';
+    const off = { reward_percent: null, reward_min_orders: 1, penalty_free: false };
+    expect((await post(admin.token, reward, off, 'PUT')).statusCode).toBe(403);
+    expect((await post(boss.token, reward, { ...off, reward_min_orders: 0 }, 'PUT')).statusCode).toBe(400);
+    expect((await post(boss.token, reward, { reward_percent: 6, reward_min_orders: 2, penalty_free: true }, 'PUT')).statusCode).toBe(200);
+    const listed = (await app.inject({ url: '/api/v1/admin/partners', headers: authHeader(boss.token) })).json().data as { partners: { code: string; reward_percent: number | null; reward_min_orders: number; penalty_free: boolean }[] };
+    expect(listed.partners.find((row) => row.code === 'PRODIA')).toMatchObject({ reward_percent: 6, reward_min_orders: 2, penalty_free: true });
+    expect((await post(boss.token, reward, off, 'PUT')).statusCode).toBe(200);
   });
 
   it('Send tambahan: ongkir dari Master Ongkir, hanya ongkir yang ditagih, masuk laporan klaim bersama order perjanjian', async () => {

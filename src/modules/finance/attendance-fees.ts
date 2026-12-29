@@ -3,6 +3,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { driverFeeRules, driverStatusEvents, drivers, orders } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import { postEntry } from './ledger.js';
+import { mitraWorkDays } from './mitra-reward.js';
 import { bpjstkChargeFor, bpjstkPaidThisMonth } from './bpjstk-cap.js';
 
 export function attendanceWeekStart(date: string): string {
@@ -22,6 +23,8 @@ export async function attendanceForWeek(db: Database | Transaction, start: strin
   const worked = new Set(events.map((e) => e.driverId + ':' + businessDate(e.occurredAt)));
   const on = new Set(events.filter((e) => e.toState === 'ON_BID' || e.fromState === 'ON_BID').map((e) => e.driverId + ':' + businessDate(e.occurredAt)));
   const deliveries = new Set(completed.filter((o) => o.assignedDriverId && o.completedAt).map((o) => o.assignedDriverId + ':' + businessDate(o.completedAt!)));
+  // A Mitra order makes its day a working day, like an ON BID day with a delivery (Cak Ed, 29 Des 2026).
+  for (const key of await mitraWorkDays(db, start, attendanceAddDays(start, 6))) { worked.add(key); on.add(key); deliveries.add(key); }
   return { worked, on, deliveries };
 }
 

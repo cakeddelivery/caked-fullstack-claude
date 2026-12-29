@@ -114,7 +114,7 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
       const roster = await db.select({ id: drivers.id, name: sql<string>`coalesce(${drivers.username}, ${users.displayName})`, username: drivers.username }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(isNull(drivers.deletedAt)).orderBy(asc(users.displayName)).limit(500);
       return {
         partners: rows.map((partner) => ({
-          id: partner.id, code: partner.code, name: partner.name, kind: partner.kind, invoice_prefix: partner.invoicePrefix, allow_parking: partner.allowParking, allow_waiting: partner.allowWaiting, status: partner.status, commission_percent: partner.commissionPercent === null ? null : Number(partner.commissionPercent),
+          id: partner.id, code: partner.code, name: partner.name, kind: partner.kind, invoice_prefix: partner.invoicePrefix, allow_parking: partner.allowParking, allow_waiting: partner.allowWaiting, status: partner.status, commission_percent: partner.commissionPercent === null ? null : Number(partner.commissionPercent), reward_percent: partner.rewardPercent === null ? null : Number(partner.rewardPercent), reward_min_orders: partner.rewardMinOrders, penalty_free: partner.penaltyFree,
           services: services.filter((service) => service.partnerId === partner.id).map((service) => ({
             id: service.id, name: service.name, patient_fee: service.patientFee, driver_fee: service.driverFee, out_of_hours_charge: service.outOfHoursCharge, margin: service.patientFee - service.driverFee, tariff_type: service.tariffType, stops: service.stops, stop_labels: stopLabels(service.name, service.stops, hasFixedStops(partner.kind, service.stopMode)),
             stop_mode: service.stopMode, commission_percent: Number(service.commissionPercent), commission_free_monthly: service.commissionFreeMonthly, once_per_day: service.oncePerDay, status: service.status,
@@ -152,6 +152,16 @@ export function createPartnerService(db: Database, storage: FileStorage, sendQuo
       await db.update(partners).set({ commissionPercent: percent === null ? null : String(percent), updatedAt: new Date() }).where(eq(partners.id, partnerId));
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'partner.commission_set', entityType: 'partner', entityId: partnerId, before: { commission_percent: before.commissionPercent }, after: { commission_percent: percent } });
       return { id: partnerId, commission_percent: percent };
+    },
+
+    /** Hak khusus driver order Mitra: reward minimal dan bebas denda target. Owner and Finance only, like Setoran (Cak Ed, 29 Des 2026). */
+    async setReward(principal: Principal, partnerId: string, input: { reward_percent: number | null; reward_min_orders: number; penalty_free: boolean }, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'finance.rules.manage', true);
+      const [before] = await db.select().from(partners).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)));
+      if (!before) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
+      await db.update(partners).set({ rewardPercent: input.reward_percent === null ? null : String(input.reward_percent), rewardMinOrders: input.reward_min_orders, penaltyFree: input.penalty_free, updatedAt: new Date() }).where(eq(partners.id, partnerId));
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'partner.reward_set', entityType: 'partner', entityId: partnerId, before: { reward_percent: before.rewardPercent, reward_min_orders: before.rewardMinOrders, penalty_free: before.penaltyFree }, after: input });
+      return { id: partnerId, ...input };
     },
 
     /** The claim to the mitra for a periode. */

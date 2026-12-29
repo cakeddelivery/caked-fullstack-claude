@@ -453,7 +453,7 @@ export const adminOpsChapters: readonly Chapter[] = [
   },
   {
     id: 'mitra-rs', title: 'Mitra Rumah Sakit', summary: 'Transaksi tiap mitra (RSINU, RSIM, Prodia), koreksi, dan Master Mitra.', routes: ['/mitra/:id', '/mitra-master'], checked: '2026-12-27', permission: 'orders.read.all',
-    features: ['Transaksi Mitra dengan rentang tanggal', 'Status Selesai, Berjalan, Dibatalkan', 'Perlu Dicek Admin', 'Koreksi order (waktu, parkir, lama tunggu)', 'Batalkan Order mitra', 'Total Klaim Ke Mitra dan Dibayar Ke Driver', 'Master Mitra: Tambah Mitra, Ubah Mitra, Hapus Mitra (Owner atau HRD)', 'Tujuan dan ongkir pasien dan driver', 'Driver Terpilih (koordinator)', 'Pengaturan komisi, cara lapor, bebas komisi', 'Persentase Setoran Driver per mitra (Owner atau Admin Keuangan)', 'Laporan Klaim Ke Mitra: Unduh PDF dan Unduh JPG', 'Send Tambahan di luar perjanjian'],
+    features: ['Transaksi Mitra dengan rentang tanggal', 'Status Selesai, Berjalan, Dibatalkan', 'Perlu Dicek Admin', 'Koreksi order (waktu, parkir, lama tunggu)', 'Batalkan Order mitra', 'Total Klaim Ke Mitra dan Dibayar Ke Driver', 'Master Mitra: Tambah Mitra, Ubah Mitra, Hapus Mitra (Owner atau HRD)', 'Tujuan dan ongkir pasien dan driver', 'Driver Terpilih (koordinator)', 'Pengaturan komisi, cara lapor, bebas komisi', 'Persentase Setoran Driver per mitra (Owner atau Admin Keuangan)', 'Reward Driver per mitra: reward minimal dan bebas denda (Owner atau Admin Keuangan)', 'Laporan Klaim Ke Mitra: Unduh PDF dan Unduh JPG', 'Send Tambahan di luar perjanjian'],
     blocks: [
       { kind: 'list', title: 'Transaksi tiap mitra', items: [
         'Menu Rumah Sakit di grup Mitra berisi satu halaman per mitra. Pilih periode lewat tombol tanggal (tekan tanggal awal lalu tanggal akhir, lalu Terapkan). Ketuk baris order untuk membuka detailnya.',
@@ -466,6 +466,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Tanda tangan QR Admin Keuangan dan Owner tercetak otomatis di setiap pratinjau dan unduhan. QR yang dipindai membuka halaman verifikasi berisi nama, pengunduh, periode, jumlah transaksi, dan total. Bila data order berubah, halaman itu memberi tahu dan unduhan baru mendapat QR baru.',
         'Send Tambahan adalah order di luar perjanjian yang diinput driver dengan isian Alamat, Region, dan Barang. Hanya ongkirnya yang ditagih, dan masuk laporan klaim yang sama.',
         'Persentase Setoran Driver per mitra diubah Owner atau Admin Keuangan lewat Master Mitra, tab Pengaturan, Atur Setoran. Prodia mulai 10%.',
+        'Reward Driver per mitra diubah di tempat yang sama lewat Atur Reward. Awalnya RSINU dan RSIM: bila driver menyelesaikan order mitra dan minimal 1 order reguler di hari itu, reward minimal 5% dari omset reguler dan bebas denda target. Order mitra tidak menambah jumlah order atau omset. Hari yang hanya berisi order mitra tetap dihitung hari kerja.',
       ] },
       { kind: 'list', title: 'Master Mitra', items: [
         'Admin OPS melihat mitra, tujuan, dan ongkirnya, serta memilih driver. Tambah, ubah, dan hapus mitra atau tujuan hanya oleh Owner atau HRD.',
