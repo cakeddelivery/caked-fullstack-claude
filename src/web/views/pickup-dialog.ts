@@ -3,7 +3,9 @@ import { numberStepper } from '../ui/number-stepper.js';
 import { button, field, type Field, openDialog, toast, withBusy } from '../ui/components.js';
 import { cameraField } from '../ui/camera-field.js';
 import { notaFill, type NotaResult } from '../../shared/nota-total.js';
-import { readNota } from '../ui/nota-ocr.js';
+import { notaNamesOutlet } from '../../shared/nota-owner.js';
+import { purchaseForPlace, type PurchasePlace } from '../../shared/purchase-rows.js';
+import { readNota, type NotaReading } from '../ui/nota-ocr.js';
 import { h } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { UNIT_GROUP, type Family } from './order-meta.js';
@@ -80,6 +82,10 @@ export function switchRow(label: string, on = false): { root: HTMLElement; on: (
   return { root: h('div', { class: 'ce-switch-item' }, h('span', { class: 'ce-switch-item-label' }, label), btn), on: () => btn.getAttribute('aria-checked') === 'true', button: btn };
 }
 
+/** Baris total dengan latar sendiri, supaya tidak terbaca sebagai nominal outlet di atasnya (Cak Ed, 29 Des 2026). */
+export const purchaseTotalBar = (label: string, amount: string | HTMLElement, note: string | null = null): HTMLElement =>
+  h('div', { class: 'ce-purchase-sum' }, h('div', null, h('strong', null, label), note ? h('small', null, note) : null), typeof amount === 'string' ? h('strong', null, amount) : amount);
+
 /**
  * The popup behind "Pesanan diambil" (Owner, 5 Okt 2026; changed 6 Okt 2026): one block per outlet with its purchase (jumlah,
  * satuan, total) and its own parkir, then the nota photo, the item details, and Validasi Barang for Ed Send. Charge hujan and PP
@@ -137,7 +143,7 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
   // Ed Shop Rincian Order (Cak Ed, 29 Nov 2026): total barang and its satuan, only the satuan of Ed Shop. Recorded, not priced.
   const shopUnits = unitsFor('ED_SHOP');
   const savedGoods = order.pickup.goods;
-  const goodsCount = field({ name: 'goods_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: savedGoods ? String(savedGoods.count) : '', quickMode: 'set', quick: ['1', '2', '3', '4', '5'] });
+  const goodsCount = field({ name: 'goods_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: savedGoods ? String(savedGoods.count) : editing ? '' : '1', quickMode: 'set', quick: ['1', '2', '3', '4', '5'] });
   goodsCount.input.setAttribute('placeholder', '0');
   const goodsUnit = wrapTabs(field({ name: 'goods_unit', label: 'Satuan', buttons: shopUnits.length <= 6, options: shopUnits.map((unit) => ({ value: unit, label: unit })), value: savedGoods && shopUnits.includes(savedGoods.unit) ? savedGoods.unit : shopUnits[0]! }));
   // Ed Send Total Pembayaran: what the driver pays the sender first, paid back by the receiver (Cak Ed, 29 Nov 2026). It is saved as a purchase row.
@@ -161,13 +167,17 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
   } });
 
   // One block per place on the route: the first is the order's own pickup, the rest are the extra outlets or shops.
-  type PlaceRow = { optional: boolean; index: number; service: string; name: string; qty: HTMLInputElement; unit: HTMLSelectElement; amount: HTMLInputElement; parking: ReturnType<typeof parkingPicker> };
+  type PlaceRow = { optional: boolean; /** Ubah Pembelian sebelum outlet ini diambil: boleh dikosongkan. */ later: boolean; index: number; service: string; name: string; qty: HTMLInputElement; unit: HTMLSelectElement; amount: HTMLInputElement; parking: ReturnType<typeof parkingPicker> };
   const rows: PlaceRow[] = [];
   const placeParking = new Map<number, ReturnType<typeof parkingPicker>>();
   const stored = new Map((order.purchases ?? []).map((row) => [row.name, row]));
+  // Angka 1 bawaan (Cak Ed, 29 Des 2026) bukan ketikan driver: hasil baca nota boleh menggantinya selama belum disentuh.
+  const defaulted = new Set<HTMLInputElement>();
+  if (!editing && !savedGoods) defaulted.add(goodsCount.input as HTMLInputElement);
   // Poin 13: a customer's Marketplace order is fixed from the app; the first place only takes additions (more of the same outlet's goods).
   const fixedItems = order.fixed_items ?? [];
   const fixedTotal = fixedItems.reduce((sum, item) => sum + item.amount, 0);
+  const pickupPlaces: PurchasePlace[] = [order.pickup, ...(order.pickup.additional ?? [])];
   const places = [
     { label: stopLabel(order.pickup.outlet_name, order.pickup.address), parking: order.pickup.parking_amount ?? 0, service: order.pickup.service_code ?? code, quantity: order.pickup.quantity ?? 0 },
     ...(order.pickup.additional ?? []).map((place) => ({ label: stopLabel(place.outlet_name, place.address), parking: place.parking_amount ?? 0, service: place.service_code ?? code, quantity: place.quantity ?? 0 })),
@@ -195,8 +205,7 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
   const placeBlocks = shown.map((index) => {
     const place = places[index]!;
     const name = word + ' ' + (index + 1) + ' — ' + place.label;
-    // Rows saved before the outlet name was added match by their place order.
-    const previous = stored.get(name) ?? (order.purchases ?? [])[index];
+    const previous = purchaseForPlace(order.purchases ?? [], pickupPlaces, word, index);
     const buysHere = place.service !== 'ED_SEND';
     if (!buysHere) {
       // The Send place has no purchase; only its parkir is asked, and the Send fields sit under Rincian order.
@@ -218,6 +227,8 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
     // comes first: a purchase typed on the order form used to be saved with quantity 1, which showed 1 instead of 4 (Owner, 2 Nov 2026).
     const fixedHere = index === 0 && fixedItems.length > 0;
     qty.value = fixedHere ? '' : place.quantity > 0 ? String(place.quantity) : previous ? String(previous.quantity) : shopPlace && order.item_count && shown.length === 1 ? String(order.item_count) : '';
+    const later = editing && index >= (order.picked ?? places.length);
+    if (!fixedHere && !later && !qty.value) { qty.value = '1'; defaulted.add(qty); }
     qty.placeholder = '0';
     const amount = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total Pembelian ' + place.label }) as HTMLInputElement;
     amount.value = previous && !fixedHere ? String(previous.amount) : '';
@@ -226,7 +237,8 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
     const unit = unitSelect(placeUnits, previous?.unit && placeUnits.includes(previous.unit) ? previous.unit : placeUnits[0]!);
     const parking = parkingPicker(place.parking);
     amount.addEventListener('input', refreshTotal);
-    rows.push({ optional: fixedHere, index, service: place.service, name, qty, unit, amount, parking });
+    if (later) amount.addEventListener('input', () => { if (Number(amount.value) > 0 && !qty.value) qty.value = '1'; });
+    rows.push({ optional: fixedHere, later, index, service: place.service, name, qty, unit, amount, parking });
     placeParking.set(index, parking);
     return h('div', { class: 'ce-purchase-block' },
       h('strong', { class: 'ce-purchase-outlet' }, place.label + (mixedServices ? ' · ' + (SERVICE_NAME[place.service] ?? place.service) : '')),
@@ -286,6 +298,9 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
     const sendPay = sendHere ? (pureSend ? { amount: soloPay, mark: payMark } : sendPays.find((entry) => entry.index === shown[0])) : undefined;
     if (sendPay) targets.push({ input: sendPay.amount, label: 'Total Pembayaran', mark: sendPay.mark, money: true, from: (read) => read.total });
   }
+  const hadDefault = new Set(defaulted);
+  for (const input of hadDefault) input.addEventListener('input', () => defaulted.delete(input));
+  const nowValue = (input: HTMLInputElement): string => (defaulted.has(input) ? '' : input.value);
   let notaTurn = 0;
   const filled = new Map<HTMLInputElement, string>();
   const shownValue = (target: NotaTarget, value: number): string => target.label + ' ' + (target.money ? rupiah(value) : String(value));
@@ -307,28 +322,36 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
   };
   // Foto memenuhi layar HP: bawa driver ke angka yang harus dicek.
   const reveal = (target: NotaTarget): void => { target.input.closest('.ce-purchase-block, .ce-field')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); };
-  const report = (read: NotaResult): void => {
+  // Order beberapa outlet: nota yang tidak menyebut outlet ini bisa jadi milik outlet lain, jadi angkanya menunggu driver menekan Pakai.
+  const nameOf = (place: PurchasePlace): string => place.outlet_name || place.address.split(',')[0]!;
+  const report = (read: NotaReading): void => {
     if (read.total === null) { notaNote.replaceChildren('Nota Tidak Terbaca, Isi Kolom Secara Manual.'); return; }
     const done: string[] = [];
     const differs: { target: NotaTarget; value: number }[] = [];
     const unread: string[] = [];
     let first: NotaTarget | null = null;
+    const here = pickupPlaces[shown[0]!]!;
+    const doubtful = places.length > 1 && places[shown[0]!]!.service !== 'ED_SEND' && !notaNamesOutlet(read.text ?? '', nameOf(here));
     for (const target of targets) {
       const value = target.from(read);
-      if (value === null) { if (!target.input.value) unread.push(target.label); continue; }
-      const action = notaFill(target.input.value, filled.get(target.input) ?? '', value);
-      if (action === 'SUGGEST') differs.push({ target, value });
+      if (value === null) { if (!nowValue(target.input)) unread.push(target.label); continue; }
+      const action = notaFill(nowValue(target.input), filled.get(target.input) ?? '', value);
+      if (action === 'SUGGEST' || (action === 'FILL' && doubtful)) differs.push({ target, value });
       else if (action === 'FILL') { fill(target, value); done.push(shownValue(target, value)); first ??= target; }
     }
     const lines: (string | HTMLElement)[] = [];
     const say = (text: string): void => { lines.push(h('span', { class: 'ce-nota-line' }, text)); };
     if (done.length) say('Nota Terbaca: ' + done.join(', ') + '. Mohon Dicek.');
     if (differs.length) {
+      if (doubtful) {
+        const other = pickupPlaces.find((place, index) => index !== shown[0] && notaNamesOutlet(read.text ?? '', nameOf(place)));
+        say(other ? 'Nota Ini Tampaknya Milik ' + nameOf(other) + ', Bukan ' + nameOf(here) + '.' : 'Nama ' + nameOf(here) + ' Tidak Terbaca Di Nota. Pastikan Notanya Benar.');
+      }
       const use = button('Pakai', { variant: 'ghost', onClick: () => { for (const item of differs) fill(item.target, item.value); use.remove(); reveal(differs[0]!.target); } });
       say('Di Nota Tertulis ' + differs.map((item) => shownValue(item.target, item.value)).join(', ') + '.');
       lines.push(use);
     }
-    if (unread.length) say(unread.join(' Dan ') + ' Tidak Terbaca Jelas, Isi Sendiri.');
+    if (unread.length) say(unread.join(' Dan ') + ' Tidak Terbaca Jelas, Mohon Dicek.');
     // Ed Send dihitung per satuan yang diantar, sedangkan nota mencatat barang belanjaan: keduanya bisa berbeda.
     if (targets.some((target) => (target.mark === countMark || target.mark === sendCountMark) && filled.has(target.input))) say('Cek Jumlah Barang Sesuai Satuan Yang Dikirim.');
     // Nota Ed Send bisa sudah dibayar pelanggan sendiri: mengisinya berarti penerima ditagih.
@@ -344,7 +367,12 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
       if (!filled.has(target.input)) continue;
       const untouched = target.input.value === filled.get(target.input);
       unmark(target);
-      if (untouched) { target.input.value = ''; target.input.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (untouched) {
+        const base = hadDefault.has(target.input);
+        target.input.value = base ? '1' : '';
+        target.input.dispatchEvent(new Event('input', { bubbles: true }));
+        if (base) defaulted.add(target.input);
+      }
     }
     notaNote.hidden = !photo;
     if (!photo) return;
@@ -357,7 +385,7 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
     body: [
       editing ? null : h('div', { class: 'ce-stack' }, nota.root, notaNote),
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian Per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), totalRow))) : null,
+        purchaseTotalBar(shown.length > 1 ? 'Total Semua ' + (word === 'Outlet' || word === 'Toko' ? word : 'Tempat') : 'Total Pembelian', totalRow))) : null,
       showGoods ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, goodsCount.root, goodsMark), goodsUnit.root)) : null,
       sendStop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Barang Ed Send'), h('div', { class: 'ce-stack' }, h('div', { class: 'ce-field' }, sendCount.root, sendCountMark), sendUnit.root)) : null,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
@@ -375,7 +403,7 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
   confirm.addEventListener('click', () => {
     const incomplete = (row: PlaceRow): boolean => !(Number(row.qty.value) >= 1) || !row.unit.value || !(Number(row.amount.value) > 0);
     // An addition row stays empty when the customer added nothing; once one field is typed, all three are needed.
-    const touched = (row: PlaceRow): boolean => !row.optional || Boolean(row.qty.value) || Boolean(row.amount.value);
+    const touched = (row: PlaceRow): boolean => (row.later ? Number(row.amount.value) > 0 : !row.optional || Boolean(row.qty.value) || Boolean(row.amount.value));
     if (rows.some((row) => touched(row) && incomplete(row))) {
       toast('Lengkapi Jumlah, Satuan, Dan Total Pembelian Untuk Setiap ' + word.toLowerCase() + '.', 'error');
       return;
@@ -402,7 +430,7 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
     // Places not shown keep their saved parkir; the shown ones take the new value.
     const parkingByPlace = places.map((place, index) => placeParking.get(index)?.amount() ?? place.parking);
     const parkingTotal = hasPlaces ? parkingByPlace.reduce((sum, value) => sum + value, 0) : soloParking!.amount();
-    const optionalNames = new Set(rows.filter((row) => row.optional).map((row) => row.name));
+    const optionalNames = new Set(rows.filter((row) => row.optional || row.later).map((row) => row.name));
     // Ed Send Total Pembayaran rows: only the ones with an amount are sent; an editing popup replaces all rows, so a cleared amount removes its row.
     const payRows = (pureSend ? [{ name: soloPayName, amount: soloPay }] : sendPays).map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0 })).filter((row) => row.amount > 0).map((row) => ({ ...row, quantity: 1, service_code: 'ED_SEND' as const }));
     const placeRows = hasPlaces ? rows.map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value, place_index: row.index, ...(mixedServices ? { service_code: row.service } : {}) })).filter((row) => row.amount > 0 || (required && !optionalNames.has(row.name))) : [];

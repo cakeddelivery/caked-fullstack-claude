@@ -13,6 +13,7 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, not
 import type { RainPhotoAssessor } from '../../adapters/rain-photo-assessor.js';
 import type { NotaReader } from '../../adapters/nota-reader.js';
 import { NOTA_UNREAD, type NotaResult } from '../../shared/nota-total.js';
+import { WHOLE_ORDER_PURCHASE } from '../../shared/purchase-rows.js';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -597,7 +598,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       // The purchase typed when the order was made is named after the outlet only; the pickup popup names it "Toko 1 — outlet". Submitting a place
       // replaces both, otherwise the amount counts twice in Total pembelian (Owner, 1 Nov 2026).
       const placeNames = [pickup?.outlet_name ?? pickup?.address, ...(pickup?.additional ?? []).map((place) => place.outlet_name ?? place.address)];
-      const submitted = [...change.purchases.map((row) => row.name), ...change.purchases.flatMap((row) => (row.place_index !== undefined && placeNames[row.place_index] ? [placeNames[row.place_index]!] : []))];
+      const submitted = [...change.purchases.map((row) => row.name), ...change.purchases.flatMap((row) => (row.place_index !== undefined && placeNames[row.place_index] ? [placeNames[row.place_index]!] : [])),
+        // Order Manual writes one row for the whole purchase; it belongs to the first place and would count twice next to it.
+        ...(change.purchases.some((row) => row.place_index === 0) ? [WHOLE_ORDER_PURCHASE] : [])];
       if (change.purchases_replace || !submitted.length) await tx.delete(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE')));
       else await tx.delete(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE'), inArray(orderItems.nameSnapshot, submitted)));
       if (change.purchases.length) await tx.insert(orderItems).values(change.purchases.map((row) => ({ orderId: order.id, productId: null, nameSnapshot: row.name, productType: 'PURCHASE', quantity: row.quantity ?? 1, unit: row.unit ?? null, serviceCode: row.service_code ?? null, unitPrice: Math.round(row.amount / (row.quantity ?? 1)), subtotal: row.amount })));
@@ -1805,7 +1808,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const invoiceLines = [...quote.lines, ...(purchase > 0 ? [{ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Total pembelian', amount: purchase }] : []), ...(rewardDiscount > 0 ? [rewardLine(rewardDiscount)] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
         if (appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer!.id, order!.id, rewardDiscount, requestId, actor.user.id);
-        if (purchase > 0) await tx.insert(orderItems).values({ orderId: order!.id, productId: null, nameSnapshot: 'Total pembelian', productType: 'PURCHASE', quantity: 1, unitPrice: purchase, subtotal: purchase });
+        if (purchase > 0) await tx.insert(orderItems).values({ orderId: order!.id, productId: null, nameSnapshot: WHOLE_ORDER_PURCHASE, productType: 'PURCHASE', quantity: 1, unitPrice: purchase, subtotal: purchase });
 
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code } });
         if (input.rain) await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.rain_admin', fromStatus: 'WAITING_ADMIN', toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: new Date(), metadata: { rain: true, reason: input.rain_reason ?? null, weather } });

@@ -31,6 +31,9 @@ function loadWorker(): Promise<Worker> {
   return loading;
 }
 
+/** `text` semua tulisan yang terbaca HP, untuk mengecek nama outlet di nota. */
+export type NotaReading = NotaResult & { text?: string };
+
 /** Meratakan bayangan dan kertas pudar: tiap titik dibandingkan dengan terang di sekitarnya. */
 async function flatten(photo: string): Promise<string> {
   const image = new Image();
@@ -69,22 +72,24 @@ async function flatten(photo: string): Promise<string> {
  * Hasil baca HP. Foto yang diratakan dicoba dulu; foto aslinya dipakai bila totalnya belum ketemu, atau untuk melengkapi jumlah
  * yang belum terbaca selama totalnya sama persis.
  */
-export async function readNotaOnPhone(photo: string): Promise<NotaResult> {
+export async function readNotaOnPhone(photo: string): Promise<NotaReading> {
   const worker = await loadWorker();
+  let text = '';
   const read = async (image: string): Promise<NotaResult> => {
     const { data } = await worker.recognize(image, {}, { blocks: true, text: false });
     const lines: NotaLine[] = (data.blocks ?? []).flatMap((block) => block.paragraphs.flatMap((paragraph) => paragraph.lines.map((line) => ({ text: line.text.trim(), words: line.words }))));
+    text += lines.map((line) => line.text).join('\n') + '\n';
     return readNotaLines(lines);
   };
   const flat = await read(await flatten(photo));
-  if (flat.total !== null && flat.quantity !== null) return flat;
+  if (flat.total !== null && flat.quantity !== null) return { ...flat, text };
   const raw = await read(photo);
-  if (flat.total === null) return raw;
-  return raw.total === flat.total ? { total: flat.total, quantity: raw.quantity, items: flat.items ?? raw.items } : flat;
+  if (flat.total === null) return { ...raw, text };
+  return { ...(raw.total === flat.total ? { total: flat.total, quantity: raw.quantity, items: flat.items ?? raw.items } : flat), text };
 }
 
 /** Jawaban kosong bila terlalu lama atau gagal: membaca nota tidak pernah boleh menghalangi driver. */
-const within = (work: Promise<NotaResult>, ms: number): Promise<NotaResult> =>
+const within = (work: Promise<NotaReading>, ms: number): Promise<NotaReading> =>
   new Promise((resolve) => {
     const timer = setTimeout(() => resolve(NOTA_UNREAD), ms);
     work.then((value) => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(NOTA_UNREAD); });
@@ -94,8 +99,9 @@ const within = (work: Promise<NotaResult>, ms: number): Promise<NotaResult> =>
  * AI hanya dipanggil bila HP tidak menemukan total, supaya kuota tidak habis untuk melengkapi jumlah saja. `wanted` berhenti bernilai
  * true bila foto sudah diganti atau popup ditutup: AI tidak dipanggil percuma.
  */
-export async function readNota(orderId: string, photo: string, wanted: () => boolean = () => true): Promise<NotaResult> {
+export async function readNota(orderId: string, photo: string, wanted: () => boolean = () => true): Promise<NotaReading> {
   const onPhone = await within(readNotaOnPhone(photo), PHONE_WAIT_MS);
   if (onPhone.total !== null || !wanted()) return onPhone;
-  return within(post<NotaResult>('driver/orders/' + orderId + '/nota-read', { photo }).then(({ data }) => data), SERVER_WAIT_MS);
+  const answer = await within(post<NotaResult>('driver/orders/' + orderId + '/nota-read', { photo }).then(({ data }) => data), SERVER_WAIT_MS);
+  return { ...answer, ...(onPhone.text ? { text: onPhone.text } : {}) };
 }
