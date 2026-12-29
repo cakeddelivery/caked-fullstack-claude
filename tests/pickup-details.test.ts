@@ -271,6 +271,32 @@ it('does not count a purchase twice when the pickup popup confirms an outlet typ
     expect(detail.pickup.quantity).toBe(3);
     expect(detail.pickup.additional?.[0]?.quantity).toBe(4);
   });
+  it.each([
+    ['ED_FOOD', [0]], ['ED_SHOP', [0]], ['ED_FOOD', [30000, 0]], ['ED_FOOD', [0, 30000]], ['ED_SHOP', [0, 0]], ['ED_FOOD', [30000, 25000]],
+  ])('%s with Total Pembelian %j: an empty amount counts as Rp0 and never stops the order (Cak Ed, 29 Des 2026)', async (service, amounts) => {
+    type Detail = { status: string; total_amount: number; delivery_fee: number; additional_charge: number; lines: { kind: string; label: string; amount: number }[]; purchases: { quantity: number; amount: number }[] };
+    const order = await created(service);
+    if (amounts.length > 1) expect((await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Kedai', address: 'Jl. Kedua 2', region_name: 'Lamongan Kota' })).statusCode).toBe(200);
+    const go = async (progress_type: string, extra: object = {}) => {
+      const res = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type, ...extra });
+      expect(res.statusCode, JSON.stringify(res.json())).toBe(200);
+    };
+    for (const [index, amount] of amounts.entries()) {
+      await go('GOING_TO_PICKUP');
+      await go('ARRIVED_PICKUP');
+      await go('PICKED_UP', { pickup_details: { purchases: [{ name: 'Outlet ' + (index + 1) + ' — Tempat ' + index, amount, quantity: 2, unit: 'Pcs', place_index: index }] } });
+    }
+    await go('GOING_TO_CUSTOMER');
+    await go('ARRIVED_CUSTOMER');
+    await go('COMPLETED', { evidence_photo: tinyJpeg(37) });
+    const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail;
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    expect(detail.status).toBe('COMPLETED');
+    expect(detail.total_amount).toBe(detail.delivery_fee + detail.additional_charge + total);
+    // Jumlah stays on the order for the charge; only an amount becomes a line on the bill.
+    expect(detail.purchases.map((row) => row.quantity)).toEqual(amounts.map(() => 2));
+    expect(detail.lines.filter((line) => line.kind === 'PRODUCT').map((line) => line.amount).sort()).toEqual(amounts.filter((amount) => amount > 0).sort());
+  });
   it('Order Manual: the one row Total pembelian is replaced when the first outlet is picked up, never billed twice (Cak Ed, 29 Des 2026)', async () => {
     const order = await created('ED_FOOD');
     await resources.db.insert(orderItems).values({ orderId: order.id, productId: null, nameSnapshot: 'Total pembelian', productType: 'PURCHASE', quantity: 1, unitPrice: 50000, subtotal: 50000 });

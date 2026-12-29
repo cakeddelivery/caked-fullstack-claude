@@ -250,12 +250,11 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
       h('div', { class: 'ce-purchase-line' },
         h('div', { class: 'ce-field' }, h('label', null, countLabel), numberStepper(qty)),
         h('div', { class: 'ce-field' }, h('label', null, 'Satuan'), unit),
-        h('div', { class: 'ce-field' }, h('label', null, 'Total Pembelian'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), numberStepper(amount, { money: true })))),
+        h('div', { class: 'ce-field' }, h('label', null, 'Total Pembelian (Opsional)'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), numberStepper(amount, { money: true })))),
       !editing && !fixedHere ? rowMark : null,
       h('div', { class: 'ce-purchase-parking' }, parking.root));
   });
   refreshTotal();
-  const required = rows.some((row) => !row.optional);
 
   // Bike and Car have no outlets: one parkir for the trip.
   const soloParking = hasPlaces ? null : parkingPicker(order.pickup.parking_amount ?? 0);
@@ -401,11 +400,12 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
   });
 
   confirm.addEventListener('click', () => {
-    const incomplete = (row: PlaceRow): boolean => !(Number(row.qty.value) >= 1) || !row.unit.value || !(Number(row.amount.value) > 0);
-    // An addition row stays empty when the customer added nothing; once one field is typed, all three are needed.
+    // Total Pembelian boleh kosong dan dihitung Rp0 (Cak Ed, 29 Des 2026); jumlah dan satuan tetap wajib karena menentukan charge.
+    const incomplete = (row: PlaceRow): boolean => !(Number(row.qty.value) >= 1) || !row.unit.value;
+    // An addition row stays empty when the customer added nothing; once one field is typed, jumlah and satuan are needed.
     const touched = (row: PlaceRow): boolean => (row.later ? Number(row.amount.value) > 0 : !row.optional || Boolean(row.qty.value) || Boolean(row.amount.value));
     if (rows.some((row) => touched(row) && incomplete(row))) {
-      toast('Lengkapi Jumlah, Satuan, Dan Total Pembelian Untuk Setiap ' + word.toLowerCase() + '.', 'error');
+      toast('Lengkapi Jumlah Dan Satuan Untuk Setiap ' + word.toLowerCase() + '.', 'error');
       return;
     }
     const missing = (target: Field, text: string): void => {
@@ -430,10 +430,9 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
     // Places not shown keep their saved parkir; the shown ones take the new value.
     const parkingByPlace = places.map((place, index) => placeParking.get(index)?.amount() ?? place.parking);
     const parkingTotal = hasPlaces ? parkingByPlace.reduce((sum, value) => sum + value, 0) : soloParking!.amount();
-    const optionalNames = new Set(rows.filter((row) => row.optional || row.later).map((row) => row.name));
     // Ed Send Total Pembayaran rows: only the ones with an amount are sent; an editing popup replaces all rows, so a cleared amount removes its row.
     const payRows = (pureSend ? [{ name: soloPayName, amount: soloPay }] : sendPays).map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0 })).filter((row) => row.amount > 0).map((row) => ({ ...row, quantity: 1, service_code: 'ED_SEND' as const }));
-    const placeRows = hasPlaces ? rows.map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value, place_index: row.index, ...(mixedServices ? { service_code: row.service } : {}) })).filter((row) => row.amount > 0 || (required && !optionalNames.has(row.name))) : [];
+    const placeRows = hasPlaces ? rows.filter(touched).map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value, place_index: row.index, ...(mixedServices ? { service_code: row.service } : {}) })) : [];
     const purchaseList = [...placeRows, ...payRows];
     const details: PickupDetails = {
       parking_amount: parkingTotal,

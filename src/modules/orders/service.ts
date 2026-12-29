@@ -681,7 +681,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const lines: { kind: 'DELIVERY_FEE' | 'ADDITIONAL_CHARGE' | 'PRODUCT' | 'DISCOUNT'; label: string; amount: number }[] = [
       ...quote.lines.map((line) => ({ kind: line.kind, label: line.label, amount: line.amount })),
       ...catalogRows.map((row) => ({ kind: 'PRODUCT' as const, label: row.nameSnapshot, amount: row.subtotal })),
-      ...purchaseRows.map((row) => ({ kind: 'PRODUCT' as const, label: (row.serviceCode === 'ED_SEND' ? 'Pembayaran Ke Pengirim: ' : 'Pembelian: ') + row.nameSnapshot, amount: row.subtotal })),
+      // A purchase without an amount (Cak Ed, 29 Des 2026) keeps its jumlah on the order but is no line on the bill.
+      ...purchaseRows.filter((row) => row.subtotal > 0).map((row) => ({ kind: 'PRODUCT' as const, label: (row.serviceCode === 'ED_SEND' ? 'Pembayaran Ke Pengirim: ' : 'Pembelian: ') + row.nameSnapshot, amount: row.subtotal })),
       ...(discounts.promo > 0 ? [{ kind: 'DISCOUNT' as const, label: promoLine.label, amount: discounts.promo }] : []),
       ...(discounts.reward > 0 ? [{ kind: 'DISCOUNT' as const, label: REWARD_LINE, amount: discounts.reward }] : []),
     ];
