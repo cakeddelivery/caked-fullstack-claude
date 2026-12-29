@@ -24,7 +24,7 @@ import { periodFilter, presetRange, type DateRange } from '../ui/period-filter.j
 import { miniTiles } from '../ui/layout-rows.js';
 
 type DepositRow = {
-  id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; proof_file_id: string | null;
+  id: string; deposit_number: string; amount: number; requested_amount: number | null; unique_code: number | null; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; proof_file_id: string | null;
   submitted_at: string; reviewed_at: string | null; driver_id: string; driver_code: string; full_name: string;
   channel: 'QRIS' | 'TRANSFER' | null; settled_at: string | null; settled_by?: string | null;
   /** Who decided it, e.g. "Rina (HP Cak Ed)"; null while it waits. */
@@ -70,15 +70,29 @@ const reviewerLabel = (status: DepositRow['status']): string => status === 'REJE
 function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void): void {
   const status = DEPOSIT_STATUS[row.status]!;
   const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib Diisi Saat Menolak.', capitalize: true });
+  // Verified for what really came in: a driver may pay without the unique code (Cak Ed, 29 Des 2026).
+  const received = field({ name: 'received_amount', label: 'Uang Masuk (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 1, max: 60000000, value: String(row.amount), stepper: false, hint: 'Ubah Hanya Bila Mutasi QRIS Berbeda.', hintKeep: true });
+  const approve = button('Verifikasi ' + rupiah(row.amount), { variant: 'primary', icon: 'check', onClick: (event, target) => decide('APPROVE')(event, target) });
+  const different = h('div', { class: 'ce-inline-notice', hidden: true });
+  received.input.addEventListener('input', () => {
+    received.setError(null);
+    const value = Number(received.value());
+    const valid = Number.isInteger(value) && value > 0;
+    approve.lastChild!.textContent = valid ? 'Verifikasi ' + rupiah(value) : 'Verifikasi Top-up';
+    different.hidden = !valid || value === row.amount;
+    if (!different.hidden) different.textContent = 'Berbeda Dari Yang Diminta (' + rupiah(row.amount) + '). Saldo Driver Bertambah ' + rupiah(value) + '.';
+  });
   const decide = (decision: 'APPROVE' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
-    note.setError(null);
+    note.setError(null); received.setError(null);
     if (decision === 'REJECT' && note.value().length < 3) { note.setError('Tulis Alasan Penolakan (Minimal 3 Karakter).'); note.input.focus(); return; }
+    const value = Number(received.value());
+    if (decision === 'APPROVE' && (!Number.isInteger(value) || value < 1 || value > 60000000)) { received.setError('Isi Uang Yang Masuk Sesuai Mutasi.'); received.input.focus(); return; }
     void (async () => {
       const ok = await confirmDialog(decision === 'APPROVE' ? 'Verifikasi Top-up' : 'Tolak Top-up',
-        decision === 'APPROVE' ? 'Saldo ' + row.full_name + ' bertambah ' + rupiah(row.amount) + '. Pastikan pembayaran QRIS berhasil.' : 'Top-up Ditolak Dan Saldo Tidak Berubah.', decision === 'APPROVE' ? 'Verifikasi' : 'Tolak', decision === 'REJECT');
+        decision === 'APPROVE' ? 'Saldo ' + row.full_name + ' bertambah ' + rupiah(value) + (value === row.amount ? '' : ', bukan ' + rupiah(row.amount) + ' seperti yang diminta') + '. Pastikan pembayaran QRIS berhasil.' : 'Top-up Ditolak Dan Saldo Tidak Berubah.', decision === 'APPROVE' ? 'Verifikasi' : 'Tolak', decision === 'REJECT');
       if (!ok) return;
       await withBusy(target, async () => {
-        await post('admin/finance/deposits/' + row.id + '/review', { decision, ...(note.value() ? { note: note.value() } : {}) });
+        await post('admin/finance/deposits/' + row.id + '/review', { decision, ...(decision === 'APPROVE' && value !== row.amount ? { received_amount: value } : {}), ...(note.value() ? { note: note.value() } : {}) });
         toast(decision === 'APPROVE' ? 'Top-up Terverifikasi. Saldo Driver Bertambah.' : 'Top-up Ditolak.', 'success');
         dialog.close();
         onDecided();
@@ -89,9 +103,9 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
     title: row.deposit_number, variant: 'drawer',
     body: h('div', { class: 'ce-stack' },
       h('div', null, badge(status.label, status.tone)),
-      card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ['Nominal', rupiah(row.amount)], ['Diajukan', dateTime(row.submitted_at)], ['Catatan Driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, [reviewerLabel(row.status), row.reviewed_by ?? '—'] as const, ['Catatan Verifikasi', row.review_note ?? '—'] as const, ...(row.channel === 'QRIS' ? [['QRIS', row.settled_at ? 'Cair ' + dateTime(row.settled_at) + (row.settled_by ? ' oleh ' + row.settled_by : '') : 'Belum Cair'] as const] : [])])])),
+      card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ...(row.status === 'APPROVED' && row.requested_amount && row.requested_amount !== row.amount ? [['Diminta', rupiah(row.requested_amount)] as const, ['Uang Masuk', rupiah(row.amount)] as const] : [['Nominal', rupiah(row.amount)] as const]), ...(row.unique_code ? [['Kode Unik', String(row.unique_code).padStart(3, '0') + ' (Ikut Jadi Saldo)'] as const] : []), ['Diajukan', dateTime(row.submitted_at)], ['Catatan Driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, [reviewerLabel(row.status), row.reviewed_by ?? '—'] as const, ['Catatan Verifikasi', row.review_note ?? '—'] as const, ...(row.channel === 'QRIS' ? [['QRIS', row.settled_at ? 'Cair ' + dateTime(row.settled_at) + (row.settled_by ? ' oleh ' + row.settled_by : '') : 'Belum Cair'] as const] : [])])])),
       card('Bukti Transfer', row.proof_file_id ? authImage(row.proof_file_id, 'Bukti Transfer ' + row.deposit_number) : h('p', { class: 'ce-muted ce-keep' }, 'Tidak Ada Bukti.')),
-      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, note.root, button('Verifikasi Top-up', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, received.root, different, note.root, approve, button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 

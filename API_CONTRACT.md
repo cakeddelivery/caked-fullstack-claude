@@ -545,6 +545,7 @@ GET  /api/v1/driver/status
 POST /api/v1/driver/status
 GET  /api/v1/driver/income
 GET  /api/v1/driver/deposits
+POST /api/v1/driver/deposits/code
 POST /api/v1/driver/deposits
 POST /api/v1/driver/deposits/:deposit_id/proof
 ```

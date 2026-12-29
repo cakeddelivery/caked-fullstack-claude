@@ -595,6 +595,51 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-amount-chips .ce-btn:hover, .ce-amount-chips .ce-btn:focus-visible, .ce-amount-chips .ce-btn[aria-pressed="true"] { color: var(--brand-on-primary); border-color: var(--brand-primary); background: var(--brand-fill); }
 .ce-qris { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); text-align: center; }
 .ce-qris[hidden] { display: none; }
+/* Popup Top-up Saldo (Cak Ed, 29 Des 2026): hampir setinggi layar dan muat tanpa digeser mulai layar 360 x 640. */
+.ce-dialog-topup.ce-dialog { height: 96dvh; max-height: 96dvh; margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.ce-dialog-topup[open] { display: flex; flex-direction: column; }
+.ce-dialog-topup .ce-dialog-head { flex: none; padding-top: 6px; padding-bottom: 0; }
+.ce-dialog-topup > .ce-dialog-body { display: flex; flex: 1; flex-direction: column; min-height: 0; max-height: none; padding: 8px 16px 0; }
+.ce-dialog-topup .ce-form { display: flex; flex: 1 0 auto; flex-direction: column; gap: 6px; }
+.ce-dialog-topup .ce-field { gap: 3px; margin: 0; }
+.ce-dialog-topup .ce-field-error:empty { display: none; }
+.ce-dialog-topup .ce-form > .ce-dialog-foot { margin-top: auto; padding: 4px 0 8px; }
+.ce-topup-amount { display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.ce-topup-amount:focus-within { border-color: var(--brand-primary); box-shadow: 0 0 0 1px var(--brand-primary); }
+.ce-dialog-topup .ce-field .ce-topup-amount.ce-topup-amount input[name] { flex: 1; min-width: 0; min-height: 44px; padding: 0; color: inherit; border: 0; outline: 0; background: transparent; box-shadow: none; font: inherit; font-size: 22px !important; font-weight: 700; }
+.ce-topup-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.ce-topup-chips .ce-btn { justify-content: center; min-width: 0; min-height: 34px; padding: 0; font-size: 11.5px; letter-spacing: -.2px; }
+.ce-topup-pay > small { display: block; margin-bottom: 3px; color: var(--text-secondary); font-size: var(--text-small); }
+.ce-topup-pay > p { margin: 4px 0 0; color: var(--text-secondary); font-size: 12px; line-height: 1.35; }
+.ce-topup-copy { display: flex; align-items: stretch; width: 100%; padding: 0; overflow: hidden; color: var(--brand-primary); border: 1.5px dashed var(--brand-primary); border-radius: var(--radius-container); background: color-mix(in srgb, var(--brand-primary) 9%, var(--surface-card)); font: inherit; cursor: pointer; }
+.ce-topup-copy strong { flex: 1; padding: 8px 12px; color: var(--text-primary); font-size: 26px; line-height: 1.15; text-align: left; white-space: nowrap; }
+.ce-topup-copy mark { padding: 0 2px; color: var(--brand-primary); border-radius: 4px; background: color-mix(in srgb, var(--brand-primary) 20%, var(--surface-card)); }
+.ce-topup-copy-act { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 104px; border-left: 1.5px dashed currentColor; font-size: 14px; font-weight: 700; }
+.ce-topup-copy.is-copied { color: var(--status-success); border-color: currentColor; background: color-mix(in srgb, var(--status-success) 10%, var(--surface-card)); }
+.ce-topup-copy:disabled { color: var(--text-secondary); border-color: var(--border-default); background: var(--surface-section); cursor: default; }
+.ce-topup-copy:disabled strong { color: var(--text-secondary); }
+.ce-topup-label { font-size: var(--text-small); font-weight: 600; }
+.ce-topup-pair { display: grid; grid-template-columns: 45fr 55fr; gap: 10px; }
+.ce-topup-pair:has(> .ce-topup-qris[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.ce-topup-qris { display: grid; align-content: center; justify-items: center; gap: 2px; min-width: 0; padding: 5px; color: var(--brand-primary); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); font: inherit; cursor: zoom-in; }
+.ce-topup-qris img { width: 100%; height: 112px; object-fit: contain; }
+.ce-topup-qris small { font-size: 11px; }
+.ce-topup-proof.ce-field { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 138px; padding: 8px; gap: 6px; border: 1px dashed var(--border-default); border-radius: var(--radius-container); }
+.ce-topup-proof > label:first-child, .ce-topup-proof > input[type="file"] { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; border: 0; opacity: 0; clip-path: inset(50%); }
+.ce-topup-proof .ce-photo-preview { width: 100%; max-width: none; height: 88px; margin: 0; border: 0; object-fit: contain; }
+.ce-topup-upload.ce-topup-upload { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--brand-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font-size: var(--text-small); font-weight: 600; text-align: center; cursor: pointer; }
+.ce-topup-upload.is-small { flex: none; min-height: 40px; }
+.ce-topup-upload small { font-size: 11px; font-weight: 400; }
+.ce-topup-proof input:focus-visible ~ .ce-topup-upload { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.ce-topup-link { padding: 4px 0; color: var(--brand-primary); border: 0; background: none; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.ce-topup-pay .ce-topup-link { padding: 0; font-size: inherit; text-decoration: underline; }
+.ce-topup-note { align-self: center; }
+@media (max-height: 660px) {
+  .ce-dialog-topup .ce-form { gap: 4px; }
+  .ce-topup-qris img { height: 84px; }
+  .ce-topup-proof.ce-field { min-height: 108px; }
+  .ce-topup-proof .ce-photo-preview { height: 60px; }
+}
 .ce-qris-image { width: min(240px, 100%); height: auto; border-radius: var(--radius-control); }
 .ce-ledger-row { align-items: center; }
 .ce-ledger-amount { display: grid; gap: 4px; justify-items: end; text-align: right; }

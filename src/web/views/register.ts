@@ -39,7 +39,7 @@ export async function loadPhoto(name: string): Promise<string> {
 }
 
 /** Photo input that compresses on the phone before upload and previews what will be sent. */
-export function photoField(name: string, label: string, options: { required?: boolean; hint?: string; camera?: boolean; persist?: boolean | string }): PhotoField {
+export function photoField(name: string, label: string, options: { required?: boolean; hint?: string; camera?: boolean; persist?: boolean | string; onChange?: () => void }): PhotoField {
   let dataUrl = '';
   const id = 'f-' + name;
   const errorNode = h('small', { id: id + '-error', class: 'ce-field-error' });
@@ -50,9 +50,10 @@ export function photoField(name: string, label: string, options: { required?: bo
     dataUrl = '';
     preview.hidden = true;
     errorNode.textContent = '';
+    options.onChange?.();
     if (!file) return;
     void compressImage(file).then(
-      (result) => { dataUrl = result; preview.src = result; preview.hidden = false; if (options.persist) void savePhoto(typeof options.persist === 'string' ? options.persist + ':' + name : name, result); },
+      (result) => { dataUrl = result; preview.src = result; preview.hidden = false; if (options.persist) void savePhoto(typeof options.persist === 'string' ? options.persist + ':' + name : name, result); options.onChange?.(); },
       (error: unknown) => { input.value = ''; errorNode.textContent = error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.'; },
     );
   });

@@ -3,7 +3,7 @@ import { liveRefresh } from '../ui/realtime.js';
 import { ApiError, get, post, type PageInfo } from '../ui/api.js';
 import { getCached, storedNote } from '../ui/offline-cache.js';
 import { wasOpen } from '../ui/drafts.js';
-import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, toast, type Tone } from '../ui/components.js';
+import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, openDialog, skeleton, toast, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { celebrateNewReward, countUp } from '../ui/motion.js';
 import { dateOnly, dateShort, dateTime, rupiah } from '../ui/format.js';
@@ -24,15 +24,15 @@ export type Wallet = {
   off_rules: { absence: number; dues: number; bpjstk: number; charging_from: string | null };
 };
 type Entry = { id: string; type: string; amount: number; balance_after: number; business_date: string; description: string; created_at: string };
-type Deposit = { id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; submitted_at: string; reviewed_at: string | null };
+type Deposit = { id: string; deposit_number: string; amount: number; requested_amount: number | null; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; submitted_at: string; reviewed_at: string | null };
 
 export const ENTRY_LABEL: Record<string, string> = {
   ORDER_COMMISSION: 'Komisi Order', DAILY_DUES: 'Iuran Operasional', DAILY_PENALTY: 'Denda Target', DAILY_BPJSTK: 'BPJS Ketenagakerjaan', DAILY_REWARD: 'Reward Harian', MONTHLY_REWARD: 'Hadiah Bulanan', WEEKLY_ABSENCE_PENALTY: 'Denda Bolos', DEPOSIT: 'Top-up Saldo', ADJUSTMENT: 'Penyesuaian', BALANCE_REFUND: 'Refund Saldo (Resign)', COLLECTOR_FEE: 'Fee Collector Data Outlet', PROMO_REIMBURSEMENT: 'Ganti Potongan Ongkir', KASBON_PAYMENT: 'Cicilan Kasbon', CASH_ADMIN_FEE: 'Biaya Admin Tarik/Setor',
 };
 export const DEPOSIT_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu Verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
-/** Owner, 2 Nov 2026: quick top-up amounts. */
-const TOPUP_SUGGESTIONS = [20000, 50000, 75000, 100000, 200000, 300000];
+/** Quick top-up amounts, up to Rp100.000 (Cak Ed, 29 Des 2026). */
+const TOPUP_SUGGESTIONS = [20000, 50000, 75000, 100000];
 
 function closeRow(title: string, sub: string, value: string, label: string, tone: Tone): HTMLElement {
   return h('article', { class: 'ce-list-item ce-dw-row' },
@@ -51,46 +51,158 @@ export function entryRow(entry: Entry, driverView = false): HTMLElement {
     h('strong', { class: entry.amount >= 0 ? 'ce-money-in' : 'ce-money-out' }, signed(entry.amount)));
 }
 
+type TopupCode = { amount: number; unique_code: number; total_amount: number; expires_at: string };
+
+/** "50000" → "50.000" while typing, with the caret kept behind the same digit. */
+function groupThousands(input: HTMLInputElement): void {
+  const digits = input.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 8);
+  const shown = digits ? Number(digits).toLocaleString('id-ID') : '';
+  if (shown === input.value) return;
+  const behind = input.value.slice(input.selectionStart ?? input.value.length).replace(/\D/g, '').length;
+  input.value = shown;
+  if (document.activeElement !== input) return;
+  let caret = shown.length;
+  for (let left = behind; left > 0 && caret > 0; caret -= 1) if (/\d/.test(shown[caret - 1]!)) left -= 1;
+  input.setSelectionRange(caret, caret);
+}
+
+function openQris(url: string): void {
+  openDialog({ title: 'QRIS CAK ED DELIVERY', guard: false, body: h('div', { class: 'ce-qris' },
+    h('img', { class: 'ce-qris-image', src: url, alt: 'QRIS CAK ED DELIVERY' }),
+    h('a', { class: 'ce-btn ce-btn-secondary', href: url, download: 'QRIS-CAK-ED-DELIVERY.png' }, icon('download', { size: 18 }), 'Unduh QRIS')) });
+}
+
+/**
+ * Popup Top-up Saldo (Cak Ed, 29 Des 2026): hampir setinggi layar dan muat tanpa digeser. Nominal yang dibayar memakai kode unik 1-499
+ * (finance/topup-code.ts); kode itu ikut menjadi saldo, dan tetap sama selama 24 jam walau popup ditutup untuk membuka aplikasi bank.
+ */
 function openTopUp(onDone: () => void): void {
-  const amount = field({ name: 'amount', label: 'Nominal Top-up (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 10000, max: 50000000, hint: 'Minimal Rp 10.000. Transfer Sesuai Nominal Lalu Unggah Bukti.' });
-  const note = field({ name: 'note', label: 'Catatan (Opsional)', maxlength: 300, placeholder: 'Mis. Transfer BCA A.n. Anda', capitalize: true, quickMode: 'set', quick: ['Transfer BCA', 'Transfer BRI', 'Transfer Mandiri', 'Transfer DANA', 'Tunai Ke Admin'] });
-  const proof = photoField('proof', 'Bukti Transfer', { required: true, hint: 'Foto Atau Tangkapan Layar Bukti Transfer.' });
-  const chipButtons = TOPUP_SUGGESTIONS.map((value) => button(rupiah(value), { onClick: () => {
-    amount.input.value = String(value);
-    amount.input.dispatchEvent(new Event('input', { bubbles: true }));
-  } }));
-  const chips = h('div', { class: 'ce-amount-chips', role: 'group', 'aria-label': 'Nominal Top-up Cepat' }, chipButtons);
-  // The chip matching the typed amount stays purple, so the current choice is always visible (also after a restored draft).
-  const paintChips = () => chipButtons.forEach((chip, index) => chip.setAttribute('aria-pressed', String(amount.input.value === String(TOPUP_SUGGESTIONS[index]))));
-  amount.input.addEventListener('input', paintChips);
-  const qris = h('div', { class: 'ce-qris', hidden: true });
+  const amount = field({ name: 'amount', label: 'Nominal Top-up', required: true, inputmode: 'numeric', autocomplete: 'off' });
+  const amountInput = amount.input as HTMLInputElement;
+  const box = h('div', { class: 'ce-topup-amount' }, h('span', { 'aria-hidden': 'true' }, 'Rp.'));
+  amountInput.replaceWith(box);
+  box.append(amountInput);
+  const typed = (): number => Number(amountInput.value.replace(/\D/g, ''));
+
+  const chipButtons = TOPUP_SUGGESTIONS.map((value) => button(rupiah(value), { onClick: () => { amountInput.value = String(value); amountInput.dispatchEvent(new Event('input', { bubbles: true })); } }));
+  const chips = h('div', { class: 'ce-amount-chips ce-topup-chips', role: 'group', 'aria-label': 'Nominal Top-up Cepat' }, chipButtons);
+
+  // The amount to pay and its copy action are one tappable box, so it is clear what gets copied.
+  let code: TopupCode | null = null;
+  const total = h('strong');
+  const copyLabel = h('span', { class: 'ce-topup-copy-act' });
+  const copyBox = h('button', { type: 'button', class: 'ce-topup-copy' }, total, copyLabel) as HTMLButtonElement;
+  const explain = h('p');
+  const pay = h('div', { class: 'ce-topup-pay', 'aria-live': 'polite' }, h('small', null, 'Bayar Tepat Sebesar'), copyBox, explain);
+  let copiedTimer = 0;
+  const paintCopy = (copied: boolean): void => { copyBox.classList.toggle('is-copied', copied); mount(copyLabel, icon(copied ? 'check' : 'copy', { size: 18 }), copied ? 'Tersalin' : 'Salin'); };
+  const paintPay = (state: 'empty' | 'loading' | 'ready' | 'failed'): void => {
+    window.clearTimeout(copiedTimer);
+    copyBox.disabled = state !== 'ready';
+    paintCopy(false);
+    if (state === 'ready' && code) {
+      const shown = rupiah(code.total_amount);
+      mount(total, shown.slice(0, -3), h('mark', null, shown.slice(-3)));
+      copyBox.setAttribute('aria-label', 'Salin ' + shown);
+      explain.textContent = shown.slice(-3) + ' = Kode Unik, Bukan Biaya Admin. Saldo Anda Bertambah Penuh ' + shown + '.';
+      return;
+    }
+    mount(total, 'Rp —');
+    copyBox.setAttribute('aria-label', 'Salin Nominal');
+    if (state === 'failed') mount(explain, 'Kode Unik Belum Bisa Dimuat. ', h('button', { type: 'button', class: 'ce-topup-link', onClick: () => { void loadCode(); } }, 'Coba Lagi'));
+    else explain.textContent = state === 'loading' ? 'Menyiapkan Kode Unik…' : 'Pilih Nominal Dulu, Minimal Rp 10.000. Kode Unik Ditambahkan Otomatis Dan Ikut Jadi Saldo Anda.';
+  };
+  copyBox.addEventListener('click', () => {
+    if (!code) return;
+    const digits = String(code.total_amount);
+    void navigator.clipboard.writeText(digits).then(() => { paintCopy(true); copiedTimer = window.setTimeout(() => paintCopy(false), 2500); }, () => toast('Tidak Bisa Menyalin. Ketik ' + digits + ' Di Aplikasi Pembayaran.', 'info'));
+  });
+
+  let asked = 0;
+  async function loadCode(): Promise<void> {
+    const value = typed();
+    const turn = ++asked;
+    code = null;
+    if (value < 10000 || value > 50000000) { paintPay('empty'); refresh(); return; }
+    paintPay('loading'); refresh();
+    try {
+      const { data } = await post<TopupCode>('driver/deposits/code', { amount: value });
+      if (turn !== asked) return;
+      code = data; paintPay('ready');
+    } catch (error) {
+      if (turn !== asked) return;
+      paintPay('failed');
+      amount.setError(error instanceof ApiError && error.code === 'TOPUP_CODE_UNAVAILABLE' ? error.message : null);
+    }
+    refresh();
+  }
+  let typing = 0;
+  amountInput.addEventListener('input', () => {
+    groupThousands(amountInput);
+    const value = typed();
+    // The chip matching the typed amount stays purple, so the current choice is always visible (also after a restored draft).
+    chipButtons.forEach((chip, index) => chip.setAttribute('aria-pressed', String(value === TOPUP_SUGGESTIONS[index])));
+    if (code?.amount === value) return;
+    window.clearTimeout(typing);
+    asked += 1; code = null; amount.setError(null); paintPay(value >= 10000 ? 'loading' : 'empty'); refresh();
+    // Wait for the last digit, so typing 100.000 does not reserve a code for 10.000 on the way.
+    typing = window.setTimeout(() => { void loadCode(); }, 500);
+  });
+
+  const proof = photoField('proof', 'Bukti Transfer', { required: true, onChange: () => refresh() });
+  const tile = h('label', { class: 'ce-topup-upload', for: 'f-proof' });
+  const paintTile = (): void => {
+    const chosen = proof.value() !== '';
+    tile.classList.toggle('is-small', chosen);
+    if (chosen) mount(tile, 'Ganti Foto');
+    else mount(tile, icon('camera', { size: 28 }), h('strong', null, 'Unggah Bukti'), h('small', null, 'Galeri Atau Kamera'));
+  };
+  proof.root.querySelector('.ce-photo-preview')!.after(tile);
+  proof.root.classList.add('ce-topup-proof');
+  const thumb = h('button', { type: 'button', class: 'ce-topup-qris', 'aria-label': 'Perbesar QRIS', hidden: true });
+  const pair = h('div', { class: 'ce-topup-pair' }, thumb, proof.root);
+  const pairLabel = h('div', { class: 'ce-topup-label' }, 'Unggah Bukti Transfer', h('span', { class: 'ce-required' }, ' *'));
   void get<{ qris_url: string | null }>('public/branding', { anonymous: true }).then(({ data }) => {
-    if (!data.qris_url) return;
-    qris.hidden = false;
-    mount(qris, h('strong', null, 'QRIS CAK ED DELIVERY'), h('img', { class: 'ce-qris-image', src: data.qris_url, alt: 'QRIS CAK ED DELIVERY' }),
-      h('a', { class: 'ce-btn ce-btn-secondary', href: data.qris_url, download: 'QRIS-CAK-ED-DELIVERY.png' }, icon('download', { size: 18 }), 'Unduh QRIS'),
-      h('small', { class: 'ce-hint ce-desc-hide' }, 'Scan Atau Unduh QRIS Ini, Bayar Sesuai Nominal, Lalu Unggah Bukti Transfer Di Bawah.'));
+    const url = data.qris_url;
+    if (!url) return;
+    thumb.hidden = false;
+    pairLabel.firstChild!.textContent = 'Scan QRIS, Lalu Unggah Bukti';
+    mount(thumb, h('img', { src: url, alt: 'QRIS CAK ED DELIVERY' }), h('small', null, 'Ketuk Untuk Perbesar'));
+    thumb.addEventListener('click', () => openQris(url));
   }, () => undefined);
+
+  const note = field({ name: 'note', label: 'Catatan (Opsional)', maxlength: 300, placeholder: 'Tulis Bila Perlu', capitalize: true });
+  const addNote = h('button', { type: 'button', class: 'ce-topup-link ce-topup-note', onClick: () => { showNote(); note.input.focus(); } }, '+ Tambah Catatan (Opsional)');
+  const showNote = (): void => { note.root.hidden = false; addNote.hidden = true; };
+  note.root.hidden = true;
+
   const key = crypto.randomUUID();
   const dialog = formDialog({ draftKey: 'driver-topup',
-    title: 'Top-up Saldo', fields: [amount, proof, note], submitLabel: 'Kirim Untuk Diverifikasi', successMessage: 'Top-up Terkirim. Saldo Bertambah Setelah Admin Keuangan Memverifikasi.',
-    about: 'Saldo Dipakai Untuk Setoran Order Dan Potongan Harian. Top-up Dicatat Setelah Diverifikasi Admin Keuangan.',
+    title: 'Top-up Saldo', fields: [amount, note], submitLabel: 'Kirim Untuk Diverifikasi', successMessage: 'Top-up Terkirim. Saldo Bertambah Setelah Admin Keuangan Memverifikasi.',
     onSubmit: async () => {
-      const value = Number(amount.value());
-      if (!Number.isInteger(value) || value < 10000) throw new ApiError('Isi Nominal Minimal Rp 10.000.', 400, 'VALIDATION_ERROR', [{ field: 'amount', code: 'too_small' }]);
+      if (!code) throw new ApiError('Isi Nominal Minimal Rp 10.000.', 400, 'VALIDATION_ERROR', [{ field: 'amount', code: 'too_small' }]);
       if (!proof.value()) {
-        proof.setError('Bukti Transfer Wajib Diunggah. Pilih Foto Bukti Transfer Dulu.');
-        proof.input.scrollIntoView({ block: 'center' });
+        proof.setError('Bukti Transfer Wajib Diunggah.');
         throw new ApiError('Bukti Transfer Wajib Diunggah.', 400, 'VALIDATION_ERROR');
       }
-      await post('driver/deposits', { amount: value, proof: proof.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotencyKey: key });
+      try {
+        await post('driver/deposits', { amount: code.amount, unique_code: code.unique_code, proof: proof.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotencyKey: key });
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'TOPUP_CODE_EXPIRED') await loadCode();
+        throw error;
+      }
       onDone();
     },
   });
-  const formNode = dialog.root.querySelector('.ce-form');
-  formNode?.insertBefore(qris, amount.root.nextSibling);
-  formNode?.insertBefore(chips, amount.root.nextSibling);
-  paintChips();
+  dialog.root.classList.add('ce-dialog-topup');
+  amount.root.after(chips, pay, pairLabel, pair, addNote);
+  const submit = dialog.root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  function refresh(): void { paintTile(); submit.disabled = !code || !proof.value(); }
+  // On a phone the keyboard would cover the very popup that has to fit on one screen, so it opens only when the driver taps the box.
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) amountInput.blur();
+  if (note.value()) showNote();
+  window.clearTimeout(typing);
+  void loadCode();
 }
 
 /** Reward and day-closing preview, shown in the Simulasi tab (Owner, 27 Okt 2026). */
@@ -172,7 +284,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         for (const deposit of result.data) {
           const status = DEPOSIT_STATUS[deposit.status]!;
           list.append(h('article', { class: 'ce-list-item' },
-            h('div', null, h('strong', null, deposit.deposit_number), h('small', null, dateTime(deposit.submitted_at)), deposit.review_note ? h('small', null, 'Catatan: ' + deposit.review_note) : null, badge(status.label, status.tone)),
+            h('div', null, h('strong', null, deposit.deposit_number), h('small', null, dateTime(deposit.submitted_at)), deposit.requested_amount !== null && deposit.requested_amount !== undefined && deposit.requested_amount !== deposit.amount ? h('small', null, 'Diajukan ' + rupiah(deposit.requested_amount) + ', Uang Masuk ' + rupiah(deposit.amount)) : null, deposit.review_note ? h('small', null, 'Catatan: ' + deposit.review_note) : null, badge(status.label, status.tone)),
             h('strong', { class: 'ce-money' }, rupiah(deposit.amount))));
         }
         page = result.page;

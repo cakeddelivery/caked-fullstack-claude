@@ -17,6 +17,7 @@ import { authorize } from '../rbac/policy.js';
 import { authorizeDepositRead, authorizeDepositReview, viaDutyPhone } from '../hr/duty-phone.js';
 import { dayRange } from './daily-close.js';
 import { idr, proofLink, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
+import { reserveTopupCode, spendTopupCode } from './topup-code.js';
 import { minOnBidBalance } from './min-balance.js';
 import { driverFeesFrom, feesStartDate } from './fee-start.js';
 import { attendanceAddDays } from './attendance-fees.js';
@@ -56,7 +57,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
   const levelView = (row: typeof driverRewardLevels.$inferSelect) => ({ id: row.id, name: row.name, min_orders: row.minOrders, min_delivery_total: row.minDeliveryTotal, reward_percent: Number(row.rewardPercent), status: row.status });
   const entryView = (row: typeof driverBalanceEntries.$inferSelect) => ({ id: row.id, type: row.entryType, amount: row.amount, balance_after: row.balanceAfter, business_date: row.businessDate, description: row.description, order_id: row.orderId, created_at: row.createdAt });
   const depositView = (row: typeof driverDeposits.$inferSelect) => ({
-    id: row.id, deposit_number: row.depositNumber, amount: row.amount, deposit_date: row.depositDate, status: row.status, note: row.note, proof_file_id: row.proofAssetId,
+    id: row.id, deposit_number: row.depositNumber, amount: row.amount, requested_amount: row.requestedAmount, unique_code: row.uniqueCode, deposit_date: row.depositDate, status: row.status, note: row.note, proof_file_id: row.proofAssetId,
     submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, channel: row.channel, settled_at: row.settledAt,
   });
 
@@ -141,7 +142,13 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       return shaped;
     },
 
-    async submitDeposit(principal: Principal, input: { amount: number; proof: string; note?: string | undefined }, requestId: string) {
+    /** Kode unik untuk nominal ini, dipesan sebelum driver membayar. */
+    async topupCode(principal: Principal, amount: number) {
+      const { driver } = await requireOwnDriver(db, principal, 'settlements.submit.own');
+      return db.transaction((tx) => reserveTopupCode(tx, driver.id, amount));
+    },
+
+    async submitDeposit(principal: Principal, input: { amount: number; unique_code?: number | undefined; proof: string; note?: string | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'settlements.submit.own');
       const image = decodeImageDataUrl(input.proof, 'proof');
       const stored = await storage.put(image.bytes, image.extension, 'deposits'); // uploaded before the transaction opens (perf audit, 13 Okt 2026)
@@ -150,14 +157,15 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       return db.transaction(async (tx) => {
         const [pending] = await tx.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id), eq(driverDeposits.status, 'PENDING_REVIEW')));
         if ((pending?.total ?? 0) >= 3) throw new AppError(422, 'DEPOSIT_TOO_MANY_PENDING', 'Masih ada 3 top-up yang menunggu verifikasi. Tunggu Admin Keuangan memprosesnya.');
+        const total = input.unique_code === undefined ? input.amount : await spendTopupCode(tx, driver.id, input.amount, input.unique_code);
         const number = await nextDepositNumber(tx);
-        const [created] = await tx.insert(driverDeposits).values({ depositNumber: number, driverId: driver.id, amount: input.amount, depositDate: businessDate(), note: input.note ?? null }).returning();
+        const [created] = await tx.insert(driverDeposits).values({ depositNumber: number, driverId: driver.id, amount: total, requestedAmount: total, uniqueCode: input.unique_code ?? null, depositDate: businessDate(), note: input.note ?? null }).returning();
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_DEPOSIT', ownerId: created!.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
         const [updated] = await tx.update(driverDeposits).set({ proofAssetId: asset!.id }).where(eq(driverDeposits.id, created!.id)).returning();
         emit('finance', [keys.staff, keys.driver(driver.id)]);
         emit('cue_finance_topup', [keys.staff], { text: 'Ada pengajuan top up baru dari Driver ' + (driver.username ?? driver.driverCode) });
-        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_DEPOSIT', pushTitle: 'Top-up Menunggu', pushBody: 'Pengajuan top-up baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=deposits&open=' + created!.id, link: proofLink('top-up', created!.id), dedupeKey: 'admin-deposit:' + created!.id, entityType: 'driver_deposit', entityId: created!.id, values: { nama: actor.user.displayName + ' (' + (driver.username ?? driver.driverCode) + ')', nomor: number, nominal: idr(input.amount) } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.deposit.submitted', entityType: 'driver_deposit', entityId: created!.id, after: { deposit_number: number, amount: input.amount } });
+        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_DEPOSIT', pushTitle: 'Top-up Menunggu', pushBody: 'Pengajuan top-up baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=deposits&open=' + created!.id, link: proofLink('top-up', created!.id), dedupeKey: 'admin-deposit:' + created!.id, entityType: 'driver_deposit', entityId: created!.id, values: { nama: actor.user.displayName + ' (' + (driver.username ?? driver.driverCode) + ')', nomor: number, nominal: idr(total) } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.deposit.submitted', entityType: 'driver_deposit', entityId: created!.id, after: { deposit_number: number, amount: total, unique_code: input.unique_code ?? null } });
         return depositView(updated!);
       });
     },
@@ -188,7 +196,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         reviewed_by: item.reviewer_name && item.row.reviewedViaUserId ? viaDutyPhone(item.reviewer_name) : item.reviewer_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverDeposits, driverDeposits.status, and(query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined, period)) });
     },
 
-    async reviewDeposit(principal: Principal, depositId: string, input: { decision: 'APPROVE' | 'REJECT'; note?: string | undefined; channel?: 'QRIS' | undefined }, requestId: string) {
+    async reviewDeposit(principal: Principal, depositId: string, input: { decision: 'APPROVE' | 'REJECT'; note?: string | undefined; channel?: 'QRIS' | undefined; received_amount?: number | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         // Elevated (fresh Google re-login) since this moves money, same as settlements.adjust (Owner decision,
         // 12 Okt 2026 — previously inconsistent, found in a security audit).
@@ -198,20 +206,22 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         if (!deposit) throw new AppError(404, 'NOT_FOUND', 'Top-up tidak ditemukan.');
         if (deposit.status !== 'PENDING_REVIEW') throw new AppError(409, 'DEPOSIT_ALREADY_REVIEWED', 'Top-up ini sudah diproses.', { status: deposit.status });
         const now = new Date();
+        // Saldo bertambah sebesar uang yang masuk; nominal yang diminta tetap tersimpan di requested_amount (Cak Ed, 29 Des 2026).
+        const amount = input.decision === 'APPROVE' ? input.received_amount ?? deposit.amount : deposit.amount;
         let ledgerEntryId: string | null = null;
         if (input.decision === 'APPROVE') {
-          const entry = await postEntry(tx, { driverId: deposit.driverId, type: 'DEPOSIT', amount: deposit.amount, businessDate: businessDate(), depositId: deposit.id, description: 'Top-up saldo ' + deposit.depositNumber, createdBy: reviewerId });
+          const entry = await postEntry(tx, { driverId: deposit.driverId, type: 'DEPOSIT', amount, businessDate: businessDate(), depositId: deposit.id, description: 'Top-up saldo ' + deposit.depositNumber, createdBy: reviewerId });
           ledgerEntryId = entry?.id ?? null;
           const saldoAccount = await findActiveSaldoAccount(tx);
-          if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: deposit.amount, source: 'DRIVER_DEPOSIT', referenceId: deposit.id, businessDate: businessDate(), description: 'Top-up saldo ' + deposit.depositNumber, createdBy: reviewerId });
+          if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount, source: 'DRIVER_DEPOSIT', referenceId: deposit.id, businessDate: businessDate(), description: 'Top-up saldo ' + deposit.depositNumber, createdBy: reviewerId });
         }
-        const [updated] = await tx.update(driverDeposits).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: reviewerId, reviewedViaUserId: viaUserId, reviewedAt: now, reviewNote: input.note ?? null, ledgerEntryId, channel: input.decision === 'APPROVE' ? 'QRIS' : null }).where(eq(driverDeposits.id, deposit.id)).returning();
+        const [updated] = await tx.update(driverDeposits).set({ amount, requestedAmount: deposit.requestedAmount ?? deposit.amount, status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: reviewerId, reviewedViaUserId: viaUserId, reviewedAt: now, reviewNote: input.note ?? null, ledgerEntryId, channel: input.decision === 'APPROVE' ? 'QRIS' : null }).where(eq(driverDeposits.id, deposit.id)).returning();
         emit('finance', [keys.staff, keys.driver(deposit.driverId)]);
         await queueDriverNotice(tx, { driverId: deposit.driverId, template: input.decision === 'APPROVE' ? 'DEPOSIT_APPROVED' : 'DEPOSIT_REJECTED', dedupeKey: 'deposit:' + deposit.id, entityType: 'driver_deposit', entityId: deposit.id,
           values: input.decision === 'APPROVE'
-            ? { nomor: deposit.depositNumber, nominal: idr(deposit.amount), saldo: idr((await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, deposit.driverId)))[0]?.balance ?? 0) }
+            ? { nomor: deposit.depositNumber, nominal: idr(amount), saldo: idr((await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, deposit.driverId)))[0]?.balance ?? 0) }
             : { nomor: deposit.depositNumber, catatan: input.note ? ' (' + input.note + ')' : '' } });
-        await writeAudit(tx, { correlationId: requestId, actorId: reviewerId, action: input.decision === 'APPROVE' ? 'finance.deposit.approved' : 'finance.deposit.rejected', entityType: 'driver_deposit', entityId: deposit.id, before: { status: 'PENDING_REVIEW' }, after: { status: updated!.status, amount: deposit.amount, channel: updated!.channel }, ...(viaUserId ? { metadata: { phone_user_id: viaUserId } } : {}) });
+        await writeAudit(tx, { correlationId: requestId, actorId: reviewerId, action: input.decision === 'APPROVE' ? 'finance.deposit.approved' : 'finance.deposit.rejected', entityType: 'driver_deposit', entityId: deposit.id, before: { status: 'PENDING_REVIEW', amount: deposit.amount }, after: { status: updated!.status, amount, channel: updated!.channel }, ...(viaUserId ? { metadata: { phone_user_id: viaUserId } } : {}) });
         return depositView(updated!);
       });
     },

@@ -1033,7 +1033,11 @@ export const driverDeposits = pgTable('driver_deposits', {
   id: uuid('id').primaryKey().defaultRandom(),
   depositNumber: text('deposit_number').notNull().unique(),
   driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  /** Uang yang masuk ke saldo. Sama dengan `requestedAmount` sampai admin memverifikasi sebesar uang yang benar-benar masuk (Cak Ed, 29 Des 2026). */
   amount: integer('amount').notNull(),
+  /** Nominal yang diminta driver, termasuk kode unik; null = top-up sebelum kode unik ada. */
+  requestedAmount: integer('requested_amount'),
+  uniqueCode: integer('unique_code'),
   depositDate: text('deposit_date').notNull(),
   proofAssetId: uuid('proof_asset_id').references(() => fileAssets.id),
   status: text('status').notNull().default('PENDING_REVIEW'),
@@ -1056,6 +1060,23 @@ export const driverDeposits = pgTable('driver_deposits', {
   index('driver_deposits_status_submitted_index').on(t.status, t.submittedAt),
   check('driver_deposits_status_valid', sql`${t.status} in ('PENDING_REVIEW', 'APPROVED', 'REJECTED')`),
   check('driver_deposits_amount_valid', sql`${t.amount} > 0`),
+  check('driver_deposits_unique_code_valid', sql`${t.uniqueCode} is null or ${t.uniqueCode} between 1 and 499`),
+]);
+
+/** Kode unik top-up yang dipesan driver sebelum membayar (finance/topup-code.ts). */
+export const driverTopupCodes = pgTable('driver_topup_codes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id, { onDelete: 'cascade' }),
+  baseAmount: integer('base_amount').notNull(),
+  uniqueCode: integer('unique_code').notNull(),
+  totalAmount: integer('total_amount').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+  expiresAt: time('expires_at').notNull(),
+  usedAt: time('used_at'),
+}, (t) => [
+  check('driver_topup_codes_code_valid', sql`${t.uniqueCode} between 1 and 499 and ${t.totalAmount} = ${t.baseAmount} + ${t.uniqueCode}`),
+  index('driver_topup_codes_driver_index').on(t.driverId, t.baseAmount),
+  index('driver_topup_codes_open_total_index').on(t.totalAmount).where(sql`${t.usedAt} is null`),
 ]);
 
 /** Company overhead (gaji, sewa, dll.) with no other source in the system — Finance records these manually for Laba Rugi/Neraca/Arus Kas. Assumed paid in cash on `expenseDate`. */

@@ -291,15 +291,16 @@ export const driverGuide: Guide = {
     },
     {
       id: 'saldo', title: 'Saldo, Top-up, Dan Potongan', summary: 'Top-up, mutasi, klaim transfer, aturan potongan, dan simulasi penutupan hari.', routes: ['/saldo'], checked: '2026-11-15',
-      features: ['Saldo Aktif', 'Peringatan saldo minim', 'Tombol Top Up', 'Nominal cepat, QRIS, bukti transfer, catatan', 'Status top-up', 'Draf top-up pulih', 'Tab Mutasi', 'Tab Top-up', 'Tab Klaim TF', 'Tab Simulasi', 'Jenis mutasi', 'Aturan Potongan Saldo', 'Kartu Hari Ini', 'Klaim Order Transfer', 'Reward harian', 'Tombol Klasemen Bulanan dan Hadiah Saya'],
+      features: ['Saldo Aktif', 'Peringatan saldo minim', 'Tombol Top Up', 'Nominal cepat, kode unik, QRIS, bukti transfer, catatan', 'Status top-up', 'Draf top-up pulih', 'Tab Mutasi', 'Tab Top-up', 'Tab Klaim TF', 'Tab Simulasi', 'Jenis mutasi', 'Aturan Potongan Saldo', 'Kartu Hari Ini', 'Klaim Order Transfer', 'Reward harian', 'Tombol Klasemen Bulanan dan Hadiah Saya'],
       blocks: [
         { kind: 'p', text: 'Saldo adalah uang Anda di Cak Ed. Setoran order masuk ke saldo, potongan harian keluar dari saldo. Buka lewat chip dompet di Beranda atau menu Saldo di bar bawah.' },
         { kind: 'demo', id: 'topup' },
         { kind: 'steps', title: 'Top-up saldo', items: [
           'Di Saldo ketuk Top Up.',
           'Pilih nominal cepat atau ketik nominal sendiri, minimal Rp10.000.',
-          'Bila QRIS tersedia, scan atau unduh QRIS, bayar sesuai nominal.',
-          'Unggah bukti transfer: foto atau tangkapan layar. Catatan bersifat opsional.',
+          'Ketuk kotak Bayar Tepat Sebesar untuk menyalin nominalnya, misalnya Rp50.236. Tiga angka terakhir adalah kode unik, bukan biaya admin: semuanya masuk ke saldo Anda. Kode tidak berubah selama 24 jam walau popup ditutup.',
+          'Ketuk gambar QRIS untuk memperbesar atau mengunduhnya, lalu bayar persis sebesar nominal tadi.',
+          'Ketuk Unggah Bukti: foto atau tangkapan layar. Catatan bersifat opsional.',
           'Ketuk Kirim Untuk Diverifikasi. Saldo bertambah setelah Admin Keuangan memverifikasi.',
         ] },
         { kind: 'list', title: 'Status top-up', items: ['Menunggu Verifikasi: sedang diperiksa Admin Keuangan.', 'Terverifikasi: saldo sudah bertambah.', 'Ditolak: lihat catatan penolakan, lalu kirim ulang dengan bukti yang benar.'] },

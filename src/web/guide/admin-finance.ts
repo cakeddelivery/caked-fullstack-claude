@@ -11,9 +11,10 @@ export const adminFinanceChapters: readonly Chapter[] = [
       { kind: 'note', tone: 'warn', title: 'Verifikasi Tambahan', text: 'Menyetujui atau menolak top-up, klaim, dan refund, serta koreksi saldo, meminta PIN 6 digit. PIN baru diminta saat tombolnya ditekan; begitu PIN benar, aksi tadi langsung dijalankan. Cukup sekali untuk 12 jam, jadi aksi berikutnya hari itu tidak meminta PIN lagi.' },
       { kind: 'steps', title: 'Memverifikasi top-up saldo driver', items: [
         'Buka Top-up Saldo dan pilih status Menunggu (default).',
-        'Ketuk Tinjau pada sebuah top-up. Periksa Driver, Nominal, waktu Diajukan, Catatan Driver, dan foto Bukti Transfer.',
+        'Ketuk Tinjau pada sebuah top-up. Periksa Driver, Nominal, Kode Unik (tiga angka terakhir nominal, ikut jadi saldo), waktu Diajukan, Catatan Driver, dan foto Bukti Transfer.',
         'Cocokkan dengan mutasi bank. Bila cocok ketuk Verifikasi: muncul "Top-up Terverifikasi. Saldo Driver Bertambah."',
-        'Bila tidak cocok, isi Catatan (alasan, minimal 3 karakter) lalu ketuk Tolak: "Top-up Ditolak Dan Saldo Tidak Berubah."',
+        'Bila uang yang masuk berbeda, misalnya driver lupa kode uniknya, ubah Uang Masuk sesuai mutasi lalu verifikasi. Saldo bertambah sebesar uang yang masuk.',
+        'Bila uangnya tidak ada, isi Catatan (alasan, minimal 3 karakter) lalu ketuk Tolak: "Top-up Ditolak Dan Saldo Tidak Berubah."',
         'Admin OPS yang bertugas juga bisa memproses top-up dari HP Cak Ed. Di tab Terverifikasi dan Ditolak, kolom Diverifikasi Oleh atau Ditolak Oleh menampilkan namanya, misalnya "Rina (HP Cak Ed)".',
       ] },
       { kind: 'steps', title: 'Membayar klaim transfer ke driver', items: [
