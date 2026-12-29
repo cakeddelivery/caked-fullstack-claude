@@ -194,10 +194,15 @@ export async function flush(): Promise<void> {
         const body = item.body as Record<string, unknown>;
         if (item.resolveOutlets?.length) {
           for (const resolve of [...item.resolveOutlets]) {
-            // Sent later without the driver watching: a name like an existing outlet is saved as typed, no popup (poin 24).
-            const { data } = await post<{ id: string }>('driver/outlets/resolve', { ...resolve.body, confirm_new: true }, { timeoutMs: 30_000 });
-            const target = resolve.slot === 'pickup' ? (body.pickup as Record<string, unknown>) : (body.extra_pickups as Record<string, unknown>[])[resolve.slot];
-            if (target) target.outlet_id = data.id;
+            // Sent later without the driver watching: the server reuses the outlet that is clearly the same one (no popup). A text that
+            // is not an outlet name at all leaves the order without a master outlet instead of holding the order back.
+            try {
+              const { data } = await post<{ id: string }>('driver/outlets/resolve', { ...resolve.body, unattended: true }, { timeoutMs: 30_000 });
+              const target = resolve.slot === 'pickup' ? (body.pickup as Record<string, unknown>) : (body.extra_pickups as Record<string, unknown>[])[resolve.slot];
+              if (target) target.outlet_id = data.id;
+            } catch (error) {
+              if (!(error instanceof ApiError) || error.code !== 'OUTLET_NAME_INVALID') throw error;
+            }
             item.resolveOutlets = item.resolveOutlets.filter((entry) => entry !== resolve);
           }
           delete item.resolveOutlets;

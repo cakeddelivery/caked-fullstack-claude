@@ -11,6 +11,7 @@ import { merchantApplicationsTab } from './admin-merchant-applications.js';
 import { pageParam, pager } from '../ui/pager.js';
 import { outletPointField, withRegionList } from '../ui/outlet-point-tools.js';
 import { deleteOutlet, mergeOutlet, openOutletTidy } from './outlet-tidy.js';
+import { OUTLET_NAME_FORMAT_HINT } from '../ui/outlet-name.js';
 
 type Area = { id: string; name: string; status: string };
 /** Riwayat perubahan outlet (Cak Ed, 22 Nov 2026, poin 24): who created or changed it, and what changed. */
@@ -51,7 +52,7 @@ const activeBadge = (active: boolean): HTMLElement => badge(active ? 'Aktif' : '
 async function openOutlet(outlet: Outlet | null, onSaved: () => void): Promise<void> {
   const areas = (await get<Area[]>('admin/areas')).data.filter((area) => area.status === 'ACTIVE');
   const area = withValue(field({ name: 'area_id', label: 'Area', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) }), outlet?.area_id ?? areas[0]?.id ?? '');
-  const name = field({ name: 'name', label: 'Nama Outlet / Toko', required: true, maxlength: 120, value: outlet?.name ?? '', capitalize: true });
+  const name = field({ name: 'name', label: 'Nama Outlet / Toko', hint: OUTLET_NAME_FORMAT_HINT, required: true, maxlength: 120, value: outlet?.name ?? '', capitalize: true });
   const family = field({ name: 'service_family', label: 'Jenis Usaha', maxlength: 40, value: outlet?.service_family ?? '', placeholder: 'Mis. FOOD, TOKO' });
   const address = field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, value: outlet?.address ?? '', capitalize: true });
   const region = field({ name: 'region_name', label: 'Region Ongkir', maxlength: 120, value: outlet?.region_name ?? '', hint: 'Dipakai Sebagai Region Asal Saat Driver Memilih Outlet Ini.', capitalize: true, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar' });

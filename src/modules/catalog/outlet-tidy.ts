@@ -6,10 +6,9 @@ import { merchantApplications, outletChanges, outletSubmissions, outlets } from 
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { nameSimilarity, SIMILAR_NAME_RATIO } from '../../shared/similar-name.js';
-import { cleanOutletName, outletBrand } from '../../web/ui/outlet-name.js';
+import { cleanOutletName, outletBrand, outletKey } from '../../web/ui/outlet-name.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { normalizeName } from './service.js';
 
 /**
  * Rapikan Outlet (Cak Ed, 30 Nov 2026): Owner and Admin OPS (catalog.manage) tidy the outlets drivers collected. Duplicates are found by
@@ -45,7 +44,7 @@ export function createOutletTidyService(db: Database) {
     async duplicates(principal: Principal) {
       await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
       const rows = await db.select().from(outlets).where(and(isNull(outlets.deletedAt), eq(outlets.status, 'ACTIVE'))).orderBy(asc(outlets.name)).limit(5000);
-      const words = (value: string) => normalizeName(outletBrand(value)).split(' ').filter((word) => word.length > 1);
+      const words = (value: string) => outletKey(outletBrand(value)).split(' ').filter((word) => word.length > 1);
       const parent = new Map<string, string>(rows.map((row) => [row.id, row.id]));
       const find = (id: string): string => { let root = id; while (parent.get(root) !== root) root = parent.get(root)!; return root; };
       const byArea = new Map<string, typeof rows>();
@@ -56,13 +55,13 @@ export function createOutletTidyService(db: Database) {
           const wa = words(a.name); const wb = words(b.name);
           const [small, large] = wa.length <= wb.length ? [wa, wb] : [wb, wa];
           const contained = small.length > 0 && small.join('').length >= 5 && small.every((word) => large.includes(word));
-          if (contained || nameSimilarity(a.name, b.name) >= SIMILAR_NAME_RATIO) parent.set(find(a.id), find(b.id));
+          if (contained || nameSimilarity(outletKey(a.name), outletKey(b.name)) >= SIMILAR_NAME_RATIO) parent.set(find(a.id), find(b.id));
         }
       }
       const groups = new Map<string, typeof rows>();
       for (const row of rows) groups.set(find(row.id), [...(groups.get(find(row.id)) ?? []), row]);
       const multi = [...groups.values()].filter((group) => group.length > 1);
-      const pasted = rows.filter((row) => { const cleaned = cleanOutletName(row.name); return cleaned.removed.length > 0 || cleaned.anyBranch; });
+      const pasted = rows.filter((row) => cleanOutletName(row.name).name !== row.name);
       const ids = [...new Set([...multi.flat(), ...pasted].map((row) => row.id))];
       const counts = await orderCounts(db, ids);
       const view = (row: (typeof rows)[number]) => ({ id: row.id, name: row.name, address: row.address, region_name: row.regionName, claimed: row.claimedMerchantId !== null, has_point: row.latitude !== null && row.longitude !== null, order_count: counts.get(row.id) ?? 0, suggested_name: cleanOutletName(row.name).name });
