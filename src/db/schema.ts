@@ -661,6 +661,13 @@ export const orders = pgTable('orders', {
   requestedDriverId: uuid('requested_driver_id').references(() => drivers.id),
   /** Marketplace: the customer asked for a Laki-Laki (L) or Perempuan (P) driver; offers and Ops Admin only consider drivers of that gender. */
   requestedGender: text('requested_gender'),
+  /** Panel Order (Cak Ed, 30 Des 2026): how the admin chose the driver — MANUAL (admin menunjuk) or AUCTION_GACOR
+   * (lelang, Gacor dulu). Null for every other entry point, which keeps the global dispatch switch behaviour. */
+  assignmentMode: text('assignment_mode'),
+  /** Who converted the chat into this order, taken from Admin OPS attendance — never typed by the admin and never
+   * shown in the panel. Null when nobody was recorded on duty (the audit log says why). */
+  convertedByAdminId: uuid('converted_by_admin_id').references(() => users.id),
+  dutyAttendanceId: uuid('duty_attendance_id'),
   ...timestamps(),
 }, (t) => [
   index('orders_status_created_index').on(t.status, t.createdAt),
@@ -680,6 +687,7 @@ export const orders = pgTable('orders', {
   check('orders_boncengan_valid', sql`${t.boncenganDriverId} is null or (${t.boncenganMainPercent} between 1 and 99 and ${t.boncenganDriverId} <> ${t.assignedDriverId})`),
   check('orders_status_valid', sql`${t.status} in (${statusList})`),
   check('orders_requested_gender_valid', sql`${t.requestedGender} is null or ${t.requestedGender} in ('L', 'P')`),
+  check('orders_assignment_mode_valid', sql`${t.assignmentMode} is null or ${t.assignmentMode} in ('MANUAL', 'AUCTION_GACOR')`),
   check('orders_merchant_prep_status_valid', sql`${t.merchantPrepStatus} is null or ${t.merchantPrepStatus} in ('NEW', 'PREPARING', 'READY')`),
   check('orders_source_valid', sql`${t.source} in ('CUSTOMER_PORTAL', 'ADMIN_INPUT', 'DRIVER_SELF_INPUT', 'WHATSAPP_DRAFT')`),
   check('orders_payment_method_valid', sql`${t.paymentMethod} in ('CASH_COD', 'BANK_TRANSFER', 'QRIS')`),

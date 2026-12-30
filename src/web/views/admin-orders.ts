@@ -26,7 +26,7 @@ import { withRegionList } from '../ui/outlet-point-tools.js';
 
 export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
-  created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
+  created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; converted_by_name?: string | null; assignment_mode?: string | null; invoice: { number: string; status: string } | null;
   region_flags?: RegionFlag[];
 };
 type Detail = Row & {
@@ -263,7 +263,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
           events: data.events.filter(isProgressEvent).map((event) => ({ status: event.to_status, at: event.occurred_at, note: event.metadata.note })),
         }), { key: 'order:' + data.id }),
         card('Ringkasan', keyValues([
-          ['Driver', (data.driver_name ?? '—') + (data.driver_code ? ' (' + data.driver_code + ')' : '')], ['Pelanggan', data.customer_name + ' · ' + data.customer_whatsapp],
+          ['Driver', (data.driver_name ?? '—') + (data.driver_code ? ' (' + data.driver_code + ')' : '')], ...(data.converted_by_name ? [['Diconvert Admin Bertugas', data.converted_by_name] as const] : []), ...(data.assignment_mode ? [['Penunjukan', data.assignment_mode === 'AUCTION_GACOR' ? 'Lelang Gacor Dulu' : 'Admin Tunjuk Driver'] as const] : []), ['Pelanggan', data.customer_name + ' · ' + data.customer_whatsapp],
           ...(onePlace ? [] : [['Jemput', data.pickup.address] as const, ...extraPlaceRows(data.pickup)]), [placeLabel, data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')], ...extraDestinationRows(data.destination),
           [isRandom ? 'Bantuan' : data.cash ? 'Transaksi' : 'Barang', data.item_description ?? '—'], ...(data.pickup.goods ? [['Jumlah Barang', data.pickup.goods.count + ' ' + data.pickup.goods.unit] as const] : []), ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [[isRandom ? 'Jadwal Bantuan' : 'Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
@@ -314,7 +314,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
   })();
 }
 
-export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
+export function renderAdminOrders(host: HTMLElement, app: AppContext, options: { panelToday?: boolean } = {}): void {
   const initialQuery = routeQuery('q') ?? '';
   let status: '' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED' = initialQuery ? '' : 'ACTIVE';
   let rows: Row[] = [];
@@ -335,6 +335,8 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
     try {
       const limit = pageSize(20);
       const params = new URLSearchParams({ limit: String(limit) });
+      // Panel Status (Cak Ed, 30 Des 2026): hari ini + booking + belum selesai dari shift/hari sebelumnya.
+      if (options.panelToday) params.set('scope', 'PANEL_TODAY');
       if (status) params.set('status', status);
       if (search.value()) params.set('q', search.value());
       if (pages.page() > 1) params.set('page', String(pages.page()));
@@ -368,7 +370,9 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   }
 
   // "Order manual" lives on the Admin top bar on every page; a second button here only duplicated it.
-  const head = pageHead('Order Dan Invoice', 'Pantau, Tugaskan Driver, Dan Koreksi Order.');
+  const head = options.panelToday
+    ? pageHead('Status Hari Ini', 'Order Hari Ini, Booking, Dan Yang Belum Selesai Dari Shift Atau Hari Sebelumnya.')
+    : pageHead('Order Dan Invoice', 'Pantau, Tugaskan Driver, Dan Koreksi Order.');
   mount(host, h('div', { class: 'ce-stack' }, head, h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), filter.root, list, pages.root));
   drawTabs();
   void load();

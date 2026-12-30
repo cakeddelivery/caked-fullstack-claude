@@ -265,6 +265,8 @@ export function createDriverService(db: Database, storage: FileStorage) {
       const rows = await db.select({
         id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, username: drivers.username, whatsapp_number: users.whatsappNumber, area_name: areas.name, status: drivers.status,
         verification_status: drivers.verificationStatus, bid_status: drivers.bidStatus, operational_state: drivers.currentOperationalState, joined_at: drivers.joinedAt,
+        // Panel Ruang Driver (Cak Ed, 30 Des 2026): the admin sees who the auction reaches first.
+        gacor: sql<boolean>`${drivers.gacorSince} is not null`, rating_summary: drivers.ratingSummary, active_orders: drivers.currentActiveOrderCount,
       }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).innerJoin(areas, eq(areas.id, drivers.areaId))
         .where(and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined,
           cursor ? or(lt(drivers.joinedAt, new Date(cursor.t)), and(eq(drivers.joinedAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))

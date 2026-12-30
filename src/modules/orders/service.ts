@@ -17,7 +17,7 @@ import { WHOLE_ORDER_PURCHASE } from '../../shared/purchase-rows.js';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, cancelReasons, customers, driverBalanceEntries, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes, orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, users, rewardRedemptions, additionalCharges, companyAccounts } from '../../db/schema.js';
+import { areas, cancelReasons, customers, driverBalanceEntries, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, roles, serviceTypes, orderItems, outlets, products, ratings, regionBoundaries, geofenceConfigs, serviceUnits, staffAttendance, staffDutySessions, userRoles, users, rewardRedemptions, additionalCharges, companyAccounts } from '../../db/schema.js';
 import { CASH_SERVICE_CODE, cashSummary, cashAccountText, isOnePlaceService, type CashDetail, type CashHandler } from '../../shared/cash-service.js';
 import type { CashRequest } from './contracts.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -1172,6 +1172,31 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   /** The Validasi Region results hold the driver's position: they are sent as `region_checks` of the order detail to the driver and staff, never with the destination itself. */
   const withoutRegionChecks = (destination: unknown): Record<string, unknown> => { const { region_checks: checks, ...rest } = (destination ?? {}) as Record<string, unknown>; void checks; return rest; };
 
+  /**
+   * Panel Order (Cak Ed, 30 Des 2026): who converted the chat is recorded behind the screen from Admin OPS
+   * attendance, never typed and never shown in the panel. The shared HP Cak Ed duty session wins (it names the
+   * officer by PIN), then the signed-in admin's own check-in, then the only OPS admin checked in. With several
+   * checked in and no duty session the order records nobody rather than guessing — the audit log carries the count.
+   */
+  async function dutyAdmin(tx: Transaction, actorId: string) {
+    const today = businessDate();
+    const rows = await tx.select({ userId: users.id, name: users.displayName, attendanceId: staffAttendance.id, checkedInAt: staffAttendance.occurredAt })
+      .from(staffAttendance).innerJoin(users, eq(users.id, staffAttendance.userId))
+      .innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(and(eq(staffAttendance.businessDate, today), eq(staffAttendance.attendanceType, 'CHECK_IN'), eq(roles.code, 'OPS_ADMIN'),
+        eq(userRoles.status, 'ACTIVE'), isNull(userRoles.revokedAt), isNull(userRoles.deletedAt), eq(users.status, 'ACTIVE'), isNull(users.deletedAt),
+        sql`not exists (select 1 from staff_attendance o where o.user_id = ${users.id} and o.business_date = ${today} and o.attendance_type = 'CHECK_OUT')`,
+        sql`not exists (select 1 from staff_shift_reports r where r.user_id = ${users.id} and r.business_date = ${today})`))
+      .orderBy(asc(staffAttendance.occurredAt));
+    const onDuty = [...new Map(rows.map((row) => [row.userId, row])).values()];
+    const [duty] = await tx.select({ staffUserId: staffDutySessions.staffUserId }).from(staffDutySessions)
+      .where(and(eq(staffDutySessions.businessDate, today), isNull(staffDutySessions.endedAt))).orderBy(desc(staffDutySessions.startedAt)).limit(1);
+    const picked = onDuty.find((row) => row.userId === duty?.staffUserId) ?? onDuty.find((row) => row.userId === actorId) ?? (onDuty.length === 1 ? onDuty[0] : undefined);
+    return picked
+      ? { adminId: picked.userId, name: picked.name, attendanceId: picked.attendanceId, checkedInAt: picked.checkedInAt, via: duty?.staffUserId === picked.userId ? 'HP_CAK_ED' : picked.userId === actorId ? 'ABSEN_SENDIRI' : 'SATU_SATUNYA_ABSEN', onDutyCount: onDuty.length }
+      : { adminId: null, name: null, attendanceId: null, checkedInAt: null, via: onDuty.length ? 'BANYAK_ABSEN_TANPA_PETUGAS' : 'BELUM_ABSEN', onDutyCount: onDuty.length };
+  }
+
   const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
     id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: nextProgressFor(row) ?? null,
     customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
@@ -1181,7 +1206,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
     requested: row.requestedDriverId || row.requestedGender ? { driver_id: row.requestedDriverId, gender: row.requestedGender } : null,
     boncengan: row.boncenganDriverId ? { driver_id: row.boncenganDriverId, main_percent: row.boncenganMainPercent } : null,
-    scheduled_pickup_at: row.scheduledPickupAt, cancellation_reason: row.cancellationReasonCode, cancellation_fee: row.cancellationFeeAmount,
+    scheduled_pickup_at: row.scheduledPickupAt, assignment_mode: row.assignmentMode, dispatch_state: row.dispatchState, cancellation_reason: row.cancellationReasonCode, cancellation_fee: row.cancellationFeeAmount,
     invoice: invoice ?? null, created_at: row.createdAt, completed_at: row.completedAt, auto_completed: row.autoCompletedAt !== null, cancelled_at: row.cancelledAt,
   });
 
@@ -1790,9 +1815,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const orderNotes = [recipientNote, input.notes].filter(Boolean).join(' — ') || null;
         const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : cash ? cashSummary(cash.detail) : null;
 
+        const duty = await dutyAdmin(tx, actor.user.id);
         const orderCode = await nextCode(tx, 'CED');
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: area.id, source: 'ADMIN_INPUT', status: 'WAITING_ADMIN', paymentMethod: method, paymentStatus: method === 'BANK_TRANSFER' && input.payment_proof ? 'SUBMITTED' : 'PENDING',
+          assignmentMode: input.assignment_mode ?? (input.driver_id ? 'MANUAL' : null), convertedByAdminId: duty.adminId, dutyAttendanceId: duty.attendanceId,
           customerNameSnapshot: input.customer_name, customerWhatsappSnapshot: input.customer_whatsapp,
           pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null, },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...point, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
@@ -1811,14 +1838,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer!.id, order!.id, rewardDiscount, requestId, actor.user.id);
         if (purchase > 0) await tx.insert(orderItems).values({ orderId: order!.id, productId: null, nameSnapshot: WHOLE_ORDER_PURCHASE, productType: 'PURCHASE', quantity: 1, unitPrice: purchase, subtotal: purchase });
 
-        await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code } });
+        await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code, entry_source: input.entry_source ?? 'WEB', assignment_mode: input.assignment_mode ?? (input.driver_id ? 'MANUAL' : null), converted_by_admin_id: duty.adminId, converted_by_name: duty.name, duty_attendance_id: duty.attendanceId, duty_via: duty.via } });
         if (input.rain) await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.rain_admin', fromStatus: 'WAITING_ADMIN', toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: new Date(), metadata: { rain: true, reason: input.rain_reason ?? null, weather } });
         const link = await issuePortalLink(tx, order!.id);
         // A driver chosen in the form is assigned in the same step (same checks as Tugaskan Driver); otherwise the order waits or is offered by dispatch.
         let placed = order!;
         if (input.driver_id) placed = await assignInTx(tx, order!, input.driver_id, { type: 'ADMIN', userId: actor.user.id }, requestId);
         else await startDispatch(tx, order!);
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code, rain: Boolean(input.rain), ...(input.driver_id ? { driver_id: input.driver_id } : {}) } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code, rain: Boolean(input.rain), entry_source: input.entry_source ?? 'WEB', assignment_mode: input.assignment_mode ?? (input.driver_id ? 'MANUAL' : null), converted_by_admin_id: duty.adminId, converted_by_name: duty.name, duty_attendance_id: duty.attendanceId, duty_via: duty.via, ops_on_duty: duty.onDutyCount, ...(input.driver_id ? { driver_id: input.driver_id } : {}) } });
         return { ...summary(placed, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, placed, link.token), portal_expires_at: link.expiresAt };
       });
     },
@@ -2784,23 +2811,31 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     // ---- Admin reads --------------------------------------------------------------------------------
-    async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | undefined; driver_id?: string | undefined; customer_id?: string | undefined; q?: string | undefined; region_check?: RegionFilter | undefined; limit: number; cursor?: string | undefined; page?: number | undefined } & OrderFilter) {
+    async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | 'WAITING_ADMIN' | undefined; scope?: 'PANEL_TODAY' | undefined; driver_id?: string | undefined; customer_id?: string | undefined; q?: string | undefined; region_check?: RegionFilter | undefined; limit: number; cursor?: string | undefined; page?: number | undefined } & OrderFilter) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       const statusFilter = query.status === 'ACTIVE' ? notInArray(orders.status, [...TERMINAL]) : query.status ? eq(orders.status, query.status) : undefined;
+      // Panel Status (Cak Ed, 30 Des 2026): today's orders, plus bookings still ahead and anything unfinished from an
+      // earlier shift/day. Yesterday's finished orders never clutter the panel.
+      const todayStart = new Date(businessDate() + 'T00:00:00+07:00');
+      const tomorrowStart = new Date(todayStart.getTime() + 86_400_000);
+      const panelToday = query.scope === 'PANEL_TODAY' ? or(
+        and(gte(orders.createdAt, todayStart), lt(orders.createdAt, tomorrowStart)),
+        and(notInArray(orders.status, [...TERMINAL]), or(lt(orders.createdAt, todayStart), gte(orders.scheduledPickupAt, todayStart))),
+      ) : undefined;
       const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, driverName: users.displayName, driverUsername: drivers.username, driverCode: drivers.driverCode, serviceName: serviceTypes.name })
         .from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(drivers, eq(drivers.id, orders.assignedDriverId)).leftJoin(users, eq(users.id, drivers.userId))
-        .where(and(isNull(orders.deletedAt), statusFilter, orderFilterSql(query), regionFilterSql(query.region_check), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined,
+        .where(and(isNull(orders.deletedAt), statusFilter, panelToday, orderFilterSql(query), regionFilterSql(query.region_check), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined,
           term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined,
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1).offset(pageOffset(query));
       const finance = await seesFinance(db, actor.user.id, principal.sessionId);
-      const scope = and(isNull(orders.deletedAt), orderFilterSql(query), regionFilterSql(query.region_check), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined, term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined);
+      const scope = and(isNull(orders.deletedAt), panelToday, orderFilterSql(query), regionFilterSql(query.region_check), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined, term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined);
       const byStatus = await countByColumn(db, orders, orders.status, scope);
       const sum = (keys: readonly string[]) => keys.reduce((total, key) => total + (byStatus[key] ?? 0), 0);
       const all = Object.keys(byStatus).reduce((total, key) => total + (byStatus[key] ?? 0), 0);
-      return withStats(pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_username: row.driverUsername, driver_code: row.driverCode, service_name: row.serviceName, region_flags: regionFlags(row.order) })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { ACTIVE: all - sum(TERMINAL), COMPLETED: sum(['COMPLETED']), CANCELLED: sum(['CANCELLED']), ALL: all } });
+      return withStats(pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_username: row.driverUsername, driver_code: row.driverCode, service_name: row.serviceName, region_flags: regionFlags(row.order) })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { ACTIVE: all - sum(TERMINAL), COMPLETED: sum(['COMPLETED']), CANCELLED: sum(['CANCELLED']), WAITING_ADMIN: sum(['WAITING_ADMIN']), ALL: all } });
     },
 
     async adminDetail(principal: Principal, orderId: string) {
@@ -2809,7 +2844,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
       const detail = await orderDetail(db, order, await seesFinance(db, actor.user.id, principal.sessionId));
       const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
-      return { ...detail, driver_name: driver?.name ?? null, driver_code: driver?.code ?? null, progress_locations: await progressLocations(db, order),
+      const [converter] = order.convertedByAdminId ? await db.select({ name: users.displayName }).from(users).where(eq(users.id, order.convertedByAdminId)) : [];
+      return { ...detail, driver_name: driver?.name ?? null, driver_code: driver?.code ?? null, converted_by_name: converter?.name ?? null, progress_locations: await progressLocations(db, order),
         region_check_exempt: detail.events.some((event) => (event.metadata as { region_check?: string } | null)?.region_check === 'DIKECUALIKAN') };
     },
   };

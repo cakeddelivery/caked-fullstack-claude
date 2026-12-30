@@ -7,14 +7,18 @@ import { buildApp } from '../src/app.js';
 import { PANEL_EXTENSION_ORIGIN } from '../src/shared/panel-extension.js';
 import { requireTestDatabase, testConfig } from './helpers.js';
 
-type Manifest = { key: string; permissions: string[]; host_permissions: string[]; content_scripts?: unknown };
+type Manifest = { key: string; permissions: string[]; host_permissions?: string[]; content_scripts?: unknown; minimum_chrome_version?: string };
 const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8')) as Manifest;
 
 describe('side panel extension stays away from WhatsApp (Cak Ed, 29 Des 2026)', () => {
-  it('has no content script and no permission beyond the Cak Ed admin hosts', () => {
+  it('has no content script and no host permission at all (aturan WhatsApp, 30 Des 2026)', () => {
     expect(manifest.content_scripts).toBeUndefined();
     expect(manifest.permissions).toEqual(['sidePanel']);
-    expect(manifest.host_permissions).toEqual(['https://admin.caked.id/*', 'https://staging-admin.caked.id/*']);
+    expect(manifest.host_permissions).toBeUndefined();
+    expect(manifest.minimum_chrome_version).toBe('114');
+    const panelHtml = readFileSync('extension/panel.html', 'utf8');
+    expect(panelHtml).not.toContain('fullscreen');
+    expect(panelHtml).toContain('STAGING — BUKAN DATA ASLI');
   });
 
   it('has the ID the server allows to frame /panel', () => {

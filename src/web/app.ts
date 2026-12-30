@@ -94,7 +94,8 @@ function showRegister(kind: 'driver' | 'merchant' = 'driver'): void {
 async function logout(): Promise<void> {
   try { await post('auth/logout', {}); } catch { /* the session may already be gone; local sign-out still applies */ }
   clearOfflineQueue();
-  if (window.location.pathname === '/panel') await import('./views/wa-panel.js').then((module) => { module.clearPanelData(); }, () => undefined);
+  // Panel chats/drafts/invoices are cleared on logout from any tab, not only from /panel (shared PC).
+  await import('./views/wa-panel.js').then((module) => { module.clearPanelData(); }, () => undefined);
   credentials.announceLogout();
   showLogin('Anda Berhasil Keluar. Sesi Telah Dicabut.');
 }

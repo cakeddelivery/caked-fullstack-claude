@@ -399,6 +399,9 @@ export const adminOrderSchema = z.object({
   rain: z.boolean().optional(), rain_reason: text(300).optional(),
   // Cak Ed, 30 Nov 2026: a driver picked in Order Manual is assigned right away (one step); empty keeps the usual waiting-for-admin flow.
   driver_id: z.string().uuid().optional(),
+  // Panel Order (Cak Ed, 30 Des 2026): the admin picks per order — tunjuk driver sendiri, or lelang Gacor dulu.
+  assignment_mode: z.enum(['MANUAL', 'AUCTION_GACOR']).optional(),
+  entry_source: z.enum(['PANEL', 'WEB']).optional(),
   cash: cashInput.optional(),
   payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
 }).strict().superRefine((value, context) => {
@@ -411,11 +414,13 @@ export const adminOrderSchema = z.object({
   if (value.service_code !== 'ED_CAR' && (value.passenger_count || (value.scheduled_pickup_at && value.service_code !== 'ED_RANDOM'))) context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Penumpang dan jadwal hanya untuk Ed Car (jadwal juga untuk Ed-Random).' });
   if (value.purchase_amount && value.service_code !== 'ED_FOOD' && value.service_code !== 'ED_SHOP') context.addIssue({ code: 'custom', path: ['purchase_amount'], message: 'Total pembelian hanya untuk Ed Food dan Ed Shop.' });
   if (value.scheduled_pickup_at && new Date(value.scheduled_pickup_at).getTime() <= Date.now()) context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal jemput harus di masa depan.' });
+  if (value.assignment_mode === 'MANUAL' && !value.driver_id) context.addIssue({ code: 'custom', path: ['driver_id'], message: 'Pilih driver yang ditunjuk.' });
+  if (value.assignment_mode === 'AUCTION_GACOR' && value.driver_id) context.addIssue({ code: 'custom', path: ['driver_id'], message: 'Lelang Gacor tidak memakai driver pilihan.' });
 });
 export type AdminOrderRequest = z.infer<typeof adminOrderSchema>;
 export const orderListQuery =z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional(), ...orderFilterFields }).strict();
 export const adminOrderListQuery = z
-  .object({ status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']).optional(), driver_id: z.string().uuid().optional(), customer_id: z.string().uuid().optional(), q: text(60).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), region_check: z.enum(REGION_FILTERS).optional(), ...orderFilterFields })
+  .object({ status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED', 'WAITING_ADMIN']).optional(), scope: z.enum(['PANEL_TODAY']).optional(), driver_id: z.string().uuid().optional(), customer_id: z.string().uuid().optional(), q: text(60).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), region_check: z.enum(REGION_FILTERS).optional(), ...orderFilterFields })
   .strict();
 
 export const correctionSchema = z.object({
