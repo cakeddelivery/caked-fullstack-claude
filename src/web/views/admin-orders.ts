@@ -314,7 +314,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
   })();
 }
 
-export function renderAdminOrders(host: HTMLElement, app: AppContext, options: { panelToday?: boolean } = {}): void {
+export function renderAdminOrders(host: HTMLElement, app: AppContext, viewOptions: { panelToday?: boolean } = {}): void {
   const initialQuery = routeQuery('q') ?? '';
   let status: '' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED' = initialQuery ? '' : 'ACTIVE';
   let rows: Row[] = [];
@@ -336,7 +336,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext, options: {
       const limit = pageSize(20);
       const params = new URLSearchParams({ limit: String(limit) });
       // Panel Status (Cak Ed, 30 Des 2026): hari ini + booking + belum selesai dari shift/hari sebelumnya.
-      if (options.panelToday) params.set('scope', 'PANEL_TODAY');
+      if (viewOptions.panelToday) params.set('scope', 'PANEL_TODAY');
       if (status) params.set('status', status);
       if (search.value()) params.set('q', search.value());
       if (pages.page() > 1) params.set('page', String(pages.page()));
@@ -370,7 +370,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext, options: {
   }
 
   // "Order manual" lives on the Admin top bar on every page; a second button here only duplicated it.
-  const head = options.panelToday
+  const head = viewOptions.panelToday
     ? pageHead('Status Hari Ini', 'Order Hari Ini, Booking, Dan Yang Belum Selesai Dari Shift Atau Hari Sebelumnya.')
     : pageHead('Order Dan Invoice', 'Pantau, Tugaskan Driver, Dan Koreksi Order.');
   mount(host, h('div', { class: 'ce-stack' }, head, h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), filter.root, list, pages.root));
