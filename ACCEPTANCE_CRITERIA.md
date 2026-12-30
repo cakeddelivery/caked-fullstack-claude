@@ -1821,3 +1821,19 @@ Menu Profil Driver mendapat tombol **Ganti Foto Profil**: selfie terpandu (bingk
 | AI hanya melengkapi yang kosong dengan nilai yang tertulis di chat; kegagalannya tidak menghalangi draf dan ditampilkan | **PASS dengan AI tiruan** | `tests/order-chat-assist.test.ts`, `tests/order-chat-endpoint.test.ts`, `tests/gemini-parser.test.ts` |
 
 Batas: panggilan ke penyedia AI yang sebenarnya belum dibuktikan karena staging tidak punya kunci AI. Chat contoh ditulis sendiri menurut pola pesan pelanggan, bukan chat pelanggan asli.
+
+
+### Panel Order samping WhatsApp (30 Des 2026)
+
+Aturan keras Owner: tidak ada fitur yang menyalahi aturan WhatsApp / menaikkan risiko akun kena banned.
+Panel tetap tanpa content script, tanpa izin WhatsApp, tanpa auto-send/bulk/scraping/gateway tidak resmi;
+admin menyorot teks di WhatsApp Web resmi lalu menyeret/menyalin manual dan menekan kirim sendiri.
+
+| Fitur | Status | Bukti |
+|---|---|---|
+| Form panel tanpa total pembelian, metode pembayaran, bukti transfer, catatan | **Menunggu CI + uji live** | `src/web/views/admin-order-create.ts` mode `panel` |
+| Pilihan per order Admin Tunjuk Driver vs Lelang Gacor dulu; lelang jalan walau saklar global mati | **Menunggu CI + uji live** | `assignment_mode`, `src/modules/orders/dispatch.ts`, migrasi `0151` |
+| Admin OPS bertugas dicatat di balik layar dari absensi (sesi HP Cak Ed > absen sendiri > satu-satunya absen; ambigu = kosong + audit) | **Menunggu CI + uji live** | `orders.converted_by_admin_id`, `duty_attendance_id`, event/audit `order.created` |
+| Status panel hanya hari ini + booking + belum selesai shift/hari sebelumnya | **Menunggu CI + uji live** | `GET /admin/orders?scope=PANEL_TODAY`, `tests/panel-order.test.ts` |
+| Ruang Driver (Gacor/STAY/rating, pin, format salin/seret manual) | **Menunggu CI + uji live** | `src/web/views/wa-panel.ts` tab Driver |
+| Privasi PC bersama, drop nyasar, banner staging, dedupe chat, izin extension dipangkas | **Menunggu CI + uji live** | `tests/panel-extension.test.ts`, `tests/panel-order.test.ts` |

@@ -2,12 +2,31 @@
   "manifest_version": 3,
   "name": "Cak Ed - Panel Order",
   "description": "Panel samping Cak Ed untuk admin. Tidak membaca, mengubah, atau mengisi halaman mana pun, termasuk WhatsApp Web.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwwGyKBAV6MGeqeBBzlXdnK3U0NUu9ytQIyDZ6CL5tVIoEcHgSDLaXVpGyC0EiK30wp3XZPry9Xdq9Ylcw/Xp0ztBmBqRxhsLiajqPNGstB3Vbt45dDHQgRlzdCiwW/6PpIUHl3+i0nJPVap2m63Mc0QIoERR6ndUIGUs6ipGpvE9tN8DB0W99y14IRhFC8bMZSc4ouVvbkUR1iGDnoRljxh5l7We3P2BPtEXW5HGuccOK+z3ri0b+KFyXuCjYSKESboRSDsDof0TEzyIFS+Gx3ge97j/CXU6GayqHSqTFLcTdWUcd98OVkvIkPqM6GBkfLErAA82Zuro4WaAqVkE5QIDAQAB",
-  "permissions": ["sidePanel"],
-  "host_permissions": ["https://admin.caked.id/*", "https://staging-admin.caked.id/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Panel Order Cak Ed", "default_icon": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" } },
-  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
-  "side_panel": { "default_path": "panel.html" }
+  "permissions": [
+    "sidePanel"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Panel Order Cak Ed",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png",
+      "48": "icon-48.png",
+      "128": "icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "minimum_chrome_version": "114"
 }

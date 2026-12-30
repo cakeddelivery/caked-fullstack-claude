@@ -51,7 +51,10 @@ export async function startDispatch(tx: Transaction, order: OrderRow, now = new 
   // A driver the customer picked gets the offer first, whether or not automatic dispatch is on (Cak Ed, 13 Nov 2026).
   if (order.requestedDriverId && order.status === 'WAITING_ADMIN' && !order.assignedDriverId && await offerRequested(tx, order, now)) return;
   const settings = await dispatchSettings(tx);
-  if (!settings.enabled || order.status !== 'WAITING_ADMIN' || order.assignedDriverId) return;
+  // Panel Order (Cak Ed, 30 Des 2026): an admin who explicitly chose "Lelang Gacor dulu" for this order starts the
+  // auction even while the global switch is off; the choice is recorded on the order, so re-offers keep Gacor first.
+  const auction = order.assignmentMode === 'AUCTION_GACOR';
+  if ((!settings.enabled && !auction) || order.status !== 'WAITING_ADMIN' || order.assignedDriverId) return;
   if (order.scheduledPickupAt && order.scheduledPickupAt.getTime() - now.getTime() > SCHEDULED_DISPATCH_BEFORE_MS) {
     await tx.update(orders).set({ dispatchState: 'SCHEDULED' }).where(eq(orders.id, order.id));
     return;
@@ -108,7 +111,7 @@ async function pickCandidate(tx: Transaction, order: OrderRow, tier: Tier, tried
 export async function offerNext(tx: Transaction, order: OrderRow, settings: DispatchSettings, now = new Date()): Promise<'OFFERED' | 'NEEDS_ADMIN'> {
   const tried = await tx.select({ driverId: orderOffers.driverId, tier: orderOffers.tier }).from(orderOffers).where(eq(orderOffers.orderId, order.id));
   const triedIds = tried.map((row) => row.driverId);
-  const gacorOk = await gacorEligible(tx, order);
+  const gacorOk = order.assignmentMode === 'AUCTION_GACOR' || await gacorEligible(tx, order);
   for (const tier of TIERS) {
     if (tier === 'GACOR' && !gacorOk) continue;
     if (tried.filter((row) => row.tier === tier).length >= settings.max_drivers) continue;
@@ -226,7 +229,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
       // Turning down a driver-of-choice request carries no queue penalty, like a Gacor driver; it only moves the order on.
       const miss = offer.tier === 'REQUEST' ? { miss_count: 0, moved_to_back: false } : await recordMiss(tx, driver.id, now);
       const config = await dispatchSettings(tx);
-      if (config.enabled) await offerNext(tx, order, config, now);
+      if (config.enabled || order.assignmentMode === 'AUCTION_GACOR') await offerNext(tx, order, config, now);
       else await tx.update(orders).set({ dispatchState: null }).where(eq(orders.id, order.id));
       return { status: 'DECLINED' as const, order_id: order.id, ...miss };
     });
@@ -247,15 +250,16 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
         emit('orders', [keys.driver(offer.driverId)]);
         const [order] = await tx.select().from(orders).where(eq(orders.id, offer.orderId)).for('update');
         if (order && order.status === 'WAITING_ADMIN' && !order.assignedDriverId && order.dispatchState === 'SEARCHING') {
-          if (settings.enabled) await offerNext(tx, order, settings, now);
+          if (settings.enabled || order.assignmentMode === 'AUCTION_GACOR') await offerNext(tx, order, settings, now);
           else await tx.update(orders).set({ dispatchState: null }).where(eq(orders.id, order.id));
         }
         expired += 1;
       });
     }
-    if (!settings.enabled) return { expired, started };
     // SEARCHING with no open offer happens after a restart between two offers; SCHEDULED wakes up close to its jadwal jemput.
+    // With the global switch off only explicit Panel auctions keep moving.
     const waiting = await db.select({ id: orders.id }).from(orders).where(and(eq(orders.status, 'WAITING_ADMIN'), isNull(orders.assignedDriverId), isNull(orders.deletedAt),
+      settings.enabled ? undefined : eq(orders.assignmentMode, 'AUCTION_GACOR'),
       sql`(${orders.dispatchState} = 'SEARCHING' and not exists (select 1 from ${orderOffers} where ${orderOffers.orderId} = ${orders.id} and ${orderOffers.status} = 'PENDING'))
         or (${orders.dispatchState} = 'SCHEDULED' and ${orders.scheduledPickupAt} <= ${new Date(now.getTime() + SCHEDULED_DISPATCH_BEFORE_MS).toISOString()}::timestamptz)`));
     for (const row of waiting) {
@@ -341,6 +345,13 @@ export function registerDispatchRoutes(app: FastifyInstance, db: Database, servi
       await writeAudit(tx, { actorId: actor.user.id, action: 'ORDER_DISPATCH_SETTINGS_UPDATED', entityType: 'app_setting', entityId: null, correlationId: request.id, before, after: input, metadata: { setting_key: DISPATCH_SETTINGS_KEY } });
     });
     return envelope(request, { ...input, miss_limit: OFFER_MISS_LIMIT });
+  });
+  // The panel only needs to show whether the global switch is on; changing it stays masterdata.manage above.
+  app.get('/api/v1/admin/orders/dispatch-status', async (request) => {
+    const principal = await authenticate(request);
+    await authorize(db, principal.userId, principal.sessionId, 'orders.correct');
+    const settings = await dispatchSettings(db);
+    return envelope(request, { enabled: settings.enabled, offer_seconds: settings.offer_seconds });
   });
   app.get('/api/v1/admin/dispatch/pending', async (request) => {
     const principal = await authenticate(request);

@@ -604,6 +604,10 @@ Charge hujan (cara kerja lengkap di `docs/CHARGE_HUJAN.md`):
 POST /api/v1/driver/orders/:order_id/rain-check
 POST /api/v1/driver/orders/:order_id/rain-photo-check
 POST /api/v1/driver/orders/:order_id/pickup-details
+GET  /api/v1/admin/orders?scope=PANEL_TODAY   (panel: hari ini + booking + belum selesai sebelumnya; counts.WAITING_ADMIN)
+GET  /api/v1/admin/orders/dispatch-status     (orders.correct; { enabled, offer_seconds })
+POST /api/v1/admin/orders                     (assignment_mode MANUAL|AUCTION_GACOR, entry_source PANEL|WEB;
+                                               converted_by_admin_id diisi server dari absensi Admin OPS, bukan dari klien)
 GET  /api/v1/admin/orders/:order_id/rain-evidence
 POST /api/v1/admin/orders/:order_id/rain-set
 POST /api/v1/admin/rain-lookup

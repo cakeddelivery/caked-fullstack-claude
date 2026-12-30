@@ -2,7 +2,11 @@
 
 Panel samping untuk admin. Isinya halaman `/panel` di admin.caked.id (kode: `src/web/views/wa-panel.ts`).
 
-Aturan aman (Cak Ed, 29 Des 2026): tanpa content script, tanpa izin atas web.whatsapp.com, tidak pernah mengirim pesan.
+Aturan keras (Cak Ed, 30 Des 2026): tidak ada fitur yang menyalahi aturan WhatsApp / menaikkan risiko akun kena banned.
+Tanpa content script, tanpa izin atas web.whatsapp.com, tidak membaca DOM/sesi/cookie WhatsApp, tidak auto-send,
+tidak bulk/broadcast, tidak scraping, tidak gateway tidak resmi. Admin menyorot teks di WhatsApp Web resmi lalu
+menyeret/menyalinnya ke panel secara manual, dan menekan kirim sendiri satu per satu. Otomatisasi pesan yang sah
+hanya lewat WhatsApp Business Platform resmi atau fitur bawaan WhatsApp Business.
 `tests/panel-extension.test.ts` menjaga aturan ini.
 
 ## Pasang di komputer admin

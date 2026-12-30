@@ -15,7 +15,7 @@ import { rainDetector } from '../ui/rain-detector.js';
 import { shareLinkRow } from './order-share.js';
 import { photoField } from './register.js';
 
-type DriverOption = { id: string; driver_code: string; full_name: string; bid_status: string; operational_state?: string };
+type DriverOption = { id: string; driver_code: string; full_name: string; bid_status: string; operational_state?: string; gacor?: boolean; rating_summary?: { average?: number; count?: number } | null };
 type Created = { status?: string; id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_link: string; portal_message: string; portal_expires_at: string; invoice: { number: string } };
 type Quote = { delivery_fee: number; additional_charge: number; product_subtotal: number; reward_discount: number; total_amount: number };
 
@@ -34,14 +34,21 @@ export type ManualOrderHandle = {
   whatsapp: () => string;
   setWhatsapp: (value: string) => void;
   chatLength: () => number;
+  chatText: () => string;
 };
 /** Dipakai panel samping: menambahkan sesuatu di layar "Order Dibuat", dan membuat order berikutnya lewat panel. */
 export type ManualOrderOptions = {
   onDone?: (order: { order_code: string; portal_message: string; customer_name: string }) => HTMLElement;
   again?: () => void;
+  /** Panel samping di samping WhatsApp Web (Cak Ed, 30 Des 2026): tanpa kolom total pembelian, metode pembayaran,
+   * bukti transfer, dan catatan; admin memilih Tunjuk Driver atau Lelang Gacor dulu per order. */
+  panel?: boolean;
+  /** Draf per akun di panel, supaya PC bersama tidak menampilkan draf admin sebelumnya. */
+  draftKey?: string;
 };
 
 export function openAdminOrderDialog(navigate: (path: string) => void, onCreated?: () => void, options: ManualOrderOptions = {}): ManualOrderHandle {
+  const panel = options.panel === true;
   const idempotencyKey = crypto.randomUUID();
   const service = field({ name: 'service_code', label: 'Jenis Layanan', required: true, buttons: true, options: SERVICES, value: 'ED_FOOD' });
   const whatsapp = field({ name: 'customer_whatsapp', label: 'Nomor WhatsApp Pelanggan', type: 'tel', required: true, inputmode: 'tel', placeholder: 'Contoh: 081234567890' });
@@ -59,9 +66,23 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const payment = field({ name: 'payment_method', label: 'Metode Pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' });
   const proof = photoField('payment_proof', 'Bukti Transfer (Opsional)', { hint: 'Unggah Bila Pelanggan Sudah Mengirim Bukti; Bisa Ditambahkan Nanti.' });
   // One step (Cak Ed, 30 Nov 2026): a driver chosen here is assigned as soon as the order is made; empty keeps the usual flow.
-  const driver = field({ name: 'driver_id', label: 'Driver (Opsional)', options: [{ value: '', label: 'Tanpa Driver (Tugaskan Nanti)' }], value: '', hint: 'Hanya Driver ON BID. Bila Dipilih, Order Langsung Ditugaskan Ke Driver Ini.' });
+  const driver = field({ name: 'driver_id', label: panel ? 'Driver Yang Ditunjuk' : 'Driver (Opsional)', options: [{ value: '', label: panel ? 'Pilih Driver ON BID' : 'Tanpa Driver (Tugaskan Nanti)' }], value: '', hint: 'Hanya Driver ON BID. Bila Dipilih, Order Langsung Ditugaskan Ke Driver Ini.' });
+  const assignment = field({ name: 'assignment_mode', label: 'Penunjukan Driver', buttons: true, value: 'AUCTION_GACOR', options: [
+    { value: 'AUCTION_GACOR', label: 'Lelang: Gacor Dulu' }, { value: 'MANUAL', label: 'Admin Tunjuk Driver' },
+  ], hint: 'Lelang Menawarkan Ke Driver Gacor Dulu, Lalu Antrean STAY, Lalu Rating 4,5 Ke Atas.' });
+  const dispatchNote = h('p', { class: 'ce-hint ce-keep', hidden: !panel }, 'Memeriksa Saklar Dispatch…');
+  if (panel) void get<{ enabled: boolean }>('admin/orders/dispatch-status').then(({ data }) => {
+    dispatchNote.textContent = data.enabled
+      ? 'Saklar Dispatch Global: Aktif. Lelang Berjalan Untuk Order Ini.'
+      : 'Saklar Dispatch Global: Mati. Pilihan Lelang Di Sini Tetap Menjalankan Lelang Untuk Order Ini Saja.';
+  }, () => { dispatchNote.textContent = 'Status Saklar Dispatch Tidak Terbaca. Pilihan Lelang Di Sini Tetap Berlaku Per Order.'; });
+  const syncAssignment = (): void => { driver.root.hidden = panel && assignment.value() !== 'MANUAL'; if (panel && assignment.value() !== 'MANUAL') driver.input.value = ''; };
+  assignment.input.addEventListener('change', syncAssignment);
   void get<DriverOption[]>('admin/drivers?status=ACTIVE&limit=100').then(({ data }) => {
-    for (const item of data.filter((row) => row.bid_status === 'ON_BID')) driver.input.append(h('option', { value: item.id }, item.driver_code + ' — ' + item.full_name + (item.operational_state && item.operational_state !== 'STAY' ? ' (Sedang Jalan)' : ' (Siap)')));
+    for (const item of data.filter((row) => row.bid_status === 'ON_BID')) {
+      const rating = item.rating_summary?.average ? ' · ★' + Number(item.rating_summary.average).toFixed(1).replace('.', ',') : '';
+      driver.input.append(h('option', { value: item.id }, item.driver_code + ' — ' + item.full_name + (item.gacor ? ' · GACOR' : item.operational_state === 'STAY' ? ' · STAY' : ' · Sedang Jalan') + rating));
+    }
   }, () => undefined);
   const notes = field({ name: 'notes', label: 'Catatan (Opsional)', multiline: true, maxlength: 1000, capitalize: true });
   let regionOptions: RegionOption[] = [];
@@ -106,6 +127,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     // Titik peta milik alamat sebelumnya tidak boleh ikut ke chat pelanggan lain.
     if (!keepEdits && point.point() && values.destination.toLowerCase() !== destination.value().toLowerCase()) point.clear();
     for (const [key, part] of Object.entries(targets) as [keyof ManualValues, Field][]) {
+      // Panel has no purchase/payment/notes columns (Cak Ed, 30 Des 2026): parser values for them never enter.
+      if (panel && (key === 'purchase' || key === 'payment' || key === 'notes')) continue;
       const value = CAPITALIZED.has(key) ? capitalizeWords(values[key]) : values[key];
       const current = part.value(); const typed = current !== '' && current.toLowerCase() !== (filled.get(part) ?? '').toLowerCase();
       if (key === 'service' && !value) continue;
@@ -186,7 +209,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const submit = button('PROSES ORDER', { variant: 'primary', large: true, icon: 'check', type: 'submit' });
 
   const numberOrUndefined = (value: string): number | undefined => (value === '' || !Number.isFinite(Number(value)) ? undefined : Number(value));
-  const purchaseValue = (): number | undefined => (['ED_FOOD', 'ED_SHOP'].includes(service.value()) ? numberOrUndefined(purchase.value()) : undefined);
+  const purchaseValue = (): number | undefined => (!panel && ['ED_FOOD', 'ED_SHOP'].includes(service.value()) ? numberOrUndefined(purchase.value()) : undefined);
   let quoteToken = 0;
   async function refreshQuote(): Promise<void> {
     if (region.value().length < 2) return;
@@ -202,12 +225,16 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     const code = service.value();
     const label = pickup.root.querySelector('label');
     if (label) label.firstChild!.textContent = PICKUP_LABEL[code] ?? 'Alamat Jemput';
-    purchase.root.hidden = !(code === 'ED_FOOD' || code === 'ED_SHOP');
+    purchase.root.hidden = panel || !(code === 'ED_FOOD' || code === 'ED_SHOP');
     for (const part of [recipientName, recipientWhatsapp]) part.root.hidden = code !== 'ED_SEND';
     item.root.hidden = code !== 'ED_SEND' && code !== 'ED_RANDOM';
     cashPart.root.hidden = code !== 'ED_CASH';
-    // Tarik/Setor Tunai decides how it is paid from the transaction itself.
-    payment.root.hidden = code === 'ED_CASH';
+    // Tarik/Setor Tunai decides how it is paid from the transaction itself. The panel never asks payment at all.
+    payment.root.hidden = panel || code === 'ED_CASH';
+    proof.root.hidden = panel;
+    notes.root.hidden = panel;
+    assignment.root.hidden = !panel;
+    syncAssignment();
     const itemLabel = item.root.querySelector('label');
     if (itemLabel) itemLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Butuh Bantuan Apa?' : 'Detail Barang';
     const destinationLabel = destination.root.querySelector('label');
@@ -236,12 +263,12 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const serviceCard = card('1. Layanan', h('div', { class: 'ce-stack' }, service.root));
   const customerCard = card('2. Pelanggan', h('div', { class: 'ce-stack' }, whatsapp.root, name.root, recipientName.root, recipientWhatsapp.root));
   const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, destination.root, point.root, cashPart.root, item.root, passengers.root, schedule.root, purchase.root));
-  const adminCard = card('4. Khusus Admin', h('div', { class: 'ce-stack' }, driver.root, rain.root, payment.root, proof.root, notes.root));
+  const adminCard = card('4. Khusus Admin', h('div', { class: 'ce-stack' }, assignment.root, dispatchNote, driver.root, rain.root, payment.root, proof.root, notes.root));
   const side = h('aside', { class: 'ce-om-side' }, h('div', { class: 'ce-card ce-om-summary' }, h('h3', { class: 'ce-om-summary-title' }, 'Ringkasan'), quoteBox, submit));
   const form = h('form', { class: 'ce-form ce-om-form', novalidate: true }, summary, h('div', { class: 'ce-om-grid' },
     h('div', { class: 'ce-stack ce-om-main' }, draftCard, serviceCard, customerCard, routeCard, adminCard), side));
   syncService();
-  const dialog = openDialog({ title: 'Order Manual', variant: 'drawer', body: form, draftKey: 'admin-order-create' });
+  const dialog = openDialog({ title: panel ? 'Convert Chat Jadi Order' : 'Order Manual', variant: 'drawer', body: form, draftKey: options.draftKey ?? 'admin-order-create' });
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -249,7 +276,9 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     const all: Field[] = [service, whatsapp, name, ...(isOnePlaceService(service.value()) ? [] : [pickup]), destination, region, ...(service.value() === 'ED_CASH' ? cashPart.fields() : []), ...(service.value() === 'ED_SEND' || service.value() === 'ED_RANDOM' ? [item] : []), ...(service.value() === 'ED_CAR' ? [passengers] : [])];
     for (const part of all) part.setError(null);
     summary.hidden = true;
+    if (panel && assignment.value() === 'MANUAL' && !driver.value()) driver.setError('Pilih Driver Yang Ditunjuk.'); else driver.setError(null);
     const missing = all.filter((part) => part.input.required && part.value() === '');
+    if (panel && assignment.value() === 'MANUAL' && !driver.value()) { summary.hidden = false; summary.textContent = 'Pilih Driver Yang Ditunjuk, Atau Ganti Ke Lelang Gacor.'; driver.input.focus(); return; }
     if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib.'; missing[0]!.input.focus(); return; }
     const code = service.value();
     const hasRecipient = code === 'ED_SEND' && recipientName.value() && recipientWhatsapp.value();
@@ -258,13 +287,15 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       pickup: isOnePlaceService(code) ? { address: destination.value(), region_name: region.value() } : { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
       destination: { address: destination.value(), region_name: region.value(), ...(point.point() ? { latitude: Number(point.point()!.latitude.toFixed(6)), longitude: Number(point.point()!.longitude.toFixed(6)) } : {}) },
       ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}),
+      ...(panel ? { assignment_mode: assignment.value(), entry_source: 'PANEL' as const } : {}),
       ...(driver.value() ? { driver_id: driver.value() } : {}),
       ...(rain.on() ? { rain: true, ...(rain.reason() ? { rain_reason: rain.reason() } : {}) } : {}),
       ...(code === 'ED_SEND' || code === 'ED_RANDOM' ? { item_description: item.value() } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
       ...(code === 'ED_RANDOM' && schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}),
       ...(code === 'ED_CAR' ? { passenger_count: Number(passengers.value()), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
       ...(code === 'ED_CASH' && cashPart.value() ? { cash: cashPart.value() } : {}),
-      payment_method: code === 'ED_CASH' ? 'CASH_COD' : payment.value(), ...(proof.value() ? { payment_proof: proof.value() } : {}), ...(notes.value() ? { notes: notes.value() } : {}),
+      // Panel: no payment/proof/notes columns — cash on delivery by default, nothing uploaded, no notes sent.
+      payment_method: panel || code === 'ED_CASH' ? 'CASH_COD' : payment.value(), ...(!panel && proof.value() ? { payment_proof: proof.value() } : {}), ...(!panel && notes.value() ? { notes: notes.value() } : {}),
     };
     void withBusy(submit, async () => {
       const { data } = await post<Created>('admin/orders', payload, { idempotencyKey, timeoutMs: 45_000 });
@@ -273,8 +304,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       const message = data.portal_message;
       dialog.close();
       const done = openDialog({ title: 'Order Dibuat', variant: 'drawer', body: h('div', { class: 'ce-stack' },
-        h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted ce-keep' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), payload.driver_id ? badge('Ditugaskan', 'success', 'check') : badge('Menunggu Admin', 'info', 'stay')),
-        h('p', { class: 'ce-muted ce-keep' }, payload.driver_id ? 'Order Sudah Ditugaskan Ke Driver. Kirim Invoice Ke Pelanggan:' : 'Tugaskan Driver Dari Daftar Order. Kirim Invoice Ke Pelanggan:'),
+        h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted ce-keep' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), payload.driver_id ? badge('Ditugaskan', 'success', 'check') : panel && assignment.value() === 'AUCTION_GACOR' ? badge('Lelang Gacor Berjalan', 'info', 'star') : badge('Menunggu Admin', 'info', 'stay')),
+        h('p', { class: 'ce-muted ce-keep' }, payload.driver_id ? 'Order Sudah Ditugaskan Ke Driver. Kirim Invoice Ke Pelanggan:' : panel && assignment.value() === 'AUCTION_GACOR' ? 'Order Ditawarkan Ke Driver Gacor Dulu. Kirim Invoice Ke Pelanggan:' : 'Tugaskan Driver Dari Daftar Order. Kirim Invoice Ke Pelanggan:'),
         shareLinkRow(link, message, data.customer_whatsapp, 'Link Berlaku Sampai ' + new Date(data.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.'),
         options.onDone?.(data) ?? null,
         button('Buka Di Daftar Order', { variant: 'primary', icon: 'package', onClick: () => { done.close(); navigate('/order?q=' + data.order_code); } }),
@@ -298,5 +329,6 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     whatsapp: () => whatsapp.value(),
     setWhatsapp: (value) => { setField(whatsapp, value); },
     chatLength: () => chat.value().length,
+    chatText: () => chat.value(),
   };
 }
