@@ -27,15 +27,23 @@ export function chatReport(options: ChatReportOptions): HTMLElement {
   const [reader, tone] = READER[options.readBy];
   const part = (title: string, rows: readonly (string | HTMLElement)[], kind: string): HTMLElement | null => (rows.length ? h('div', { class: 'ce-chatread-part', 'data-chat-part': kind }, h('strong', null, title), h('ul', null, rows.map((row) => h('li', null, row)))) : null);
   const clean = !options.checks.length && !options.unread.length && !options.missing.length && !options.services && !options.regions;
+  // Ringkas di HP (Cak Ed, 1 Jan 2027): satu baris hitungan, rinciannya dibuka bila perlu. Pilihan layanan dan region tetap tampil karena harus ditekan.
+  const counts = [tone === 'warning' ? 'AI Tidak Menjawab' : null, options.checks.length ? options.checks.length + ' Perlu Dicek' : null,
+    options.missing.length ? options.missing.length + ' Tidak Ada Di Chat' : null, options.unread.length ? options.unread.length + ' Belum Terbaca' : null].filter(Boolean).join(' · ');
   return h('div', { class: 'ce-chatread' },
-    h('div', { class: 'ce-chatread-head' }, h('strong', null, options.title), badge(reader, tone, tone === 'warning' ? 'alert' : 'star')),
     options.services ? choices('service', options.services.ask, options.services.options, options.services.onPick) : null,
     options.regions ? choices('region', options.regions.ask, options.regions.options, options.regions.onPick) : null,
-    part('Perlu Dicek (' + options.checks.length + ')', options.checks.map((check) => h('span', null, h('b', null, check.label + ': '), check.reason)), 'checks'),
-    options.missing.length ? h('div', { class: 'ce-chatread-part', 'data-chat-part': 'missing' }, h('strong', null, 'Tidak Ada Di Chat'), h('span', null, options.missing.join(', ') + '.')) : null,
-    part('Belum Terbaca', options.unread.map((text) => '"' + text + '"'), 'unread'),
-    options.assumptions?.length ? h('span', { class: 'ce-hint' }, options.assumptions.join(' ')) : null,
-    clean ? h('span', null, 'Semua Isian Terbaca. Tetap Cocokkan Dengan Chat.') : null);
+    h('details', { class: 'ce-chatread-more' },
+      h('summary', { class: 'ce-place-head' },
+        h('span', { class: 'ce-place-name' }, h('strong', null, options.title), h('small', { class: 'ce-place-meta' + (counts ? ' is-warning' : '') }, counts || 'Semua Isian Terbaca')),
+        h('span', { class: 'ce-place-toggle', 'aria-hidden': 'true' })),
+      h('div', { class: 'ce-chatread' },
+        h('div', { class: 'ce-chatread-head' }, badge(reader, tone, tone === 'warning' ? 'alert' : 'star')),
+        part('Perlu Dicek (' + options.checks.length + ')', options.checks.map((check) => h('span', null, h('b', null, check.label + ': '), check.reason)), 'checks'),
+        options.missing.length ? h('div', { class: 'ce-chatread-part', 'data-chat-part': 'missing' }, h('strong', null, 'Tidak Ada Di Chat'), h('span', null, options.missing.join(', ') + '.')) : null,
+        part('Belum Terbaca', options.unread.map((text) => '"' + text + '"'), 'unread'),
+        options.assumptions?.length ? h('span', { class: 'ce-hint' }, options.assumptions.join(' ')) : null,
+        clean ? h('span', null, 'Semua Isian Terbaca. Tetap Cocokkan Dengan Chat.') : null)));
 }
 
 /** Nama kolom seperti yang terbaca di form. */

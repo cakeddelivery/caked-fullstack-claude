@@ -1,5 +1,7 @@
 import { placeParts } from '../../shared/order-chat/places.js';
 import { joinPlaceDetails, orderDetailLabel } from '../../shared/order-detail.js';
+import { matchOutlet, type OutletMatch } from '../../shared/outlet-match.js';
+import { detailCount, outletMatchNote, placeFold, type PlaceFold } from '../ui/place-fold.js';
 import { UNIT_GROUP } from './order-meta.js';
 import { numberStepper } from '../ui/number-stepper.js';
 import { suggestTariffTypeForAddresses } from '../ui/tariff-suggest.js';
@@ -371,7 +373,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     // ---- Alamat: one block per place on the route (Tambah Outlet/Toko) ------------------------------------
     type Stop = {
-      id: number; detail: Field; service: Field; quantity: Field; root: HTMLElement; heading: HTMLElement; outlet: SuggestField<Outlet>; address: Field; region: Field; purchase: Field; purchaseRow: HTMLElement; purchaseName: HTMLElement;
+      id: number; fold: PlaceFold; note: HTMLElement; match: OutletMatch<Outlet>['kind'] | null; detail: Field; service: Field; quantity: Field; root: HTMLDetailsElement; outlet: SuggestField<Outlet>; address: Field; region: Field; purchase: Field; purchaseRow: HTMLElement; purchaseName: HTMLElement;
       resolvedOutletId: string | null; removeButton: HTMLButtonElement; regionUpdate: (forceKnown?: boolean) => void;
     };
     const stops: Stop[] = [];
@@ -440,9 +442,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       quantity.root.hidden = true;
       const purchaseName = h('strong', null, '');
       const purchaseRow = h('div', { class: 'ce-purchase-row' }, h('div', { class: 'ce-field' }, h('label', null, 'Nama Outlet'), purchaseName), purchase.root);
-      const heading = h('strong', { class: 'ce-stop-title' });
-      const removeButton = button('Hapus', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => removeStop(stop) });
-      const root = h('div', { class: 'ce-stop' }, h('div', { class: 'ce-row-between' }, heading, removeButton), outlet.root, address.root, regionQuick(region), detail.root, service.root, quantity.root);
+      const removeButton = button('Hapus Tempat', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => removeStop(stop) });
+      const note = h('div', { class: 'ce-stack ce-outlet-match', hidden: true });
+      const fold = placeFold([outlet.root, note, address.root, regionQuick(region), detail.root, service.root, quantity.root, removeButton]);
+      const root = fold.root;
       // Editing an address or region by hand means it is no longer the saved outlet's own data.
       outlet.input.addEventListener('input', () => { if (!outlet.results().length && stop.resolvedOutletId && !outlet.value()) stop.resolvedOutletId = null; repaintPurchaseNames(); });
       for (const node of [region.input]) node.addEventListener('input', () => { suggestTariff(); scheduleQuote(); });
@@ -456,13 +459,16 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         item_count.root.hidden = !hasShopPlace();
         scheduleQuote();
       });
-      const stop: Stop = { id, detail, service, quantity, root, heading, outlet, address, region, purchase, purchaseRow, purchaseName, resolvedOutletId: null, removeButton, regionUpdate };
+      const stop: Stop = { id, fold, note, match: null, detail, service, quantity, root, outlet, address, region, purchase, purchaseRow, purchaseName, resolvedOutletId: null, removeButton, regionUpdate };
       stopRef.current = stop;
+      // Nama yang diketik ulang bukan lagi outlet yang dikenali dari chat.
+      outlet.input.addEventListener('input', () => { if (!parserWriting && stop.match) showMatch(stop, null); });
+      for (const type of ['input', 'change']) root.addEventListener(type, () => paintPlaceHead(stop));
       stops.push(stop);
       return stop;
     }
     /** Tempat tambahan yang dibuat dari chat, beserta nama yang ditulis, supaya ikut hilang atau berganti bersama chatnya. */
-    const chatStops = new Map<Stop, string>();
+    const chatStops = new Map<Stop, { chat: string; shown: string }>();
     /** Detail per tempat yang ditulis chat; yang sudah diubah driver tidak ditimpa. */
     const chatDetails = new Map<Stop, string>();
     function fillPlaceDetails(places: readonly { items: readonly string[] }[]): void {
@@ -491,14 +497,75 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const { outlet, address } = placeParts(places[index]!.name);
         const name = capitalizeWords(outlet);
         // Nama yang sudah diubah driver tidak ditimpa.
-        if (existing && chatStops.get(stop) !== stop.outlet.value()) continue;
-        if (stop.outlet.value() === name) continue;
+        if (existing && chatStops.get(stop)!.shown !== stop.outlet.value()) continue;
+        if (existing && chatStops.get(stop)!.chat === name) continue;
         stop.outlet.input.value = name; stop.address.input.value = address ? capitalizeWords(address) : ''; stop.region.input.value = '';
         stop.resolvedOutletId = null;
-        chatStops.set(stop, name); changed = true;
+        showMatch(stop, null);
+        chatStops.set(stop, { chat: name, shown: stop.outlet.value() }); changed = true;
       }
-      if (changed) { paintStops(); scheduleQuote(); }
+      // Banyak tempat dari chat tampil ringkas; dibuka saat perlu.
+      if (changed) { paintStops(); if (stops.length > 1) for (const stop of stops) stop.root.open = false; scheduleQuote(); }
       if (places.length > 1) fillPlaceDetails(places);
+    }
+    function paintPlaceHead(stop: Stop): void {
+      const index = stops.indexOf(stop);
+      if (index < 0) return;
+      const market = familyNow() === 'MARKETPLACE';
+      const meta = [stop.outlet.value() || stop.address.value() || 'Belum Diisi', perPlaceDetail() ? detailCount(stop.detail.value()) : null,
+        stop.match === 'found' ? 'Terdaftar' : stop.match === 'new' ? 'Outlet Baru' : stop.match === 'choose' ? 'Pilih Outlet' : null,
+        market && stop.outlet.value() && !stop.address.value() ? 'Alamat Kosong' : null, stop.address.value() && !stop.region.value() ? 'Region Kosong' : null].filter(Boolean).join(' · ');
+      stop.fold.paint(STOP_LABEL[familyNow()] + ' ' + (index + 1), meta, stops.length > 1);
+    }
+    function showMatch(stop: Stop, match: OutletMatch<Outlet> | null): void {
+      stop.match = match?.kind ?? null;
+      outletMatchNote(stop.note, match, (chosen) => {
+        // Pilihan driver menang atas chat yang dibaca ulang.
+        stop.outlet.input.value = chosen.name;
+        if (stops.indexOf(stop) === 0) for (const key of ['pickup_outlet_name', 'pickup_address', 'origin_region']) draftGuard.edit(key);
+        const written = chatStops.get(stop);
+        if (written) written.shown = stop.outlet.value();
+        fillFromOutlet(stop, chosen);
+        showMatch(stop, { kind: 'found', outlet: chosen });
+        saveNow();
+      });
+      paintPlaceHead(stop);
+    }
+    async function searchOutlets(name: string, wanted: string): Promise<Outlet[]> {
+      const service = wanted === 'ED_FOOD' || wanted === 'ED_SHOP' ? '&service=' + wanted : '';
+      const search = (typed: string) => get<Outlet[]>('driver/outlets?q=' + encodeURIComponent(typed) + service, { timeoutMs: 8000, retry: false }).then((result) => result.data);
+      // Kata pertama menjaring semua cabang merek itu; bila hasilnya terpotong, nama lengkapnya dicari juga.
+      const first = name.split(/\s+/)[0]!;
+      let rows: Outlet[];
+      try {
+        rows = await search(first.length >= 3 ? first : name);
+        if (rows.length >= 30) rows = [...rows, ...await search(name)];
+      } catch (error) {
+        if (!isUnreachable(error)) throw error;
+        rows = extras.outlets;
+      }
+      return [...new Map(rows.map((row) => [row.id, { ...row, address: row.address === '-' ? '' : row.address }])).values()];
+    }
+    /** Outlet yang ditulis chat dicocokkan dengan daftar; yang jelas mengisi alamat dan region sendiri. */
+    async function matchStop(stop: Stop, street: string): Promise<void> {
+      const name = stop.outlet.value();
+      if (name.length < 2) { showMatch(stop, null); return; }
+      let rows: Outlet[];
+      try { rows = await searchOutlets(name, stopCode(stop, stops.indexOf(stop))); } catch { return; }
+      if (!host.isConnected || !stops.includes(stop) || stop.outlet.value() !== name) return;
+      const match = matchOutlet(name, street, rows);
+      stop.resolvedOutletId = match.kind === 'found' ? match.outlet.id : null;
+      if (match.kind === 'found') {
+        const { address, region_name: region } = match.outlet;
+        // Yang sudah diketik driver tidak ditimpa; jalan yang ditulis chat diganti alamat tersimpan.
+        parserWriting = true;
+        try {
+          if (address && (!stop.address.value() || stop.address.value().toLowerCase() === street.toLowerCase())) { stop.address.input.value = capitalizeWords(address); stop.address.input.dispatchEvent(new Event('input', { bubbles: true })); }
+          if (region && !stop.region.value()) { stop.region.input.value = region; stop.region.input.dispatchEvent(new Event('input', { bubbles: true })); stop.regionUpdate(true); }
+        } finally { parserWriting = false; }
+        scheduleQuote(); saveNow();
+      }
+      showMatch(stop, match);
     }
     function removeStop(stop: Stop): void {
       const index = stops.indexOf(stop);
@@ -539,8 +606,6 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       pickupCardTitle.textContent = pickupTitleFor(f.service_code.value(), family);
       addStopButton.lastChild!.textContent = f.service_code.value() === 'ED_SEND' ? 'Tambah Alamat Asal' : ADD_STOP_LABEL[family];
       stops.forEach((stop, index) => {
-        stop.heading.textContent = STOP_LABEL[family] + ' ' + (index + 1);
-        stop.heading.hidden = stops.length === 1;
         stop.removeButton.hidden = index === 0;
         // Only an extra place of a Food or Shop order picks its own service; it defaults to the order's service.
         // An Ed Send order can also stop at an Ed Shop place to buy something on the way (Owner, 21 Okt 2026).
@@ -574,6 +639,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       });
       f.item_description.root.hidden = multi || (family === 'RIDE' && !f.item_description.value());
       mount(stopsHost, stops.map((stop) => stop.root));
+      stops.forEach(paintPlaceHead);
       item_count.root.hidden = !hasShopPlace();
       purchaseCard.hidden = true; // Poin 1: Pembelian diisi di popup Pesanan Diambil.
       repaintPurchases();
@@ -862,6 +928,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       chatRead = false; pickedRegion = null;
       if (!applied) return;
       syncChatPlaces([]);
+      if (stops[0]) showMatch(stops[0], null);
       draftGuard.release(['service_code']);
       const generation = draftGuard.begin();
       parserWriting = true;
@@ -907,13 +974,20 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         parserWriting = true;
         try { writeChat(values, summary.checks, generation, mirror, regionsReady); } finally { parserWriting = false; }
         chatRead = true; applied = true;
-        if (familyOf(activeService) === 'MARKETPLACE') syncChatPlaces(draft.reading.places ?? []);
+        if (familyOf(activeService) === 'MARKETPLACE') {
+          syncChatPlaces(draft.reading.places ?? []);
+          stops.forEach((item, index) => {
+            const written = draft.reading.places?.[index];
+            if (index === 0 ? !values.pickup_outlet_name || draftGuard.protected('pickup_outlet_name') : !chatStops.has(item)) { if (index === 0) showMatch(item, null); return; }
+            void matchStop(item, capitalizeWords(index === 0 ? values.pickup_address ?? '' : placeParts(written?.name ?? '').address ?? ''));
+          });
+        }
         const stop = stops[0];
         markFieldChecks({ customer_name: f.customer_name, customer_phone: customerPhone, recipient_name: recipientName, recipient_phone: recipientPhone, outlet: stop?.outlet, pickup: stop?.address, pickup_region: stop?.region,
           destination: f.destination_address, destination_region: f.destination_region, items: ride ? f.notes : perPlace ? stop?.detail ?? f.item_description : f.item_description, schedule: f.notes, payment: f.payment_method, payer: deliveryFeePayer, purchase: stop?.purchase }, summary.checks);
         const regions = regionChoices(summary.regions);
         parseNote.hidden = false;
-        const title = ai === 'waiting' ? 'Sebagian Sudah Terisi. AI Sedang Melengkapi…' : 'Saran Agent Cak Ed Diterima. Periksa Sebelum Membuat Order.';
+        const title = ai === 'waiting' ? 'AI Sedang Melengkapi…' : 'Saran Agent Cak Ed Diterima';
         const readBy = answer ? answer.read_by : ai === 'failed' ? 'LOCAL_AI_FAILED' : 'LOCAL';
         mount(parseNote, chatReport({ title, readBy, checks: summary.checks, missing: summary.missing, unread: answer ? answer.unread : draft.reading.unread,
           regions: regions.length ? { ask: f.destination_region.value() ? 'Region Lain Yang Mirip:' : 'Region Belum Pasti. Pilih:', options: regions, onPick: (value) => {
