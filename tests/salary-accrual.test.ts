@@ -91,7 +91,7 @@ describe.skipIf(!databaseUrl)('Gaji dicatat per bulan kerja (Owner, 11 Nov 2026)
     const ops = await createActor(db, 'OPS_ADMIN', name, { type: 'GLOBAL' });
     opsId = ops.userId;
     await db.insert(staffProfiles).values({ userId: ops.userId, dailyRate: 100_000, bpjstkMonthly: 0 });
-    await db.insert(staffAttendance).values(['01', '02', '03'].map((day) => ({ userId: ops.userId, attendanceType: 'CHECK_IN', businessDate: period + '-' + day })));
+    await db.insert(staffAttendance).values(['01', '02', '03'].map((day) => ({ userId: ops.userId, attendanceType: 'CHECK_IN', businessDate: period + '-' + day, occurredAt: new Date(period + '-' + day + 'T06:00:00+07:00') })));
 
     const estimate = (await unpaidSalaryOf(db, today)).filter((item) => item.party === name);
     expect(estimate.reduce((sum, item) => sum + item.amount, 0)).toBe(300_000);
@@ -110,7 +110,7 @@ describe.skipIf(!databaseUrl)('Gaji dicatat per bulan kerja (Owner, 11 Nov 2026)
     const name = 'Ops Manual ' + Date.now();
     const ops = await createActor(db, 'OPS_ADMIN', name, { type: 'GLOBAL' });
     await db.insert(staffProfiles).values({ userId: ops.userId, dailyRate: 100_000, bpjstkMonthly: 0 });
-    await db.insert(staffAttendance).values(['01', '02'].map((day) => ({ userId: ops.userId, attendanceType: 'CHECK_IN', businessDate: period + '-' + day })));
+    await db.insert(staffAttendance).values(['01', '02'].map((day) => ({ userId: ops.userId, attendanceType: 'CHECK_IN', businessDate: period + '-' + day, occurredAt: new Date(period + '-' + day + 'T06:00:00+07:00') })));
     expect((await unpaidSalaryOf(db, today)).filter((item) => item.party === name).reduce((sum, item) => sum + item.amount, 0)).toBe(200_000);
     await db.insert(operatingExpenses).values({ category: 'Gaji', amount: 200_000, expenseDate: today, accrualDate: monthEndOf(period), description: 'Gaji ' + name + ' periode ' + period });
     expect((await unpaidSalaryOf(db, today)).filter((item) => item.party === name)).toHaveLength(0);

@@ -1,3 +1,4 @@
+import { orderDetailLabel, orderDetailText } from '../shared/order-detail.js';
 import { CASH_KIND_LABEL, type CashDetail } from '../shared/cash-service.js';
 import { cashBlock } from './views/cash-service.js';
 import './ui/no-zoom.js';
@@ -182,7 +183,7 @@ function placeRows(view: View): (readonly [string, string])[] {
   const rows = invoicePlaces({ ...view, destination: withRegion }).map((place) => [place.label, place.name ? place.name + ' · ' + place.address : place.address] as const);
   if (isRandom(view)) return [...rows, ['Bantuan', view.item_description ?? '—']];
   if (view.cash) return [...rows, ['Transaksi', view.item_description ?? '—']];
-  return [...rows, ['Barang', view.item_description ?? '—']];
+  return [...rows, [orderDetailLabel(view.service_code), orderDetailText(view.service_code, view.item_description)]];
 }
 
 /** Tarik/Setor Tunai: the Nominal is beside the invoice, which holds only Ongkir and Biaya Admin. */

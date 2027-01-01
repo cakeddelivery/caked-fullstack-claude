@@ -103,7 +103,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'steps', title: 'Membuat order manual', items: [
         'Ketuk + Order Manual (di halaman Order, atau di bilah atas layar lebar).',
         'Pilih layanan: Ed Food, Ed Bike, Ed Send, Ed Shop, atau Ed Car. Kolom di bawahnya menyesuaikan layanan.',
-        'Isi Nomor WhatsApp Pelanggan, Nama Pelanggan, Alamat Tujuan, dan Region Tujuan. Ongkir dihitung dari region tujuan. Isian lain (Alamat Jemput atau Pembelian, Total Pembelian, Nama Penerima, Detail Barang, Jumlah Penumpang, Jadwal Jemput, Metode Pembayaran Tunai (COD) atau Transfer, Catatan) muncul sesuai layanan.',
+        'Isi Nomor WhatsApp Pelanggan, Nama Pelanggan, Alamat Tujuan, dan Region Tujuan. Ongkir dihitung dari region tujuan. Isian lain (Alamat Jemput atau Pembelian, Total Pembelian, Nama Penerima, Detail Pesanan (Food), Detail Belanja (Shop), Barang Yang Dikirim (Send), Jumlah Penumpang (Bike dan Car), Jadwal Jemput, Metode Pembayaran Tunai (COD) atau Transfer, Catatan) muncul sesuai layanan.',
         'Lihat kartu estimasi tagihan: Ongkos Kirim, Biaya Tambahan, Pembelian, Voucher Pelanggan, dan Total Tagihan. Voucher atau Gratis Ongkir yang tersimpan di nomor WhatsApp itu dipakai otomatis. Kolom yang ditandai merah harus diperbaiki dulu.',
         'Ketuk Buat Order. Muncul Order Dibuat dengan status Menunggu Admin, dan link invoice yang berlaku sampai waktu tertentu untuk dikirim ke pelanggan.',
       ] },
@@ -122,7 +122,7 @@ export const adminOpsChapters: readonly Chapter[] = [
         'Ketuk Tugaskan. Order pindah ke status Order Diterima atas nama driver itu dan muncul pesan "Driver Berhasil Ditugaskan."',
       ] },
       { kind: 'list', title: 'Tindakan lain di Detail order', items: [
-        'Koreksi Data Order: ubah Nama Pelanggan, Alamat Jemput, Alamat Tujuan, atau Deskripsi Barang. Isi Alasan Koreksi lalu Simpan Koreksi. Hanya data teks yang berubah; ongkir, produk, driver, dan status tetap. Koreksi tercatat di riwayat order.',
+        'Koreksi Data Order: ubah Nama Pelanggan, Alamat Jemput, Alamat Tujuan, atau isi detail order (Detail Pesanan, Detail Belanja, atau Barang Yang Dikirim). Isi Alasan Koreksi lalu Simpan Koreksi. Hanya data teks yang berubah; ongkir, produk, driver, dan status tetap. Koreksi tercatat di riwayat order.',
         'Batalkan Order: pilih Alasan Pembatalan (alasan Lain wajib diberi catatan). Pembatalan tidak bisa dibatalkan kembali dan driver dibebaskan dari order itu.',
         'Label "Selesai Otomatis" dan "Driver Dipilih Pelanggan" menunjukkan cara order itu terselesaikan atau cara driver didapat.',
         'Bila rute berubah pada order yang sudah selesai, selisih komisi tercatat di saldo driver.',

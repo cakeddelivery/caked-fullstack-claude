@@ -1,7 +1,7 @@
 import { readAmount, readParking } from './amount.js';
 import { cleanChat, type ChatLine } from './clean.js';
 import { peel, type Fact } from './facts.js';
-import { hasQuantity, isGoods, splitItems, type ItemPiece } from './items.js';
+import { hasQuantity, isGoods, quantityEnd, splitItems, type ItemPiece } from './items.js';
 import { splitLabels, type Label, type Side } from './labels.js';
 import { mentionsRegion, readRegion, type RegionIndex, type RegionReading } from './regions.js';
 import { asPickUp, guessService, HELP, type ChatService, type ServiceGuess } from './service.js';
@@ -90,6 +90,7 @@ const HOUSE_OF = words('rumah rmh rumahe rumahnya omah omahe omahku griyo griya 
 const PEOPLE = words('bojo bojoku bojone saya sy aku kami kita kulo pacar pacarku gebetan tunangan bos bosku dosen dosenku guru klien customer pelanggan saudara saudaraku tante om sepupu keponakan tetangga cucu kerabat keluarga anakku anak anaknya ibu ibuku bapak bapakku ayah istri istriku suami suamiku adik adikku kakak kakakku ponakan nenek mbah orang tamu teman temanku temen temenku mertua penumpang orangnya bapaknya ibunya');
 const VEHICLES = words('carter charter sewa nyewa rental rentcar drop mobil motor ojek gojek car bike taksi taxi kurir driver sopir supir travel boncengan motoran');
 const GENERIC_PLACE = words('mbahku ibuku bapakku anakku istriku suamiku adikku kakakku temanku rumah rumahku rmh rmhku omah omahku kantor kantorku kos kosku sini sana situ tempat lokasi alamat saya aku tujuan atas bawah tadi biasa biasanya nggonku nggon itu ini tersebut yang yg di nya kulo');
+const PORTION = /(?:^| |\d)(?:porsi|prsi|bungkus|bgks|bks|cup|gelas|botol|box|kotak|pcs|biji|buah)(?: |$)/;
 const TAIL = new Set([...FILLERS].filter((word) => !words('pagi siang sore malam hari ibu bapak ini itu').has(word)).concat('ditunggu', 'dan', 'terus', 'trus', 'lalu', 'nanti', 'yang', 'yg', 'dengan', 'untuk', 'buat', 'ke', 'di', 'dari', 'sama', 'makanya', 'tersebut', 'sekarang', 'brp', 'berapa', 'piro'));
 const HEAD = new Set([...FILLERS].filter((word) => !HONORIFICS.has(word) && !words('pagi siang sore malam').has(word)).concat('sini', 'sana', 'situ', 'dan', 'terus', 'trus', 'lalu', 'yang', 'yg', 'alamat', 'arah', 'daerah', 'ke', 'di', 'sekitar', 'pokoknya', 'nya', '='));
 
@@ -242,6 +243,14 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
       // "yg 2 lauk telur" menerangkan barang sebelumnya; "kado untuk teman saya" cukup kadonya.
       if (current.slot === 'items' && /^(?:yang|yg|sing)$/.test(raw_[0]?.word ?? '') && kept.length) kept = raw_.slice(0, raw_.indexOf(kept[kept.length - 1]!) + 1);
       if (current.slot === 'items' && mode === 'SEND') { const at = kept.findIndex((token, i) => i > 0 && /^(?:untuk|buat)$/.test(token.word) && kept.slice(i + 1).every((item) => PEOPLE.has(item.word) || FILLERS.has(item.word))); if (at > 0) { const people = kept.slice(at + 1); kept = kept.slice(0, at); towards = true; if (people.length && !filled('recipient')) pieces.push({ slot: 'recipient', text: value, from: tokens.indexOf(people[0]!), to: tokens.indexOf(people[0]!) + people.length, tokens: people, all: tokens, line: lineNumber, sentence, group: ++group, labelled: false, list: false }); } }
+      // "di warung berlian satu porsi …": jumlah sesudah nama tempat milik pesanan yang sudah disebut.
+      if (current.slot === 'place' && filled('items')) {
+        const at = kept.findIndex((_, i) => i > 0 && quantityEnd(kept, i) > 0 && PORTION.test((kept[i]!.word + ' ' + (kept[i + 1]?.word ?? '')).trim()));
+        if (at > 0) {
+          const rest = kept.slice(at); kept = kept.slice(0, at);
+          pieces.push({ slot: 'items', text: value, from: tokens.indexOf(rest[0]!), to: tokens.indexOf(rest[0]!) + rest.length, tokens: rest, all: tokens, line: lineNumber, sentence, group: ++group, labelled: false, list: false });
+        }
+      }
       if (kept.length) {
         const from = tokens.indexOf(kept[0]!);
         // "anak saya", "ibu saya": sebutan keluarga ditulis utuh.
@@ -260,6 +269,8 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
       const here = probing ? null : current?.slot ?? null;
       const inAddress = here === 'destination' || here === 'pickup' || here === 'loose' || here === 'place' || here === 'placeAddress';
       const before = tokens[i - 1]?.word ?? '';
+      // "Detail pesanan: pecel di berlian 1 porsi …" saat tempatnya sudah disebut: seluruh isinya rincian pesanan, tidak dipotong (Cak Ed, 1 Jan 2027).
+      if (start.labelled && start.slot === 'items' && filled('place') && (['at', 'from', 'to', 'outlet'].includes(found.kind) || (found.kind === 'buy' && i > 0))) return false;
       switch (found.kind) {
         case 'name': {
           if (!next || next.fact >= 0 || (next.sep > 0 && !next.colon)) return false;

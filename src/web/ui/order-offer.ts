@@ -1,3 +1,4 @@
+import { orderDetailLabel } from '../../shared/order-detail.js';
 import { post, get, ApiError } from './api.js';
 import { button, confirmDialog, friendlyError, toast } from './components.js';
 import { h, mount } from './dom.js';
@@ -8,7 +9,7 @@ import { playConfiguredCue } from './sounds.js';
 
 /** Dispatch offer (Cak Ed, 12 Nov 2026): an incoming order takes over the whole screen until the driver answers or the time runs out. */
 type Offer = {
-  id: string; order_id: string; order_code: string; service_name: string; outlet_name: string | null; pickup_address: string | null; pickup_region: string | null; pickup_notes: string | null;
+  id: string; order_id: string; order_code: string; service_code?: string | null; service_name: string; outlet_name: string | null; pickup_address: string | null; pickup_region: string | null; pickup_notes: string | null;
   destination_address: string | null; destination_region: string | null; destination_notes: string | null; delivery_fee: number; commission_amount: number; net_income: number;
   payment_method: string; purchase_amount: number; total_amount: number; item_description: string | null; notes: string | null; scheduled_pickup_at: string | null; distance_to_pickup_m: number | null;
   expires_at: string; seconds_left: number; miss_count: number; miss_limit: number; requested_by_customer: boolean;
@@ -54,7 +55,7 @@ export function watchOrderOffers(host: HTMLElement, navigate: (path: string) => 
         row('Alamat Ambil / Jemput', offer.pickup_address, [offer.pickup_region, offer.distance_to_pickup_m !== null ? distance(offer.distance_to_pickup_m) + ' dari posisi Anda' : null, offer.pickup_notes].filter(Boolean).join(' · ') || null),
         row('Alamat Tujuan / Pengantaran', offer.destination_address, [offer.destination_region, offer.destination_notes].filter(Boolean).join(' · ') || null),
         row('Pembayaran', PAYMENT[offer.payment_method] ?? offer.payment_method, offer.purchase_amount > 0 ? 'Talangan belanja ' + rupiah(offer.purchase_amount) + ' · Total tagihan ' + rupiah(offer.total_amount) : 'Total tagihan ' + rupiah(offer.total_amount)),
-        row('Pesanan', offer.item_description),
+        row(offer.service_code ? orderDetailLabel(offer.service_code) : 'Pesanan', offer.item_description),
         row('Catatan', offer.notes),
         row('Jadwal Jemput', offer.scheduled_pickup_at ? new Date(offer.scheduled_pickup_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) + ' WIB' : null),
       ),

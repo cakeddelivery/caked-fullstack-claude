@@ -1,3 +1,4 @@
+import { orderDetailLabel, orderDetailText } from '../../shared/order-detail.js';
 import { CASH_KIND_LABEL, type CashDetail } from '../../shared/cash-service.js';
 import { cashBlock } from './cash-service.js';
 import type { AppContext } from '../session.js';
@@ -212,11 +213,11 @@ function openPlaceChange(detail: Detail, onDone: () => void): void {
 }
 
 /** Corrects text fields only; prices, driver and status stay untouched. */
-function openCorrection(detail: { id: string; order_code: string; customer_name: string; pickup: { address: string }; destination: { address: string }; item_description: string | null; notes: string | null }, onDone: () => void): void {
+function openCorrection(detail: { id: string; order_code: string; customer_name: string; pickup: { address: string }; destination: { address: string }; item_description: string | null; notes: string | null; service_code?: string | null }, onDone: () => void): void {
   const name = field({ name: 'customer_name', label: 'Nama Pelanggan', maxlength: 120, value: detail.customer_name, capitalize: true });
   const pickup = field({ name: 'pickup_address', label: 'Alamat Jemput', multiline: true, maxlength: 500, value: detail.pickup.address, capitalize: true });
   const destination = field({ name: 'destination_address', label: 'Alamat Tujuan', multiline: true, maxlength: 500, value: detail.destination.address, capitalize: true });
-  const item = field({ name: 'item_description', label: 'Deskripsi Barang', maxlength: 1000, value: detail.item_description ?? '', capitalize: true });
+  const item = field({ name: 'item_description', label: orderDetailLabel(detail.service_code), multiline: true, maxlength: 1000, value: detail.item_description ?? '', capitalize: true });
   const notes = field({ name: 'notes', label: 'Catatan', multiline: true, maxlength: 1000, value: detail.notes ?? '', capitalize: true });
   const reason = field({ name: 'reason', label: 'Alasan Koreksi', required: true, maxlength: 300, minlength: 3, capitalize: true });
   formDialog({
@@ -265,7 +266,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
         card('Ringkasan', keyValues([
           ['Driver', (data.driver_name ?? '—') + (data.driver_code ? ' (' + data.driver_code + ')' : '')], ...(data.converted_by_name ? [['Diconvert Admin Bertugas', data.converted_by_name] as const] : []), ...(data.assignment_mode ? [['Penunjukan', data.assignment_mode === 'AUCTION_GACOR' ? 'Lelang Gacor Dulu' : 'Admin Tunjuk Driver'] as const] : []), ['Pelanggan', data.customer_name + ' · ' + data.customer_whatsapp],
           ...(onePlace ? [] : [['Jemput', data.pickup.address] as const, ...extraPlaceRows(data.pickup)]), [placeLabel, data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')], ...extraDestinationRows(data.destination),
-          [isRandom ? 'Bantuan' : data.cash ? 'Transaksi' : 'Barang', data.item_description ?? '—'], ...(data.pickup.goods ? [['Jumlah Barang', data.pickup.goods.count + ' ' + data.pickup.goods.unit] as const] : []), ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [[isRandom ? 'Jadwal Bantuan' : 'Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
+          [orderDetailLabel(data.service_code), orderDetailText(data.service_code, data.item_description)], ...(data.pickup.goods ? [['Jumlah Barang', data.pickup.goods.count + ' ' + data.pickup.goods.unit] as const] : []), ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [[isRandom ? 'Jadwal Bantuan' : 'Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
         data.cash ? card(CASH_KIND_LABEL[data.cash.kind], h('div', { class: 'ce-stack' }, cashBlock(data.cash, data.total_amount, 'ADMIN'),
           data.cash.proof_file_id ? authImage(data.cash.proof_file_id, 'Bukti Transfer Pelanggan') : null,

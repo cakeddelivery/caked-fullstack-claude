@@ -80,7 +80,7 @@ describe.skipIf(!databaseUrl)('Kasbon karyawan dan driver (Cak Ed, 23 Des 2026)'
     const ops = await createActor(db, 'OPS_ADMIN', 'Ops Kasbon');
     staffIds.push(ops.userId);
     await ok('PUT', '/admin/staff/' + ops.userId + '/rate', owner.token, { daily_rate: 100_000 });
-    await db.insert(staffAttendance).values(Array.from({ length: dayOfMonth }, (_, i) => ({ userId: ops.userId, attendanceType: 'CHECK_IN', businessDate: period + '-' + String(i + 1).padStart(2, '0') })));
+    await db.insert(staffAttendance).values(Array.from({ length: dayOfMonth }, (_, i) => ({ userId: ops.userId, attendanceType: 'CHECK_IN', businessDate: period + '-' + String(i + 1).padStart(2, '0'), occurredAt: new Date(period + '-' + String(i + 1).padStart(2, '0') + 'T06:00:00+07:00') })));
     const limit = dayOfMonth * 50_000;
 
     expect(await ok('GET', '/staff/kasbon', ops.token)).toMatchObject({ accrued: dayOfMonth * 100_000, limit, available: limit });

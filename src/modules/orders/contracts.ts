@@ -408,10 +408,12 @@ export const adminOrderSchema = z.object({
   checkCash(value, context);
   if (value.service_code === 'ED_SEND' && !value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang wajib untuk Ed Send.' });
   if (value.service_code === 'ED_RANDOM' && !value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Butuh bantuan apa wajib diisi.' });
-  if (value.service_code !== 'ED_SEND' && value.service_code !== 'ED_RANDOM' && (value.recipient || value.item_description)) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Penerima dan detail barang hanya untuk Ed Send.' });
+  const shopping = value.service_code === 'ED_FOOD' || value.service_code === 'ED_SHOP';
+  if (value.service_code !== 'ED_SEND' && value.service_code !== 'ED_RANDOM' && (value.recipient || (value.item_description && !shopping))) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Penerima hanya untuk Ed Send; detail order hanya untuk Food, Shop, Send, dan Random.' });
+  if (value.passenger_count && value.service_code !== 'ED_CAR' && value.service_code !== 'ED_BIKE') context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Jumlah penumpang hanya untuk Ed Bike dan Ed Car.' });
   if (value.service_code === 'ED_RANDOM' && value.recipient) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Penerima hanya untuk Ed Send.' });
   if (value.service_code === 'ED_CAR' && !value.passenger_count) context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Jumlah penumpang wajib untuk Ed Car.' });
-  if (value.service_code !== 'ED_CAR' && (value.passenger_count || (value.scheduled_pickup_at && value.service_code !== 'ED_RANDOM'))) context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Penumpang dan jadwal hanya untuk Ed Car (jadwal juga untuk Ed-Random).' });
+  if (value.service_code !== 'ED_CAR' && value.scheduled_pickup_at && value.service_code !== 'ED_RANDOM') context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal hanya untuk Ed Car dan Ed-Random.' });
   if (value.purchase_amount && value.service_code !== 'ED_FOOD' && value.service_code !== 'ED_SHOP') context.addIssue({ code: 'custom', path: ['purchase_amount'], message: 'Total pembelian hanya untuk Ed Food dan Ed Shop.' });
   if (value.scheduled_pickup_at && new Date(value.scheduled_pickup_at).getTime() <= Date.now()) context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal jemput harus di masa depan.' });
   if (value.assignment_mode === 'MANUAL' && !value.driver_id) context.addIssue({ code: 'custom', path: ['driver_id'], message: 'Pilih driver yang ditunjuk.' });

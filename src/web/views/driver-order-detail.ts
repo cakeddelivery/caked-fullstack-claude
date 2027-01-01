@@ -1,3 +1,4 @@
+import { orderDetailLabel, orderDetailText } from '../../shared/order-detail.js';
 import { CASH_KIND_LABEL, cashAccountText, cashCustomerTotal, isOnePlaceService, type CashDetail, type CashHandler } from '../../shared/cash-service.js';
 import { cashAccountMessage, cashBlock, type CashOptions } from './cash-service.js';
 import { photoField } from './register.js';
@@ -922,13 +923,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     }), { key: 'order:' + order.id, hint: stops && stops.total > 1 ? stopWord(order.service_code) + ' Diambil ' + stops.picked + ' Dari ' + stops.total : null });
   }
 
-  /** The goods row is named after the service (Cak Ed, 22 Nov 2026): Pesanan for Food/Shop, Barang for Send, Penumpang for Bike/Car. */
+  /** The goods row is named after the service (Cak Ed, 22 Nov 2026; names of 1 Jan 2027 are shared with the forms). */
   function goodsWord(order: Detail): string {
-    if (order.service_family === 'RIDE' || order.service_code === 'ED_BIKE' || order.service_code === 'ED_CAR') return 'Penumpang';
-    if (order.service_code === 'ED_SEND') return 'Barang';
-    if (order.service_code === 'ED_RANDOM') return 'Bantuan';
-    if (order.service_code === 'ED_CASH') return 'Transaksi';
-    return 'Pesanan';
+    return orderDetailLabel(order.service_code ?? (order.service_family === 'RIDE' ? 'ED_BIKE' : null));
   }
 
   /** Barang: the goods of every outlet, e.g. "Geprek Sai - 10 Porsi - Rp30.000"; falls back to the note of the order. */
@@ -941,7 +938,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // only stand in when the order has no description.
     if (order.item_description?.trim()) return h('div', { class: 'ce-long-text' }, order.item_description);
     if (rows.length) return h('div', { class: 'ce-stack' }, rows);
-    return '—';
+    return orderDetailText(order.service_code, null);
   }
 
   /** Boncengan (Owner, 1 Nov 2026): once the order is finished, the money of each driver — their share of ongkir and charges, the commission of that share, and what is left. */

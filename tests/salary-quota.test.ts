@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { accountTransactions, notificationOutbox, operatingExpenses } from '../src/db/schema.js';
+import { accountTransactions, notificationOutbox, operatingExpenses, staffAttendance } from '../src/db/schema.js';
 import { findActiveSaldoAccount } from '../src/modules/finance/accounts.js';
 import { payDateOf } from '../src/modules/hr/payroll.js';
 import { businessDate } from '../src/shared/time.js';
@@ -103,6 +103,8 @@ describe.skipIf(!databaseUrl)('Salary quota, payroll recap, money map and reward
     await call('PUT', '/admin/staff/' + ops.userId + '/rate', owner.token, { daily_rate: 70000 });
     await call('PUT', '/admin/staff/' + ops.userId + '/compensation', owner.token, { bpjstk_monthly: 0 });
     await call('POST', '/staff/attendance/check-in', ops.token);
+    // Datang tepat waktu: sejak 1 Jan 2027 absen lebih dari 30 menit terlambat dipotong penuh, jadi jam tes tidak boleh ikut jam mesin.
+    await db.update(staffAttendance).set({ occurredAt: new Date(businessDate() + 'T06:00:00+07:00') }).where(eq(staffAttendance.userId, ops.userId));
 
     const res = await call('GET', '/admin/payroll/summary?period_month=' + period, finance.token);
     expect(res.statusCode).toBe(200);

@@ -182,7 +182,7 @@ export type AssignFromOffer = (tx: Transaction, order: OrderRow, driverId: strin
 export function createDispatchService(db: Database, assign: AssignFromOffer) {
   /** The offer the signed-in driver has to answer now, with everything needed to decide. */
   async function currentOffer(userId: string, now = new Date()) {
-    const [row] = await db.select({ offer: orderOffers, order: orders, driver: drivers, service: serviceTypes.name })
+    const [row] = await db.select({ offer: orderOffers, order: orders, driver: drivers, service: serviceTypes.name, serviceCode: serviceTypes.code })
       .from(orderOffers).innerJoin(drivers, eq(drivers.id, orderOffers.driverId)).innerJoin(orders, eq(orders.id, orderOffers.orderId)).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId))
       .where(and(eq(drivers.userId, userId), eq(orderOffers.status, 'PENDING'), gt(orderOffers.expiresAt, now)));
     if (!row) return null;
@@ -197,7 +197,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
     }
     const today = businessDate(now);
     return {
-      id: offer.id, tier: offer.tier, order_id: order.id, order_code: order.orderCode, service_name: row.service,
+      id: offer.id, tier: offer.tier, order_id: order.id, order_code: order.orderCode, service_name: row.service, service_code: row.serviceCode,
       outlet_name: pickup.outlet_name ?? pickup.merchant_name ?? null, pickup_address: pickup.address ?? null, pickup_region: pickup.region_name ?? null, pickup_notes: pickup.notes ?? null,
       destination_address: destination.address ?? null, destination_region: destination.region_name ?? null, destination_notes: destination.notes ?? null,
       delivery_fee: order.deliveryFeeAmount, commission_amount: order.commissionAmount, net_income: order.deliveryFeeAmount - order.commissionAmount,

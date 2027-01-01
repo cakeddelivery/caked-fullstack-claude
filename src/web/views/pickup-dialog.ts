@@ -135,7 +135,7 @@ export function openPickupDialog(options: { /** Order yang sedang diambil; dibut
   const masterPets = (order.units ?? []).filter((unit) => unit.service_family === 'HEWAN').map((unit) => unit.name);
   const PET_OPTIONS = masterPets.length ? masterPets : DEFAULT_PETS;
   const petField = field({ name: 'pet_kind', label: 'Jenis Hewan', buttons: PET_OPTIONS.length <= 6, options: PET_OPTIONS.map((pet) => ({ value: pet, label: pet })), value: savedPet && PET_OPTIONS.includes(savedPet) ? savedPet : PET_OPTIONS[0]! });
-  const description = field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, required: !editing, value: (order.item_description ?? '').replace(PET_PREFIX, ''), quick: ['Dokumen', 'Paket Kecil', 'Makanan', 'Pakaian', 'Obat', 'Kunci / Kartu'] });
+  const description = field({ name: 'item_description', label: order.service_code === 'ED_SEND' ? 'Barang Yang Dikirim' : 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, required: !editing, value: (order.item_description ?? '').replace(PET_PREFIX, ''), quick: ['Dokumen', 'Paket Kecil', 'Makanan', 'Pakaian', 'Obat', 'Kunci / Kartu'] });
   const syncPet = (): void => { petField.root.style.display = isSend && isHewan(unitField.value()) ? '' : 'none'; };
   unitField.input.addEventListener('change', syncPet);
   if (isSend && savedPet && units.some(isHewan)) { unitField.input.value = units.find(isHewan)!; unitField.input.dispatchEvent(new Event('change', { bubbles: true })); }
