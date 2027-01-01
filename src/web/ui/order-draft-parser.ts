@@ -68,7 +68,8 @@ export function readOrderChat(text: string, activeService?: string, options: { r
     put('order_count', reading.passengers ?? reading.stated.count); if (reading.passengers !== null) put('order_unit', 'Penumpang');
   } else {
     put('item_description', reading.items.join('\n'));
-    const total = totalOf(reading.items);
+    // Banyak tempat: jumlah di kolom utama milik tempat pertama saja.
+    const total = totalOf(reading.places ? reading.places[0]!.items : reading.items);
     put('order_count', reading.stated.count ?? total?.count); put('order_unit', reading.stated.unit ?? total?.unit);
   }
   // Order Baru tidak punya kolom jadwal, jadi jamnya ditulis di catatan.

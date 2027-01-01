@@ -69,3 +69,52 @@ describe('kolom detail per layanan', () => {
     expect(adminOrderSchema.safeParse({ ...base, service_code: 'ED_BIKE', item_description: 'kardus' }).success).toBe(false);
   });
 });
+
+const many = `ED SHOP
+
+•Nama Pelanggan : Admin Uji
+•No. WA : 081200000000
+•Alamat Pengantaran  (Lengkap) : Jl. Melati 2, Lamongan
+
+Alamat dan Nama Tempat
+* Toko depan kali Jl. Mawar
+* Alfamart
+* Joya Plastik
+
+
+Detail pesanan (Nama Pesanan + jumlah)
+
+Toko depan kali, Jl. Mawar
+* knor rostip (1)
+* gula merah (1 kg)
+
+Alfamart
+* madu tj 500 gr (1)
+
+Joya Plastik
+* Papper bowl 800 ml + tutup warna coklat (2 slop)
+* Lunch box L, tebal (1 pack)
+
+
+Ket. Khusus (optional) :`;
+
+describe('order banyak tempat', () => {
+  it('reads every place with its own order lines, losing nothing', () => {
+    const { fields, reading } = read(many, 'ED_SHOP');
+    expect(reading.places).toEqual([
+      { name: 'Toko depan kali Jl. Mawar', items: ['knor rostip (1)', 'gula merah (1 kg)'] },
+      { name: 'Alfamart', items: ['madu tj 500 gr (1)'] },
+      { name: 'Joya Plastik', items: ['Papper bowl 800 ml + tutup warna coklat (2 slop)', 'Lunch box L, tebal (1 pack)'] },
+    ]);
+    expect(fields.pickup_outlet_name).toBe('Toko depan kali');
+    expect(fields.pickup_address).toBe('Jl. Mawar');
+    expect(fields.destination_address).toBe('Jl. Melati 2, Lamongan');
+    expect(fields.customer_name).toContain('Uji');
+    expect(fields.item_description).toContain('Alfamart:\n- madu tj 500 gr (1)');
+    expect(reading.unread).toEqual([]);
+    expect(reading.checks.map((item) => item.reason)).toEqual(['Chat menyebut 3 tempat. Periksa pesanan dan alamat tiap tempat.']);
+  });
+  it('leaves a one-place form as it was', () => {
+    expect(read(form('pecel 1 porsi')).reading.places).toBeUndefined();
+  });
+});

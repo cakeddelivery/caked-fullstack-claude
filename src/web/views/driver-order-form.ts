@@ -1,3 +1,4 @@
+import { placeParts } from '../../shared/order-chat/places.js';
 import { orderDetailLabel } from '../../shared/order-detail.js';
 import { UNIT_GROUP } from './order-meta.js';
 import { numberStepper } from '../ui/number-stepper.js';
@@ -455,6 +456,27 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       stops.push(stop);
       return stop;
     }
+    /** Tempat tambahan yang dibuat dari chat, beserta nama yang ditulis, supaya ikut hilang atau berganti bersama chatnya. */
+    const chatStops = new Map<Stop, string>();
+    function syncChatPlaces(places: readonly { name: string; items: readonly string[] }[]): void {
+      const want = Math.max(1, Math.min(places.length, MAX_STOPS));
+      let changed = false;
+      while (stops.length > want && chatStops.has(stops[stops.length - 1]!)) { chatStops.delete(stops.pop()!); changed = true; }
+      for (let index = 1; index < want; index++) {
+        const existing = stops[index];
+        if (existing && !chatStops.has(existing)) continue;
+        const stop = existing ?? addStop();
+        const { outlet, address } = placeParts(places[index]!.name);
+        const name = capitalizeWords(outlet);
+        // Nama yang sudah diubah driver tidak ditimpa.
+        if (existing && chatStops.get(stop) !== stop.outlet.value()) continue;
+        if (stop.outlet.value() === name) continue;
+        stop.outlet.input.value = name; stop.address.input.value = address ? capitalizeWords(address) : ''; stop.region.input.value = '';
+        stop.resolvedOutletId = null;
+        chatStops.set(stop, name); changed = true;
+      }
+      if (changed) { paintStops(); scheduleQuote(); }
+    }
     function removeStop(stop: Stop): void {
       const index = stops.indexOf(stop);
       if (index <= 0) return;
@@ -803,6 +825,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       parseNote.hidden = true;
       chatRead = false; pickedRegion = null;
       if (!applied) return;
+      syncChatPlaces([]);
       draftGuard.release(['service_code']);
       const generation = draftGuard.begin();
       parserWriting = true;
@@ -846,6 +869,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         parserWriting = true;
         try { writeChat(values, summary.checks, generation, mirror, regionsReady); } finally { parserWriting = false; }
         chatRead = true; applied = true;
+        if (familyOf(activeService) === 'MARKETPLACE') syncChatPlaces(draft.reading.places ?? []);
         const stop = stops[0];
         markFieldChecks({ customer_name: f.customer_name, customer_phone: customerPhone, recipient_name: recipientName, recipient_phone: recipientPhone, outlet: stop?.outlet, pickup: stop?.address, pickup_region: stop?.region,
           destination: f.destination_address, destination_region: f.destination_region, items: ride ? f.notes : f.item_description, schedule: f.notes, payment: f.payment_method, payer: deliveryFeePayer, purchase: stop?.purchase }, summary.checks);

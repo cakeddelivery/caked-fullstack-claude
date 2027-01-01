@@ -355,7 +355,7 @@ export type ServiceOrderRequest = z.infer<typeof serviceOrderSchema>;
 // "Order manual" from the Admin (Owner request, 28 Sep 2026): a Customer/WhatsApp order typed in by an admin. It is
 // priced from the destination region like every Customer-facing order and starts at WAITING_ADMIN (AGENTS.md 5.2).
 export const ADMIN_SERVICE_CODES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR', 'ED_RANDOM', 'ED_CASH'] as const;
-export const adminQuoteSchema = z.object({ service_code: z.enum(ADMIN_SERVICE_CODES), destination_region: text(120, 2), purchase_amount: purchaseAmount.optional(), rain: z.boolean().optional(),
+export const adminQuoteSchema = z.object({ pickup_region: text(120, 2).optional().catch(undefined), extra_pickups: z.array(z.object({ region_name: text(120, 2).optional().catch(undefined) }).strict()).max(9).optional(), service_code: z.enum(ADMIN_SERVICE_CODES), destination_region: text(120, 2), purchase_amount: purchaseAmount.optional(), rain: z.boolean().optional(),
   // Only finds the customer's voucher: a number still being typed gives the price without one.
   customer_whatsapp: phone.optional().catch(undefined) }).strict();
 /** Charge hujan for Admin and Owner (Cak Ed, 29 Nov 2026): weather is read at the pickup point, else the pickup region, else the destination point or region. */
@@ -392,6 +392,8 @@ export const adminOrderSchema = z.object({
   // Peta Region tahap B (Cak Ed, 29 Nov 2026): the destination point picked on the map, kept with the order for the region check at Tiba (tahap C).
   destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), accuracy_m: z.number().int().min(0).max(100_000).optional() }).strict()
     .refine((value) => (value.latitude === undefined) === (value.longitude === undefined), { path: ['latitude'], message: 'Lintang dan bujur dikirim bersamaan.' }),
+  // Order banyak tempat (Cak Ed, 1 Jan 2027): tempat kedua dan seterusnya, hanya untuk Ed Food dan Ed Shop.
+  extra_pickups: z.array(z.object({ outlet_name: text(160).optional(), address: text(500, 3), region_name: text(120, 2).optional() }).strict()).max(9).optional(),
   recipient: z.object({ name: text(120, 2), whatsapp: phone }).strict().optional(),
   item_description: text(1000, 3).optional(), passenger_count: z.number().int().min(1).max(6).optional(), scheduled_pickup_at: z.string().datetime({ offset: true }).optional(),
   purchase_amount: purchaseAmount.optional(),
@@ -409,6 +411,7 @@ export const adminOrderSchema = z.object({
   if (value.service_code === 'ED_SEND' && !value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang wajib untuk Ed Send.' });
   if (value.service_code === 'ED_RANDOM' && !value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Butuh bantuan apa wajib diisi.' });
   const shopping = value.service_code === 'ED_FOOD' || value.service_code === 'ED_SHOP';
+  if (value.extra_pickups?.length && !shopping) context.addIssue({ code: 'custom', path: ['extra_pickups'], message: 'Banyak tempat hanya untuk Ed Food dan Ed Shop.' });
   if (value.service_code !== 'ED_SEND' && value.service_code !== 'ED_RANDOM' && (value.recipient || (value.item_description && !shopping))) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Penerima hanya untuk Ed Send; detail order hanya untuk Food, Shop, Send, dan Random.' });
   if (value.passenger_count && value.service_code !== 'ED_CAR' && value.service_code !== 'ED_BIKE') context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Jumlah penumpang hanya untuk Ed Bike dan Ed Car.' });
   if (value.service_code === 'ED_RANDOM' && value.recipient) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Penerima hanya untuk Ed Send.' });

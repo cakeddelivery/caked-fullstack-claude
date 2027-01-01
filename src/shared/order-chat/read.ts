@@ -1,6 +1,7 @@
 import { readAmount, readParking } from './amount.js';
 import { cleanChat, type ChatLine } from './clean.js';
 import { peel, type Fact } from './facts.js';
+import { placeParts, splitPlaces, type ChatPlace } from './places.js';
 import { hasQuantity, isGoods, quantityEnd, splitItems, type ItemPiece } from './items.js';
 import { splitLabels, type Label, type Side } from './labels.js';
 import { mentionsRegion, readRegion, type RegionIndex, type RegionReading } from './regions.js';
@@ -42,6 +43,8 @@ export type ChatReading = {
   stated: { count: number | null; unit: string | null; parking: number | null; tariff: 'LAMKOT' | 'NO_LAMKOT' | null; route: 'BEDA_ARAH' | 'SEARAH' | 'SEJALAN' | null };
   checks: ChatCheck[];
   unread: string[];
+  /** Order banyak tempat: tiap tempat beserta barangnya, dalam urutan chat. */
+  places?: ChatPlace[];
 };
 export type ReadOptions = { now?: Date; service?: ChatService | null; available?: readonly string[]; regions?: RegionIndex | null };
 
@@ -172,6 +175,20 @@ const REGION_WORDS = words('ds desa dsa deso dsn dusun kel kelurahan kec kecamat
 const wordsOf = (value: string): string[] => value.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 export function readChat(text: string, options: ReadOptions = {}): ChatReading {
+  const split = splitPlaces(text);
+  if (!split) return readOne(text, options);
+  const reading = readOne(split.rest, options);
+  const first = placeParts(split.places[0]!.name);
+  return {
+    ...reading,
+    pickup: { ...reading.pickup, outlet: first.outlet, address: first.address },
+    items: split.places.flatMap((place) => [place.name + ':', ...place.items.map((item) => '- ' + item)]),
+    checks: [...reading.checks, { field: 'items', reason: 'Chat menyebut ' + split.places.length + ' tempat. Periksa pesanan dan alamat tiap tempat.' }],
+    places: split.places,
+  };
+}
+
+function readOne(text: string, options: ReadOptions): ChatReading {
   const now = options.now ?? new Date();
   const regions = options.regions ?? null;
   const chat = cleanChat(text);
