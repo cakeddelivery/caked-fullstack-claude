@@ -1538,7 +1538,7 @@ function profileHead(title: string, note: string, initials = '?'): HTMLElement {
 function drawLoggedOut(body: HTMLElement): void {
   mount(body,
     profileHead('Belum Masuk', 'Masuk Untuk Melihat Riwayat Pesanan'),
-    card('Masuk Dengan WhatsApp', customerLoginPanel({ intro: 'Kami Kirim Kode 6 Digit Ke WhatsApp Anda.', onSignedIn: () => { void showProfil(); } })),
+    card('Masuk Dengan WhatsApp', customerLoginPanel({ onSignedIn: () => { void showProfil(); } })),
     guideLink(),
     joinSection());
 }

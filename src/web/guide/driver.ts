@@ -20,7 +20,7 @@ export const driverGuide: Guide = {
         ] },
         { kind: 'list', title: 'Cara masuk yang tersedia', items: [
           'Username lalu kata sandi.',
-          'Email atau nomor WhatsApp: ketuk Kirim Kode OTP, lalu isi kode 6 digit yang dikirim. Kode tidak dikirim otomatis saat Anda mengetik.',
+          'Email atau nomor WhatsApp terdaftar: bila kolom Kata Sandi muncul, isi kata sandi Anda. Bila yang muncul tombol Kirim Kode OTP, ketuk lalu isi kode 6 digit yang dikirim.',
           'Login Dengan Google: email Google harus sudah terdaftar di Cak Ed.',
         ] },
         { kind: 'note', tone: 'warn', title: 'Syarat kata sandi', text: 'Minimal 8 karakter, berisi huruf dan angka, tidak sama dengan kata sandi awal, dan jangan sama dengan email atau nomor WhatsApp Anda. Jangan bagikan kata sandi atau kode OTP ke siapa pun.' },
@@ -33,7 +33,7 @@ export const driverGuide: Guide = {
         ] },
       ],
       faq: [
-        { q: 'Saya lupa kata sandi, bagaimana?', a: 'Masuk memakai Kirim Kode OTP lewat nomor WhatsApp atau email yang terdaftar, atau Login Dengan Google. Lalu ubah kata sandi di Profil, Pengaturan, Kata Sandi. Bila semua tidak bisa, hubungi Admin.' },
+        { q: 'Saya lupa kata sandi, bagaimana?', a: 'Masuk memakai Login Dengan Google (atau Kirim Kode OTP bila tombolnya tampil). Lalu ubah kata sandi di Profil, Pengaturan, Kata Sandi. Bila semua tidak bisa, hubungi Admin.' },
         { q: 'Kenapa saya wajib mengganti kata sandi?', a: 'Kata sandi awal sama untuk semua driver baru. Demi keamanan data driver, sandi itu harus diganti sebelum aplikasi bisa dipakai.' },
         { q: 'Kode OTP tidak masuk, apa yang dicek?', a: 'Pastikan nomor WhatsApp atau email yang diketik benar dan terdaftar. Tunggu sampai hitungan "Kirim Ulang Dalam" selesai, lalu ketuk kirim ulang. Jangan minta kode berkali-kali dalam waktu singkat.' },
         { q: 'Apakah aplikasi harus dipasang?', a: 'Tidak wajib, tapi sangat disarankan. Aplikasi yang dipasang di layar utama lebih cepat dibuka dan tetap menampilkan data terakhir saat sinyal hilang.' },

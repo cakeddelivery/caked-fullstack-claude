@@ -234,7 +234,7 @@ function rewardCard(view: View): HTMLElement | null {
     }, (error: ApiError) => toast(error.message, 'error'));
   };
   const askLogin = (target: HTMLButtonElement): void => {
-    openCustomerLogin({ title: 'Masuk Untuk Klaim', intro: 'Untuk Klaim Gratis Ongkir, Masuk Dulu Dengan Kode WhatsApp Ke Nomor Pelanggan Invoice Ini.', onSignedIn: () => { void claimNow(target); } });
+    openCustomerLogin({ title: 'Masuk Untuk Klaim', intro: 'Untuk Klaim Gratis Ongkir, Masuk Dulu Dengan WhatsApp Nomor Pelanggan Invoice Ini.', onSignedIn: () => { void claimNow(target); } });
   };
   const claim = reward.available ? button('KLAIM GRATIS ONGKIR ' + rupiah(reward.available.amount), { variant: 'primary', icon: 'star', full: true, onClick: (_event, target) => {
     void (async () => {
@@ -249,7 +249,7 @@ function rewardCard(view: View): HTMLElement | null {
       progress ? progressBar((progress.orders_in_cycle / progress.min_orders) * 100, 'Kemajuan Reward') : null,
       progress ? h('small', { class: 'ce-hint' }, progress.orders_in_cycle + ' dari ' + progress.min_orders + ' Pesanan Selesai') : null,
       claim,
-      claim ? h('small', { class: 'ce-hint' }, 'Klaim Memerlukan Masuk Dengan Kode WhatsApp.') : null,
+      claim ? h('small', { class: 'ce-hint' }, 'Klaim Memerlukan Masuk Dengan WhatsApp.') : null,
       reward.claimed ? h('div', { class: 'ce-inline-notice' }, 'Reward ' + rupiah(reward.claimed.amount) + ' Sudah Diklaim Dan Dipakai Otomatis Pada Pesanan Anda Berikutnya.') : null,
     ));
 }
@@ -285,7 +285,7 @@ function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boo
   const draw = () => mount(stars, [1, 2, 3, 4, 5].map((value) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(score === value), 'aria-label': value + ' bintang', class: 'ce-star' + (value <= score ? ' is-on' : ''), onClick: () => { score = value; submit.disabled = false; draw(); drawReasons(); } }, icon('star', { size: 28, filled: value <= score }))));
   draw();
   submit.addEventListener('click', () => {
-    void withBusy(submit, async () => { await asInvoiceCustomer('Masuk Untuk Menilai', 'Untuk Memberi Penilaian, Masuk Dulu Dengan Kode WhatsApp Ke Nomor Pelanggan Invoice Ini.', async () => { await post(api(editing ? endpoint + '/edit' : endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}), ...(reason && score <= 3 ? { reason } : {}) }); }); toast('Terima Kasih Atas Penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
+    void withBusy(submit, async () => { await asInvoiceCustomer('Masuk Untuk Menilai', 'Untuk Memberi Penilaian, Masuk Dulu Dengan WhatsApp Nomor Pelanggan Invoice Ini.', async () => { await post(api(editing ? endpoint + '/edit' : endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}), ...(reason && score <= 3 ? { reason } : {}) }); }); toast('Terima Kasih Atas Penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
   });
   return card(title, [stars, reasons, review, editing ? h('small', { class: 'ce-hint' }, 'Penilaian Hanya Bisa Diubah Satu Kali.') : null, submit], { collapsible: true, open: true });
 }
@@ -511,7 +511,7 @@ supportSend.addEventListener('click', () => {
   }, (error: ApiError) => toast(error.message, 'error'));
 });
 
-const SUPPORT_LOGIN_INTRO = 'Untuk Menghubungi Kami Dari Invoice Ini, Masuk Dulu Dengan Kode WhatsApp Ke Nomor Pelanggan Invoice Ini.';
+const SUPPORT_LOGIN_INTRO = 'Untuk Menghubungi Kami Dari Invoice Ini, Masuk Dulu Dengan WhatsApp Nomor Pelanggan Invoice Ini.';
 
 async function loadSupport(): Promise<void> {
   try {
@@ -520,7 +520,7 @@ async function loadSupport(): Promise<void> {
     try { data = (await get<{ requests: SupportRequest[] }>(api('/support'))).data; } catch (error) {
       // Not signed in as this invoice's customer: the list stays closed until the sign-in, the form above still works (it asks for the sign-in when sending).
       if ((error as ApiError).code === 'CUSTOMER_LOGIN_REQUIRED' || (error as ApiError).status === 401) {
-        mount(supportList, h('div', { class: 'ce-inline-notice' }, 'Masuk Dengan Kode WhatsApp Untuk Melihat Riwayat Keluhan.', button('Masuk', { size: 'sm', onClick: () => { openCustomerLogin({ title: 'Masuk Untuk Bantuan', intro: SUPPORT_LOGIN_INTRO, onSignedIn: () => { void loadSupport(); } }); } })));
+        mount(supportList, h('div', { class: 'ce-inline-notice' }, 'Masuk Dengan WhatsApp Untuk Melihat Riwayat Keluhan.', button('Masuk', { size: 'sm', onClick: () => { openCustomerLogin({ title: 'Masuk Untuk Bantuan', intro: SUPPORT_LOGIN_INTRO, onSignedIn: () => { void loadSupport(); } }); } })));
         return;
       }
       throw error;
