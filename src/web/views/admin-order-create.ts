@@ -1,5 +1,5 @@
-import { splitPlaces } from '../../shared/order-chat/places.js';
-import { orderDetailLabel } from '../../shared/order-detail.js';
+import { splitPlaces, type ChatPlace } from '../../shared/order-chat/places.js';
+import { joinPlaceDetails, orderDetailLabel } from '../../shared/order-detail.js';
 import { isOnePlaceService } from '../../shared/cash-service.js';
 import { cashFields } from './cash-service.js';
 import { get, post } from '../ui/api.js';
@@ -58,7 +58,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const pickup = addressSuggestions(field({ name: 'pickup.address', label: PICKUP_LABEL.ED_FOOD!, required: true, multiline: true, maxlength: 500, capitalize: true }));
   const pickupRegion = field({ name: 'pickup.region_name', label: 'Region Asal (Opsional)', maxlength: 120, capitalize: true });
   // Order banyak tempat (Cak Ed, 1 Jan 2027): tempat kedua dan seterusnya; chat yang menyebut beberapa tempat mengisinya sendiri.
-  type Place = { address: Field; region: Field; root: HTMLElement; written: string | null };
+  type Place = { address: Field; region: Field; detail: Field; root: HTMLElement; written: string | null; writtenDetail: string };
   let places: Place[] = [];
   const placeRows = h('div', { class: 'ce-stack' });
   const addPlaceButton = button('Tambah Tempat', { icon: 'plus', full: true, onClick: () => { if (places.length >= 9) { toast('Maksimal 10 Tempat Per Order.', 'info'); return; } addPlace(null); void refreshQuote(); } });
@@ -66,11 +66,33 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const paintPlaces = (): void => {
     places.forEach((place, index) => { const label = place.address.root.querySelector('label'); if (label) label.firstChild!.textContent = 'Tempat ' + (index + 2) + ' (Nama Dan Alamat)'; });
     mount(placeRows, places.map((place) => place.root));
+    paintDetails();
   };
+  // Tiap tempat punya detail pesanannya sendiri (Cak Ed, 1 Jan 2027); satu tempat memakai kolom detail biasa dan isiannya ikut pindah.
+  const pickupDetail = field({ name: 'pickup.detail', label: 'Detail Tempat 1', multiline: true, maxlength: 1000, capitalize: true });
+  let pickupWritten = ''; let perPlaceShown = false;
+  const perPlace = (): boolean => shoppingService() && places.length > 0;
+  const detailText = (): string => (perPlace()
+    ? [joinPlaceDetails([{ name: pickup.value(), detail: pickupDetail.value() }, ...places.map((place) => ({ name: place.address.value(), detail: place.detail.value() }))]), panel && item.value() ? 'Keterangan: ' + item.value() : ''].filter(Boolean).join('\n')
+    : item.value());
+  function paintDetails(): void {
+    const code = service.value(); const multi = perPlace();
+    if (multi && !perPlaceShown && item.value() && !pickupDetail.value()) { pickupDetail.input.value = item.value(); item.input.value = ''; }
+    else if (!multi && perPlaceShown && pickupDetail.value() && !item.value()) { item.input.value = pickupDetail.value(); pickupDetail.input.value = ''; }
+    perPlaceShown = multi;
+    const named = (part: Field, text: string): void => { const label = part.root.querySelector('label'); if (label) label.firstChild!.textContent = text; };
+    pickupDetail.root.hidden = !multi;
+    named(pickupDetail, orderDetailLabel(code) + ' Tempat 1');
+    places.forEach((place, index) => named(place.detail, orderDetailLabel(code) + ' Tempat ' + (index + 2)));
+    // Di panel, keterangan pelanggan yang berlaku untuk semua tempat tetap punya kolomnya.
+    if (multi) { item.root.hidden = !panel; named(item, 'Keterangan Tambahan (Opsional)'); }
+    else if (['ED_FOOD', 'ED_SHOP', 'ED_SEND', 'ED_RANDOM'].includes(code)) { item.root.hidden = false; named(item, code === 'ED_RANDOM' ? 'Butuh Bantuan Apa?' : orderDetailLabel(code)); }
+  }
   function addPlace(written: string | null): void {
     const address = field({ name: 'extra_pickups.' + (places.length + 1) + '.address', label: 'Tempat', required: true, multiline: true, maxlength: 500, capitalize: true });
     const placeRegion = field({ name: 'extra_pickups.' + (places.length + 1) + '.region_name', label: 'Region Tempat Ini (Opsional)', maxlength: 120, capitalize: true });
-    const place: Place = { address, region: placeRegion, written: null, root: h('div', { class: 'ce-stack ce-stop' }, address.root, placeRegion.root, button('Hapus Tempat', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { places = places.filter((item) => item !== place); paintPlaces(); void refreshQuote(); } })) };
+    const detail = field({ name: 'extra_pickups.' + (places.length + 1) + '.detail', label: 'Detail', multiline: true, maxlength: 1000, capitalize: true });
+    const place: Place = { address, region: placeRegion, detail, written: null, writtenDetail: '', root: h('div', { class: 'ce-stack ce-stop' }, address.root, placeRegion.root, detail.root, button('Hapus Tempat', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { places = places.filter((item) => item !== place); paintPlaces(); void refreshQuote(); } })) };
     if (written !== null) { address.input.value = capitalizeWords(written); place.written = address.value(); }
     attachRegionCombobox(placeRegion, () => regionOptions);
     placeRegion.input.addEventListener('change', () => { void refreshQuote(); });
@@ -78,10 +100,24 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     paintPlaces();
   }
   /** Tempat dari chat mengikuti chatnya; yang ditambah atau diubah admin tetap. */
-  function syncPlaces(names: readonly string[]): void {
-    places = places.filter((place) => place.written === null || place.address.value() !== place.written);
+  function syncPlaces(chatPlaces: readonly ChatPlace[]): void {
+    const many = chatPlaces.length > 1;
+    if (pickupDetail.value() === pickupWritten) pickupDetail.input.value = '';
+    pickupWritten = '';
+    places = places.filter((place) => place.written === null || place.address.value() !== place.written || place.detail.value() !== place.writtenDetail);
     const have = new Set(places.map((place) => place.address.value().toLowerCase()));
-    for (const placeName of names.slice(1, 10)) if (places.length < 9 && !have.has(placeName.toLowerCase())) addPlace(placeName);
+    const lines = (place: ChatPlace): string => capitalizeWords(place.items.join('\n'));
+    if (many) {
+      // Detail dari chat mengisi kolom tiap tempat; tidak ada isian gabungan yang perlu dipindah.
+      perPlaceShown = true;
+      if (!pickupDetail.value()) { pickupDetail.input.value = lines(chatPlaces[0]!); pickupWritten = pickupDetail.value(); }
+      for (const chatPlace of chatPlaces.slice(1, 10)) {
+        if (places.length >= 9 || have.has(chatPlace.name.toLowerCase())) continue;
+        addPlace(chatPlace.name);
+        const added = places[places.length - 1]!;
+        added.detail.input.value = lines(chatPlace); added.writtenDetail = added.detail.value();
+      }
+    }
     paintPlaces();
   }
   const shoppingService = (): boolean => service.value() === 'ED_FOOD' || service.value() === 'ED_SHOP';
@@ -148,7 +184,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   function applyChat(data: ParsedChat, keepEdits: boolean, since?: ReadonlyMap<Field, string>): void {
     applying = true;
     try { fillFromChat(data, keepEdits, since); } finally { applying = false; }
-    syncPlaces(shoppingService() ? splitPlaces(chat.value())?.places.map((place) => place.name) ?? [] : []);
+    syncPlaces(shoppingService() ? splitPlaces(chat.value())?.places ?? [] : []);
     void refreshQuote();
   }
   /** `since`: isi kolom saat chat yang diubah mulai dibaca; kolom yang diketik sesudah itu tidak ditimpa. Tanpa `since`, ketikan admin dipertahankan seperti biasa. */
@@ -158,6 +194,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     // Panel tidak punya kolom Catatan: keterangan pelanggan ikut ke kolom detail supaya tidak hilang (Cak Ed, 1 Jan 2027).
     if (panel && ['ED_FOOD', 'ED_SHOP', 'ED_SEND', 'ED_RANDOM'].includes(values.service || service.value())) values.item = [values.item, data.notes].filter(Boolean).join('\n').slice(0, 1000);
     const checks = [...draft.checks];
+    // Banyak tempat: detailnya mengisi kolom tiap tempat; kolom gabungan hanya untuk keterangan tambahan di panel.
+    if (['ED_FOOD', 'ED_SHOP'].includes(values.service || service.value()) && (splitPlaces(chat.value())?.places.length ?? 0) > 1) values.item = panel ? (data.notes ?? '').slice(0, 1000) : '';
     // Titik peta milik alamat sebelumnya tidak boleh ikut ke chat pelanggan lain.
     if (!keepEdits && point.point() && values.destination.toLowerCase() !== destination.value().toLowerCase()) point.clear();
     for (const [key, part] of Object.entries(targets) as [keyof ManualValues, Field][]) {
@@ -286,6 +324,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     pickup.root.hidden = single; pickupRegion.root.hidden = single;
     pickup.input.required = !single;
     destination.input.required = true;
+    paintDetails();
     void refreshQuote();
   }
   service.input.addEventListener('change', syncService);
@@ -302,7 +341,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   // the estimate and PROSES ORDER sit in a Ringkasan panel (a column on desktop, a bar at the bottom on phones).
   const serviceCard = card('1. Layanan', h('div', { class: 'ce-stack' }, service.root));
   const customerCard = card('2. Pelanggan', h('div', { class: 'ce-stack' }, whatsapp.root, name.root, recipientName.root, recipientWhatsapp.root));
-  const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, placesBox, destination.root, point.root, cashPart.root, item.root, passengers.root, schedule.root, purchase.root));
+  const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, pickupDetail.root, placesBox, destination.root, point.root, cashPart.root, item.root, passengers.root, schedule.root, purchase.root));
   const adminCard = card('4. Khusus Admin', h('div', { class: 'ce-stack' }, assignment.root, dispatchNote, driver.root, rain.root, payment.root, proof.root, notes.root));
   const side = h('aside', { class: 'ce-om-side' }, h('div', { class: 'ce-card ce-om-summary' }, h('h3', { class: 'ce-om-summary-title' }, 'Ringkasan'), quoteBox, submit));
   const form = h('form', { class: 'ce-form ce-om-form', novalidate: true }, summary, h('div', { class: 'ce-om-grid' },
@@ -315,11 +354,13 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     chatWatch.cancel(); readTurn++;
     const all: Field[] = [service, whatsapp, name, ...(isOnePlaceService(service.value()) ? [] : [pickup]), destination, region, ...(service.value() === 'ED_CASH' ? cashPart.fields() : []), ...(service.value() === 'ED_SEND' || service.value() === 'ED_RANDOM' ? [item] : []), ...(service.value() === 'ED_CAR' || service.value() === 'ED_BIKE' ? [passengers] : []), ...(shoppingService() ? places.map((place) => place.address) : [])];
     for (const part of all) part.setError(null);
+    pickupDetail.setError(null);
     summary.hidden = true;
     if (panel && assignment.value() === 'MANUAL' && !driver.value()) driver.setError('Pilih Driver Yang Ditunjuk.'); else driver.setError(null);
     const missing = all.filter((part) => part.input.required && part.value() === '');
     if (panel && assignment.value() === 'MANUAL' && !driver.value()) { summary.hidden = false; summary.textContent = 'Pilih Driver Yang Ditunjuk, Atau Ganti Ke Lelang Gacor.'; driver.input.focus(); return; }
     if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib.'; missing[0]!.input.focus(); return; }
+    if (perPlace() && detailText().length > 1000) { pickupDetail.setError('Detail Semua Tempat Maksimal 1000 Huruf. Singkat Dulu.'); summary.hidden = false; summary.textContent = 'Detail Semua Tempat Terlalu Panjang.'; return; }
     const code = service.value();
     const hasRecipient = code === 'ED_SEND' && recipientName.value() && recipientWhatsapp.value();
     const payload = {
@@ -331,7 +372,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       ...(panel ? { assignment_mode: assignment.value(), entry_source: 'PANEL' as const } : {}),
       ...(driver.value() ? { driver_id: driver.value() } : {}),
       ...(rain.on() ? { rain: true, ...(rain.reason() ? { rain_reason: rain.reason() } : {}) } : {}),
-      ...(code === 'ED_SEND' || code === 'ED_RANDOM' || ((code === 'ED_FOOD' || code === 'ED_SHOP') && item.value()) ? { item_description: item.value() } : {}), ...(code === 'ED_BIKE' && passengers.value() ? { passenger_count: Number(passengers.value()) } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
+      ...(code === 'ED_SEND' || code === 'ED_RANDOM' || ((code === 'ED_FOOD' || code === 'ED_SHOP') && detailText()) ? { item_description: detailText() } : {}), ...(code === 'ED_BIKE' && passengers.value() ? { passenger_count: Number(passengers.value()) } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
       ...(code === 'ED_RANDOM' && schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}),
       ...(code === 'ED_CAR' ? { passenger_count: Number(passengers.value()), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
       ...(code === 'ED_CASH' && cashPart.value() ? { cash: cashPart.value() } : {}),

@@ -1,3 +1,4 @@
+import { joinPlaceDetails } from '../src/shared/order-detail.js';
 import { describe, expect, it } from 'vitest';
 import { adminOrderSchema } from '../src/modules/orders/contracts.js';
 import { orderDetailLabel, orderDetailText } from '../src/shared/order-detail.js';
@@ -113,6 +114,31 @@ describe('order banyak tempat', () => {
     expect(fields.item_description).toContain('Alfamart:\n- madu tj 500 gr (1)');
     expect(reading.unread).toEqual([]);
     expect(reading.checks.map((item) => item.reason)).toEqual(['Chat menyebut 3 tempat. Periksa pesanan dan alamat tiap tempat.']);
+  });
+  // Yang disalin dari WhatsApp kehilangan tanda butirnya (temuan Cak Ed, 1 Jan 2027); baris barunya tetap.
+  it('reads the places when the copied chat has lost its bullets', () => {
+    const { fields, reading } = read(many.replace(/^\* /gm, ''), 'ED_SHOP');
+    expect(reading.places).toEqual(read(many, 'ED_SHOP').reading.places);
+    expect(fields.pickup_outlet_name).toBe('Toko depan kali');
+    expect(fields.pickup_address).toBe('Jl. Mawar');
+    expect(reading.unread).toEqual([]);
+    expect(reading.checks).toHaveLength(1);
+  });
+  it('reads headed blocks without a list of places or bullets', () => {
+    const chat = 'ED SHOP\nDetail pesanan\n\nToko Sumber Rejeki\ngula (1 kg)\nkopi (2)\n\nJoya Plastik\ncup 25ml (2)\n\nKet: -';
+    expect(read(chat, 'ED_SHOP').reading.places).toEqual([{ name: 'Toko Sumber Rejeki', items: ['gula (1 kg)', 'kopi (2)'] }, { name: 'Joya Plastik', items: ['cup 25ml (2)'] }]);
+  });
+  it('keeps the whole name of the only listed place', () => {
+    const chat = 'ED SHOP\nAlamat Pengantaran : Jl. Melati 2\nAlamat dan Nama Tempat\nToko depan kali Jl. Mawar\n\nDetail pesanan\n\nToko depan kali, Jl. Mawar\ngula (1 kg)\n\nKet. Khusus :';
+    const { fields } = read(chat, 'ED_SHOP');
+    expect(fields.pickup_outlet_name).toBe('Toko depan kali');
+    expect(fields.pickup_address).toBe('Jl. Mawar');
+    expect(fields.item_description).toBe('gula (1 kg)');
+  });
+  it('joins the detail of several places under their names, and leaves one place as written', () => {
+    expect(joinPlaceDetails([{ name: 'Alfamart', detail: 'madu (1)\nskm (2)' }, { name: '', detail: '- dawet (5)' }])).toBe('Alfamart:\n- madu (1)\n- skm (2)\nTempat 2:\n- dawet (5)');
+    expect(joinPlaceDetails([{ name: 'Alfamart', detail: ' madu (1) ' }])).toBe('madu (1)');
+    expect(joinPlaceDetails([{ name: 'A', detail: '' }, { name: 'B', detail: '' }])).toBe('');
   });
   it('leaves a one-place form as it was', () => {
     expect(read(form('pecel 1 porsi')).reading.places).toBeUndefined();
