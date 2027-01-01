@@ -378,6 +378,8 @@ export function field(options: FieldOptions): Field {
     setError(message) {
       error.textContent = message ?? '';
       if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+      // Kolom bermasalah di tempat yang sedang dilipat harus terlihat.
+      if (message) input.closest('details.ce-place')?.setAttribute('open', '');
     },
   };
 }

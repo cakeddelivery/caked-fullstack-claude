@@ -1,5 +1,8 @@
 import { splitPlaces, type ChatPlace } from '../../shared/order-chat/places.js';
 import { joinPlaceDetails, orderDetailLabel } from '../../shared/order-detail.js';
+import { placeParts } from '../../shared/order-chat/places.js';
+import { matchOutlet, type OutletCandidate, type OutletMatch } from '../../shared/outlet-match.js';
+import { detailCount, outletMatchNote, placeFold, type PlaceFold } from '../ui/place-fold.js';
 import { isOnePlaceService } from '../../shared/cash-service.js';
 import { cashFields } from './cash-service.js';
 import { get, post } from '../ui/api.js';
@@ -58,7 +61,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const pickup = addressSuggestions(field({ name: 'pickup.address', label: PICKUP_LABEL.ED_FOOD!, required: true, multiline: true, maxlength: 500, capitalize: true }));
   const pickupRegion = field({ name: 'pickup.region_name', label: 'Region Asal (Opsional)', maxlength: 120, capitalize: true });
   // Order banyak tempat (Cak Ed, 1 Jan 2027): tempat kedua dan seterusnya; chat yang menyebut beberapa tempat mengisinya sendiri.
-  type Place = { address: Field; region: Field; detail: Field; root: HTMLElement; written: string | null; writtenDetail: string };
+  type Place = { address: Field; region: Field; detail: Field; root: HTMLDetailsElement; fold: PlaceFold; note: HTMLElement; match: OutletMatch<OutletCandidate>['kind'] | null; outlet: string | null; written: string | null; writtenDetail: string };
   let places: Place[] = [];
   const placeRows = h('div', { class: 'ce-stack' });
   const addPlaceButton = button('Tambah Tempat', { icon: 'plus', full: true, onClick: () => { if (places.length >= 9) { toast('Maksimal 10 Tempat Per Order.', 'info'); return; } addPlace(null); void refreshQuote(); } });
@@ -67,11 +70,57 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     places.forEach((place, index) => { const label = place.address.root.querySelector('label'); if (label) label.firstChild!.textContent = 'Tempat ' + (index + 2) + ' (Nama Dan Alamat)'; });
     mount(placeRows, places.map((place) => place.root));
     paintDetails();
+    paintHeads();
   };
   // Tiap tempat punya detail pesanannya sendiri (Cak Ed, 1 Jan 2027); satu tempat memakai kolom detail biasa dan isiannya ikut pindah.
   const pickupDetail = field({ name: 'pickup.detail', label: 'Detail Tempat 1', multiline: true, maxlength: 1000, capitalize: true });
   let pickupWritten = ''; let perPlaceShown = false;
+  const firstNote = h('div', { class: 'ce-stack ce-outlet-match', hidden: true });
+  const firstFold = placeFold([pickup.root, firstNote, pickupRegion.root, pickupDetail.root], '');
+  for (const type of ['input', 'change']) firstFold.root.addEventListener(type, () => paintHeads());
   const perPlace = (): boolean => shoppingService() && places.length > 0;
+  // ---- Lipat per tempat dan outlet terdaftar (Cak Ed, 1 Jan 2027) ----
+  let firstMatch: OutletMatch<OutletCandidate>['kind'] | null = null;
+  const headMeta = (address: string, detail: string, match: string | null, region: string): string => [address.split(',')[0] || 'Belum Diisi', detailCount(detail),
+    match === 'found' ? 'Terdaftar' : match === 'new' ? 'Outlet Baru' : match === 'choose' ? 'Pilih Outlet' : null, region ? null : 'Region Kosong'].filter(Boolean).join(' · ');
+  function paintHeads(): void {
+    const multi = perPlace();
+    firstFold.paint('Tempat 1', headMeta(pickup.value(), pickupDetail.value(), firstMatch, pickupRegion.value()), multi);
+    places.forEach((place, index) => place.fold.paint('Tempat ' + (index + 2), headMeta(place.address.value(), place.detail.value(), place.match, place.region.value()), true));
+  }
+  /** Outlet terdaftar menulis alamat (nama lalu jalannya) dan region; isian chat itu tetap dikenali sebagai isian chat. */
+  function useOutlet(place: Place | null, outlet: OutletCandidate): void {
+    const address = capitalizeWords(outlet.address ? outlet.name + ', ' + outlet.address : outlet.name);
+    const addressField = place ? place.address : pickup; const regionField = place ? place.region : pickupRegion;
+    const untouched = place ? place.address.value() === place.written : filled.get(pickup) === pickup.value();
+    addressField.input.value = address;
+    if (outlet.region_name) regionField.input.value = outlet.region_name;
+    if (place) { place.outlet = outlet.name; if (untouched) place.written = address; }
+    else { if (untouched) { filled.set(pickup, address); if (outlet.region_name) filled.set(pickupRegion, outlet.region_name); } }
+    void refreshQuote();
+  }
+  function showMatch(place: Place | null, match: OutletMatch<OutletCandidate> | null): void {
+    if (place) place.match = match?.kind ?? null; else firstMatch = match?.kind ?? null;
+    outletMatchNote(place ? place.note : firstNote, match, (chosen) => { useOutlet(place, chosen); showMatch(place, { kind: 'found', outlet: chosen }); });
+    paintHeads();
+  }
+  /** Tempat yang ditulis chat dicocokkan dengan Daftar Outlet; hanya kecocokan yang jelas yang mengisi sendiri. */
+  async function matchPlace(place: Place | null, name: string, street: string): Promise<void> {
+    const addressField = place ? place.address : pickup; const before = addressField.value();
+    if (name.length < 2) return;
+    const search = (typed: string) => get<OutletCandidate[]>('admin/outlets?status=ACTIVE&limit=30&q=' + encodeURIComponent(typed)).then((result) => result.data);
+    const first = name.split(/\s+/)[0]!;
+    let rows: OutletCandidate[];
+    try {
+      rows = await search(first.length >= 3 ? first : name);
+      if (rows.length >= 30) rows = [...rows, ...await search(name)];
+    } catch { return; }
+    if (!form.isConnected || addressField.value() !== before || (place && !places.includes(place))) return;
+    const match = matchOutlet(name, street, [...new Map(rows.map((row) => [row.id, { ...row, address: row.address === '-' ? '' : row.address }])).values()]);
+    const current = place ? place.region.value() : pickupRegion.value();
+    if (match.kind === 'found' && (!current || current === match.outlet.region_name)) useOutlet(place, match.outlet);
+    showMatch(place, match);
+  }
   const detailText = (): string => (perPlace()
     ? [joinPlaceDetails([{ name: pickup.value(), detail: pickupDetail.value() }, ...places.map((place) => ({ name: place.address.value(), detail: place.detail.value() }))]), panel && item.value() ? 'Keterangan: ' + item.value() : ''].filter(Boolean).join('\n')
     : item.value());
@@ -92,7 +141,13 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     const address = field({ name: 'extra_pickups.' + (places.length + 1) + '.address', label: 'Tempat', required: true, multiline: true, maxlength: 500, capitalize: true });
     const placeRegion = field({ name: 'extra_pickups.' + (places.length + 1) + '.region_name', label: 'Region Tempat Ini (Opsional)', maxlength: 120, capitalize: true });
     const detail = field({ name: 'extra_pickups.' + (places.length + 1) + '.detail', label: 'Detail', multiline: true, maxlength: 1000, capitalize: true });
-    const place: Place = { address, region: placeRegion, detail, written: null, writtenDetail: '', root: h('div', { class: 'ce-stack ce-stop' }, address.root, placeRegion.root, detail.root, button('Hapus Tempat', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { places = places.filter((item) => item !== place); paintPlaces(); void refreshQuote(); } })) };
+    const note = h('div', { class: 'ce-stack ce-outlet-match', hidden: true });
+    const remove = button('Hapus Tempat', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { places = places.filter((item) => item !== place); paintPlaces(); void refreshQuote(); } });
+    const fold = placeFold([address.root, note, placeRegion.root, detail.root, remove]);
+    const place: Place = { address, region: placeRegion, detail, written: null, writtenDetail: '', outlet: null, match: null, note, fold, root: fold.root };
+    // Alamat yang diketik ulang bukan lagi outlet yang dikenali dari chat.
+    address.input.addEventListener('input', (event) => { if (event.isTrusted) { place.outlet = null; showMatch(place, null); } });
+    for (const type of ['input', 'change']) place.root.addEventListener(type, () => paintHeads());
     if (written !== null) { address.input.value = capitalizeWords(written); place.written = address.value(); }
     attachRegionCombobox(placeRegion, () => regionOptions);
     placeRegion.input.addEventListener('change', () => { void refreshQuote(); });
@@ -102,6 +157,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   /** Tempat dari chat mengikuti chatnya; yang ditambah atau diubah admin tetap. */
   function syncPlaces(chatPlaces: readonly ChatPlace[]): void {
     const many = chatPlaces.length > 1;
+    showMatch(null, null);
     if (pickupDetail.value() === pickupWritten) pickupDetail.input.value = '';
     pickupWritten = '';
     places = places.filter((place) => place.written === null || place.address.value() !== place.written || place.detail.value() !== place.writtenDetail);
@@ -119,6 +175,13 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       }
     }
     paintPlaces();
+    if (many) {
+      firstFold.root.open = false;
+      for (const place of places) place.root.open = false;
+      const parts = (written: string): [string, string] => { const { outlet, address } = placeParts(written); return [outlet, address ?? '']; };
+      void matchPlace(null, ...parts(chatPlaces[0]!.name));
+      for (const place of places) if (place.written !== null) void matchPlace(place, ...parts(chatPlaces.find((item) => capitalizeWords(item.name) === place.written)?.name ?? place.written));
+    }
   }
   const shoppingService = (): boolean => service.value() === 'ED_FOOD' || service.value() === 'ED_SHOP';
   const destination = addressSuggestions(field({ name: 'destination.address', label: 'Alamat Tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }));
@@ -184,7 +247,10 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   function applyChat(data: ParsedChat, keepEdits: boolean, since?: ReadonlyMap<Field, string>): void {
     applying = true;
     try { fillFromChat(data, keepEdits, since); } finally { applying = false; }
-    syncPlaces(shoppingService() ? splitPlaces(chat.value())?.places ?? [] : []);
+    const chatPlaces = shoppingService() ? splitPlaces(chat.value())?.places ?? [] : [];
+    syncPlaces(chatPlaces);
+    // Satu outlet yang ditulis chat juga dicocokkan dengan Daftar Outlet.
+    if (chatPlaces.length < 2 && shoppingService() && data.pickup.outlet_name && filled.get(pickup) === pickup.value()) void matchPlace(null, data.pickup.outlet_name, data.pickup.address ?? '');
     void refreshQuote();
   }
   /** `since`: isi kolom saat chat yang diubah mulai dibaca; kolom yang diketik sesudah itu tidak ditimpa. Tanpa `since`, ketikan admin dipertahankan seperti biasa. */
@@ -341,7 +407,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   // the estimate and PROSES ORDER sit in a Ringkasan panel (a column on desktop, a bar at the bottom on phones).
   const serviceCard = card('1. Layanan', h('div', { class: 'ce-stack' }, service.root));
   const customerCard = card('2. Pelanggan', h('div', { class: 'ce-stack' }, whatsapp.root, name.root, recipientName.root, recipientWhatsapp.root));
-  const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, pickup.root, pickupRegion.root, pickupDetail.root, placesBox, destination.root, point.root, cashPart.root, item.root, passengers.root, schedule.root, purchase.root));
+  const routeCard = card('3. Rute', h('div', { class: 'ce-stack' }, firstFold.root, placesBox, destination.root, point.root, cashPart.root, item.root, passengers.root, schedule.root, purchase.root));
   const adminCard = card('4. Khusus Admin', h('div', { class: 'ce-stack' }, assignment.root, dispatchNote, driver.root, rain.root, payment.root, proof.root, notes.root));
   const side = h('aside', { class: 'ce-om-side' }, h('div', { class: 'ce-card ce-om-summary' }, h('h3', { class: 'ce-om-summary-title' }, 'Ringkasan'), quoteBox, submit));
   const form = h('form', { class: 'ce-form ce-om-form', novalidate: true }, summary, h('div', { class: 'ce-om-grid' },
@@ -367,7 +433,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       service_code: code, customer_name: name.value(), customer_whatsapp: whatsapp.value(),
       pickup: isOnePlaceService(code) ? { address: destination.value(), region_name: region.value() } : { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
       destination: { address: destination.value(), region_name: region.value(), ...(point.point() ? { latitude: Number(point.point()!.latitude.toFixed(6)), longitude: Number(point.point()!.longitude.toFixed(6)) } : {}) },
-      ...(shoppingService() && places.length ? { extra_pickups: places.map((place) => ({ outlet_name: place.address.value().slice(0, 160), address: place.address.value(), ...(place.region.value() ? { region_name: place.region.value() } : {}) })) } : {}),
+      ...(shoppingService() && places.length ? { extra_pickups: places.map((place) => ({ outlet_name: (place.outlet ?? place.address.value()).slice(0, 160), address: place.address.value(), ...(place.region.value() ? { region_name: place.region.value() } : {}) })) } : {}),
       ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}),
       ...(panel ? { assignment_mode: assignment.value(), entry_source: 'PANEL' as const } : {}),
       ...(driver.value() ? { driver_id: driver.value() } : {}),
