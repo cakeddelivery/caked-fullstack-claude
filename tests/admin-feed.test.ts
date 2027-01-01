@@ -43,6 +43,23 @@ describe.skipIf(!databaseUrl)('Admin: manual order, notification feed and global
     rmSync(storageDir, { recursive: true, force: true });
   });
 
+  it('prices and stores an Order Manual that buys at several places', async () => {
+    const order = { extra_pickups: [{ address: 'Alfamart' }, { outlet_name: 'Joya Plastik', address: 'Joya Plastik' }] };
+    const one = (await call('POST', '/admin/orders/quote', ops.token, { service_code: 'ED_SHOP', destination_region: regionName })).json().data;
+    const quote = (await call('POST', '/admin/orders/quote', ops.token, { service_code: 'ED_SHOP', destination_region: regionName, extra_pickups: [{}, {}] })).json().data;
+    expect(quote.total_amount).toBeGreaterThan(one.total_amount);
+    const created = await call('POST', '/admin/orders', ops.token, manual({ service_code: 'ED_SHOP', item_description: 'Alfamart:\n- madu', ...order }), idem());
+    expect(created.statusCode, created.body).toBe(201);
+    const data = created.json().data;
+    expect(data.total_amount).toBe(quote.total_amount);
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, data.id));
+    const extra = (stored!.pickupSnapshot as { additional: { address: string; stop_amount: number }[] }).additional;
+    expect(extra.map((place) => place.address)).toEqual(['Alfamart', 'Joya Plastik']);
+    expect(extra.every((place) => place.stop_amount > 0)).toBe(true);
+    const send = await call('POST', '/admin/orders', ops.token, manual({ service_code: 'ED_SEND', item_description: 'Paket', ...order }), idem());
+    expect(send.statusCode).toBe(400);
+  });
+
   it('lets Admin Operasional key in an order that starts at WAITING_ADMIN, priced from the destination region', async () => {
     const quote = await call('POST', '/admin/orders/quote', ops.token, { service_code: 'ED_FOOD', destination_region: regionName, purchase_amount: 35000 });
     expect(quote.statusCode).toBe(200);

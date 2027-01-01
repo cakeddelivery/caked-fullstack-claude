@@ -103,7 +103,7 @@ export const adminOpsChapters: readonly Chapter[] = [
       { kind: 'steps', title: 'Membuat order manual', items: [
         'Ketuk + Order Manual (di halaman Order, atau di bilah atas layar lebar).',
         'Pilih layanan: Ed Food, Ed Bike, Ed Send, Ed Shop, atau Ed Car. Kolom di bawahnya menyesuaikan layanan.',
-        'Isi Nomor WhatsApp Pelanggan, Nama Pelanggan, Alamat Tujuan, dan Region Tujuan. Ongkir dihitung dari region tujuan. Isian lain (Alamat Jemput atau Pembelian, Total Pembelian, Nama Penerima, Detail Pesanan (Food), Detail Belanja (Shop), Barang Yang Dikirim (Send), Jumlah Penumpang (Bike dan Car), Jadwal Jemput, Metode Pembayaran Tunai (COD) atau Transfer, Catatan) muncul sesuai layanan.',
+        'Isi Nomor WhatsApp Pelanggan, Nama Pelanggan, Alamat Tujuan, dan Region Tujuan. Ongkir dihitung dari region tujuan. Isian lain (Alamat Jemput atau Pembelian, Total Pembelian, Nama Penerima, Detail Pesanan (Food), Detail Belanja (Shop), Barang Yang Dikirim (Send), Jumlah Penumpang (Bike dan Car), Jadwal Jemput, Metode Pembayaran Tunai (COD) atau Transfer, Catatan) muncul sesuai layanan. Untuk Ed Food dan Ed Shop dari beberapa tempat, tekan Tambah Tempat; chat yang menyebut beberapa tempat mengisinya sendiri.',
         'Lihat kartu estimasi tagihan: Ongkos Kirim, Biaya Tambahan, Pembelian, Voucher Pelanggan, dan Total Tagihan. Voucher atau Gratis Ongkir yang tersimpan di nomor WhatsApp itu dipakai otomatis. Kolom yang ditandai merah harus diperbaiki dulu.',
         'Ketuk Buat Order. Muncul Order Dibuat dengan status Menunggu Admin, dan link invoice yang berlaku sampai waktu tertentu untuk dikirim ke pelanggan.',
       ] },

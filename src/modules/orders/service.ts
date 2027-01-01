@@ -444,6 +444,31 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain, round_trip: false, ...(route ? { route_base: route.base, route_info: route.info } : {}), ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
   }
 
+  /** Order with added places: the route plan prices it at once (a NO LAMKOT place becomes the ongkir utama) and the invoice is rewritten. */
+  async function applyPlannedPlaces(tx: Transaction, order: typeof orders.$inferSelect, invoiceId: string, requestId: string, actorId: string) {
+    const planned = await routePlanOf(tx, order);
+    if (!planned.view.base_region) return { order, lines: null };
+    const priced = applyAmounts(planned.pickup, planned.destination, planned.plan, planned.view.amounts, planned.view.base_region);
+    await tx.update(orders).set({ pickupSnapshot: priced.pickup, destinationSnapshot: priced.destination }).where(eq(orders.id, order.id));
+    const [fresh] = await tx.select().from(orders).where(eq(orders.id, order.id));
+    await settleOrderCharges(tx, fresh!, requestId, new Date(), { actorId, keep_window: true }, null);
+    const [repriced] = await tx.select().from(orders).where(eq(orders.id, order.id));
+    const lines = (await tx.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoiceId)).orderBy(asc(invoiceItems.sortOrder))).map((row) => ({ kind: row.kind, code: row.kind, label: row.label, amount: row.amount }));
+    return { order: repriced ?? order, lines };
+  }
+
+  /** Order Manual dengan banyak tempat (Cak Ed, 1 Jan 2027): mesin yang sama dengan Order Baru driver, dengan tarif LAMKOT Beda Arah seperti order admin lainnya. */
+  async function adminPlacesQuote(store: Store, areaId: string, serviceCode: string, pickupRegion: string | undefined, extras: readonly { region_name?: string | undefined }[], destinationRegion: string, rain: boolean) {
+    if (!extras.length) return { ...await serviceComputeQuote(store, areaId, serviceCode, destinationRegion, rain), stopAmounts: [] as number[] };
+    const context = await loadPricingContext(store, areaId, serviceCode, 'Pcs');
+    const route = await placesPricing(store, {
+      service_code: serviceCode, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_unit: 'Pcs', order_count: 0, item_count: 0, rates: context.rates, rules: context.rules,
+      stops: [{ region: pickupRegion, extra: false }, ...extras.map((place) => ({ region: place.region_name, extra: true })), { region: destinationRegion, extra: false }], quantities: [],
+    });
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, ...(pickupRegion ? { origin_region: pickupRegion } : {}), order_count: route.order_count, extra_stops: extras.length + (route.main_stop_amount !== undefined ? 1 : 0), extra_stop_amount: route.extra_stop_amount, ...(route.base_region ? { base_region: route.base_region } : {}), ...(route.parts ? { parts: route.parts } : {}), waiting_minutes: 0, rain, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, route.partTiers ? { ...context.rules, partTiers: route.partTiers } : context.rules);
+    return { ...quote, stopAmounts: route.stop_amounts };
+  }
+
   /** The road-route fare of a marketplace service order, or null (no points, flat LAMKOT trip, no titik nol, OSRM down) so the region tariff applies. Runs before any transaction: it waits on the network. */
   async function serviceRouteBasis(areaId: string, serviceCode: string, pickup: { region_name?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }, destination: { region_name?: string | undefined; latitude?: number | undefined; longitude?: number | undefined }): Promise<RouteBasis | null> {
     if (pickup.latitude === undefined || pickup.longitude === undefined || destination.latitude === undefined || destination.longitude === undefined) return null;
@@ -1423,20 +1448,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (applied && rewardDiscount > 0) await redeemReward(tx, applied.reward, customer!.id, order!.id, rewardDiscount, requestId, actor.user.id);
         // Order campuran (Cak Ed, 22 Nov 2026): a LAMKOT order with an added NO LAMKOT place is priced by the route plan at once, so the
         // NO LAMKOT region is the ongkir utama and the LAMKOT destination a Rp4.000 place from the start.
-        let createdOrder = order!;
-        let createdLines: { kind: string; code: string; label: string; amount: number }[] = invoiceLines;
-        if (input.extra_pickups.length || input.extra_destinations.length) {
-          const planned = await routePlanOf(tx, order!);
-          if (planned.view.base_region) {
-            const priced = applyAmounts(planned.pickup, planned.destination, planned.plan, planned.view.amounts, planned.view.base_region);
-            await tx.update(orders).set({ pickupSnapshot: priced.pickup, destinationSnapshot: priced.destination }).where(eq(orders.id, order!.id));
-            const [fresh] = await tx.select().from(orders).where(eq(orders.id, order!.id));
-            await settleOrderCharges(tx, fresh!, requestId, new Date(), { actorId: actor.user.id, keep_window: true }, null);
-            const [repriced] = await tx.select().from(orders).where(eq(orders.id, order!.id));
-            if (repriced) createdOrder = repriced;
-            createdLines = (await tx.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice!.id)).orderBy(asc(invoiceItems.sortOrder))).map((row) => ({ kind: row.kind, code: row.kind, label: row.label, amount: row.amount }));
-          }
-        }
+        const { order: createdOrder, lines: repricedLines } = input.extra_pickups.length || input.extra_destinations.length
+          ? await applyPlannedPlaces(tx, order!, invoice!.id, requestId, actor.user.id) : { order: order!, lines: null };
+        const createdLines: { kind: string; code: string; label: string; amount: number }[] = repricedLines ?? invoiceLines;
 
         await tx.insert(orderAssignments).values({ orderId: order!.id, driverId: driver.id, mode: 'SELF_INPUT' });
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'ASSIGNED', actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER_SELF_INPUT', metadata: { order_code: orderCode } });
@@ -1767,7 +1781,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async adminQuote(principal: Principal, input: AdminQuoteRequest) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.correct');
       const area = await loadServiceArea(db);
-      const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region, input.rain ?? false);
+      const quote = await adminPlacesQuote(db, area.id, input.service_code, input.pickup_region, input.extra_pickups ?? [], input.destination_region, input.rain ?? false);
       const purchase = input.purchase_amount ?? 0;
       const billable = quote.deliveryFee + quote.additionalCharge;
       const [customer] = input.customer_whatsapp ? await db.select({ id: customers.id }).from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt))) : [];
@@ -1790,7 +1804,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
         const area = await loadServiceArea(tx);
-        const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name, Boolean(input.rain));
+        const extraPickups = input.extra_pickups ?? [];
+        const quote = await adminPlacesQuote(tx, area.id, input.service_code, input.pickup.region_name, extraPickups, input.destination.region_name, Boolean(input.rain));
         const purchase = input.purchase_amount ?? 0;
 
         let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt)));
@@ -1821,11 +1836,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: area.id, source: 'ADMIN_INPUT', status: 'WAITING_ADMIN', paymentMethod: method, paymentStatus: method === 'BANK_TRANSFER' && input.payment_proof ? 'SUBMITTED' : 'PENDING',
           assignmentMode: input.assignment_mode ?? (input.driver_id ? 'MANUAL' : null), convertedByAdminId: duty.adminId, dutyAttendanceId: duty.attendanceId,
           customerNameSnapshot: input.customer_name, customerWhatsappSnapshot: input.customer_whatsapp,
-          pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null, },
+          pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null,
+            ...(extraPickups.length ? { additional: extraPickups.map((stop, index) => ({ service_code: null, outlet_id: null, outlet_name: stop.outlet_name ?? null, address: stop.address, region_name: stop.region_name ?? null, purchase_amount: 0, quantity: 0, stop_amount: quote.stopAmounts[index] ?? 0 })) } : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...point, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
           itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
           deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: purchase, rewardDiscountAmount: rewardDiscount, totalAmount,
-          commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: quote.snapshot, cashDetail: cash?.detail ?? null,
+          commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: extraPickups.length ? { ...quote.snapshot, order_unit: 'Pcs', extra_places: extraPickups.length } : quote.snapshot, cashDetail: cash?.detail ?? null,
         }).returning();
 
         const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, actor.user.id, requestId) : null;
@@ -1838,15 +1854,23 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (appliedReward && rewardDiscount > 0) await redeemReward(tx, appliedReward.reward, customer!.id, order!.id, rewardDiscount, requestId, actor.user.id);
         if (purchase > 0) await tx.insert(orderItems).values({ orderId: order!.id, productId: null, nameSnapshot: WHOLE_ORDER_PURCHASE, productType: 'PURCHASE', quantity: 1, unitPrice: purchase, subtotal: purchase });
 
+        // Harga akhir tiap tempat mengikuti rencana rute, sama seperti Order Baru driver.
+        let created = order!; let createdLines: { kind: string; code: string; label: string; amount: number }[] = invoiceLines;
+        if (extraPickups.length) {
+          await queueRouteCheck(tx, order!, (await routePlanOf(tx, order!)).view, actor.user.displayName, 'route-check:' + order!.id);
+          const planned = await applyPlannedPlaces(tx, order!, invoice!.id, requestId, actor.user.id);
+          created = planned.order; createdLines = planned.lines ?? invoiceLines;
+        }
+
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code, entry_source: input.entry_source ?? 'WEB', assignment_mode: input.assignment_mode ?? (input.driver_id ? 'MANUAL' : null), converted_by_admin_id: duty.adminId, converted_by_name: duty.name, duty_attendance_id: duty.attendanceId, duty_via: duty.via } });
         if (input.rain) await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.rain_admin', fromStatus: 'WAITING_ADMIN', toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: new Date(), metadata: { rain: true, reason: input.rain_reason ?? null, weather } });
         const link = await issuePortalLink(tx, order!.id);
         // A driver chosen in the form is assigned in the same step (same checks as Tugaskan Driver); otherwise the order waits or is offered by dispatch.
-        let placed = order!;
-        if (input.driver_id) placed = await assignInTx(tx, order!, input.driver_id, { type: 'ADMIN', userId: actor.user.id }, requestId);
-        else await startDispatch(tx, order!);
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code, rain: Boolean(input.rain), entry_source: input.entry_source ?? 'WEB', assignment_mode: input.assignment_mode ?? (input.driver_id ? 'MANUAL' : null), converted_by_admin_id: duty.adminId, converted_by_name: duty.name, duty_attendance_id: duty.attendanceId, duty_via: duty.via, ops_on_duty: duty.onDutyCount, ...(input.driver_id ? { driver_id: input.driver_id } : {}) } });
-        return { ...summary(placed, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, placed, link.token), portal_expires_at: link.expiresAt };
+        let placed = created;
+        if (input.driver_id) placed = await assignInTx(tx, created, input.driver_id, { type: 'ADMIN', userId: actor.user.id }, requestId);
+        else await startDispatch(tx, created);
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: created.totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code, rain: Boolean(input.rain), entry_source: input.entry_source ?? 'WEB', assignment_mode: input.assignment_mode ?? (input.driver_id ? 'MANUAL' : null), converted_by_admin_id: duty.adminId, converted_by_name: duty.name, duty_attendance_id: duty.attendanceId, duty_via: duty.via, ops_on_duty: duty.onDutyCount, ...(input.driver_id ? { driver_id: input.driver_id } : {}) } });
+        return { ...summary(placed, { number: invoiceNumber, status: 'DRAFT' }), lines: createdLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, placed, link.token), portal_expires_at: link.expiresAt };
       });
     },
 
