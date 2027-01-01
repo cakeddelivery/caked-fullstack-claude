@@ -179,11 +179,12 @@ export function readChat(text: string, options: ReadOptions = {}): ChatReading {
   if (!split) return readOne(text, options);
   const reading = readOne(split.rest, options);
   const first = placeParts(split.places[0]!.name);
+  const many = split.places.length > 1;
   return {
     ...reading,
     pickup: { ...reading.pickup, outlet: first.outlet, address: first.address },
-    items: split.places.flatMap((place) => [place.name + ':', ...place.items.map((item) => '- ' + item)]),
-    checks: [...reading.checks, { field: 'items', reason: 'Chat menyebut ' + split.places.length + ' tempat. Periksa pesanan dan alamat tiap tempat.' }],
+    items: many ? split.places.flatMap((place) => [place.name + ':', ...place.items.map((item) => '- ' + item)]) : split.places[0]!.items,
+    checks: many ? [...reading.checks, { field: 'items', reason: 'Chat menyebut ' + split.places.length + ' tempat. Periksa pesanan dan alamat tiap tempat.' }] : reading.checks,
     places: split.places,
   };
 }

@@ -1,5 +1,5 @@
 import { placeParts } from '../../shared/order-chat/places.js';
-import { orderDetailLabel } from '../../shared/order-detail.js';
+import { joinPlaceDetails, orderDetailLabel } from '../../shared/order-detail.js';
 import { UNIT_GROUP } from './order-meta.js';
 import { numberStepper } from '../ui/number-stepper.js';
 import { suggestTariffTypeForAddresses } from '../ui/tariff-suggest.js';
@@ -371,7 +371,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     // ---- Alamat: one block per place on the route (Tambah Outlet/Toko) ------------------------------------
     type Stop = {
-      id: number; service: Field; quantity: Field; root: HTMLElement; heading: HTMLElement; outlet: SuggestField<Outlet>; address: Field; region: Field; purchase: Field; purchaseRow: HTMLElement; purchaseName: HTMLElement;
+      id: number; detail: Field; service: Field; quantity: Field; root: HTMLElement; heading: HTMLElement; outlet: SuggestField<Outlet>; address: Field; region: Field; purchase: Field; purchaseRow: HTMLElement; purchaseName: HTMLElement;
       resolvedOutletId: string | null; removeButton: HTMLButtonElement; regionUpdate: (forceKnown?: boolean) => void;
     };
     const stops: Stop[] = [];
@@ -432,6 +432,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const service = field({ name: 'stop' + id + '.service', label: 'Layanan Tempat Ini', buttons: true, options: [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }], value: '' });
       service.root.hidden = true;
       const purchase = stepperField({ name: 'stop' + id + '.purchase', label: 'Total Pembelian', value: 0, step: 1000, money: true, max: 100_000_000 });
+      // Order banyak tempat: tiap tempat punya detail pesanannya sendiri (Cak Ed, 1 Jan 2027).
+      const detail = field({ name: 'stop' + id + '.detail', label: 'Detail Pesanan', multiline: true, maxlength: 1000, capitalize: true });
+      detail.root.hidden = true;
       // Porsi (Food) or order (Shop) at this place; the jumlah order of the whole order is the total over all places (Owner, 22 Okt 2026).
       const quantity = stepperField({ name: 'stop' + id + '.quantity', label: 'Jumlah Pesanan', value: 0, max: 10000 });
       quantity.root.hidden = true;
@@ -439,7 +442,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const purchaseRow = h('div', { class: 'ce-purchase-row' }, h('div', { class: 'ce-field' }, h('label', null, 'Nama Outlet'), purchaseName), purchase.root);
       const heading = h('strong', { class: 'ce-stop-title' });
       const removeButton = button('Hapus', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => removeStop(stop) });
-      const root = h('div', { class: 'ce-stop' }, h('div', { class: 'ce-row-between' }, heading, removeButton), outlet.root, address.root, regionQuick(region), service.root, quantity.root);
+      const root = h('div', { class: 'ce-stop' }, h('div', { class: 'ce-row-between' }, heading, removeButton), outlet.root, address.root, regionQuick(region), detail.root, service.root, quantity.root);
       // Editing an address or region by hand means it is no longer the saved outlet's own data.
       outlet.input.addEventListener('input', () => { if (!outlet.results().length && stop.resolvedOutletId && !outlet.value()) stop.resolvedOutletId = null; repaintPurchaseNames(); });
       for (const node of [region.input]) node.addEventListener('input', () => { suggestTariff(); scheduleQuote(); });
@@ -448,19 +451,38 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       service.input.addEventListener('change', () => {
         const label = quantity.root.querySelector('label');
         if (label) label.firstChild!.textContent = COUNT_LABEL[service.value() || f.service_code.value()] ?? 'Jumlah Order';
+        const detailLabel = stop.detail.root.querySelector('label');
+        if (detailLabel && stops.indexOf(stop) > 0) detailLabel.firstChild!.textContent = orderDetailLabel(service.value() || f.service_code.value());
         item_count.root.hidden = !hasShopPlace();
         scheduleQuote();
       });
-      const stop: Stop = { id, service, quantity, root, heading, outlet, address, region, purchase, purchaseRow, purchaseName, resolvedOutletId: null, removeButton, regionUpdate };
+      const stop: Stop = { id, detail, service, quantity, root, heading, outlet, address, region, purchase, purchaseRow, purchaseName, resolvedOutletId: null, removeButton, regionUpdate };
       stopRef.current = stop;
       stops.push(stop);
       return stop;
     }
     /** Tempat tambahan yang dibuat dari chat, beserta nama yang ditulis, supaya ikut hilang atau berganti bersama chatnya. */
     const chatStops = new Map<Stop, string>();
+    /** Detail per tempat yang ditulis chat; yang sudah diubah driver tidak ditimpa. */
+    const chatDetails = new Map<Stop, string>();
+    function fillPlaceDetails(places: readonly { items: readonly string[] }[]): void {
+      stops.forEach((stop, index) => {
+        const written = chatDetails.get(stop);
+        if (written !== undefined && stop.detail.value() !== written) return;
+        if (written === undefined && (stop.detail.value() || (index > 0 && !chatStops.has(stop)))) return;
+        const text = places.length > 1 ? capitalizeWords((places[index]?.items ?? []).join('\n')) : '';
+        stop.detail.input.value = text;
+        if (text) chatDetails.set(stop, stop.detail.value()); else chatDetails.delete(stop);
+      });
+    }
+    /** Detail semua tempat menjadi satu teks order; dipakai saat tempatnya lebih dari satu. */
+    const perPlaceDetail = (): boolean => familyNow() === 'MARKETPLACE' && stops.length > 1 && !outletAny();
+    const detailText = (): string => (perPlaceDetail() ? joinPlaceDetails(stops.map((stop) => ({ name: stop.outlet.value(), detail: stop.detail.value() }))) : f.item_description.value());
     function syncChatPlaces(places: readonly { name: string; items: readonly string[] }[]): void {
       const want = Math.max(1, Math.min(places.length, MAX_STOPS));
       let changed = false;
+      // Detail dari chat dikosongkan dulu supaya tidak terbawa ke kolom satu tempat.
+      if (places.length < 2) fillPlaceDetails([]);
       while (stops.length > want && chatStops.has(stops[stops.length - 1]!)) { chatStops.delete(stops.pop()!); changed = true; }
       for (let index = 1; index < want; index++) {
         const existing = stops[index];
@@ -476,6 +498,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         chatStops.set(stop, name); changed = true;
       }
       if (changed) { paintStops(); scheduleQuote(); }
+      if (places.length > 1) fillPlaceDetails(places);
     }
     function removeStop(stop: Stop): void {
       const index = stops.indexOf(stop);
@@ -537,6 +560,19 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const addressLabel = stop.address.root.querySelector('label');
         if (addressLabel) addressLabel.firstChild!.textContent = pickupTitleFor(f.service_code.value(), family);
       });
+      // Satu tempat memakai kolom detail di bawah; lebih dari satu, tiap tempat punya kolomnya sendiri. Isiannya ikut pindah.
+      const multi = perPlaceDetail();
+      const first = stops[0];
+      if (first) {
+        if (multi && f.item_description.value() && !first.detail.value()) { first.detail.input.value = f.item_description.value(); f.item_description.input.value = ''; }
+        else if (!multi && stops.length === 1 && first.detail.value() && !f.item_description.value()) { f.item_description.input.value = first.detail.value(); first.detail.input.value = ''; chatDetails.delete(first); }
+      }
+      stops.forEach((stop, index) => {
+        stop.detail.root.hidden = !multi;
+        const detailLabel = stop.detail.root.querySelector('label');
+        if (detailLabel) detailLabel.firstChild!.textContent = orderDetailLabel(index > 0 && stop.service.value() ? stop.service.value() : f.service_code.value());
+      });
+      f.item_description.root.hidden = multi || (family === 'RIDE' && !f.item_description.value());
       mount(stopsHost, stops.map((stop) => stop.root));
       item_count.root.hidden = !hasShopPlace();
       purchaseCard.hidden = true; // Poin 1: Pembelian diisi di popup Pesanan Diambil.
@@ -861,8 +897,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const ride = familyOf(activeService) === 'RIDE';
         const { item_description: detail, notes, ...rest } = read;
         // Cak Ed, 1 Jan 2027: pesanan/belanja/barang mengisi kolom detailnya sendiri; info penumpang tetap di Catatan.
+        // Banyak tempat: detailnya mengisi kolom tiap tempat, bukan satu kolom gabungan.
+        const perPlace = familyOf(activeService) === 'MARKETPLACE' && (draft.reading.places?.length ?? 0) > 1;
         const values: Record<string, string> = { ...rest, service_code: activeService, notes: (ride ? [detail, notes] : [notes]).filter((part): part is string => Boolean(part)).map(capitalizeWords).join('\n').slice(0, 1000),
-          ...(!ride && detail ? { item_description: capitalizeWords(detail).slice(0, 1000) } : {}) };
+          ...(!ride && !perPlace && detail ? { item_description: capitalizeWords(detail).slice(0, 1000) } : {}) };
         if (!regionsReady) { delete values.destination_region; delete values.origin_region; }
         const summary = orderChatSummary({ fields: read, reading: draft.reading }, activeService, regionsReady);
         if (answer) { summary.checks = aiChecks(summary.checks, answer); if (regionsReady) summary.regions = answer.destination.region_candidates; }
@@ -872,7 +910,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         if (familyOf(activeService) === 'MARKETPLACE') syncChatPlaces(draft.reading.places ?? []);
         const stop = stops[0];
         markFieldChecks({ customer_name: f.customer_name, customer_phone: customerPhone, recipient_name: recipientName, recipient_phone: recipientPhone, outlet: stop?.outlet, pickup: stop?.address, pickup_region: stop?.region,
-          destination: f.destination_address, destination_region: f.destination_region, items: ride ? f.notes : f.item_description, schedule: f.notes, payment: f.payment_method, payer: deliveryFeePayer, purchase: stop?.purchase }, summary.checks);
+          destination: f.destination_address, destination_region: f.destination_region, items: ride ? f.notes : perPlace ? stop?.detail ?? f.item_description : f.item_description, schedule: f.notes, payment: f.payment_method, payer: deliveryFeePayer, purchase: stop?.purchase }, summary.checks);
         const regions = regionChoices(summary.regions);
         parseNote.hidden = false;
         const title = ai === 'waiting' ? 'Sebagian Sudah Terisi. AI Sedang Melengkapi…' : 'Saran Agent Cak Ed Diterima. Periksa Sebelum Membuat Order.';
@@ -1039,7 +1077,6 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const family = familyOf(code);
       if (countLabel) countLabel.firstChild!.textContent = COUNT_LABEL[code] ?? 'Jumlah Order';
       item_count.root.hidden = !hasShopPlace();
-      f.item_description.root.hidden = family === 'RIDE' && !f.item_description.value();
       if (code !== 'ED_SEND' && mainCheck.check) { mainCheck.check = null; mainCheck.hint = null; drawCheckSlot(mainCheck); }
       order_count.root.hidden = family === 'MARKETPLACE';
       const bike = code === 'ED_BIKE';
@@ -1068,7 +1105,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     deliveryFeePayer.input.addEventListener('change', syncFamily);
 
     // A function, not a static array: f.order_unit is replaced whenever the service family changes (fresh button options), so this must always read the current one.
-    const allFields = (): Field[] => [customerPhone, f.customer_name, customerRole, recipientName, recipientPhone, otherName, otherPhone, deliveryFeePayer, f.destination_address, f.destination_region, ...activeRecipients().flatMap((item) => [item.address, item.region]), f.service_code, f.tariff_type, f.route, ...stops.map((stop) => stop.address), order_count, f.order_unit, parkingChoice, f.item_description, f.notes, f.payment_method];
+    const allFields = (): Field[] => [customerPhone, f.customer_name, customerRole, recipientName, recipientPhone, otherName, otherPhone, deliveryFeePayer, f.destination_address, f.destination_region, ...activeRecipients().flatMap((item) => [item.address, item.region]), f.service_code, f.tariff_type, f.route, ...stops.map((stop) => stop.address), ...stops.map((stop) => stop.detail), order_count, f.order_unit, parkingChoice, f.item_description, f.notes, f.payment_method];
     const extrasFold = h('details', { class: 'ce-fold ce-fold-card' },
       h('summary', null, 'Detail Barang & Charge Khusus'),
       h('div', { class: 'ce-stack' },
@@ -1183,6 +1220,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const tooShort: Array<{ item: Field; message: string }> = [];
       const checkLength = (item: Field, minimum: number, message: string): void => { const value = item.value(); if (value && value.length < minimum && !item.root.hidden) tooShort.push({ item, message }); };
       for (const stop of stops) { checkLength(stop.address, 5, 'Alamat Minimal 5 Huruf.'); checkLength(stop.region, 2, 'Region Minimal 2 Huruf.'); }
+      if (perPlaceDetail() && stops[0] && detailText().length > 1000) { checkLength(stops[0].detail, Number.MAX_SAFE_INTEGER, 'Detail Semua Tempat Maksimal 1000 Huruf. Singkat Dulu.'); }
       checkLength(f.destination_address, 5, 'Alamat Tujuan Minimal 5 Huruf.'); checkLength(f.destination_region, 2, 'Region Tujuan Minimal 2 Huruf.');
       for (const item of activeRecipients()) { checkLength(item.address, 5, 'Alamat Tujuan Minimal 5 Huruf.'); checkLength(item.region, 2, 'Region Tujuan Minimal 2 Huruf.'); }
       if (tooShort.length) {
@@ -1267,7 +1305,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           ...pricing(), ...partyPayload,
           pickup: outletAny() ? { outlet_pending: true as const, region_name: first!.region.value() } : stopPayload(first!), extra_pickups: outletAny() ? [] : rest.map(stopPayload), items: [],
           destination: { address: f.destination_address.value(), region_name: f.destination_region.value() },
-          order_unit: f.order_unit.value() || 'Pcs', ...(f.item_description.value() && !f.item_description.root.hidden ? { item_description: f.item_description.value() } : {}), ...(f.notes.value() ? { notes: f.notes.value() } : {}),
+          order_unit: f.order_unit.value() || 'Pcs', ...(detailText() && (perPlaceDetail() || !f.item_description.root.hidden) ? { item_description: detailText() } : {}), ...(f.notes.value() ? { notes: f.notes.value() } : {}),
           // The payment method is chosen on the order page now (poin 1): a new order starts as Tunai.
           payment_method: 'CASH_COD',
           ...(mainCheck.check && f.service_code.value() === 'ED_SEND' ? { item_check: mainCheck.check } : {}),
