@@ -43,7 +43,7 @@ function showGate(): void {
   const title = document.createElement('h2'); title.textContent = 'Masuk Untuk Bermain';
   const note = document.createElement('p'); note.className = 'muted'; note.textContent = 'Game Balap Motor untuk pelanggan Cak Ed. Masuk dengan WhatsApp supaya skor dan hadiahmu tersimpan.';
   const button = document.createElement('button'); button.className = 'btn p'; button.textContent = 'Masuk Dengan WhatsApp';
-  button.addEventListener('click', () => openCustomerLogin({ title: 'Masuk Untuk Bermain', intro: 'Kami Kirim Kode 6 Digit Ke WhatsApp Anda.', onSignedIn: () => { void check(); } }));
+  button.addEventListener('click', () => openCustomerLogin({ title: 'Masuk Untuk Bermain', onSignedIn: () => { void check(); } }));
   const back = document.createElement('a'); back.className = 'btn g lnk'; back.href = '/'; back.textContent = 'Kembali Ke Beranda';
   gate.append(title, note, button, back);
 }

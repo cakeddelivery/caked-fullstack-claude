@@ -93,7 +93,7 @@ export const customerGuide: Guide = {
         { kind: 'steps', title: 'Cara Klaim', items: [
           'Buka link invoice, lalu lihat kartu Gratis Ongkir. Di sana tertulis berapa pesanan yang sudah selesai.',
           'Setelah jumlahnya cukup, tombol KLAIM GRATIS ONGKIR muncul. Ketuk tombolnya.',
-          'Masuk dengan kode WhatsApp ke nomor yang dipakai memesan.',
+          'Masuk dengan WhatsApp memakai nomor yang dipakai memesan.',
           'Selesai. Gratis Ongkir dipakai otomatis pada pesanan berikutnya.',
         ] },
         { kind: 'note', tone: 'info', text: 'Syarat dan ketentuan berlaku. Jumlah pesanan dan harinya mengikuti yang tertulis di kartu Gratis Ongkir pada invoice Anda.' },
@@ -112,13 +112,13 @@ export const customerGuide: Guide = {
           'Setelah pesanan selesai, buka link invoice.',
           'Di kartu Beri Penilaian Driver, pilih bintang 1 sampai 5.',
           'Untuk bintang 1 sampai 3, pilih apa yang kurang. Tulis ulasan bila mau.',
-          'Ketuk Kirim Penilaian, lalu masuk dengan kode WhatsApp bila diminta.',
+          'Ketuk Kirim Penilaian, lalu masuk dengan WhatsApp bila diminta.',
         ] },
         { kind: 'note', tone: 'info', text: 'Hal di luar kendali driver, misalnya merchant lama menyiapkan, cuaca, atau alamat kurang jelas, tidak menurunkan nilai driver. Pilih alasan yang sesuai.' },
       ],
       faq: [
         { q: 'Bisakah penilaian diubah?', a: 'Bisa satu kali, paling lambat 7 hari setelah pesanan selesai. Buka invoice yang sama, lalu ketuk Ubah Penilaian.' },
-        { q: 'Kenapa diminta kode WhatsApp?', a: 'Supaya hanya pelanggan pemilik pesanan yang bisa menilai, bukan orang lain yang memegang link-nya.' },
+        { q: 'Kenapa diminta masuk dengan WhatsApp?', a: 'Supaya hanya pelanggan pemilik pesanan yang bisa menilai, bukan orang lain yang memegang link-nya.' },
       ],
     },
     {
@@ -129,7 +129,7 @@ export const customerGuide: Guide = {
           'Buka link invoice pesanan yang bermasalah.',
           'Ketuk Butuh Bantuan? Hubungi Kami.',
           'Pilih jenis masalah dan tujuan komplain: Driver, Admin, atau Cak Ed Delivery.',
-          'Ceritakan masalahnya, lalu ketuk Kirim Ke Cak Ed. Masuk dengan kode WhatsApp bila diminta.',
+          'Ceritakan masalahnya, lalu ketuk Kirim Ke Cak Ed. Masuk dengan WhatsApp bila diminta.',
           'Balasan muncul di halaman yang sama dan dikirim lewat WhatsApp.',
         ] },
         { kind: 'list', title: 'Arti Status Keluhan', items: ['Menunggu Balasan: keluhan sudah kami terima.', 'Sedang Ditangani: tim Cak Ed sedang mengurusnya.', 'Selesai: keluhan sudah diselesaikan.'] },

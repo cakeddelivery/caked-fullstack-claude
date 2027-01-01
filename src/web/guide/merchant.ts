@@ -25,14 +25,15 @@ export const merchantGuide: Guide = {
         { kind: 'p', text: 'Setelah dikirim, Admin memverifikasi pendaftaran. Bila disetujui, masuklah dengan akun Google yang sama dengan email yang Anda daftarkan.' },
         { kind: 'list', title: 'Cara masuk', items: [
           'Login Dengan Google: email Google harus sudah terdaftar. Google tidak membuat akun baru.',
-          'Kolom satu baris: ketik username, email, atau nomor WhatsApp. Bila memakai email atau WhatsApp, ketuk Kirim Kode OTP lalu isi 6 digit kode yang dikirim.',
+          'Masuk Dengan WhatsApp: ketik nomor WhatsApp terdaftar, ketuk Buka WhatsApp, lalu kirim pesan yang sudah terisi tanpa diubah. Kembali ke halaman login dan Anda langsung masuk. Pesan harus dikirim dari nomor yang Anda ketik.',
+          'Bila tombol WhatsApp tidak tampil, pakai kolom satu baris: ketik username, email, atau nomor WhatsApp. Isi kata sandi, atau ketuk Kirim Kode OTP bila tombol itu yang muncul.',
           'Admin bisa mematikan salah satu cara masuk. Bila muncul pesan seperti "Login Dengan Email Belum Aktif", pakai cara lain yang tersedia di layar.',
         ] },
         { kind: 'list', title: 'Pemasangan dan keluar', items: [
           'Pasang Aplikasi Cak Ed Merchant: buka menu Saya lalu ketuk barisnya. Baris ini hilang bila aplikasi sudah terpasang.',
           'Keluar: tombol Keluar ada di paling bawah menu Saya.',
         ] },
-        { kind: 'note', tone: 'warn', title: 'Keamanan', text: 'Jangan bagikan kode OTP atau akses akun Google Anda ke siapa pun, termasuk yang mengaku dari Cak Ed.' },
+        { kind: 'note', tone: 'warn', title: 'Keamanan', text: 'Jangan bagikan kode OTP atau akses akun Google Anda ke siapa pun, termasuk yang mengaku dari Cak Ed. Jangan pernah mengirim pesan "MASUK MERCHANT CAK ED" yang diberikan orang lain: pesan itu membuka akun toko Anda di HP mereka.' },
       ],
       faq: [
         { q: 'Berapa lama pendaftaran disetujui?', a: 'Admin memverifikasi secara manual. Bila belum ada kabar, hubungi Admin lewat nomor WhatsApp Cak Ed yang tertera. Selama belum disetujui, Anda belum bisa masuk ke portal.' },

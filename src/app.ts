@@ -14,6 +14,8 @@ import { DEFAULT_GEMINI_MODEL, DEFAULT_GROQ_MODEL, DEFAULT_GROQ_VISION_MODEL, ty
 import { createDatabase } from './db/client.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
 import { createAuthService } from './modules/auth/service.js';
+import { createWaLoginService, registerWaLoginRoutes } from './modules/auth/wa-login.js';
+import { createWaLoginSettings } from './modules/auth/wa-login-settings.js';
 import { createCustomerOtpGuard, defaultCustomerOtpLimits } from './modules/auth/customer-otp-guard.js';
 import { createStepUpService, createSelfStepUpService } from './modules/auth/step-up.js';
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
@@ -140,7 +142,7 @@ const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; orderAssistant?: OrderParser | null; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch; rainSatellite?: RainSatellite; rainPhotoAssessor?: RainPhotoAssessor; notaReader?: NotaReader | null; lifecycle?: Lifecycle };
+export type AppOptions = { orderParser?: OrderParser; orderAssistant?: OrderParser | null; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; fonnteFetcher?: typeof fetch; monitoring?: Monitoring; release?: Release; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3]; routeFetcher?: typeof fetch; rainSatellite?: RainSatellite; rainPhotoAssessor?: RainPhotoAssessor; notaReader?: NotaReader | null; lifecycle?: Lifecycle };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl, config.dbPoolMax);
@@ -150,6 +152,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const monitoring = options.monitoring ?? createMonitoring({ db: resources.db, config, messaging, metrics: createRequestMetrics(), rainSatellite });
   const release = options.release ?? createRelease({ db: resources.db });
   const service = createAuthService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
+  const waLoginSettings = createWaLoginSettings(resources.db, config, messaging, options.fonnteFetcher ? { fetcher: options.fonnteFetcher } : {});
+  const waLogin = createWaLoginService(resources.db, config, service, waLoginSettings);
   const closure = createAccessClosure(resources.db);
   const stepUp = createStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const selfStepUp = createSelfStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
@@ -295,13 +299,15 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   /** Roles of the dedicated portal host (admin/driver/merchant) a request came in on; null on the customer host or anywhere else. */
   const portalOnlyRolesFor = (request: FastifyRequest) => { const kind = portalKindOf(config, request.headers.host); return kind === 'admin' || kind === 'driver' || kind === 'merchant' ? (closure.active() ? ['OWNER'] : signInRoles(config, kind)) : null; };
   app.post('/api/v1/auth/guest', authLimit, async (request, reply) => { const input = guestSchema.parse(request.body); return reply.code(201).send(result(request, await service.guest(input.whatsapp_number, input.name, request.id))); });
-  const assertWhatsappOtp = async () => { if (!(await messaging.whatsappOtpAllowed())) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'); };
+  // With the reversed sign-in on (wa-login.ts) no code is sent to anyone any more, so every route that sends or checks one is closed.
+  const whatsappCodeOn = async () => !(await waLoginSettings.enabled()) && messaging.whatsappOtpAllowed();
+  const assertWhatsappOtp = async () => { if (!(await whatsappCodeOn())) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'); };
   app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { await assertWhatsappOtp(); const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id, portalOnlyRolesFor(request)))); });
   const secureCookie = config.nodeEnv === 'production';
   app.post('/api/v1/auth/otp/verify', authLimit, async (request, reply) => {
     await assertWhatsappOtp();
     const input = otpVerifySchema.parse(request.body);
-    const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, undefined, allowedRolesFor(request), portalOnlyRolesFor(request), portalKindOf(config, request.headers.host) === 'app');
+    const { refresh, ...data } = await service.verifyOtp({ challengeId: input.challenge_id, code: input.otp }, input.device, request.id, undefined, allowedRolesFor(request), portalOnlyRolesFor(request), portalKindOf(config, request.headers.host) === 'app');
     if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
     return result(request, data);
   });
@@ -356,7 +362,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     const principal = await authenticate(request);
     if (!principal.guest || !principal.customerId) throw new AppError(409, 'INVALID_STATE', 'Sesi Guest diperlukan.');
     const input = guestConvertSchema.parse(request.body);
-    const { refresh: converted, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, principal.customerId);
+    const { refresh: converted, ...data } = await service.verifyOtp({ challengeId: input.challenge_id, code: input.otp }, input.device, request.id, principal.customerId);
     void converted;
     return result(request, data);
   });
@@ -392,7 +398,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     const input = z.object({ challenge_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }).strict().parse(request.body);
     return result(request, await selfStepUp.verify(principal, input.challenge_id, input.code, request.id));
   });
-  registerGoogleAuthRoutes(app, googleAuth, config, authenticate, () => messaging.whatsappOtpAllowed());
+  registerWaLoginRoutes(app, waLogin, waLoginSettings, service, config, authenticate);
+  registerGoogleAuthRoutes(app, googleAuth, config, authenticate, { codeOn: whatsappCodeOn, codeDelivers: () => messaging.otpDelivers(), inboundOn: () => waLoginSettings.enabled(), inboundShown: () => waLoginSettings.available() });
   registerPasswordRoutes(app, createPasswordAuthService(resources.db, config, service), config, authenticate);
   registerStagingLoginRoutes(app, service, config);
   const stepUpPins = createStepUpPinService(resources.db, config, service);

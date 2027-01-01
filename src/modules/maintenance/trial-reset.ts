@@ -29,7 +29,7 @@ export const CLEAR_TABLES = [
   'account_reconciliations', 'account_transactions', 'merchant_settlements',
   'merchant_banner_submissions', 'merchant_banner_placements',
   'driver_status_events', 'driver_locations',
-  'notification_outbox', 'idempotency_records', 'ai_parser_logs', 'otp_challenges', 'email_otp_challenges',
+  'notification_outbox', 'idempotency_records', 'ai_parser_logs', 'otp_challenges', 'email_otp_challenges', 'wa_login_challenges',
 ] as const;
 
 /**

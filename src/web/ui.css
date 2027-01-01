@@ -2203,6 +2203,16 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-login-badge[hidden], .ce-login-unavailable[hidden] { display: none; }
 .ce-login-labelrow label { white-space: nowrap; }
 /* Owner, 10 Nov 2026: login footer keeps icon and text on one line, italic (scoped: register forms keep their own note). */
+.ce-wa-state { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; color: var(--text-secondary); font-size: var(--text-small); font-weight: 600; }
+.ce-wa-state svg { flex: none; margin-top: 2px; }
+.ce-wa-state-warn { color: var(--status-danger); }
+.ce-wa-send[hidden] { display: none; }
+.ce-wa-message { padding: var(--space-3); border: 1px solid var(--border-default); border-radius: 12px; background: var(--surface-section); font-size: var(--text-small); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ce-wa-login a.ce-btn { text-decoration: none; }
+.ce-wa-scan { display: none; align-items: center; gap: var(--space-3); }
+.ce-wa-scan p { margin: 0; }
+.ce-wa-qr { width: 148px; height: 148px; flex: none; }
+@media (min-width: 880px) and (hover: hover) { .ce-wa-scan { display: flex; } }
 .ce-login-note { display: flex; align-items: center; justify-content: center; gap: 6px; font-style: italic; }
 .ce-login-note svg { flex: none; }
 

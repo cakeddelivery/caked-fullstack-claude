@@ -2,6 +2,7 @@ import { get, put, request } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, errorState, field, formDialog, friendlyError, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
+import { waLoginCard } from './admin-wa-login.js';
 
 type Messaging = {
   source: 'database' | 'environment' | 'none'; provider: string | null; ready: boolean; token_saved: boolean; environment_token: boolean;
@@ -65,12 +66,13 @@ const WA_TABS: readonly (readonly [WaTab, string])[] = [['koneksi', 'Koneksi'], 
 export async function whatsappTab(outer: HTMLElement): Promise<void> {
   // Cak Ed, 22 Des 2026: the WhatsApp page was one long stack of cards; it is now four tabs. Every panel stays in the page (only hidden), so the live Fonnte check keeps running.
   const liveHost = h('div');
+  const loginHost = h('div');
   const providerHost = h('div');
   const prefsHost = h('div');
   const switchesHost = h('div');
   const recipientsHost = h('div');
   const panels: Record<WaTab, HTMLElement> = {
-    koneksi: h('div', { class: 'ce-stack' }, liveHost, providerHost),
+    koneksi: h('div', { class: 'ce-stack' }, liveHost, loginHost, providerHost),
     notifikasi: h('div', { class: 'ce-stack' }, prefsHost, switchesHost),
     penerima: h('div', { class: 'ce-stack' }, recipientsHost),
     panduan: h('div', { class: 'ce-stack' }, card('Panduan Singkat', h('div', { class: 'ce-stack ce-guide-text' },
@@ -90,6 +92,7 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
   showTab();
   mount(outer, h('div', { class: 'ce-stack' }, tabBar, ...Object.values(panels)));
   liveStatusCard(liveHost);
+  waLoginCard(loginHost);
   void waSwitches(switchesHost);
   void waRecipients(recipientsHost);
   let customerOn = false;

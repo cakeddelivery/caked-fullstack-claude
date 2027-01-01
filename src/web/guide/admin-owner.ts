@@ -262,7 +262,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
   },
   {
     id: 'master-sistem', title: 'Master Data: Sistem Dan Tampilan', summary: 'Branding invoice, logo aplikasi, sound, situs company profile, WhatsApp, parser order, dan status sistem.', routes: [], checked: '2026-12-27', permission: 'settings.system.read',
-    features: ['Branding invoice dan QRIS top-up driver', 'Logo Aplikasi per peran', 'Sound Notifikasi', 'Situs Company Profile', 'WhatsApp: Fonnte dan Meta, Tes Koneksi, Hapus Pengaturan Tersimpan', 'Kode OTP WhatsApp dan Notifikasi Pelanggan', 'Parser Order dan log evaluasi', 'Sistem'],
+    features: ['Branding invoice dan QRIS top-up driver', 'Logo Aplikasi per peran', 'Sound Notifikasi', 'Situs Company Profile', 'WhatsApp: Fonnte dan Meta, Tes Koneksi, Hapus Pengaturan Tersimpan', 'Login WhatsApp Terbalik', 'Kode OTP WhatsApp dan Notifikasi Pelanggan', 'Parser Order dan log evaluasi', 'Sistem'],
     blocks: [
       { kind: 'list', title: 'Branding', items: [
         'Nama Usaha Di Invoice, tagline, Alamat Perusahaan, Telepon/WhatsApp Perusahaan, Catatan Kaki Invoice, dan daftar rekening (bank, nomor, nama pemilik).',
@@ -280,9 +280,16 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Isi Nomor WhatsApp Tujuan Tes lalu Tes Koneksi Sekarang untuk mengirim satu pesan tes. Kosongkan untuk hanya memeriksa koneksi.',
         'Hapus Pengaturan Tersimpan mengembalikan ke token di file konfigurasi server bila ada; bila tidak ada, notifikasi berhenti terkirim.',
       ] },
+      { kind: 'steps', title: 'Menyalakan Login WhatsApp Terbalik', items: [
+        'Di tab Koneksi, kartu Login WhatsApp Terbalik: tempel token perangkat penerima (sebaiknya nomor khusus) lalu ketuk Hubungkan Nomor.',
+        'Salin Alamat Webhook dan tempel di dasbor Fonnte pada perangkat itu. Alamat ini rahasia.',
+        'Kirim satu pesan bebas ke nomor penerima, lalu ketuk Periksa Lagi sampai Pesan Masuk Terakhir terisi.',
+        'Lengkapi akun admin dan driver yang disebut belum punya kata sandi maupun email, lalu ketuk Nyalakan.',
+      ] },
+      { kind: 'note', tone: 'info', title: 'Apa yang berubah saat menyala', text: 'Pelanggan dan merchant mengirim kode dari WhatsApp mereka, jadi tidak ada kode yang dikirim dari nomor Cak Ed. Admin dan driver masuk dengan Google atau kata sandi. Bila nomor penerima terputus, tombolnya hilang sendiri dari halaman login. Bila alamat webhook bocor, ketuk Ganti Kunci Webhook.' },
       { kind: 'list', title: 'Saklar WhatsApp', items: [
         'Notifikasi Pelanggan: Matikan atau Nyalakan pesan otomatis berisi link invoice. Saat mati, notifikasi admin dan driver serta kode OTP tidak terpengaruh.',
-        'Kode OTP WhatsApp: saat menyala, pelanggan marketplace memverifikasi nomor dengan kode saat daftar, dan admin, driver aktif, serta merchant terdaftar bisa masuk dengan kode. Saat mati, kode berhenti dikirim dan diperiksa.',
+        'Kode OTP WhatsApp: saat menyala, pelanggan marketplace memverifikasi nomor dengan kode saat daftar, dan admin, driver aktif, serta merchant terdaftar bisa masuk dengan kode. Saat mati, kode berhenti dikirim dan diperiksa. Tidak dipakai selama Login WhatsApp Terbalik menyala.',
       ] },
       { kind: 'note', tone: 'warn', title: 'Fonnte memakai WhatsApp tidak resmi', text: 'Gunakan nomor khusus (bukan nomor pribadi Owner), jangan kirim massal, dan siapkan cadangan bila nomor dibatasi.' },
       { kind: 'list', title: 'Parser Order Dan Sistem', items: [
@@ -291,7 +298,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
       ] },
     ],
     faq: [
-      { q: 'Pelanggan tidak menerima kode OTP, apa yang dicek?', a: 'Buka WhatsApp di Master Data dan lihat status Fonnte. Bila bukan Terhubung, sambungkan ulang perangkat di dasbor Fonnte, lalu cek bahwa Kode OTP WhatsApp menyala.' },
+      { q: 'Pelanggan tidak menerima kode OTP, apa yang dicek?', a: 'Buka WhatsApp di Master Data dan lihat status Fonnte. Bila bukan Terhubung, sambungkan ulang perangkat di dasbor Fonnte, lalu cek bahwa Kode OTP WhatsApp menyala. Bila Login WhatsApp Terbalik menyala, pelanggan tidak menerima kode: mereka yang mengirim pesan.' },
       { q: 'Aman menyimpan token di sini?', a: 'Token diperiksa dulu, disimpan terenkripsi, dan tidak pernah ditampilkan lagi. Untuk mengganti, tempel token baru.' },
       { q: 'Logo aplikasi tidak berubah, kenapa?', a: 'Pastikan gambar PNG persegi dan sudah tersimpan. Muat ulang halaman aplikasi di perangkat yang bersangkutan.' },
       { q: 'Apakah mematikan Notifikasi Pelanggan memengaruhi driver?', a: 'Tidak. Hanya pesan otomatis ke pelanggan yang berhenti. Tombol Kirim Invoice manual oleh driver tetap ada.' },
