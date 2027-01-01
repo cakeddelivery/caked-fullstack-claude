@@ -10,9 +10,10 @@ export type ItemPiece = { line: string; tokens: Token[]; /** Jeda sebelum potong
 const UNIT = new RegExp('^(?:' + UNITS + ')$');
 const COUNTED = new RegExp('^(?:\\d{1,4}(?:[.,/]\\d{1,2})?(?:' + UNITS + ')|x\\d{1,3}|\\d{1,3}x)$');
 const MEASURED = /^\d{1,4}(?:[.,/]\d{1,2})?(?:kg|kilo|gr|gram|ons|ltr|liter|lt|l|ml|cm|m)$/;
+const DRINK = /^(?:es|teh|kopi|jus|air|susu|aqua|wedang)$/;
 const NUMBER = /^\d{1,4}(?:[.,/]\d{1,2})?$/;
 const PRICE = /^(?:rp)?\d{1,3}(?:[.,]\d{1,3})*(?:rb|ribu|rbu|k|jt)$/;
-const JOIN = new Set(['sama', 'dan', 'plus', 'karo', 'ambek', 'ambe', 'mbek', 'kalih', 'lan', 'trus', 'terus', 'serta', 'ditambah', 'tambah', 'tambahin', 'tambahan', 'sekalian', 'jg', 'juga', 'ro', '&']);
+const JOIN = new Set(['sama', 'dan', 'plus', 'karo', 'ambek', 'ambe', 'mbek', 'kalih', 'lan', 'trus', 'terus', 'serta', 'lalu', 'kemudian', 'ditambah', 'tambah', 'tambahin', 'tambahan', 'sekalian', 'jg', 'juga', 'ro', '&']);
 /** Kata umum yang tidak berguna bila rincian barangnya disebut sesudahnya: "beli obat di apotek: paracetamol 1". */
 const GENERIC = new Set(['obat', 'makanan', 'minuman', 'barang', 'belanjaan', 'belanja', 'sembako', 'keperluan', 'kebutuhan', 'jajan', 'makan', 'pesanan', 'berikut', 'ini', 'orderan', 'pesenan', 'sayur', 'sayuran']);
 
@@ -54,7 +55,10 @@ function cutPoints(tokens: readonly Token[]): { at: number; skip: number }[] {
     if (JOIN.has(token.word) && i > start) {
       const rest = tokens.slice(i + 1);
       const goods = rest.length > 0 && !JOIN.has(rest[0]!.word) && (isGoods(rest[0]!.word) || quantityEnd(tokens, i + 1) > 0 || hasQuantity(rest) || (named && !MODIFIERS.has(rest[0]!.word)));
-      if (goods && !/^(?:campur|dicampur|beda)$/.test(tokens[i - 1]!.word)) { cuts.push({ at: i, skip: 1 }); start = i + 1; named = false; i++; continue; }
+      // "lauk ayam dan telur": lauk berikutnya milik pesanan yang sama, kecuali berjumlah sendiri atau minuman.
+      const until = rest.findIndex((item) => JOIN.has(item.word)); const segment = until < 0 ? rest : rest.slice(0, until);
+      const lauk = tokens.slice(start, i).some((item) => /^lauk(?:nya|ne|e)?$/.test(item.word)) && !hasQuantity(segment) && !DRINK.test(rest[0]?.word ?? '');
+      if (goods && !lauk && !/^(?:campur|dicampur|beda)$/.test(tokens[i - 1]!.word)) { cuts.push({ at: i, skip: 1 }); start = i + 1; named = false; i++; continue; }
     }
     const end = quantityEnd(tokens, i);
     if (!end) { i++; continue; }

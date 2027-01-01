@@ -1,3 +1,4 @@
+import { orderDetailLabel } from '../../shared/order-detail.js';
 import { isOnePlaceService } from '../../shared/cash-service.js';
 import { cashFields } from './cash-service.js';
 import { get, post } from '../ui/api.js';
@@ -60,7 +61,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const purchase = field({ name: 'purchase_amount', label: 'Total Pembelian (Rp)', type: 'number', min: 0, inputmode: 'numeric', hint: 'Harga Barang/Makanan Yang Ditagihkan Ke Pelanggan. Kosongkan Bila Belum Diketahui.' });
   const recipientName = field({ name: 'recipient.name', label: 'Nama Penerima', maxlength: 120, capitalize: true });
   const recipientWhatsapp = field({ name: 'recipient.whatsapp', label: 'WhatsApp Penerima', type: 'tel', inputmode: 'tel' });
-  const item = field({ name: 'item_description', label: 'Detail Barang', required: true, multiline: true, maxlength: 1000, capitalize: true });
+  const item = field({ name: 'item_description', label: 'Detail Barang', multiline: true, maxlength: 1000, capitalize: true });
   const passengers = field({ name: 'passenger_count', label: 'Jumlah Penumpang', required: true, options: [1, 2, 3, 4, 5, 6].map((count) => ({ value: String(count), label: count + ' orang' })) });
   const schedule = field({ name: 'scheduled_pickup_at', label: 'Jadwal Jemput (Opsional)', type: 'datetime-local' });
   const payment = field({ name: 'payment_method', label: 'Metode Pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' });
@@ -123,6 +124,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   function fillFromChat(data: ParsedChat, keepEdits: boolean, since?: ReadonlyMap<Field, string>): void {
     const draft = manualOrderDraft(data);
     const values = { ...draft.values, payment: draft.values.payment || 'CASH_COD' };
+    // Panel tidak punya kolom Catatan: keterangan pelanggan ikut ke kolom detail supaya tidak hilang (Cak Ed, 1 Jan 2027).
+    if (panel && ['ED_FOOD', 'ED_SHOP', 'ED_SEND', 'ED_RANDOM'].includes(values.service || service.value())) values.item = [values.item, data.notes].filter(Boolean).join('\n').slice(0, 1000);
     const checks = [...draft.checks];
     // Titik peta milik alamat sebelumnya tidak boleh ikut ke chat pelanggan lain.
     if (!keepEdits && point.point() && values.destination.toLowerCase() !== destination.value().toLowerCase()) point.clear();
@@ -227,7 +230,8 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     if (label) label.firstChild!.textContent = PICKUP_LABEL[code] ?? 'Alamat Jemput';
     purchase.root.hidden = panel || !(code === 'ED_FOOD' || code === 'ED_SHOP');
     for (const part of [recipientName, recipientWhatsapp]) part.root.hidden = code !== 'ED_SEND';
-    item.root.hidden = code !== 'ED_SEND' && code !== 'ED_RANDOM';
+    item.root.hidden = !['ED_FOOD', 'ED_SHOP', 'ED_SEND', 'ED_RANDOM'].includes(code);
+    item.input.required = code === 'ED_SEND' || code === 'ED_RANDOM';
     cashPart.root.hidden = code !== 'ED_CASH';
     // Tarik/Setor Tunai decides how it is paid from the transaction itself. The panel never asks payment at all.
     payment.root.hidden = panel || code === 'ED_CASH';
@@ -236,10 +240,13 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     assignment.root.hidden = !panel;
     syncAssignment();
     const itemLabel = item.root.querySelector('label');
-    if (itemLabel) itemLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Butuh Bantuan Apa?' : 'Detail Barang';
+    if (itemLabel) itemLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Butuh Bantuan Apa?' : orderDetailLabel(code);
+    const star = itemLabel?.querySelector('.ce-required');
+    if (item.input.required && !star) itemLabel?.append(h('span', { class: 'ce-required' }, ' *'));
+    else if (!item.input.required) star?.remove();
     const destinationLabel = destination.root.querySelector('label');
     if (destinationLabel) destinationLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Lokasi Bantuan' : code === 'ED_CASH' ? (cashPart.kind() === 'SETOR' ? 'Alamat Pengambilan Dana' : cashPart.kind() === 'TARIK' ? 'Alamat Pengantaran Dana' : 'Alamat Pelanggan') : 'Alamat Tujuan';
-    passengers.root.hidden = code !== 'ED_CAR';
+    passengers.root.hidden = code !== 'ED_CAR' && code !== 'ED_BIKE';
     schedule.root.hidden = code !== 'ED_CAR' && code !== 'ED_RANDOM';
     // Ed-Random is done at one place (Cak Ed, 13 Des 2026): the form asks only for the Lokasi Bantuan, which doubles as the pickup.
     const single = isOnePlaceService(code);
@@ -273,7 +280,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     chatWatch.cancel(); readTurn++;
-    const all: Field[] = [service, whatsapp, name, ...(isOnePlaceService(service.value()) ? [] : [pickup]), destination, region, ...(service.value() === 'ED_CASH' ? cashPart.fields() : []), ...(service.value() === 'ED_SEND' || service.value() === 'ED_RANDOM' ? [item] : []), ...(service.value() === 'ED_CAR' ? [passengers] : [])];
+    const all: Field[] = [service, whatsapp, name, ...(isOnePlaceService(service.value()) ? [] : [pickup]), destination, region, ...(service.value() === 'ED_CASH' ? cashPart.fields() : []), ...(service.value() === 'ED_SEND' || service.value() === 'ED_RANDOM' ? [item] : []), ...(service.value() === 'ED_CAR' || service.value() === 'ED_BIKE' ? [passengers] : [])];
     for (const part of all) part.setError(null);
     summary.hidden = true;
     if (panel && assignment.value() === 'MANUAL' && !driver.value()) driver.setError('Pilih Driver Yang Ditunjuk.'); else driver.setError(null);
@@ -290,7 +297,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       ...(panel ? { assignment_mode: assignment.value(), entry_source: 'PANEL' as const } : {}),
       ...(driver.value() ? { driver_id: driver.value() } : {}),
       ...(rain.on() ? { rain: true, ...(rain.reason() ? { rain_reason: rain.reason() } : {}) } : {}),
-      ...(code === 'ED_SEND' || code === 'ED_RANDOM' ? { item_description: item.value() } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
+      ...(code === 'ED_SEND' || code === 'ED_RANDOM' || ((code === 'ED_FOOD' || code === 'ED_SHOP') && item.value()) ? { item_description: item.value() } : {}), ...(code === 'ED_BIKE' && passengers.value() ? { passenger_count: Number(passengers.value()) } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
       ...(code === 'ED_RANDOM' && schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}),
       ...(code === 'ED_CAR' ? { passenger_count: Number(passengers.value()), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
       ...(code === 'ED_CASH' && cashPart.value() ? { cash: cashPart.value() } : {}),

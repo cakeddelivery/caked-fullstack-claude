@@ -1,3 +1,4 @@
+import { orderDetailLabel } from '../../shared/order-detail.js';
 import { CHAT_FIELD_LABELS } from '../../shared/order-chat/field-labels.js';
 import type { ChatField } from '../../shared/order-chat/read.js';
 
@@ -34,7 +35,6 @@ export function manualOrderDraft(data: ParsedChat, now: Date = new Date()): { va
   const pickup = random ? '' : outlet && address && !plain(address).includes(plain(outlet)) ? outlet + ', ' + address : address ?? outlet ?? '';
 
   const lines = (data.item_description ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
-  if (shop && lines.length) notes.push(lines.length > 1 ? 'Pesanan:\n' + lines.map((line) => '- ' + line).join('\n') : 'Pesanan: ' + lines[0]!);
   if (data.notes) notes.push(data.notes);
 
   // Jam di chat selalu WIB.
@@ -44,8 +44,8 @@ export function manualOrderDraft(data: ParsedChat, now: Date = new Date()): { va
   if ((car || random) && at !== null && !due) check('schedule', 'Waktunya sudah lewat. Tanyakan jam yang baru.');
 
   const people = data.passenger_count;
-  const passengers = car && people && people <= MAX_PASSENGERS ? String(people) : '';
-  if (people && ((bike && people > 1) || (car && !passengers))) notes.push('Penumpang: ' + people + ' Orang');
+  const passengers = (car || bike) && people && people <= MAX_PASSENGERS ? String(people) : '';
+  if (people && (car || bike) && !passengers) notes.push('Penumpang: ' + people + ' Orang');
   if (car && people && !passengers) check('passengers', 'Di chat ' + people + ' orang, form hanya sampai ' + MAX_PASSENGERS + '.');
 
   // Server hanya menyimpan penerima bila nama dan nomornya lengkap.
@@ -58,7 +58,7 @@ export function manualOrderDraft(data: ParsedChat, now: Date = new Date()): { va
   const values: ManualValues = {
     service: code ?? '', customer_whatsapp: data.customer_whatsapp ?? '', customer_name: data.customer_name ?? '', recipient_name: send ? data.recipient_name ?? '' : '', recipient_whatsapp: send ? data.recipient_whatsapp ?? '' : '',
     pickup: pickup.slice(0, ADDRESS_MAX), pickup_region: random ? '' : data.pickup.region_name ?? '', destination: (data.destination.address ?? '').slice(0, ADDRESS_MAX), region: data.destination.region_name ?? '',
-    item: send || random ? lines.join('\n') : '', passengers, schedule, purchase: shop && data.purchase_amount ? String(data.purchase_amount) : '', payment: data.payment_method ?? '',
+    item: shop || send || random ? lines.join('\n') : '', passengers, schedule, purchase: shop && data.purchase_amount ? String(data.purchase_amount) : '', payment: data.payment_method ?? '',
     notes: notes.join('\n').slice(0, NOTES_MAX).trim(),
   };
   const required: [string, string][] = [
@@ -66,7 +66,7 @@ export function manualOrderDraft(data: ParsedChat, now: Date = new Date()): { va
     ...(send && recipient.length ? [['Nama Penerima', values.recipient_name], ['WhatsApp Penerima', values.recipient_whatsapp]] as [string, string][] : []),
     ...(random ? [] : [[shop ? 'Alamat Pembelian' : send ? 'Alamat Pengambilan Barang' : 'Alamat Jemput', values.pickup]] as [string, string][]),
     ['Alamat Tujuan', values.destination], ['Region Tujuan', values.region],
-    ...(shop ? [['Pesanan', lines.join('')]] as [string, string][] : send || random ? [['Detail Barang', values.item]] as [string, string][] : []),
+    ...(shop || send || random ? [[orderDetailLabel(code), values.item]] as [string, string][] : []),
     ...(car ? [['Jumlah Penumpang', people ? String(people) : '']] as [string, string][] : []),
   ];
   return { values, checks, missing: required.filter(([, value]) => !value).map(([label]) => label) };

@@ -1398,7 +1398,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
             ...(input.extra_pickups.length ? { additional: input.extra_pickups.map((stop, index) => ({ service_code: stop.service_code ?? null, outlet_id: stop.outlet_id ?? null, outlet_name: stop.outlet_name ?? null, address: stop.address, region_name: stop.region_name ?? null, purchase_amount: stop.purchase_amount ?? 0, quantity: stop.quantity ?? 0, stop_amount: pickupStopAmounts[index] ?? 0 })) } : {}), ...(outlet ? { outlet_id: outlet.id, outlet_name: outlet.name, latitude: outlet.latitude === null ? null : Number(outlet.latitude), longitude: outlet.longitude === null ? null : Number(outlet.longitude) } : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.destination.quantity ? { quantity: input.destination.quantity } : {}),
             ...(input.extra_destinations.length ? { additional: input.extra_destinations.map((place, index) => ({ address: place.address, region_name: place.region_name, recipient_name: place.recipient_name ?? null, recipient_whatsapp: place.recipient_whatsapp ?? null, quantity: place.quantity ?? 0, stop_amount: destinationStopAmounts[index] ?? 0 })) } : {}) },
-          itemDescription: input.item_description ?? null, notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, rewardDiscountAmount: rewardDiscount, totalAmount,
+          itemDescription: input.item_description ?? ((input.service_code === 'ED_BIKE' || input.service_code === 'ED_CAR') && input.order_count ? input.order_count + ' penumpang' : null), notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, rewardDiscountAmount: rewardDiscount, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,
           pricingSnapshot: { ...quote.snapshot, order_unit: input.order_unit, extra_places: totalExtraStops, ...(size ? { item_size: size } : {}) },
         }).returning();
@@ -1813,7 +1813,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
         const recipientNote = input.recipient ? 'Penerima: ' + input.recipient.name + ' (' + input.recipient.whatsapp + ')' : null;
         const orderNotes = [recipientNote, input.notes].filter(Boolean).join(' — ') || null;
-        const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : cash ? cashSummary(cash.detail) : null;
+        const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_RANDOM' ? await randomRequest(tx, input.item_description!) : input.passenger_count ? input.passenger_count + ' penumpang' : cash ? cashSummary(cash.detail) : input.item_description ?? null;
 
         const duty = await dutyAdmin(tx, actor.user.id);
         const orderCode = await nextCode(tx, 'CED');

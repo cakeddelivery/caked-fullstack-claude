@@ -1,3 +1,4 @@
+import { orderDetailLabel } from '../../shared/order-detail.js';
 import { UNIT_GROUP } from './order-meta.js';
 import { numberStepper } from '../ui/number-stepper.js';
 import { suggestTariffTypeForAddresses } from '../ui/tariff-suggest.js';
@@ -834,9 +835,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const draft = readOrderChat(text, activeService, { available, regions: regionsReady ? regionIndex(form.regions.map(region => region.name), form.regions.filter(region => region.tariff_types.includes('LAMKOT')).map(region => region.name)) : null });
         if (pickedRegion?.text === text) draft.fields.destination_region = pickedRegion.value;
         const read = answer ? { ...draft.fields, ...aiFields(draft.fields, answer, activeService) } : draft.fields;
+        const ride = familyOf(activeService) === 'RIDE';
         const { item_description: detail, notes, ...rest } = read;
-        // Poin 1 (Cak Ed, 22 Nov 2026): the order detail from the chat (pesanan, barang, info penumpang) goes into Catatan, the one field the first form still shows.
-        const values: Record<string, string> = { ...rest, service_code: activeService, notes: [detail, notes].filter((part): part is string => Boolean(part)).map(capitalizeWords).join('\n').slice(0, 1000) };
+        // Cak Ed, 1 Jan 2027: pesanan/belanja/barang mengisi kolom detailnya sendiri; info penumpang tetap di Catatan.
+        const values: Record<string, string> = { ...rest, service_code: activeService, notes: (ride ? [detail, notes] : [notes]).filter((part): part is string => Boolean(part)).map(capitalizeWords).join('\n').slice(0, 1000),
+          ...(!ride && detail ? { item_description: capitalizeWords(detail).slice(0, 1000) } : {}) };
         if (!regionsReady) { delete values.destination_region; delete values.origin_region; }
         const summary = orderChatSummary({ fields: read, reading: draft.reading }, activeService, regionsReady);
         if (answer) { summary.checks = aiChecks(summary.checks, answer); if (regionsReady) summary.regions = answer.destination.region_candidates; }
@@ -845,7 +848,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         chatRead = true; applied = true;
         const stop = stops[0];
         markFieldChecks({ customer_name: f.customer_name, customer_phone: customerPhone, recipient_name: recipientName, recipient_phone: recipientPhone, outlet: stop?.outlet, pickup: stop?.address, pickup_region: stop?.region,
-          destination: f.destination_address, destination_region: f.destination_region, items: f.notes, schedule: f.notes, payment: f.payment_method, payer: deliveryFeePayer, purchase: stop?.purchase }, summary.checks);
+          destination: f.destination_address, destination_region: f.destination_region, items: ride ? f.notes : f.item_description, schedule: f.notes, payment: f.payment_method, payer: deliveryFeePayer, purchase: stop?.purchase }, summary.checks);
         const regions = regionChoices(summary.regions);
         parseNote.hidden = false;
         const title = ai === 'waiting' ? 'Sebagian Sudah Terisi. AI Sedang Melengkapi…' : 'Saran Agent Cak Ed Diterima. Periksa Sebelum Membuat Order.';
@@ -972,8 +975,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       deliveryFeePayer.root.hidden = !send;
       paymentCard.hidden = !send;
       const notesLabel = f.notes.root.querySelector('label');
-      if (notesLabel) notesLabel.firstChild!.textContent = ride ? 'Info Penumpang' : 'Detail Order';
-      f.notes.input.setAttribute('placeholder', NOTES_HINT[code] ?? NOTES_HINT.ED_FOOD!);
+      if (notesLabel) notesLabel.firstChild!.textContent = ride ? 'Info Penumpang' : 'Catatan';
+      const detailLabel = f.item_description.root.querySelector('label');
+      if (detailLabel) detailLabel.firstChild!.textContent = code === 'ED_RANDOM' ? 'Butuh Bantuan Apa?' : orderDetailLabel(code);
+      f.item_description.input.setAttribute('placeholder', NOTES_HINT[code] ?? '');
+      f.notes.input.setAttribute('placeholder', ride ? NOTES_HINT[code]! : 'Catatan Tambahan (Opsional)');
       deliveryFeePayer.input.required = send;
       // The recipient's WhatsApp stays optional unless the recipient is the customer who owns the invoice (Owner, 22 Okt 2026).
       recipientName.input.required = send && (customerRole.value() === 'RECIPIENT' || deliveryFeePayer.value() === 'RECIPIENT');
@@ -1009,7 +1015,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const family = familyOf(code);
       if (countLabel) countLabel.firstChild!.textContent = COUNT_LABEL[code] ?? 'Jumlah Order';
       item_count.root.hidden = !hasShopPlace();
-      f.item_description.root.hidden = (family === 'MARKETPLACE' || family === 'RIDE') && !f.item_description.value();
+      f.item_description.root.hidden = family === 'RIDE' && !f.item_description.value();
       if (code !== 'ED_SEND' && mainCheck.check) { mainCheck.check = null; mainCheck.hint = null; drawCheckSlot(mainCheck); }
       order_count.root.hidden = family === 'MARKETPLACE';
       const bike = code === 'ED_BIKE';
@@ -1042,7 +1048,6 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const extrasFold = h('details', { class: 'ce-fold ce-fold-card' },
       h('summary', null, 'Detail Barang & Charge Khusus'),
       h('div', { class: 'ce-stack' },
-        f.item_description.root,
         h('div', { class: 'ce-two' }, order_count.root, f.order_unit.root),
         item_count.root,
         flags));
@@ -1061,7 +1066,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const pickupCardBody = pickupCard.querySelector('.ce-card-body')!;
     const serviceCard = card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]);
     const paymentCard = card('Pembayaran Ongkir', [deliveryFeePayer.root, f.payment_method.root, proofField]);
-    const notesCard = card('Catatan', [f.notes.root]);
+    const notesCard = card('Detail Dan Catatan', [f.item_description.root, f.notes.root]);
     // Ed Bike (Cak Ed, 1 Des 2026): section Penumpang with only the passenger count, default 1. It is the same order_count field the charge tiers read.
     const passengerCard = card('Penumpang', []);
     passengerCard.hidden = true;
