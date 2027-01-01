@@ -24,3 +24,7 @@ export const HINT_COOKIE = 'ce_s';
 const hintAttributes = (secure: boolean) => 'Path=/; SameSite=Strict' + (secure ? '; Secure' : '');
 export const hintCookie = (maxAgeSeconds: number, secure: boolean): string => HINT_COOKIE + '=1; Max-Age=' + maxAgeSeconds + '; ' + hintAttributes(secure);
 export const clearHintCookie = (secure: boolean): string => HINT_COOKIE + '=; Max-Age=0; ' + hintAttributes(secure);
+
+/** Ties a reversed WhatsApp sign-in (wa-login.ts) to the browser that asked for the code. Out of reach of scripts, like the refresh cookie. */
+export const WA_LOGIN_COOKIE = 'ce_wl';
+export const waLoginCookie = (value: string, secure: boolean): string => WA_LOGIN_COOKIE + '=' + value + '; Max-Age=900; ' + attributes(secure);

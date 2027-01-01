@@ -120,7 +120,7 @@ describe.skipIf(!databaseUrl)('Owner step-up PostgreSQL integration', () => {
   });
   it('rejects expiry and never permits WhatsApp OTP login crossover', async () => {
     const c = await challenge();
-    await expect(createAuthService(store.db, config).verifyOtp(c.id, c.code, { name: 'test', platform: 'test' }, randomUUID())).rejects.toMatchObject({ code: 'OTP_INVALID' });
+    await expect(createAuthService(store.db, config).verifyOtp({ challengeId: c.id, code: c.code }, { name: 'test', platform: 'test' }, randomUUID())).rejects.toMatchObject({ code: 'OTP_INVALID' });
     await store.db.update(stepUpChallenges).set({ expiresAt: new Date(0) }).where(eq(stepUpChallenges.id, c.id));
     await expect(service.verify(c.p, c.id, c.code, randomUUID())).rejects.toMatchObject({ code: 'OTP_INVALID' });
   });

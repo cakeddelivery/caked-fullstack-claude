@@ -54,6 +54,9 @@
 		# it is CF-Connecting-IP.
 		header_up X-Forwarded-For {client_ip}
 	}
+	# The address of the Fonnte webhook carries its secret (Fonnte signs nothing), so it never goes into the access log.
+	@fonnte_webhook path /api/v1/webhooks/fonnte/*
+	log_skip @fonnte_webhook
 	log {
 		output stdout
 		format json
@@ -130,6 +133,9 @@ staging-app.caked.id, staging-driver.caked.id, staging-admin.caked.id, staging-m
 		health_interval 30s
 		health_timeout 5s
 	}
+	# The address of the Fonnte webhook carries its secret (Fonnte signs nothing), so it never goes into the access log.
+	@fonnte_webhook path /api/v1/webhooks/fonnte/*
+	log_skip @fonnte_webhook
 	log {
 		output stdout
 		format json

@@ -58,7 +58,9 @@ export function createMessagingSettings(db: Database, config: Config, options: {
   }
   let liveCache: { at: number; value: LiveStatus } | null = null;
   let switchCache: { at: number; enabled: boolean | null } | null = null;
-  const forget = () => { cache = null; liveCache = null; switchCache = null; };
+  let delivers: { at: number; ok: boolean } | null = null;
+  let asking: Promise<void> | null = null;
+  const forget = () => { cache = null; liveCache = null; switchCache = null; delivers = null; };
 
   /** The Owner's on/off choice for WhatsApp codes, saved in Settings; null = never chosen, so the environment flag decides. */
   async function savedOtpSwitch(): Promise<boolean | null> {
@@ -168,6 +170,19 @@ export function createMessagingSettings(db: Database, config: Config, options: {
     /** Whether WhatsApp codes may be requested/verified right now: the Owner's saved choice wins over the environment flag. */
     async whatsappOtpAllowed(): Promise<boolean> {
       return (await otpSwitchState()).enabled;
+    },
+    /** False when Fonnte says the sending number is cut off, so the sign-in page stops offering a code that cannot arrive. Answers from memory; only the first reader waits, and briefly. */
+    async otpDelivers(): Promise<boolean> {
+      if (!(await effectiveOtp()).token) return true;
+      if (!delivers || Date.now() - delivers.at >= 30_000) {
+        asking ??= liveStatus().then((status) => { delivers = { at: Date.now(), ok: status.state !== 'DISCONNECTED' && status.state !== 'TOKEN_REJECTED' }; }, () => undefined).finally(() => { asking = null; });
+        if (!delivers) {
+          let timer: NodeJS.Timeout | undefined;
+          await Promise.race([asking, new Promise<void>((resolve) => { timer = setTimeout(resolve, 1_500); })]);
+          clearTimeout(timer);
+        }
+      }
+      return delivers?.ok ?? true;
     },
     /** Turns WhatsApp codes (customer sign-up, portal login) on or off from Settings, no restart or server file edit needed. */
     async setWhatsappOtp(principal: Principal, enabled: boolean, requestId: string) {

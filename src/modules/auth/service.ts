@@ -2,7 +2,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { staffOtpAllowed, type Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { accountGoogleIdentities, auditLogs, customers, devices, drivers, emailOtpChallenges, otpChallenges, roles, sessions, userPasswords, userRoles, userStepUpPins, users } from '../../db/schema.js';
+import { accountGoogleIdentities, auditLogs, customers, devices, drivers, emailOtpChallenges, otpChallenges, roles, sessions, userPasswords, userRoles, userStepUpPins, users, waLoginChallenges } from '../../db/schema.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { PERMISSION_KEYS, type PermissionKey } from '../rbac/registry.js';
 import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
@@ -43,6 +43,9 @@ const OTP_COOLDOWN_TIERS: [minCount: number, ms: number][] = [[6, 30 * 60_000], 
 const otpCooldownMs = (recentCount: number) => OTP_COOLDOWN_TIERS.find(([minCount]) => recentCount >= minCount)![1];
 const rateLimited = (waitMs: number) => new AppError(429, 'RATE_LIMITED', waitMs > 60_000 ? `Terlalu banyak percobaan. Coba lagi setelah ${Math.ceil(waitMs / 60_000)} menit.` : 'Tunggu sebelum meminta kode baru.');
 
+/** What someone shows to prove a number is theirs: the code we sent to it, or a message that came from it (wa-login.ts, already checked by the webhook). */
+export type PhoneProof = { challengeId: string; code: string } | { waLogin: string; browserHash: string };
+
 export function createAuthService(db: Database, config: Config, live?: LiveOtpConfig, options: { fetcher?: typeof fetch } = {}) {
   const currentOtpConfig = () => (live ? live.otpConfig() : Promise.resolve(config));
   const lockPhone = (tx: Transaction, phone: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${phone}))`);
@@ -79,6 +82,26 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     }
     return user.id;
   }
+  /** Uses up the proof inside the caller's transaction and says which number it proves; null when it is wrong, old, used or someone else's. */
+  async function takeProof(tx: Transaction, proof: PhoneProof, requestId: string): Promise<string | null> {
+    if ('waLogin' in proof) {
+      const [row] = await tx.select().from(waLoginChallenges).where(eq(waLoginChallenges.id, proof.waLogin)).for('update');
+      if (!row?.verifiedAt || row.consumedAt || row.expiresAt <= new Date() || row.browserHash !== proof.browserHash) return null;
+      await tx.update(waLoginChallenges).set({ consumedAt: new Date(), signup: null }).where(eq(waLoginChallenges.id, row.id));
+      return row.whatsappNumber;
+    }
+    const id = proof.challengeId;
+    const [challenge] = await tx.select().from(otpChallenges).where(eq(otpChallenges.id, id)).for('update');
+    if (!challenge || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) return null;
+    const attempts = challenge.attempts + 1;
+    const valid = await verifySecret(`${id}:${proof.code}:${config.tokenSecret}`, challenge.codeHash);
+    await tx.update(otpChallenges).set({ attempts, ...(valid || attempts >= challenge.maxAttempts ? { consumedAt: new Date() } : {}) }).where(eq(otpChallenges.id, id));
+    if (!valid) { await audit(tx, requestId, 'otp.rejected', 'otp_challenge', id, null, { attempts }); return null; }
+    return challenge.whatsappNumber;
+  }
+  const proven = (tx: Transaction, requestId: string, proof: PhoneProof, userId: string) => 'waLogin' in proof
+    ? audit(tx, requestId, 'wa_login.used', 'wa_login_challenge', proof.waLogin, userId)
+    : audit(tx, requestId, 'otp.verified', 'otp_challenge', proof.challengeId, userId);
   return {
     /**
      * Sends a WhatsApp login code. On a dedicated portal host (`portalOnlyRoles` non-empty) only a registered, active account of that
@@ -164,17 +187,13 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (result.error) throw result.error;
       return { ...result.data!, roles: await grants(db, result.data!.user_id), refresh: result.refresh ?? null };
     },
-    async verifyOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string, allowedRoles?: readonly string[] | null, portalOnlyRoles?: readonly string[] | null, customerFace = false) {
+    async verifyOtp(proof: PhoneProof, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string, allowedRoles?: readonly string[] | null, portalOnlyRoles?: readonly string[] | null, customerFace = false) {
       const result = await db.transaction(async tx => {
-        const [challenge] = await tx.select().from(otpChallenges).where(eq(otpChallenges.id, id)).for('update');
-        if (!challenge || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) return { error: invalidOtp() };
-        const attempts = challenge.attempts + 1;
-        const valid = await verifySecret(`${id}:${code}:${config.tokenSecret}`, challenge.codeHash);
-        await tx.update(otpChallenges).set({ attempts, ...(valid || attempts >= challenge.maxAttempts ? { consumedAt: new Date() } : {}) }).where(eq(otpChallenges.id, id));
-        if (!valid) { await audit(tx, requestId, 'otp.rejected', 'otp_challenge', id, null, { attempts }); return { error: invalidOtp() }; }
-        await lockPhone(tx, challenge.whatsappNumber);
-        let [user] = await tx.select().from(users).where(and(eq(users.whatsappNumber, challenge.whatsappNumber), isNull(users.deletedAt))).for('update');
-        let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, challenge.whatsappNumber), isNull(customers.deletedAt))).for('update');
+        const phone = await takeProof(tx, proof, requestId);
+        if (!phone) return { error: invalidOtp() };
+        await lockPhone(tx, phone);
+        let [user] = await tx.select().from(users).where(and(eq(users.whatsappNumber, phone), isNull(users.deletedAt))).for('update');
+        let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, phone), isNull(customers.deletedAt))).for('update');
         if (guestCustomerId && customer?.id !== guestCustomerId) return { error: new AppError(403, 'FORBIDDEN', 'Verifikasi harus menggunakan identitas Guest yang sama.') };
         if (customer && customer.status !== 'ACTIVE') return { error: unauthorized() };
         if (user && user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
@@ -189,6 +208,12 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
           if (customerFace && partner.length && !unrestricted) customerScoped = true;
           else assertPortalAccess(held, allowedRoles);
         }
+        if ('waLogin' in proof && portalOnlyRoles?.length) {
+          const partner = user ? (await grants(tx, user.id)).filter((grant) => PORTAL_ROLES.includes(grant.role)) : [];
+          if (!partner.some((grant) => portalOnlyRoles.includes(grant.role))) return { error: new AppError(403, 'ACCOUNT_NOT_FOUND', 'Nomor WhatsApp ini belum terdaftar di portal ini.') };
+          // A session carries every role of its account. Admins and drivers sign in with Google or a password only, so a shop account that is also one of them does too.
+          if (partner.some((grant) => !portalOnlyRoles.includes(grant.role))) return { error: new AppError(403, 'USE_GOOGLE', 'Akun ini juga punya akses lain di Cak Ed. Masuk dengan Google.') };
+        }
         if (portalOnlyRoles?.length && (!user || !(await grants(tx, user.id)).some((grant) => portalOnlyRoles.includes(grant.role)))) return { error: unauthorized() };
         if (customerScoped && user) {
           const hasRole = (await grants(tx, user.id)).some((grant) => grant.role === 'CUSTOMER');
@@ -202,7 +227,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
           } else if (customer) {
             [customer] = await tx.update(customers).set({ userId: user.id, accountConvertedAt: new Date(), updatedAt: new Date() }).where(eq(customers.id, customer.id)).returning();
           } else {
-            [customer] = await tx.insert(customers).values({ userId: user.id, whatsappNumber: challenge.whatsappNumber, name: user.displayName, accountConvertedAt: new Date() }).returning();
+            [customer] = await tx.insert(customers).values({ userId: user.id, whatsappNumber: phone, name: user.displayName, accountConvertedAt: new Date() }).returning();
             await audit(tx, requestId, 'customer.created', 'customer', customer!.id, user.id);
           }
           const [role] = await tx.select().from(roles).where(and(eq(roles.code, 'CUSTOMER'), isNull(roles.deletedAt)));
@@ -217,7 +242,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
           }
         }
         if (!user) {
-          [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: 'Customer', whatsappNumber: challenge.whatsappNumber }).returning();
+          [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: 'Customer', whatsappNumber: phone }).returning();
           if (customer) {
             const guestId = customer.id;
             [customer] = await tx.update(customers).set({ userId: user!.id, accountConvertedAt: new Date(), updatedAt: new Date() }).where(eq(customers.id, guestId)).returning();
@@ -225,7 +250,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
             await tx.update(devices).set({ revokedAt: new Date() }).where(and(eq(devices.customerId, guestId), isNull(devices.userId), isNull(devices.revokedAt)));
             await audit(tx, requestId, 'guest.converted', 'customer', guestId, user!.id, { user_id: user!.id }, { user_id: null });
           } else {
-            [customer] = await tx.insert(customers).values({ userId: user!.id, whatsappNumber: challenge.whatsappNumber, name: 'Customer', accountConvertedAt: new Date() }).returning();
+            [customer] = await tx.insert(customers).values({ userId: user!.id, whatsappNumber: phone, name: 'Customer', accountConvertedAt: new Date() }).returning();
             await audit(tx, requestId, 'customer.created', 'customer', customer!.id, user!.id);
           }
           const [role] = await tx.select().from(roles).where(and(eq(roles.code, 'CUSTOMER'), isNull(roles.deletedAt)));
@@ -237,7 +262,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user!.id));
         const staff = (await grants(tx, user!.id)).some((grant) => STAFF_ROLES.includes(grant.role));
         const { session, refresh } = await createSession(tx, { userId: user!.id, customerId: customer?.id ?? null, roleScope: customerScoped ? 'CUSTOMER' : null }, device, requestId, staff && !customerScoped ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
-        await audit(tx, requestId, 'otp.verified', 'otp_challenge', id, user!.id);
+        await proven(tx, requestId, proof, user!.id);
         return { data: { user_id: user!.id, customer_id: customer?.id ?? null, guest: false, session }, refresh, customerScoped };
       });
       if (result.error) throw result.error;
@@ -364,14 +389,9 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
      * linked to the Google account (history kept); a number already tied to a full account is refused. Reuses an
      * existing `users` row with this email (e.g. the same person already has a Driver account).
      */
-    async completeCustomerSignup(identity: { sub: string; email: string } | null, phone: string, name: string, otp: { challengeId: string; code: string }, device: { name: string; platform: string }, requestId: string, profile?: { address: string; regionName: string }) {
+    async completeCustomerSignup(identity: { sub: string; email: string } | null, phone: string, name: string, proof: PhoneProof, device: { name: string; platform: string }, requestId: string, profile?: { address: string; regionName: string }) {
       const result = await db.transaction(async tx => {
-        const [challenge] = await tx.select().from(otpChallenges).where(eq(otpChallenges.id, otp.challengeId)).for('update');
-        if (!challenge || challenge.whatsappNumber !== phone || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) return { error: invalidOtp() };
-        const attempts = challenge.attempts + 1;
-        const valid = await verifySecret(`${otp.challengeId}:${otp.code}:${config.tokenSecret}`, challenge.codeHash);
-        await tx.update(otpChallenges).set({ attempts, ...(valid || attempts >= challenge.maxAttempts ? { consumedAt: new Date() } : {}) }).where(eq(otpChallenges.id, otp.challengeId));
-        if (!valid) { await audit(tx, requestId, 'otp.rejected', 'otp_challenge', otp.challengeId, null, { attempts }); return { error: invalidOtp() }; }
+        if (await takeProof(tx, proof, requestId) !== phone) return { error: invalidOtp() };
         await lockPhone(tx, phone);
         const [existingCustomer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, phone), isNull(customers.deletedAt))).for('update');
         const [existingUserByPhone] = await tx.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, phone), isNull(users.deletedAt)));
@@ -397,7 +417,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
           [customer] = await tx.insert(customers).values({ userId: user!.id, whatsappNumber: phone, name, accountConvertedAt: new Date(), ...(profile ? { address: profile.address, regionName: profile.regionName } : {}) }).returning();
           await audit(tx, requestId, 'customer.created', 'customer', customer!.id, user!.id, { via: identity ? 'google' : 'whatsapp' });
         }
-        await audit(tx, requestId, 'otp.verified', 'otp_challenge', otp.challengeId, user!.id);
+        await proven(tx, requestId, proof, user!.id);
         const existingGrants = await grants(tx, user!.id);
         if (!existingGrants.some((grant) => grant.role === 'CUSTOMER')) {
           const [role] = await tx.select().from(roles).where(and(eq(roles.code, 'CUSTOMER'), isNull(roles.deletedAt)));

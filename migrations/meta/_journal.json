@@ -1051,6 +1051,13 @@
       "when": 1798349100000,
       "tag": "0151_panel_order_admin_bertugas",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1798349700000,
+      "tag": "0152_login_whatsapp_terbalik",
+      "breakpoints": true
     }
   ]
 }

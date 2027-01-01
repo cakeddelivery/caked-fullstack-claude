@@ -28,6 +28,8 @@ export async function purgeOldData(db: Database, now: Date = new Date()): Promis
   return {
     otp_challenges: await purge(db, 'otp_challenges', sql`expires_at < ${ago(7)}`),
     email_otp_challenges: await purge(db, 'email_otp_challenges', sql`expires_at < ${ago(7)}`),
+    // Holds the sign-up form of people who never finished, so it goes sooner than the plain codes.
+    wa_login_challenges: await purge(db, 'wa_login_challenges', sql`expires_at < ${ago(1)}`),
     step_up_challenges: await purge(db, 'step_up_challenges', sql`expires_at < ${ago(7)}`),
     idempotency_records: await purge(db, 'idempotency_records', sql`status = 'COMPLETED' and created_at < ${ago(30)}`),
     notification_outbox_sent: await purge(db, 'notification_outbox', sql`status = 'SENT' and created_at < ${ago(90)}`),
