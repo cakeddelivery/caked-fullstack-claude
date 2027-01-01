@@ -16,7 +16,8 @@ import type { createAuthService, Principal } from './service.js';
 import type { WaLoginSettings } from './wa-login-settings.js';
 
 export const WA_LOGIN_TTL_MS = 5 * 60_000;
-const PER_IP_HOUR = 30;
+/** Only keeps the table small: nothing is sent, and one mobile-carrier address can stand for hundreds of customers. */
+const PER_IP_HOUR = 300;
 const MAX_REJECTED = 5;
 /** No 0/O, 1/I/L: people sometimes type the code over by hand. */
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -101,7 +102,7 @@ export function createWaLoginService(db: Database, config: Config, auth: AuthSer
       // Someone talked into sending a code would otherwise never know: their own phone says so at once (push in the app, never WhatsApp).
       if (await hasActivePush(db, 'USER', signedIn.user_id)) {
         await enqueueMessage(db, { kind: 'MERCHANT_WA_LOGIN', recipient: 'user:' + signedIn.user_id, channel: 'PUSH', dedupeKey: 'merchant-wa-login:' + id, entityType: 'user', entityId: signedIn.user_id, ttlHours: 24,
-          body: JSON.stringify({ title: 'Akun Toko Baru Saja Dimasuki', body: 'Lewat WhatsApp dari ' + device.name + '. Bukan Anda? Keluarkan perangkat itu di Profil, lalu hubungi Cak Ed.', url: (originForPortal(config, 'merchant') ?? '') + '/', tag: 'wa-login' }) });
+          body: JSON.stringify({ title: 'Akun Toko Baru Saja Dimasuki', body: 'Lewat WhatsApp dari ' + (KNOWN_DEVICE.test(device.name) ? device.name : 'perangkat lain') + '. Bukan Anda? Keluarkan perangkat itu di Profil, lalu hubungi Cak Ed.', url: (originForPortal(config, 'merchant') ?? '') + '/', tag: 'wa-login' }) });
       }
       return signedIn;
     },
@@ -130,6 +131,9 @@ export function createWaLoginService(db: Database, config: Config, auth: AuthSer
 }
 export type WaLoginService = ReturnType<typeof createWaLoginService>;
 
+/** The browser names itself, so only the names our own page uses reach the owner's phone: a swindler must not write half of the warning. */
+const KNOWN_DEVICE = /^(Chrome|Edge|Firefox|Safari|Samsung Internet|Browser) (Android|iPhone|Windows|Mac|Web)$/;
+
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
 export function registerWaLoginRoutes(app: FastifyInstance, service: WaLoginService, settings: WaLoginSettings, auth: AuthService, config: Config, authenticate: Authenticate): void {
@@ -147,7 +151,7 @@ export function registerWaLoginRoutes(app: FastifyInstance, service: WaLoginServ
     return kind === 'merchant' ? 'merchant' : 'app';
   };
 
-  app.post('/api/v1/auth/wa-login/start', perAddress(10), async (request, reply) => {
+  app.post('/api/v1/auth/wa-login/start', perAddress(30), async (request, reply) => {
     const portal = portalOf(request);
     const input = startSchema.parse(request.body);
     if (portal === 'app') {
@@ -164,7 +168,7 @@ export function registerWaLoginRoutes(app: FastifyInstance, service: WaLoginServ
     const input = checkSchema.parse(request.body);
     return envelope(request, { status: await service.status(input.challenge_id, browserOf(request), input.opened ?? false) });
   });
-  app.post('/api/v1/auth/wa-login/complete', perAddress(10), async (request, reply) => {
+  app.post('/api/v1/auth/wa-login/complete', perAddress(30), async (request, reply) => {
     portalOf(request);
     const input = completeSchema.parse(request.body);
     const { refresh, ...data } = await service.complete(input.challenge_id, browserOf(request), input.device, request.id);

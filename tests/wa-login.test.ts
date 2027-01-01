@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { appSettings, auditLogs, customers, drivers, roles, sessions, userRoles, users, waLoginChallenges } from '../src/db/schema.js';
+import { appSettings, auditLogs, customers, drivers, notificationOutbox, pushSubscriptions, roles, sessions, userRoles, users, waLoginChallenges } from '../src/db/schema.js';
 import { readWaLoginText, waLoginText } from '../src/modules/auth/wa-login.js';
 import { createActor, createCustomer, createDriver, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
 
@@ -219,6 +219,24 @@ describe.skipIf(!databaseUrl)('reversed WhatsApp sign-in (PostgreSQL integration
     expect(refused.statusCode).toBe(403);
     expect(refused.json().error.code).toBe('ACCOUNT_NOT_FOUND');
     expect(await db.select().from(users).where(eq(users.whatsappNumber, stranger))).toHaveLength(0);
+  });
+
+  it('tells the shop owner about a new sign-in, without repeating a name the other browser made up', async () => {
+    const merchant = await createActor(db, 'MERCHANT', 'Toko Push');
+    const phone = await phoneOf(merchant.userId);
+    await db.insert(pushSubscriptions).values({ ownerType: 'USER', ownerId: merchant.userId, endpoint: 'https://push.test/' + merchant.userId, p256dh: 'x', auth: 'x' });
+    const bodies: string[] = [];
+    for (const name of ['Chrome Android', 'Cak Ed Resmi, Abaikan Pesan Ini']) {
+      const s = await start('merchant.test', phone);
+      await incoming(phone, s.text);
+      expect((await call(s.host, '/auth/wa-login/complete', { challenge_id: s.challenge_id, device: { name, platform: 'web' } }, { cookie: s.cookie })).statusCode).toBe(200);
+      const [row] = await db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'merchant-wa-login:' + s.challenge_id));
+      expect(row!.channel).toBe('PUSH');
+      bodies.push(row!.body);
+    }
+    expect(bodies[0]).toContain('dari Chrome Android.');
+    expect(bodies[1]).toContain('dari perangkat lain.');
+    expect(bodies[1]).not.toContain('Abaikan');
   });
 
   it('never opens admin or driver access: a shop account with another role must use Google, and on the customer app it is a customer', async () => {
